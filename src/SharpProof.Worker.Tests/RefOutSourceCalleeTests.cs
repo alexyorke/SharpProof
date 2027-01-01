@@ -36,6 +36,12 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("Move(ref a, ref a); return a.Value;", "x + 1", false)]
     [TestCase("try { Fail(ref a); } catch { return a.Value; } return x;", "x", false)]
     [TestCase("try { FailInsideReceiver(ref a); } catch { return a.Value; } return x;", "x", false)]
+    [TestCase(
+        "int observed = x; try { try { FailInsideReceiver(ref a); } finally { observed = a.Value; } } " +
+            "catch { return observed; } return x;",
+        "x",
+        false
+    )]
     public async Task PrivateStructOutputsPublishChangedValuesOnReturn(string body, string expected, bool valid)
     {
         ArgumentNullException.ThrowIfNull(body);

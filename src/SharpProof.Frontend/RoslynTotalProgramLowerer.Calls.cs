@@ -1578,12 +1578,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                 allowReferenceReturn: projectReferenceReturn);
         }
         // A filter or finally can observe a write before the callee returns.
-        ImmutableArray<(int Ordinal, IrVarId Storage)> sharedArguments =
+        ImmutableArray<(int Ordinal, IrVarId Storage, bool Observable)> sharedArguments =
             references == null && shared.Count == 0
                 ? []
                 : [.. (references ?? []).Where(item => item.Local != null && (!unexpanded || shared.Contains(item.Ordinal)))
                     .Concat((readOnly ?? []).Where(item => shared.Contains(item.Ordinal)))
-                    .Select(item => (item.Ordinal, item.Local!.Value))];
+                    .Select(item => (item.Ordinal, item.Local!.Value, protectedOutputs || _externalFilterSearch || shared.Contains(item.Ordinal)))];
         var unknownConstructorReads = constructedReceiver != null && readOnly != null && !protectedInputs;
         ImmutableArray<IFieldSymbol> positional = default;
         if (constructedReceiver != null && !opaqueConstructor && method.ContainingType.IsRecord &&
@@ -2410,7 +2410,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { return null; }
                 if (references?.Any(other => other.Local == storage) == true)
                 { requiresUnexpanded = true; }
-                else if (value is IParameterReferenceOperation { Parameter: var callerReference } && _context.IsCallerStorageReference(callerReference))
+                else if (value is IParameterReferenceOperation { Parameter: var callerReference } &&
+                    _context.IsCallerStorageReference(callerReference) && !_context.HasPrivateOutputSlot(callerReference))
                 { _ = shared.Add(parameter.Ordinal); }
                 slot = storage;
             }

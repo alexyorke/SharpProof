@@ -240,6 +240,11 @@ public sealed class RefOutSourceCallLoweringTests
         """;
 
     [TestCase("Step(ref c);", "static void Step(ref Counter value) => value.Bump();", 33)]
+    [TestCase(
+        "Forward(ref c);",
+        "static void Forward(ref Counter value) => Step(ref value); static void Step(ref Counter value) => value.Bump();",
+        33
+    )]
     [TestCase("Reset(out c);", "static void Reset(out Counter value) { value.Value = 1; value.Bump(); }", 23)]
     [TestCase(
         "Step(ref c, c.Value = 7);",
