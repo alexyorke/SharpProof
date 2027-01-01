@@ -234,6 +234,64 @@ public sealed class CapturedStoreReceiverLoweringTests
         }
     }
 
+    [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? \"a\" : \"b\"; }", false)]
+    [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? \"a\" : \"b\"; }", true)]
+    [TestCase("string Target(string[] a, int i, string x) => a[i++] = x ?? \"b\";", null)]
+    [TestCase("string Target(string[] a, int i, string x) => a[i++] = x ?? \"b\";", "value")]
+    public void StringStoresUpdateTheCapturedSlotInTheCallerHeap(string member, object? argument)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var parameters = subject.Context.Parameters;
+        var type = factory.GetVariableInfo(parameters[0].Entry).Type;
+        var value = argument switch
+        {
+            bool flag => factory.CreateBooleanValue(flag),
+            string text => factory.CreateStringValue(text),
+            _ => factory.CreateNullValue(factory.StringType),
+        };
+        foreach (var initial in new string?[][] { [null], [null, "untouched"] })
+        {
+            var native = initial.ToArray();
+            var expected = subject.Invoke([native, 0, argument!]);
+            var array = factory.CreateSequenceValue(type, initial.Select(item =>
+                item == null ? factory.CreateNullValue(factory.StringType) : factory.CreateStringValue(item)));
+            var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+                .Add(parameters[0].Entry, array)
+                .Add(parameters[1].Entry, factory.CreateIntegerValue(0))
+                .Add(parameters[2].Entry, value);
+            var replay = new IrProgramInterpreter(factory).Execute(lowering.Program, inputs);
+
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue?.Payload, Is.EqualTo(expected));
+            for (var index = 0; index < native.Length; index++)
+            {
+                Assert.That(replay.Heap!.TryReadElement(array, index, out var stored), Is.True);
+                Assert.That(stored.Payload, Is.EqualTo(native[index]));
+            }
+        }
+    }
+
+    [TestCase("K", true)]
+    [TestCase("object", false)]
+    [TestCase("System.Func<object>", false)]
+    public void ReferenceStoresRequireACompatibleRuntimeElementType(string element, bool hasSlot)
+    {
+        using var subject = TypedProgramSubject.Create($"void Target({element}[] a, {element} value) {{ a[0] = value; }}", Types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var write = instructions.OfType<IrWriteInstruction>().Single(item => item.Region == IrWriteRegion.Element);
+        Assert.That(write.IsElementStore, Is.EqualTo(hasSlot));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(item => item.ExceptionKind == IrExceptionKind.Unknown),
+            Is.EqualTo(!hasSlot));
+    }
+
     [Test]
     public void ACalleesStoreBinds()
     {
