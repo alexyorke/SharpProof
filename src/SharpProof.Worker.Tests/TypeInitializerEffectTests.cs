@@ -18,6 +18,27 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly System.Func<int, int> Same = Identity; private static int Identity(int x) => x;")]
     [TestCase("private static readonly Era Common = new Era(\"CE\");")]
     [TestCase("private static readonly Point Origin = new Point(0);")]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private sealed class Page { public int Count; public Page() : this(2) {} private Page(int count) { Count = count; } }"
+    )]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private class Header { public int Size; protected Header(int size) { Size = size; } } "
+            + "private sealed class Page : Header { public int Count; public Page() : this(size: 2, id: 1) {} "
+            + "private Page(int id, int size) : base(size) { Count = id; } }"
+    )]
+    [TestCase(
+        "private static readonly Page<int> Default = new Page<int>(7); "
+            + "private sealed class Page<T> { public readonly T Item; public readonly int Count; public Page(T item) : this(item, 1) {} "
+            + "private Page(T item, int count) { Item = item; Count = count; } }"
+    )]
+    [TestCase(
+        "private static readonly Page<int> Default = new Page<int>(7); "
+            + "private class Header { public readonly int Count; protected Header(int count) { Count = count; } } "
+            + "private sealed class Page<T> : Header { public readonly T Item; public Page(T item) : this(count: 2, item: item) {} "
+            + "private Page(T item, int count) : base(count) { Item = item; } }"
+    )]
     [TestCase("private static readonly object Gate; static C() { Gate = new object(); }")]
     [TestCase(
         "private sealed class Settings { public int Size { get; set; } } private static readonly int Limit; "
@@ -122,6 +143,25 @@ internal sealed class TypeInitializerEffectTests
     )]
     [TestCase("private static readonly System.Collections.Generic.Dictionary<int, int> Map = new() { { 1, 2 }, { 1, 3 } };")]
     [TestCase("private static readonly int[] Copy = Effectful.Data;")]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private sealed class Page { public int Count; public Page() : this(Counter.Count++) {} private Page(int count) {} }"
+    )]
+    [TestCase(
+        "private static readonly Page<int> Default = new Page<int>(7); "
+            + "private sealed class Page<T> { public readonly T Item; public Page(T item) : this(item, Counter.Count++) {} "
+            + "private Page(T item, int count) { Item = item; } }"
+    )]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private class Header { public int Stamp = Counter.Count++; protected Header() : this(2) {} private Header(int size) {} } "
+            + "private sealed class Page : Header { public int Count; }"
+    )]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private class Header { public virtual int Size { get; set; } protected Header() : this(2) {} private Header(int size) { Size = size; } } "
+            + "private sealed class Page : Header { public int Count; public override int Size { get => 0; set => Counter.Count = value; } }"
+    )]
     [TestCase("private static readonly object Value = (object)null ?? throw new System.InvalidOperationException();")]
     [TestCase("static C() { throw new System.InvalidOperationException(); }")]
     [TestCase("public static readonly object Gate = Cycle.Back;")]
