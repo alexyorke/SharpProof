@@ -638,6 +638,69 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         }
     }
 
+    [TestCase("public Quota(int limit) { Limit = limit; }", "new Quota()", 0)]
+    [TestCase("public Quota(int limit) { Limit = limit; }", "new Quota(5)", 5)]
+    [TestCase("public Quota() { Limit++; }", "new Quota()", 13)]
+    [TestCase("public Quota(int limit) : this() { }", "new Quota(5)", 12)]
+    public void StructConstructionUsesTheBoundConstructor(string constructor, string creation, int expected)
+    {
+        var (compilation, type) = Compile($$"""
+            public struct Quota
+            {
+                public int Limit = 12;
+                {{constructor}}
+            }
+            static readonly int Initial = {{creation}}.Limit;
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void TargetTypedStructConstructionZeroesNestedFieldsAndBackingFields()
+    {
+        var (compilation, type) = Compile("""
+            public struct Quota
+            {
+                public Inner Group = new Inner { A = 5 };
+                public int Limit { get; } = 12;
+                public Quota(int limit) { Limit = limit; }
+            }
+            static readonly Quota Snapshot = new();
+            static readonly int Initial = Snapshot.Group.A + Snapshot.Limit;
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.Zero);
+    }
+
+    [TestCase("new Quota().Limit", InitializationEffect.None)]
+    [TestCase("new Quota(5).Limit", InitializationEffect.Effectful)]
+    [TestCase("new Quota().Read()", InitializationEffect.Effectful)]
+    public void DefaultConstructionSkipsInitializersUntilAnOperationRequiresThem(string expression, InitializationEffect expected)
+    {
+        var (compilation, type) = Compile($$"""
+            public struct Quota
+            {
+                public int Limit = Fail();
+                public Quota(int limit) { Limit = limit; }
+                static int Fail() => throw new System.InvalidOperationException();
+                static Quota() { System.Console.WriteLine("started"); }
+                public readonly int Read() => Limit;
+            }
+            static readonly int Initial = {{expression}};
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(expected));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar,
+            Is.EqualTo(expected == InitializationEffect.None ? 0 : (int?)null));
+    }
+
     [Test]
     public void ObjectWriteUsesTheReceiverEvaluatedBeforeTheRightHandSide()
     {
