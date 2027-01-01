@@ -249,11 +249,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 if (!_context.IsSpecificationOperation(expression) && operation is not IEmptyOperation)
                 { return (source, ordinal); }
             }
-            if (source.BranchValue is { } elided && _context.IsSpecificationOperation(elided) &&
-                source.ConditionKind != ControlFlowConditionKind.None)
+            if (_compilerElision.IsSpecificationConditional(source))
             {
-                var continuation = _compilerElision.RegionSpecificationContinuation(source).Continuation;
-                source = source.FallThroughSuccessor?.Destination is { IsReachable: true } reachable ? reachable : continuation;
+                source = _compilerElision.SpecificationContinuation(source);
                 continue;
             }
             var branch = source.FallThroughSuccessor;
@@ -311,11 +309,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             return;
         }
         if (_compilerElision.IsSpecificationConditional(source))
-        {
-            var continuation = _compilerElision.RegionSpecificationContinuation(source).Continuation;
-            var target = branch?.Destination is { IsReachable: true } reachable ? reachable : continuation;
-            _builder.Goto(block, structural, _blocks[target]);
-        }
+        { _builder.Goto(block, structural, _blocks[_compilerElision.SpecificationContinuation(source)]); }
         else if (_compilerElision.TryGetPlan(source, out var plan))
         {
             _builder.Goto(block, structural, _blocks[plan]);
