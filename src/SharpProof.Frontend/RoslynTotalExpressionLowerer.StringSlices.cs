@@ -14,9 +14,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 (text.Instance, range),
             IArrayElementReferenceOperation
             {
-                Indices.Length: 1, ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } vector,
-                Type: IArrayTypeSymbol { IsSZArray: true }
-            } array when CSharpOperationSemantics.IsValueDomain(vector.ElementType) &&
+                Indices.Length: 1
+            } array when CSharpOperationSemantics.IsVectorValue(array.ArrayReference.Type) &&
+                SymbolEqualityComparer.Default.Equals(array.ArrayReference.Type, array.Type) &&
                 CSharpOperationSemantics.IsBoundFrameworkType(array.Indices[0].Type, "System.Range", compilation ?? array.SemanticModel?.Compilation) =>
                 (array.ArrayReference, array.Indices[0]),
             _ => null
