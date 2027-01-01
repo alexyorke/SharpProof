@@ -2,8 +2,6 @@ using System.Numerics;
 
 namespace SharpProof.Frontend;
 
-internal enum TotalOperationAdmission { Scalar, Structure, Intrinsic, Incomplete, Invalid }
-
 internal readonly struct TotalThrow(IrExceptionKind kind, IrTerm condition)
 {
     internal IrExceptionKind Kind { get; } = kind;

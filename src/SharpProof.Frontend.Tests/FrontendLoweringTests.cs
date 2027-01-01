@@ -279,19 +279,34 @@ internal sealed class FrontendLoweringTests
     }
 
     [Test]
-    public void FieldReferencesAreAdmittedToContractExpressionStage()
+    public async Task ContractFieldReadKeepsItsReceiverNullGuard()
     {
-        Assert.That(
-            CSharpOperationSemantics.IsSupported(OperationSupportStage.ContractExpressionLowering, OperationKind.FieldReference),
-            Is.True
-        );
+        using var subject = TypedProgramSubject.Create("int Target(Box box) => box.Value;", "public class Box { public int Value; }");
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var expression = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
+        var read = subject.Compilation.GetSemanticModel(tree).GetOperation(expression)!;
+        var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(read);
+        Assert.That(clause.Classification.IsExact, Is.True);
+        var receiver = subject.Context.Parameters.Single().Current;
+        var type = subject.Factory.GetVariableInfo(receiver).Type;
+        var environment = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(receiver, subject.Factory.CreateNullValue(type));
+        Assert.That(new IrInterpreter(subject.Factory).Evaluate(clause.SafeCondition, environment).Value!.Boolean, Is.False);
     }
 
     [Test]
-    public void EffectDiscoveryAdmitsCaughtExceptionsAndInterpolatedStrings()
+    public void CaughtExceptionsAndInterpolatedStringsLowerInOneBody()
     {
-        Assert.That(CSharpOperationSemantics.IsSupported(OperationSupportStage.EffectDiscovery, OperationKind.CaughtException), Is.True);
-        Assert.That(CSharpOperationSemantics.IsSupported(OperationSupportStage.EffectDiscovery, OperationKind.InterpolatedString), Is.True);
+        using var subject = TypedProgramSubject.Create("""
+            string Target(string text)
+            {
+                try { return $"value {text}"; }
+                catch (System.Exception ex) { return ex == null ? "empty" : "caught"; }
+            }
+            """);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Invoke(["ok"]), Is.EqualTo("value ok"));
     }
 
     [Test]

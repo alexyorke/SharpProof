@@ -132,52 +132,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         _compilerElision.RestoreCompilerElidedReachability(filterRegions.ToImmutable());
         _regionExceptionalExit = RegionBlock("exceptional:exit");
         EmitRootExceptionalExit(_regionExceptionalExit, structural, graph.OriginalOperation);
-        var leading = LeadingOperation(graph);
-        _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
-        _leadingRefCall = LeadingBeforeFieldInitRefCall(leading);
-        _straightlineStaticCalls = StraightlineStaticCalls(graph);
-        _expressions = new(_context, _builder, _regionExceptionalExit)
-        {
-            ElementAliasLocals = aliases,
-            Spend = SpendRegion,
-            Calls = _calls,
-            PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
-            SourceCall = InlineSourceCall,
-            AwaitedSourceCall = InlineAwaitedSourceCall,
-            SourceOperator = InlineSourceOperator,
-            TypeInitializationFree = IsTypeInitializationFree,
-            UnknownStaticInitializer = TakeUnknownStaticInitializer,
-            LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
-            GuardedInitializations = GuardedInitializations(graph, leading),
-            AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
-            RootBody = IsRootBody,
-            InConstructionInitializer = InConstructionInitializer,
-            InRootConstructionInitializer = InRootConstructionInitializer,
-            SourceGetter = InlineSourceGetter,
-            InitializedStatic = InitializedStaticValue,
-            ImmutableStatic = HoldsImmutableStatic,
-            SourceConstruction = InlineSourceConstruction,
-            SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
-            SourceCollectionBuilder = AdmitsSourceCollectionBuilder,
-            SourceSetter = InlineSourceSetter,
-            FreshReceiver = freshReceiver,
-            AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
-            AllowOpaqueCalls = _preserveSourceCall == null && _calls?.OpaqueCalls == true,
-            CompactIr = CompactIr,
-            ShadowCallSkeleton = _preserveSourceCall != null,
-            OpaqueEffects = _calls?.OpaqueEffects,
-            MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
-            HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
-            MetadataPreconditions = RecordMetadataCallPreconditions,
-            OutArgumentStorage = OwnedReferenceArguments,
-            ReceiverAfterArguments = ReceiverAfterArguments,
-            ApproximateElementReads = _calls?.ApproximateElementReads == true,
-            PinElementReads = _calls?.PinElementReads == true,
-            DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
-            ExceptionTarget = (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (EnclosingRegionFilter(_regionSource.EnclosingRegion) is { } filter
-                ? filter.Rejected : RegionExceptionTarget(_regionSource.EnclosingRegion, Token(kind, site)))
-        };
-        _expressions.PlanCapturedHoles(graph);
+        ConfigureExpressions(_regionExceptionalExit, graph, freshReceiver, aliases: aliases);
         EmitClosureFrame(entry, graph.OriginalOperation);
         _regionSource = graph.Blocks[0];
         var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);

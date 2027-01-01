@@ -6,6 +6,104 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class SourceConstructionFallbackTests
 {
+    [TestCase("", false)]
+    [TestCase("", true)]
+    [TestCase("public Entry() { }", false)]
+    [TestCase("public Entry() { }", true)]
+    public void BeforeFieldInitKeepsConstantInstanceStores(string constructor, bool opaqueCalls)
+    {
+        ArgumentNullException.ThrowIfNull(constructor);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => new Entry().Count;",
+            "public sealed class Entry { public static int Token = 1; public int Count = 41; " + constructor + " }"
+        );
+        var result = subject.LowerSourceCalls(false, opaqueCalls: opaqueCalls);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var replay = subject.Execute(result, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([])));
+    }
+
+    [TestCase("", "public volatile float Rate = 1.5f;", false)]
+    [TestCase("public Entry() { }", "public volatile float Rate = 1.5f;", false)]
+    [TestCase("", "public System.Linq.Expressions.Expression<System.Func<int, int>> Test = x => x + 1;", true)]
+    [TestCase("public Entry() { }", "public System.Linq.Expressions.Expression<System.Func<int, int>> Test = x => x + 1;", true)]
+    public void FailedInitializerKeepsTheWholeConstructorOpaque(string constructor, string second, bool stored)
+    {
+        ArgumentNullException.ThrowIfNull(constructor);
+        ArgumentNullException.ThrowIfNull(second);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { var entry = new Entry(); return n; }",
+            "public sealed class Entry { public int Count = 41; " + second + " " + constructor + " }"
+        );
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().ToArray();
+        var call = calls.Single(item => IrOpaqueCallSite.Effects(subject.Factory, item.Operation) == IrOpaqueCallEffects.All);
+        foreach (var state in calls.Where(item => item != call))
+        {
+            Assert.That(state.Member, Is.EqualTo(call.Member));
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, state.Operation), Is.EqualTo(IrOpaqueCallEffects.Writes));
+            Assert.That(IrOperationSites.Describe(subject.Factory, state.Operation), Does.EndWith(":initialized-state"));
+        }
+        var first = subject.Source.IndexOf("41", StringComparison.Ordinal);
+        var writes = instructions.OfType<IrWriteInstruction>().Where(write =>
+            subject.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start == first).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(stored ? 1 : 0));
+        if (stored)
+        {
+            var value = writes[0].Value;
+            if (value is IrVariableTerm variable)
+            {
+                value = instructions.OfType<IrAssignInstruction>().Single(assign => assign.Target == variable.Variable).Value;
+            }
+            Assert.That(value, Is.TypeOf<IrIntegerTerm>());
+            Assert.That(((IrIntegerTerm)value!).Value, Is.EqualTo(41));
+        }
+        Assert.That(subject.Invoke([5]), Is.EqualTo(5));
+        Assert.That(subject.LowerSourceCalls(false).IsExact, Is.False);
+    }
+
+    [Test]
+    public void UnsupportedInitializerDoesNotSuppressAnOutstandingConstructorPrecondition()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { var entry = new Entry(); return 1; }",
+            "public sealed class Entry { public int Count = 41; public volatile float Rate = 1.5f; public Entry() { } }"
+        );
+        var result = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, subject.Context,
+            static frame =>
+            {
+                var factory = frame.Factory;
+                frame.SourceCallPreconditions = [new(factory.Boolean(false), factory.Boolean(true), factory.CreateOperation("requires"))];
+                return true;
+            },
+            null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
+        );
+        Assert.That(result.IsExact, Is.False);
+    }
+
+    [TestCase("")]
+    [TestCase("public Entry() { }")]
+    public void InitializerFaultReachesTheCallersHandler(string constructor)
+    {
+        ArgumentNullException.ThrowIfNull(constructor);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { try { return new Entry().Ratio; } catch (System.DivideByZeroException) { return n; } }",
+            "public sealed class Entry { public int Count = 41; public int Ratio = 10 / Zero(); " +
+                "private static int Zero() => 0; " + constructor + " }"
+        );
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var replay = subject.Execute(result, [9]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([9])));
+    }
+
     private const string Types = """
         public sealed class Box<T> { public int N = 1; public Box(int n) { N = n; } }
         public sealed class Notifier { public event System.Action Changed = () => { }; public int N = 1; public Notifier(int n) { N = n; } }

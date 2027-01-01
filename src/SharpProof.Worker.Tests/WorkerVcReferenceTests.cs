@@ -524,6 +524,17 @@ public sealed class WorkerVcReferenceTests
         return CheckJaggedResultAsync("int[][]", "int[][] rows, int[] row", body, predicate, helper);
     }
 
+    [TestCase("int[][]")]
+    [TestCase("string[][][]")]
+    public Task ConditionalSequenceContractsPreserveIdentity(string type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return CheckJaggedResultAsync(
+            type, $"bool choose, {type} first, {type} backup",
+            "return choose ? first : backup;", "result == (choose ? first : backup)"
+        );
+    }
+
     private static async Task CheckJaggedResultAsync(string type, string parameters, string body, string predicate, string helper = "")
     {
         var claim = predicate.Replace("result", "Contract.Result<" + type + ">()", StringComparison.Ordinal);
