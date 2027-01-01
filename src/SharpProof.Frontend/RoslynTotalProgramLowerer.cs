@@ -1250,7 +1250,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // the walk at itself and classifies as None below.
         if (refKind is RefKind.Ref or RefKind.Out && fieldReference.Field.IsReadOnly)
         { return OwnStorageKind.None; }
-        var root = StructFieldChainRoot(fieldReference, static reference =>
+        var root = CSharpOperationSemantics.StructFieldChainRoot(fieldReference, static reference =>
             reference.Field is { RefKind: RefKind.None, IsFixedSizeBuffer: false, IsVolatile: false } &&
             (reference.Field.ContainingType.TypeKind == TypeKind.Struct ||
                 reference.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }));
@@ -1266,24 +1266,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 OwnStorageKind.This,
             _ => OwnStorageKind.None
         };
-    }
-
-    // The storage operation at the head of a field chain: steps through
-    // field references the caller's predicate admits. Each caller keeps
-    // its own per-field guards (owner kind included) as the predicate;
-    // the walk itself is shared.
-    private static IOperation StructFieldChainRoot(IOperation value, Func<IFieldReferenceOperation, bool> canStep)
-    {
-        var root = value;
-        while (root is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } reference &&
-            canStep(reference))
-        { root = owner; }
-        return root;
-    }
-
-    private static bool HasStructOwner(IFieldReferenceOperation reference)
-    {
-        return reference.Instance?.Type?.TypeKind == TypeKind.Struct;
     }
 
     private static bool IsLeadingBeforeFieldInitRefOperator(IOperation operation)
