@@ -12,11 +12,17 @@ public sealed class SourceConstructorReferenceTests
     [TestCase("out", "try { new Change(d, out x); } catch { return x; } return n;", false)]
     [TestCase("out", "return new Change(d, out x) { Value = x }.Value;", false)]
     [TestCase("ref", "new Change(d, ref x); return n;", true)]
-    public async Task DynamicConstructorsExposeWritesBeforeInitializersAndExceptionalExits(string kind, string body, bool proven)
+    [TestCase("ref", "new Change(d, ref x); return n;", true, "struct")]
+    [TestCase("ref", "new Change(d, ref x); return x;", false, "struct")]
+    [TestCase("ref", "try { new Change(d, ref x); } catch { return x; } return n;", false, "struct")]
+    [TestCase("out", "new Change(d, out x); return n;", true, "struct")]
+    [TestCase("out", "new Change(d, out x); return x;", false, "struct")]
+    public async Task DynamicConstructorsExposeWritesBeforeInitializersAndExceptionalExits(
+        string kind, string body, bool proven, string declaration = "sealed class")
     {
         var source = $$"""
             using SharpProof.Attributes;
-            public sealed class Change
+            public {{declaration}} Change
             {
                 public int Value;
                 public Change(object d, {{kind}} int x)

@@ -149,7 +149,6 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("long a; var pair = (x, (1, 2)); (_, (a, _)) = pair; return x;")]
     [TestCase("int a = 0; ref int r = ref a; (r, _) = (1, 2); return a;")]
     [TestCase("int a = 0; ref int r = ref a; (_, (r, _)) = (x, (1, 2)); return a;")]
-    [TestCase("int[] z = new int[2]; (z[0], z[1]) = (1, 2); return z[0];")]
     [TestCase("var (a, _) = (x, __refvalue(__makeref(x), int)); return a;")]
     public void UnsupportedTargetsAndConversionsKeepTheRefusal(string body)
     {
@@ -167,6 +166,7 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("void Target(int[] a, int i, int j) { (a[i++], a[j]) = (a[j], a[i]); }")]
     [TestCase("void Target(int[] a, int i, int j) { (a[i], a[j]) = (i = 2, j = 3); }")]
     [TestCase("void Target(int[] a, int[] b, int i) { (a[i], b[i]) = (b[i], a[i]); }")]
+    [TestCase("int Target() { int[] z = new int[2]; (z[0], z[1]) = (1, 2); return z[0]; }")]
     public void ArrayTargetsCaptureLocationsBeforeStoringTheTuple(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
@@ -180,7 +180,6 @@ public sealed class DeconstructionAssignmentLoweringTests
     }
 
     [TestCase("void Target(int[] a, int i) { (a[__refvalue(__makeref(i), int)], a[1]) = (1, 2); }")]
-    [TestCase("void Target(int[] a, int i) { (a[0], i) = (1, 2); }")]
     [TestCase("void Target(int[] a, int i) { (a[0], a[1]) = (1, __refvalue(__makeref(i), int)); }")]
     [TestCase("void Target(int[] a, int i) { (a[0], _) = Pair(__refvalue(__makeref(i), int)); } static (int, int) Pair(int x) => (x, x);")]
     public void ArrayTargetsRequireSupportedLocationsAndValues(string member)
@@ -192,6 +191,7 @@ public sealed class DeconstructionAssignmentLoweringTests
 
     [TestCase("void Target(int[] a, int i) { (a[0], a[1]) = P(i); } static (int, int) P(int n) => (n,n);")]
     [TestCase("void Target(int[] a, int i) { int x; (a[i], x) = (1, 2); }")]
+    [TestCase("void Target(int[] a, int i) { (a[0], i) = (1, 2); }")]
     [TestCase("void Target(int i) { var a = new int[2]; (a[i], _) = P(i); } static (int, int) P(int n) => (n,n);")]
     [TestCase("void Target(int i) { var a = new Pt[2]; (a[i], _) = Pair(); } static (Pt, string) Pair() => (new Pt(), null);")]
     [TestCase(
@@ -236,7 +236,6 @@ public sealed class DeconstructionAssignmentLoweringTests
 
     [TestCase("int x; static int y; void Target() { (x, y) = (1, 2); }")]
     [TestCase("int x; volatile int y; void Target() { (x, y) = (1, 2); }")]
-    [TestCase("int x; void Target(int[] values) { (x, values[0]) = (1, 2); }")]
     [TestCase("int X { get; set; } int Y { get => 1; set { } } void Target() { (X, Y) = (1, 2); }")]
     [TestCase("static int X { get; set; } int Y { get; set; } void Target() { (X, Y) = (1, 2); }")]
     [TestCase("int X { get; set; } int Y { get; set; } void Target(Subject other) { (X, other.Y) = (1, 2); }")]
@@ -247,6 +246,7 @@ public sealed class DeconstructionAssignmentLoweringTests
     }
 
     [TestCase("int x; void Target(int y) { (x, y) = (1, 2); }")]
+    [TestCase("int x; void Target(int[] values) { (x, values[0]) = (1, 2); }")]
     [TestCase("int x; int Target() { int y; (x, y) = (1, 2); return y; }")]
     [TestCase("int x; void Target(int y) { (x, _) = Pick(y); } static (int, int) Pick(int n) => (n, 2);")]
     [TestCase("int X { get; set; } void Target(int y) { (X, _) = Pick(y); } static (int, int) Pick(int n) => (n, 2);")]
@@ -262,6 +262,27 @@ public sealed class DeconstructionAssignmentLoweringTests
         var writes = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
 
         Assert.That(writes.Count(write => write.Region == IrWriteRegion.Field), Is.EqualTo(1));
+    }
+
+    [TestCase("int[] a = new int[0], b = null; int i = 0; try { (a[i], b[i]) = (b[i], a[i]); } "
+        + "catch (System.IndexOutOfRangeException) { return 1; } catch (System.NullReferenceException) { return 2; } return 0;")]
+    [TestCase("var a = new int[1]; int i = 0, j = 1; try { (a[i], a[j]) = (i = 2, j = 3); } "
+        + "catch (System.IndexOutOfRangeException) { return a[0] * 100 + i * 10 + j; } return -1;")]
+    [TestCase("var a = new int[2]; int i = 0; (a[i++], a[i]) = (i = 2, 3); return a[0] * 100 + a[1] * 10 + i;")]
+    [TestCase("var a = new int[1]; int i = 0; (a[i], i) = (i = 2, 3); return a[0] * 10 + i;")]
+    [TestCase("var a = new int[1]; var b = a; (a[0], b[0]) = (1, 2); return a[0];")]
+    public void ArrayAddressesAndStoresRunInTheSameOrderAsCompiledCode(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }");
+        var lowered = Lower(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var expected = subject.Invoke([]);
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)expected!)));
     }
 
     private static async Task<FrontendProgramLoweringResult> LowerInstanceAsync(string member)

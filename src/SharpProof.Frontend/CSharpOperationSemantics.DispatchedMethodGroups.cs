@@ -6,19 +6,29 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    internal static IMethodReferenceOperation? DelegateMethodGroup(IDelegateCreationOperation creation)
+    internal static IMethodReferenceOperation? DelegateMethodGroup(IDelegateCreationOperation creation, Compilation? compilation = null)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        if (!IsNamedDelegateType(creation.Type) || creation.Target is not IMethodReferenceOperation target)
+        if (creation.Type is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } ||
+            creation.Target is not IMethodReferenceOperation target)
         { return null; }
 
         var method = target.Method;
         if (target.Instance == null)
         {
-            // A closed extension group binds one parameter as its receiver.
-            return method is { IsStatic: true, ReducedFrom: null, MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction } &&
-                (!method.IsExtensionMethod || creation.Type is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } &&
-                    invoke.Parameters.Length == method.Parameters.Length) ? target : null;
+            if (method is not { IsStatic: true, ReducedFrom: null, MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction })
+            { return null; }
+            if (!method.IsExtensionMethod || invoke.Parameters.Length == method.Parameters.Length)
+            { return target; }
+
+            // The CFG drops the receiver of a closed extension method group.
+            if (compilation == null || method.Parameters.Length != invoke.Parameters.Length + 1 ||
+                method.Parameters[0] is not { RefKind: RefKind.None, Type.IsReferenceType: true } ||
+                !compilation.ContainsSyntaxTree(target.Syntax.SyntaxTree))
+            { return null; }
+            var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, target.Syntax.SyntaxTree);
+            return model.GetOperation(target.Syntax) is IMethodReferenceOperation { Instance.Type.IsReferenceType: true } original &&
+                SymbolEqualityComparer.Default.Equals(method, original.Method) ? original : null;
         }
         if (method.IsStatic || target.Instance.Type is not { } receiver)
         { return null; }

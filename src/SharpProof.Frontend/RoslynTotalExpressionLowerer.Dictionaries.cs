@@ -88,66 +88,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 And(safe, present), FrontendSubsetClassification.Exact);
     }
 
-    private IrBlockId DictionaryInitialization(IOperation operation, IMethodSymbol method, ImmutableArray<IrTerm> values, IrBlockId block)
-    {
-        RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var source = _factory.GetOperationInfo(_context.Site(operation)).SourceSpan;
-        var keyType = _context.KnownValueType(method.ContainingType.TypeArguments[0]) ?? method.ContainingType.TypeArguments[0];
-        var site = _factory.CreateOperation(IrOpaqueCallSite.DictionaryInitialization(keyType.SpecialType.ToString()), source);
-        var initialize = _context.Temporary(_factory.BooleanType);
-        _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, initialize);
-        var effects = _builder.CreateBlock("dictionary:framework-initialization");
-        var initialized = _builder.CreateBlock("dictionary:initialized");
-        _builder.Branch(block, site, _factory.Variable(initialize), effects, initialized);
-        var member = OpaqueCallMember(method, values, _factory.BooleanType, out var display);
-        _builder.CallSnapshot(effects, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All & ~IrOpaqueCallEffects.Writes,
-            display + ":primitive-runtime-initialization"), null, member, null, values);
-        _builder.Write(effects, site, IrWriteRegion.Static);
-        _builder.Allocate(effects, site, _factory.ObjectType);
-        _builder.Goto(effects, site, initialized);
-        var fails = _context.Temporary(_factory.BooleanType);
-        _builder.Havoc(initialized, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, fails);
-        return ApplyRule(operation, new TotalScalarRule(_factory.Boolean(true),
-            [new(IrExceptionKind.Unknown, _factory.Variable(fails))], FrontendSubsetClassification.Exact), initialized).Continuation;
-    }
-
     private TotalBodyValue? DictionaryBody(IOperation operation, IrBlockId block, int depth, IPropertyReferenceOperation? compoundTarget = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
         { return null; }
-        if (CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation))
-        {
-            var constructor = CSharpOperationSemantics.EmptyCreationConstructor(operation)!;
-            var creationArguments = (operation as IObjectCreationOperation)?.Arguments ?? [];
-            var constructorValuesBuilder = ImmutableArray.CreateBuilder<IrTerm>(creationArguments.Length);
-            constructorValuesBuilder.Count = creationArguments.Length;
-            foreach (var argument in creationArguments.OrderBy(argument => argument.Syntax.SpanStart))
-            {
-                var value = LowerBodyValue(argument.Value, block, depth + 1);
-                if (!value.Classification.IsExact)
-                { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-                value = Pin(operation, value);
-                constructorValuesBuilder[argument.Parameter!.Ordinal] = value.Value;
-                block = value.Continuation;
-            }
-            var constructorValues = constructorValuesBuilder.ToImmutable();
-            if (constructorValues.Length != 0)
-            {
-                block = ListRuntimeEffects(operation, constructor, constructorValues,
-                    _factory.Binary(IrBinaryOperator.LessThan, constructorValues[0], _factory.Integer(0)), block, initialization: true);
-            }
-            var constructorKey = _context.KnownValueType(constructor.ContainingType.TypeArguments[0]) ?? constructor.ContainingType.TypeArguments[0];
-            if (!CSharpOperationSemantics.IsComparisonIntegerType(constructorKey))
-            {
-                block = EmitOpaqueCall(operation, constructor, constructorValues, block, null, IrOpaqueCallEffects.All).Continuation;
-            }
-            var allocated = AllocateValue(operation, block);
-            _builder!.FieldStore(allocated.Continuation, _context.Site(operation), IrWriteRegion.Field, AsObject(allocated.Value),
-                DictionaryField("default-comparer", _factory.BooleanType), _factory.Boolean(true));
-            return allocated;
-        }
         var assigned = compoundTarget != null ? operation : (operation as ISimpleAssignmentOperation)?.Value;
         var access = compoundTarget ?? (operation is ISimpleAssignmentOperation assignment ? assignment.Target : operation);
         var invocation = access as IInvocationOperation;
@@ -223,7 +168,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var valueType = _context.Type(type.TypeArguments[1]);
         var membership = DictionaryField("present", _factory.BooleanType, keyType);
         var contents = DictionaryField("value", valueType, keyType);
-        block = DictionaryInitialization(operation, method, values, block);
+        var primitive = _context.KnownValueType(type.TypeArguments[0]) ?? type.TypeArguments[0];
+        block = PrimitiveRuntimeInitialization(operation, method, values,
+            IrOpaqueCallSite.DictionaryInitialization(primitive.SpecialType.ToString()), block);
         var key = values[0];
         var present = _factory.PureOpaque(membership, owner, key);
         if (member == DictionaryMember.ContainsKey)
