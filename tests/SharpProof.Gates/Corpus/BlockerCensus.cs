@@ -483,9 +483,7 @@ internal static class BlockerCensus
             {
                 return parameter.RefKind + " parameter of " + Kind(parameter.Type);
             }
-            if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && !context.IsAdmittedArrayParameter(parameter) &&
-                !(parameter.RefKind == RefKind.None && parameter.Type.TypeKind == TypeKind.Dynamic) &&
-                !context.IsDynamicOutput(parameter))
+            if (!CSharpOperationSemantics.IsAdmittedReferenceReturnType(parameter.Type))
             {
                 return "parameter of " + Kind(parameter.Type);
             }
