@@ -207,6 +207,22 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("before", true)]
+    [TestCase("counter.Value", false)]
+    public async Task LocalFunctionRefHelperForgetsTheCellButPreservesItsSnapshot(string returned, bool proven)
+    {
+        var result = await ResultAsync(
+            "public static class C { static void Bump(ref Counter c) { c.Value++; } "
+                + "public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n); "
+                + "Counter counter = default; counter.Value = n; int before = counter.Value; "
+                + "void Tick() => Bump(ref counter); System.Action tick = Tick; tick(); "
+                + "return " + returned + "; } }"
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     [TestCase("source.Process(2); return cache == null && key == 0 ? 0 : 1;", false)]
     [TestCase("try { source.Process(1); } catch { return cache == null && key == 0 ? 0 : 1; } return 0;", false)]
     [TestCase("source.Process(2); return n;", true)]
