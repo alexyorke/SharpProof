@@ -16,25 +16,33 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class IntegralConvertOracleTests
 {
-    [Test]
-    public void IntegralToInt64SymbolGuardRejectsSourceLookalikesAndOtherDomains()
+    [TestCase("ToSByte", 10)]
+    [TestCase("ToByte", 10)]
+    [TestCase("ToInt16", 10)]
+    [TestCase("ToUInt16", 10)]
+    [TestCase("ToChar", 9)]
+    [TestCase("ToInt32", 10)]
+    [TestCase("ToUInt32", 10)]
+    [TestCase("ToInt64", 10)]
+    [TestCase("ToUInt64", 10)]
+    public void IntegralConversionGuardRejectsSourceLookalikesAndOtherDomains(string name, int count)
     {
+        ArgumentNullException.ThrowIfNull(name);
         var references = CSharpCompilation.Create("SymbolGuard", references: TestMetadataReferences.Platform);
         var overloads = references
             .GetTypeByMetadataName("System.Convert")!
-            .GetMembers("ToInt64")
+            .GetMembers(name)
             .OfType<IMethodSymbol>()
             .ToImmutableArray();
 
-        Assert.That(overloads.Where(CSharpOperationSemantics.IsIntegralConvertToInt64).ToImmutableArray(), Has.Length.EqualTo(10));
+        Assert.That(overloads.Count(CSharpOperationSemantics.IsIntegralConvert), Is.EqualTo(count));
         foreach (var method in overloads)
         {
             var type = method.Parameters[0].Type.SpecialType;
             var expected =
                 method.Parameters.Length == 1
-                && type
-                    is SpecialType.System_Boolean
-                        or SpecialType.System_SByte
+                && (type == SpecialType.System_Boolean && name != "ToChar"
+                    || type is SpecialType.System_SByte
                         or SpecialType.System_Byte
                         or SpecialType.System_Int16
                         or SpecialType.System_UInt16
@@ -42,20 +50,19 @@ public sealed class IntegralConvertOracleTests
                         or SpecialType.System_Int32
                         or SpecialType.System_UInt32
                         or SpecialType.System_Int64
-                        or SpecialType.System_UInt64;
-            Assert.That(CSharpOperationSemantics.IsIntegralConvertToInt64(method), Is.EqualTo(expected), method.ToString());
+                        or SpecialType.System_UInt64);
+            Assert.That(CSharpOperationSemantics.IsIntegralConvert(method), Is.EqualTo(expected), method.ToString());
         }
         var tree = CSharpSyntaxTree.ParseText(
-            "namespace System { public static class Convert { public static long ToInt64(int value) => 42; } }"
+            "namespace System { public static class Convert { public static long ToInt64(int value) => 42; public static byte ToByte(int value) => 42; } }"
         );
-        var impostor = references
+        var impostors = references
             .AddSyntaxTrees(tree)
             .GetTypeByMetadataName("System.Convert")!
-            .GetMembers("ToInt64")
-            .OfType<IMethodSymbol>()
-            .Single();
+            .GetMembers()
+            .OfType<IMethodSymbol>();
 
-        Assert.That(CSharpOperationSemantics.IsIntegralConvertToInt64(impostor), Is.False);
+        Assert.That(impostors.Any(CSharpOperationSemantics.IsIntegralConvert), Is.False);
     }
 
     [Test]
@@ -148,6 +155,37 @@ public sealed class IntegralConvertOracleTests
         await CompareAsync(type, input, "return unchecked(System.Convert.ToInt64(value: value));");
     }
 
+    [TestCase("int", "ToByte", "-1")]
+    [TestCase("int", "ToByte", "0")]
+    [TestCase("int", "ToByte", "255")]
+    [TestCase("int", "ToByte", "256")]
+    [TestCase("long", "ToInt32", "-2147483649")]
+    [TestCase("long", "ToInt32", "-2147483648")]
+    [TestCase("long", "ToInt32", "2147483647")]
+    [TestCase("long", "ToInt32", "2147483648")]
+    [TestCase("ulong", "ToUInt32", "4294967295")]
+    [TestCase("ulong", "ToUInt32", "4294967296")]
+    [TestCase("long", "ToUInt64", "-1")]
+    [TestCase("long", "ToUInt64", "9223372036854775807")]
+    [TestCase("bool", "ToInt16", "true")]
+    [TestCase("bool", "ToInt16", "false")]
+    [TestCase("int", "ToChar", "65535")]
+    [TestCase("int", "ToChar", "65536")]
+    public async Task CheckedIntegralTargetsMatchClrAtDomainBoundaries(string type, string method, string input)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        await CompareAsync(type, input, "return unchecked((long)System.Convert." + method + "(value: value));");
+    }
+
+    [TestCase("try { return System.Convert.ToByte(value); } finally { value++; }", "0")]
+    [TestCase("try { return System.Convert.ToByte(value); } finally { value++; }", "-1")]
+    [TestCase("try { return 7; } finally { value = System.Convert.ToByte(value); }", "255")]
+    [TestCase("try { return 7; } finally { value = System.Convert.ToByte(value); }", "256")]
+    public async Task IntegralConversionRetainsFinallyTransfers(string body, string input)
+    {
+        await CompareAsync("int", input, body);
+    }
+
     [TestCase("return System.Convert.ToInt64(value) + ++value;")]
     [TestCase("var values = new int[1]; values[0] = value; return System.Convert.ToInt64(values[0]) + (values[0] = 17);")]
     [TestCase("return System.Convert.ToInt64(++value) + value;")]
@@ -218,7 +256,7 @@ public sealed class IntegralConvertOracleTests
                 argument is bool boolean ? factory.CreateBooleanValue(boolean)
                 : argument is ulong unsigned ? factory.CreateIntegerValue(irType, unsigned)
                 : factory.CreateIntegerValue(irType, long.Parse(input, CultureInfo.InvariantCulture));
-            var overflow = type == "ulong" && ulong.Parse(input, CultureInfo.InvariantCulture) > long.MaxValue;
+            var overflow = fault is OverflowException;
             var options = new IrProgramReplayOptions(request =>
             {
                 ArgumentNullException.ThrowIfNull(request);
