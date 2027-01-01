@@ -150,64 +150,46 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
+        var elementType = ((IArrayTypeSymbol)operation.Type!).ElementType;
         var type = _context.Type(operation.Type);
+        var storedType = _factory.GetTypeInfo(type).ElementType;
+        var modeled = CSharpOperationSemantics.IsScalar(elementType) || CSharpOperationSemantics.IsModeledStruct(elementType) ||
+            CSharpOperationSemantics.IsAdmittedArray(operation.Type) ||
+            operation is IArrayCreationOperation { Parent: IArgumentOperation argument } &&
+            (elementType.SpecialType == SpecialType.System_String ||
+                elementType.SpecialType == SpecialType.System_Object && argument.Parameter?.IsParams == true);
         var target = _context.Temporary(type);
         var array = _factory.Variable(target);
         _builder!.Allocate(block, _context.Site(operation), type, target, _factory.Integer(elements.Length));
         for (var index = 0; index < elements.Length; index++)
         {
             var element = elements[index];
-            IrTerm value;
-            if (!CSharpOperationSemantics.IsScalar(element.Type))
+            var lowered = element switch
             {
-                TotalBodyValue lowered;
-                if (element.Type == null && element.ConstantValue is { HasValue: true, Value: null } &&
-                    operation.Type is IArrayTypeSymbol nullTarget)
-                {
-                    lowered = new(_factory.Null(_context.Type(nullTarget.ElementType)), block, FrontendSubsetClassification.Exact);
-                }
-                else
-                {
-                    lowered = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
-                            CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
-                        ? LowerOpaqueBoxing(element, boxing, block, depth)
-                        : LowerBodyValue(element, block, depth + 1);
-                }
-                if (!lowered.Classification.IsExact)
-                { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-                block = lowered.Continuation;
-                if (operation.Type is IArrayTypeSymbol created && StoreAsksObject(created.ElementType, element, exactArray: true))
-                {
-                    if (!AllowOpaqueCalls)
-                    { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-                    block = AskObject(element, lowered.Value, block);
-                }
-                if (CSharpOperationSemantics.IsAdmittedArray(operation.Type) &&
-                    _factory.GetTypeInfo(type).ElementType == lowered.Value.Type ||
-                    operation is IArrayCreationOperation
-                    {
-                        Parent: IArgumentOperation argument,
-                        Type: IArrayTypeSymbol arrayType
-                    } &&
-                    (arrayType.ElementType.SpecialType == SpecialType.System_String && lowered.Value.Type == _factory.StringType ||
-                        arrayType.ElementType.SpecialType == SpecialType.System_Object && argument.Parameter?.IsParams == true &&
-                        lowered.Value.Type == _factory.ObjectType))
-                { _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), lowered.Value); }
-                else
-                { ElementWrite(block, _context.FreshWriteSite(element), array); }
-                continue;
+                { Type: null, ConstantValue: { HasValue: true, Value: null } } =>
+                    new TotalBodyValue(_factory.Null(_context.Type(elementType)), block, FrontendSubsetClassification.Exact),
+                { ConstantValue.HasValue: true } when CSharpOperationSemantics.IsScalar(element.Type) =>
+                    new TotalBodyValue(CSharpOperationSemantics.Literal(_factory, element.Type, element.ConstantValue.Value),
+                        block, FrontendSubsetClassification.Exact),
+                IConversionOperation boxing when (AllowOpaqueCalls || ShadowCallSkeleton) &&
+                    CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation) =>
+                    LowerOpaqueBoxing(element, boxing, block, depth),
+                _ => LowerBodyValue(element, block, depth + 1)
+            };
+            if (!lowered.Classification.IsExact)
+            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            if (StoreAsksObject(elementType, element, exactArray: true))
+            {
+                if (!AllowOpaqueCalls)
+                { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+                block = AskObject(element, lowered.Value, block);
             }
-            if (element.ConstantValue.HasValue)
-            { value = CSharpOperationSemantics.Literal(_factory, element.Type, element.ConstantValue.Value); }
+            var site = _context.FreshWriteSite(element);
+            if (modeled && storedType == lowered.Value.Type)
+            { _builder.ElementStore(block, site, array, _factory.Integer(index), lowered.Value); }
             else
-            {
-                var lowered = LowerBodyValue(element, block, depth + 1);
-                if (!lowered.Classification.IsExact)
-                { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-                block = lowered.Continuation;
-                value = lowered.Value;
-            }
-            _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), value);
+            { ElementWrite(block, site, array); }
         }
         return new(array, block, FrontendSubsetClassification.Exact);
     }
