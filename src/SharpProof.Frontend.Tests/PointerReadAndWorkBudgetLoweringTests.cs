@@ -35,6 +35,10 @@ public sealed class PointerReadAndWorkBudgetLoweringTests
             public void Inc() { X++; }
             public readonly int Sum() => X + Y;
         }
+        public struct NestedPoint
+        {
+            public Point Inner;
+        }
         public unsafe sealed class Holder
         {
             public Packet Header;
@@ -100,6 +104,10 @@ public sealed class PointerReadAndWorkBudgetLoweringTests
     [TestCase("public static unsafe void Target(int* p, int i, int v) { p[i] = v; }")]
     [TestCase("public static unsafe void Target(Point* p) { p->X = 1; }")]
     [TestCase("public static unsafe void Target(Point* p) { (*p).X = 1; }")]
+    [TestCase("public static unsafe void Target(NestedPoint* p) { p->Inner.X = 1; }")]
+    [TestCase("public static unsafe void Target(NestedPoint* p) { (*p).Inner.X = 1; }")]
+    [TestCase("public static unsafe void Target(NestedPoint* p, int i) { p[i].Inner.X = 1; }")]
+    [TestCase("public static unsafe void Target(nint addr) { ((NestedPoint*)addr)->Inner.X = 1; }")]
     [TestCase("public static unsafe void Target(int x) { *&x = 1; }")]
     [TestCase("public static unsafe void Target(Packet p, int i) { p.Bytes[i] = 1; }")]
     [TestCase("public static unsafe void Target(int n) { System.ReadOnlySpan<byte> s = stackalloc byte[n]; }")]
@@ -136,6 +144,8 @@ public sealed class PointerReadAndWorkBudgetLoweringTests
     [TestCase("public static unsafe void Target(int* p) { (*p)++; }")]
     [TestCase("public static unsafe void Target(int* p, int i) { p[i] += 1; }")]
     [TestCase("public static unsafe void Target(Point* p) { p->X += 1; }")]
+    [TestCase("public static unsafe void Target(NestedPoint* p) { p->Inner.X += 1; }")]
+    [TestCase("public static unsafe void Target(NestedPoint* p) { ref int r = ref p->Inner.X; r = 1; }")]
     [TestCase("public static unsafe void Target(Packet p, int i) { p.Bytes[i] += 1; }")]
     [TestCase("public static unsafe void Target(nint addr) { ((Point*)addr)->Inc(); }")]
     [TestCase("public static unsafe void Target(Packet p) { Take(ref p.Bytes[0]); } static void Take(ref byte b) { b = 1; }")]
