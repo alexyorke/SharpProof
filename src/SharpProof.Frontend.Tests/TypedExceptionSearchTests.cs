@@ -207,6 +207,60 @@ public sealed class TypedExceptionSearchTests
         }
     }
 
+    [TestCase("ThrowIfEqual")]
+    [TestCase("ThrowIfNotEqual")]
+    public void StringRangeGuardAgreesWithRuntimeForContentAndNulls(string guard)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(string? first, string? second) { System.ArgumentOutOfRangeException." + guard
+            + "(other: second, value: first); return 1; }"
+        );
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var interpreter = new IrProgramInterpreter(factory);
+        var parameters = subject.Context.Parameters;
+        (string? Left, string? Right)[] pairs = [
+            (null, null), ("", null), (null, "x"), (new string('x', 3), new string('x', 3)), ("a", "A")
+        ];
+        foreach (var (left, right) in pairs)
+        {
+            var native = subject.Invoke([left!, right!]);
+            var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+                .Add(parameters[0].Entry, Value(left))
+                .Add(parameters[1].Entry, Value(right));
+            var replay = interpreter.Execute(
+                lowered.Program, inputs, maximumSteps: 10000, replayOptions: ExceptionConstructorNormalReplay.Options(factory)
+            );
+            if (native is ArgumentOutOfRangeException)
+            {
+                Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+                Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.Explicit));
+            }
+            else
+            {
+                Assert.That(native, Is.EqualTo(1));
+                Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            }
+        }
+
+        IrValue Value(string? text) => text == null ? factory.CreateNullValue(factory.StringType) : factory.CreateStringValue(text);
+    }
+
+    [TestCase("int Target(string value) { System.ArgumentOutOfRangeException.ThrowIfLessThan(value, \"x\"); return 1; }")]
+    [TestCase("int Target(double value) { System.ArgumentOutOfRangeException.ThrowIfEqual(value, double.NaN); return 1; }")]
+    [TestCase(
+        "int Target<T>(T value) where T : System.IEquatable<T> { System.ArgumentOutOfRangeException.ThrowIfNotEqual(value, value); return 1; }"
+    )]
+    public void RangeGuardsWithoutIntrinsicComparisonStayUnsupported(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
+    }
+
     [TestCase(0, "10 / x")]
     [TestCase(1, "20 / (x - 1)")]
     public void FilterFaultAndNestedHandledFaultKeepLexicalRethrowSite(int argument, string expectedSite)
