@@ -159,6 +159,17 @@ public sealed class TypedSourceCallLoweringTests
         7
     )]
     [TestCase(
+        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { public int Other=8; }",
+        "var box=new Box(); return box.Value+box.Other;",
+        15
+    )]
+    [TestCase(
+        "public sealed partial class Box { public int Value=Seed(); static int Seed()=>7; } " +
+        "public sealed partial class Box { public int Other=8; public Box() : this(1) { } private Box(int n) { Other+=n; } }",
+        "var box=new Box(); return box.Value+box.Other;",
+        16
+    )]
+    [TestCase(
         "public class Root { public int Value = 6; public Root() { Value++; } } " +
         "public class Middle<T> : Root { public Middle() { } } public sealed class Box : Middle<string> { public Box() { } }",
         "var box=new Box(); return box.Value;",
@@ -239,9 +250,10 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
     [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed = () => { }; public Box() { } }", "return new Box().Value;", 7)]
     [TestCase(
-        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { public int Other=8; }",
-        "var box=new Box(); return box.Value;",
-        7
+        "public sealed partial class Box { public int Value=Seed(); static int Seed()=>7; } " +
+        "public sealed partial class Box { public int Other=Seed(); }",
+        "var box=new Box(); return box.Value+box.Other;",
+        14
     )]
     [TestCase(
         "public class Root { } public class Middle<T> : Root { public int Value = 7; public Middle() { } } public sealed class Box : Middle<string> { public Box() { } }",

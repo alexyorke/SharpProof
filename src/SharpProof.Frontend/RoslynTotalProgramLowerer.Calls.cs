@@ -1194,7 +1194,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!CSharpOperationSemantics.CanLowerOpenStructConstructor(target) &&
             CSharpOperationSemantics.IsUnmodeledStructConstructor(target, _cancellationToken))
         { return LowerUnmodeledStructInitializers(target, entry); }
-        if (!TryConstructionInitializers(target, out var initializers, allowMetadataBase: true, allowRootInventory: true))
+        if (!TryConstructionInitializers(target, out var initializers, allowMetadataBase: true, allowEventInitializers: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
         { return entry; }
@@ -1310,7 +1310,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
-        bool allowMetadataBase = false, bool allowRootInventory = false)
+        bool allowMetadataBase = false, bool allowEventInitializers = false)
     {
         initializers = [];
         // A user-defined record copy constructor runs its base call and body without member initializers.
@@ -1324,11 +1324,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             !openStruct && (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase: true, allowMetadataBase: allowMetadataBase) ||
             !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase)))
         { return true; }
-        return TryHarvestConstructionInitializers(constructor, openStruct, out initializers, allowRootInventory);
+        return TryHarvestConstructionInitializers(constructor, openStruct, out initializers, allowEventInitializers);
     }
 
     private bool TryHarvestConstructionInitializers(IMethodSymbol constructor, bool rejectPrimaryParameterList,
-        out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers, bool allowRootInventory = false)
+        out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers, bool allowEventInitializers = false)
     {
         initializers = [];
         var type = constructor.ContainingType;
@@ -1339,94 +1339,42 @@ internal sealed partial class RoslynTotalProgramLowerer
             type.IsGenericType && (!IsRootBody() || !type.IsDefinition ||
                 !SymbolEqualityComparer.Default.Equals(type, _context.Target.ContainingType)))
         { return false; }
-        return TryConsumeConstructionInitializerValues(type, Harvest(), _cancellationToken, out initializers);
-
-        IEnumerable<(bool IsField, IOperation? Operation, IPropertySymbol? Property)> Harvest()
+        // C# leaves the order across parts unspecified. Independent constant and
+        // default stores commute. Keep the one potentially effectful part intact
+        // and first so its leading access can retain the initializer boundary.
+        var independent = ImmutableArray.CreateBuilder<(IFieldSymbol Field, IOperation Value)>();
+        ImmutableArray<(IFieldSymbol Field, IOperation Value)> ordered = default;
+        foreach (var reference in type.DeclaringSyntaxReferences)
         {
-            // C# defines initializer order within a part, but leaves the
-            // relative order of different parts unspecified. Allow multiple
-            // parts when at most one part has non-constant/non-default initializers,
-            // since pure constant/default stores to distinct fields commute.
-            // Mixing an effectful part with pure parts is only admitted for a
-            // root class constructor, preserving the effectful part's order.
-            // Multiple pure parts are admitted in a root inventory of any
-            // type kind; construction-site harvests keep the single-part rule.
-            if (type.DeclaringSyntaxReferences.Length == 1)
-            {
-                if (type.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax single ||
-                    !compilation.ContainsSyntaxTree(single.SyntaxTree))
-                { throw new ConstructionInitializerHarvestRejectedException(); }
-                foreach (var candidate in HarvestPart(single))
-                { yield return candidate; }
-                yield break;
-            }
-            List<(bool IsField, IOperation? Operation, IPropertySymbol? Property)>? effectfulPart = null;
-            List<(bool IsField, IOperation? Operation, IPropertySymbol? Property)>? pureParts = null;
-            foreach (var reference in type.DeclaringSyntaxReferences)
-            {
-                if (!calls.Spend() ||
-                    reference.GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                    !compilation.ContainsSyntaxTree(declaration.SyntaxTree) ||
-                    rejectPrimaryParameterList && declaration.ParameterList != null)
-                { throw new ConstructionInitializerHarvestRejectedException(); }
-                List<(bool IsField, IOperation? Operation, IPropertySymbol? Property)>? part = null;
-                var partEffectful = false;
-                foreach (var candidate in HarvestPart(declaration))
-                {
-                    part ??= [];
-                    part.Add(candidate);
-                    if (!IsOrderIndependentInitializer(candidate.Operation))
-                    { partEffectful = true; }
-                }
-                if (part == null)
-                { continue; }
-                if (partEffectful)
-                {
-                    if (effectfulPart != null)
-                    { throw new ConstructionInitializerHarvestRejectedException(); }
-                    effectfulPart = part;
-                }
-                else if (!allowRootInventory && (effectfulPart != null || pureParts != null))
-                {
-                    // Outside a root inventory a second part cannot be proven
-                    // to run after the first, so keep the single-part rule.
-                    throw new ConstructionInitializerHarvestRejectedException();
-                }
-                else
-                {
-                    pureParts ??= [];
-                    pureParts.AddRange(part);
-                }
-            }
-            if (effectfulPart != null && pureParts != null && (!allowRootInventory || type.TypeKind != TypeKind.Class))
-            { throw new ConstructionInitializerHarvestRejectedException(); }
-            if (effectfulPart != null)
-            {
-                foreach (var candidate in effectfulPart)
-                { yield return candidate; }
-            }
-            if (pureParts != null)
-            {
-                foreach (var candidate in pureParts)
-                { yield return candidate; }
-            }
+            if (!calls.Spend() ||
+                reference.GetSyntax(_cancellationToken) is not TypeDeclarationSyntax declaration ||
+                !compilation.ContainsSyntaxTree(declaration.SyntaxTree) ||
+                rejectPrimaryParameterList && declaration.ParameterList != null ||
+                !TryConsumeConstructionInitializerValues(type, HarvestPart(declaration), _cancellationToken, out var part))
+            { return false; }
+            if (part.All(IsOrderIndependentInitializer))
+            { independent.AddRange(part); }
+            else if (!ordered.IsDefault)
+            { return false; }
+            else
+            { ordered = part; }
         }
+        initializers = ordered.IsDefault ? independent.ToImmutable() : ordered.AddRange(independent);
+        return true;
 
-        static bool IsOrderIndependentInitializer(IOperation? operation)
+        static bool IsOrderIndependentInitializer((IFieldSymbol Field, IOperation Value) initializer)
         {
-            var value = operation switch
-            {
-                IFieldInitializerOperation { InitializedFields.Length: 1 } field => field.Value,
-                IPropertyInitializerOperation property => property.Value,
-                _ => null
-            };
+            if (initializer.Field is not { IsVolatile: false, RefKind: RefKind.None } field ||
+                !CSharpOperationSemantics.HasIndependentFieldStorage(field))
+            { return false; }
+            var value = initializer.Value;
             while (value is IConversionOperation
                 {
                     OperatorMethod: null, IsTryCast: false, IsChecked: false,
                     Conversion: { Exists: true, IsImplicit: true, IsUserDefined: false }
                 } conversion && !Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsBoxing)
             { value = conversion.Operand; }
-            return value is IDefaultValueOperation || value?.ConstantValue.HasValue == true;
+            return value is IDefaultValueOperation || value.ConstantValue.HasValue;
         }
 
         IEnumerable<(bool IsField, IOperation? Operation, IPropertySymbol? Property)> HarvestPart(
@@ -1466,7 +1414,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         { throw new ConstructionInitializerHarvestRejectedException(); }
                         if (variable.Initializer == null)
                         { continue; }
-                        if (!allowRootInventory)
+                        if (!allowEventInitializers)
                         { throw new ConstructionInitializerHarvestRejectedException(); }
                         yield return (true, model.GetOperation(variable.Initializer, _cancellationToken), null);
                     }
