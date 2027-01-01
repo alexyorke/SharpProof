@@ -1309,13 +1309,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken);
             if (localGraph == null && DeclaredByCaptureAncestor(method.OriginalDefinition, caller))
             {
-                sharesOwner = !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken).IsDefault;
-                if (!sharesOwner && OpaqueCalls && UnknownInitializerCalls && !method.IsStatic && caller.Receiver != null &&
-                    caller.Target.MethodKind == MethodKind.Ordinary && caller.Target.ContainingType.TypeKind == TypeKind.Class &&
-                    !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken, allowReceiver: true).IsDefault)
-                {
-                    capturesReceiver = true;
-                }
+                var shared = SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken);
+                capturesReceiver = shared.Receiver;
+                sharesOwner = !shared.Captures.IsDefault &&
+                    (!capturesReceiver || caller.Receiver != null && caller.Target.ContainingType.IsReferenceType);
                 if (!sharesOwner && !capturesReceiver && !method.IsStatic &&
                     OpaqueCalls && UnknownInitializerCalls && caller.Target.MethodKind == MethodKind.Ordinary &&
                     caller.Target.ContainingType.TypeKind == TypeKind.Class && SymbolEqualityComparer.Default.Equals(caller.Target, Root) &&
@@ -1326,7 +1323,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     // enumeration can run them, so no captured cell may be reassigned by a closure.
                     sharesOwner = HasStableOwnerCaptures(declaration, model, captures);
                 }
-                if (sharesOwner || capturesReceiver)
+                if (sharesOwner)
                 { localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken, shareOwnerStorage: true); }
             }
             if (localGraph == null)
@@ -1403,7 +1400,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame.AdmitsReferenceParameters = readOnlyArguments && !referenceArguments && !contractOnly;
         frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly &&
             (unexpanded || method.MethodKind == MethodKind.Constructor);
-        if (sharesOwner || capturesReceiver)
+        if (sharesOwner)
         { frame.CaptureOwner = caller; }
         ImmutableHashSet<ITypeParameterSymbol>? collectionSlots = null;
         ImmutableHashSet<ITypeParameterSymbol>? valueSlots = null;

@@ -1954,7 +1954,6 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Read(int i) { x++; return i == 0 ? x : Read(i - 1); } return Read(2);", true)]
     [TestCase("int Read(ref int i) { x++; return i++; } return Read(ref x);", false)]
-    [TestCase("int Read() { int Nested() => N + ++x; return Nested(); } return Read();", true)]
     [TestCase("int Read() { System.Func<int> get = () => N; return get(); } return Read();", true)]
     [TestCase("int Read() { a = null; return 1; } return Read();", false)]
     [TestCase("Counter c = default; int Read() { c.Value++; return c.Value; } return Read();", true)]
@@ -1986,6 +1985,7 @@ public sealed class TypedSourceCallLoweringTests
     // write/read goes through the shared cell directly, and a dead sibling
     // local's capture has no runtime effect.
     [TestCase("int Read() { int Nested() => ++x; return Nested(); } return Read();")]
+    [TestCase("int Read() { int Nested() => N + ++x; return Nested(); } return Read();")]
     [TestCase("int Read() { int Nested() => ++x; return Nested(); } int Other() => a.Length; return Read();")]
     public async Task NestedWrittenCapturesExpandAnOpaqueLocalCall(string body)
     {

@@ -652,8 +652,8 @@ internal static class SourceBodyGraphs
         return SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, method);
     }
 
-    internal static ImmutableArray<ISymbol> SharedOwnerStorage(LocalFunctionStatementSyntax local, IMethodSymbol method, IMethodSymbol owner,
-        SemanticModel model, CancellationToken cancellationToken, bool allowReceiver = false)
+    internal static (ImmutableArray<ISymbol> Captures, bool Receiver) SharedOwnerStorage(LocalFunctionStatementSyntax local,
+        IMethodSymbol method, IMethodSymbol owner, SemanticModel model, CancellationToken cancellationToken)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -661,7 +661,7 @@ internal static class SourceBodyGraphs
         model = RepositoryParameterGuard.NotNull(model, nameof(model));
         var cache = new Dictionary<IMethodSymbol, (ImmutableArray<ISymbol> Captures, bool Receiver)>(SymbolEqualityComparer.Default);
         var active = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default) { method.OriginalDefinition };
-        return SharedOwnerStorageCore(local, method, owner, model, cancellationToken, allowReceiver, cache, active).Captures;
+        return SharedOwnerStorageCore(local, method, owner, model, cancellationToken, cache, active);
     }
 
     // C# captures variables, not values: a reference inside a nested or
@@ -676,7 +676,7 @@ internal static class SourceBodyGraphs
     // to the sibling's writes before its captures are unioned here.
     private static (ImmutableArray<ISymbol> Captures, bool Receiver) SharedOwnerStorageCore(
         LocalFunctionStatementSyntax local, IMethodSymbol method, IMethodSymbol owner,
-        SemanticModel model, CancellationToken cancellationToken, bool allowReceiver,
+        SemanticModel model, CancellationToken cancellationToken,
         Dictionary<IMethodSymbol, (ImmutableArray<ISymbol> Captures, bool Receiver)> cache,
         HashSet<IMethodSymbol> active)
     {
@@ -691,7 +691,7 @@ internal static class SourceBodyGraphs
             cancellationToken.ThrowIfCancellationRequested();
             switch (operation)
             {
-                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } when allowReceiver:
+                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
                     receiver = true;
                     break;
                 case IInstanceReferenceOperation:
@@ -755,7 +755,7 @@ internal static class SourceBodyGraphs
                 original.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax sibling ||
                 sibling.SyntaxTree != model.SyntaxTree)
             { return false; }
-            var result = SharedOwnerStorageCore(sibling, original, owner, model, cancellationToken, allowReceiver, cache, active);
+            var result = SharedOwnerStorageCore(sibling, original, owner, model, cancellationToken, cache, active);
             active.Remove(original);
             if (!result.Captures.IsDefault)
             {

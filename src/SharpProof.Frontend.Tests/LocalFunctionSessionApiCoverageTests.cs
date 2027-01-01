@@ -106,7 +106,7 @@ public sealed class LocalFunctionSessionApiCoverageTests
             .Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(local)!;
         var owner = subject.Context.Target;
-        var captures = SourceBodyGraphs.SharedOwnerStorage(local, method, owner, model, default);
+        var captures = SourceBodyGraphs.SharedOwnerStorage(local, method, owner, model, default).Captures;
         var context = new TotalLoweringContext(subject.Factory, method);
         context.ModelCaptureInputs(owner, captures);
         var graph = SourceBodyGraphs.CreateGraph(local, method, model, default, shareOwnerStorage: true)!;
@@ -173,7 +173,7 @@ public sealed class LocalFunctionSessionApiCoverageTests
         Assert.That(SymbolEqualityComparer.Default.Equals(model.GetDeclaredSymbol(local), invocation.TargetMethod), Is.True);
         Assert.That(SourceBodyGraphs.CreateGraph(local, invocation.TargetMethod, model, default) == null, Is.EqualTo(captures));
         Assert.That(
-            !SourceBodyGraphs.SharedOwnerStorage(local, invocation.TargetMethod, subject.Context.Target, model, default).IsDefault,
+            !SourceBodyGraphs.SharedOwnerStorage(local, invocation.TargetMethod, subject.Context.Target, model, default).Captures.IsDefault,
             Is.EqualTo(captures)
         );
 
