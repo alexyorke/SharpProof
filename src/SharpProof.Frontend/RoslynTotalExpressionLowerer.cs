@@ -798,7 +798,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return structMutated; }
         if (depth < 256 && UnmodeledStructConstructorStore(operation, block, depth) is { } unmodeledConstructed)
         { return unmodeledConstructed; }
-        if (depth < 256 && (StructFieldStore(operation, block, depth) ?? FixedBufferStore(operation, block, depth)) is { } structStored)
+        if (depth < 256 && StructFieldStore(operation, block, depth) is { } structStored)
         { return structStored; }
         if (depth < 256 && ArrayElementStructPlace(operation, block, depth) is { } elementPlaced)
         { return elementPlaced; }
@@ -808,7 +808,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } initStore &&
             StoredProperty(initStore) is { Arguments.Length: 0 } initProperty &&
             CSharpOperationSemantics.InitSetterField(initProperty.Property) is { } initField &&
-            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(initField), _context.Target.ContainingAssembly, simpleAssignment: true, initializing: true))
+            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(initField), _context.Target.ContainingAssembly, initializing: true))
         { return FieldWrite(initStore, initField, initProperty.Instance, block, depth); }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } valueStore &&
             StoredProperty(valueStore) is { Arguments.Length: 0 } storedProperty &&
@@ -852,8 +852,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !_context.Target.IsStatic && _context.Target.MethodKind == MethodKind.Constructor &&
             CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType) &&
             IsContainingTypeSelf(structSelf) &&
-            SnapshotStructReceiver(operation, structSelf, block) is { } structSnapshot)
-        { return structSnapshot; }
+            _context.ReceiverValue() is { } structReceiver && CanReplaceStructField(structSelf))
+        { return new(CopyStructValue(operation, structSelf, structReceiver, block), block, FrontendSubsetClassification.Exact); }
         if (depth < 256 && operation is IPropertyReferenceOperation sourceProperty &&
             BodyGetterField(sourceProperty) == null &&
             SourceGetter?.Invoke(sourceProperty, block, depth) is { } gotten)
@@ -1019,23 +1019,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return volatileWritten; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } capturedStore &&
             _context.CapturedField(capturedStore.Target) is { } capturedTarget &&
-            (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(capturedTarget.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
+            (CanStoreField(capturedTarget.Field, capturedTarget) ||
                 (capturedTarget.Field.ContainingType.IsReferenceType || CSharpOperationSemantics.IsOpenStructConstructor(_context.Target)) &&
                 CSharpOperationSemantics.IsConstructorReadOnlyStore(
                     BoundField(capturedTarget.Field), capturedTarget.Instance, _context.Target, _context.Target.ContainingAssembly) ||
-                IsInitializedStaticWrite(capturedTarget.Field, simpleAssignment: true) ||
-                IsThreadStaticCoalescingStore(capturedTarget) ||
-                MayWriteUnknownInitializedStatic(capturedTarget.Field, simpleAssignment: true) ||
-                MayWriteLeadingStatic(capturedTarget, capturedTarget.Field, simpleAssignment: true)))
+                IsThreadStaticCoalescingStore(capturedTarget)))
         { return FieldWrite(capturedStore, capturedTarget, block, depth, captured: true); }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } propertyStore &&
             StoredProperty(propertyStore) is { Arguments.Length: 0 } setProperty &&
             (CSharpOperationSemantics.SetterField(setProperty.Property) is { } setField &&
-                (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(setField), _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                    IsInitializedStaticWrite(setField, simpleAssignment: true) ||
-                    HasNoPropertyAttributes(setProperty.Property) &&
-                        (MayWriteUnknownInitializedStatic(setField, simpleAssignment: true) ||
-                            MayWriteLeadingStatic(setProperty, setField, simpleAssignment: true)))
+                CanStoreField(setField, setProperty)
                 ? (Field: setField, Valid: true)
                 : IsStaticConstructorAutoPropertyStore(setProperty, out var staticAutoBacking)
                     ? (Field: staticAutoBacking!, Valid: true)
@@ -1166,10 +1159,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     return right;
                 }
             case CoreKind.Store when core.First is IFieldReferenceOperation field &&
-                (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                    IsInitializedStaticWrite(field.Field, simpleAssignment: true) ||
-                    MayWriteUnknownInitializedStatic(field.Field, simpleAssignment: true) ||
-                    MayWriteLeadingStatic(field, field.Field, simpleAssignment: true) ||
+                (CanStoreField(field.Field, field) ||
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(field.Field), field.Instance, _context.Target,
                         _context.Target.ContainingAssembly)):
                 return FieldWrite((ISimpleAssignmentOperation)operation, field, block, depth);
@@ -1239,9 +1229,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var type = _context.Type(operation.Type);
         var target = _context.Temporary(type);
-        var site = operation is IDelegateCreationOperation creation &&
-            CSharpOperationSemantics.IsStaticExplicitDelegateCreation(creation) &&
-            DelegateBinding?.Invoke(((IMethodReferenceOperation)creation.Target).Method) == true
+        var site = operation is IDelegateCreationOperation
+            {
+                Target: IMethodReferenceOperation { Instance: null, Method: { IsStatic: true } method }
+            } creation &&
+            CSharpOperationSemantics.IsExplicitDelegateCreation(creation) && DelegateBinding?.Invoke(method) == true
             ? _context.StaticDelegateAllocationSite(operation) : _context.Site(operation);
         _builder!.Allocate(block, site, type, target);
         if (TryAllocationRuntimeType(operation, out var runtime))
@@ -2565,9 +2557,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _factory.GetTypeInfo(_context.Type(element.ArrayReference.Type!)).ElementType != _context.Type(arrayType.ElementType) ||
             Reject(operation, depth) != FrontendAbstention.None)
         { return null; }
-        if (operation is ICompoundAssignmentOperation delegateCompound && IsDelegateUpdate(delegateCompound) ||
-            operation is IIncrementOrDecrementOperation { IsLifted: true })
-        { return null; }
         var leaf = BoundField(leafReference.Field);
         var containing = (INamedTypeSymbol)leaf.ContainingType;
         var array = LowerBodyValue(element.ArrayReference, block, depth + 1);
@@ -2596,8 +2585,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!right.Classification.IsExact)
             { return right; }
             block = right.Continuation;
-            var replaced = CreateStructWithReplacedField(operation, containing, leaf, right.Value,
-                _factory.SequenceAccess(array.Value, index), block);
+            var replaced = CopyStructValue(operation, containing, _factory.SequenceAccess(array.Value, index), block, (leaf, right.Value));
             _builder!.ElementStore(block, writeSite, array.Value, index,
                 _context.BridgeValue(replaced, _context.Type(arrayType.ElementType)));
             return new(right.Value, block, FrontendSubsetClassification.Exact);
@@ -2605,12 +2593,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var old = Pin(operation, new TotalBodyValue(
             StructField(operation, containing, leaf, _factory.SequenceAccess(array.Value, index), block), block,
             FrontendSubsetClassification.Exact)).Value;
-        var next = StructMutationNextValue(operation, old, block, depth, AdmitStringAppend(operation));
+        var next = MemberUpdate(operation, old, block, depth);
         if (!next.Classification.IsExact)
         { return next; }
         block = next.Continuation;
-        var replacedNext = CreateStructWithReplacedField(operation, containing, leaf, next.Value,
-            _factory.SequenceAccess(array.Value, index), block);
+        var replacedNext = CopyStructValue(operation, containing, _factory.SequenceAccess(array.Value, index), block, (leaf, next.Value));
         _builder!.ElementStore(block, writeSite, array.Value, index,
             _context.BridgeValue(replacedNext, _context.Type(arrayType.ElementType)));
         return StructMutationResultValue(operation, old, next);
@@ -3223,21 +3210,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private IrTerm AsObject(IrTerm receiver)
     { return receiver.Type == _factory.ObjectType ? receiver : _factory.Cast(_factory.ObjectType, receiver); }
 
+    private bool CanStoreField(IFieldSymbol field, IOperation access)
+    {
+        return CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly) ||
+            IsInitializedStaticWrite(field) ||
+            (access is not IPropertyReferenceOperation { Property: var property } || HasNoPropertyAttributes(property)) &&
+                (MayWriteUnknownInitializedStatic(field) || MayWriteLeadingStatic(access, field));
+    }
+
+    // A field that can be read and stored can be updated. MemberUpdate refuses the operators it cannot compute.
     internal bool IsMutableField(IMemberReferenceOperation access, IFieldSymbol field)
     {
         field = BoundField(field);
-        if (field.IsStatic)
-        {
-            var allowUnknownInitializer = access is not IPropertyReferenceOperation property || HasNoPropertyAttributes(property.Property);
-            return access.Instance == null && (CSharpOperationSemantics.IsSupportedFieldRead(field) &&
-                    CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly) ||
-                CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field) &&
-                    (IsInitializedStaticWrite(field) ||
-                        allowUnknownInitializer && (MayWriteUnknownInitializedStatic(field) || MayWriteLeadingStatic(access, field))));
-        }
-        // The operator computes a whole replacement value for the same slot.
-        return CSharpOperationSemantics.IsSupportedFieldRead(field) &&
-            CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly, simpleAssignment: true);
+        return (CSharpOperationSemantics.IsSupportedFieldRead(field) || CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field)) &&
+            CanStoreField(field, access);
     }
 
     private bool IsInitializedOwnType(INamedTypeSymbol owner)
@@ -3291,11 +3277,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             assignment.Left == syntax;
     }
 
-    private bool MayWriteLeadingStatic(IOperation? access, IFieldSymbol field, bool simpleAssignment = false)
+    private bool MayWriteLeadingStatic(IOperation? access, IFieldSymbol field)
     {
         field = BoundField(field);
         return !ShadowCallSkeleton && field.IsStatic &&
-            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
+            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly) &&
             (IsInitializedAtEntry(field.ContainingType) ||
                 access == LeadingInitialization && Calls?.CanTakeLeadingInitializer(field.ContainingType) == true);
     }
@@ -3323,11 +3309,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return true; }
         if (CSharpOperationSemantics.SetterField(property.Property) is { } setField)
         {
-            return CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(setField), _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                IsInitializedStaticWrite(setField, simpleAssignment: true) ||
-                HasNoPropertyAttributes(property.Property) &&
-                    (MayWriteUnknownInitializedStatic(setField, simpleAssignment: true) ||
-                        MayWriteLeadingStatic(property, setField, simpleAssignment: true));
+            return CanStoreField(setField, property);
         }
         return property.Property.SetMethod != null &&
             (IsInitializedOwnType(property.Property.ContainingType) ||
@@ -3336,29 +3318,29 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 property == LeadingInitialization && Calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true);
     }
 
-    internal bool IsInitializedStaticWrite(IFieldSymbol field, bool simpleAssignment = false)
+    internal bool IsInitializedStaticWrite(IFieldSymbol field)
     {
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
         if (ShadowCallSkeleton || !field.IsStatic)
         { return false; }
         if (field.IsReadOnly)
         {
-            return simpleAssignment && _context.Target is { MethodKind: MethodKind.StaticConstructor, IsImplicitlyDeclared: false } &&
+            return _context.Target is { MethodKind: MethodKind.StaticConstructor, IsImplicitlyDeclared: false } &&
                 IsInitializedOwnType(field.ContainingType) && field.ContainingType.TypeKind == TypeKind.Class &&
                 !field.IsImplicitlyDeclared && CSharpOperationSemantics.IsReferenceDomain(field.Type) &&
                 CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field);
         }
-        return CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
+        return CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly) &&
             (TypeInitializationFree?.Invoke(field.ContainingType) == true || IsInitializedOwnType(field.ContainingType) ||
                 Calls?.HasNoNestedFieldInitialization(field.ContainingType) == true);
     }
 
-    private bool MayWriteUnknownInitializedStatic(IFieldSymbol field, bool simpleAssignment = false)
+    private bool MayWriteUnknownInitializedStatic(IFieldSymbol field)
     {
         field = BoundField(field);
         return !ShadowCallSkeleton && field.IsStatic && UnknownStaticInitializer != null &&
             field.ContainingType.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared) &&
-            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment);
+            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly);
     }
 
     private TotalBodyValue FieldMutation(IOperation operation, IMemberReferenceOperation access, IFieldSymbol field,
@@ -3448,8 +3430,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (field.IsStatic && !ShadowCallSkeleton && !IsInitializedOwnType(field.ContainingType) &&
             !(captured && targetAccess is IFieldReferenceOperation target && IsThreadStaticCoalescingStore(target)) &&
             !IsInitializedAtEntry(field.ContainingType) &&
-            !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly, simpleAssignment: true) &&
-            !IsInitializedStaticWrite(field, simpleAssignment: true))
+            !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly) &&
+            !IsInitializedStaticWrite(field))
         {
             var initializer = TakeUnknownOrLeadingInitializer(field.ContainingType,
                 targetAccess ?? assignment.Target, includeGuarded: false);

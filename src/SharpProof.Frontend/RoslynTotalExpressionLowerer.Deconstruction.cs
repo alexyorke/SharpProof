@@ -88,7 +88,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (TupleTargetField(target) is not { } field)
         { return false; }
         field = BoundField(field);
-        return CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
+        return CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly) ||
             target is IFieldReferenceOperation reference &&
             _context.Target is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
             CSharpOperationSemantics.IsConstructorReadOnlyStore(field, reference.Instance, _context.Target, _context.Target.ContainingAssembly);

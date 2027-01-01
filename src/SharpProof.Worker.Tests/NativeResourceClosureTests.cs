@@ -150,11 +150,11 @@ internal sealed partial class NativeResourceContractTests
         );
     }
 
-    [TestCase(false, 4)]
-    [TestCase(false, 6)]
-    [TestCase(true, 4)]
-    [TestCase(true, 6)]
-    public async Task VirtualOrArbitraryReceiverFactoryCallsRemainUnknown(bool virtualCall, int metric)
+    [TestCase(false, 4, WorkerClaimOutcome.Proven)]
+    [TestCase(false, 6, WorkerClaimOutcome.Unknown)]
+    [TestCase(true, 4, WorkerClaimOutcome.Unknown)]
+    [TestCase(true, 6, WorkerClaimOutcome.Unknown)]
+    public async Task InstanceFactoryCostsRequireFixedDispatchAndLifetimeEvidence(bool virtualCall, int metric, WorkerClaimOutcome expected)
     {
         var source =
             "using SharpProof.Attributes; public class C { "
@@ -172,9 +172,17 @@ internal sealed partial class NativeResourceContractTests
             )
         ).Single();
 
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(result.ResourceBound!.UnknownReason, Is.Not.Null.And.Not.Empty);
-        Assert.That(result.ResourceBound.InferredUpperBound, Is.Null);
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason);
+        if (expected == WorkerClaimOutcome.Proven)
+        {
+            Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo("96"));
+            Assert.That(result.ResourceBound.MetadataAssumptions.Single().RuntimeModel, Is.EqualTo(WorkerResourceModels.AllocationLayout));
+        }
+        else
+        {
+            Assert.That(result.ResourceBound!.UnknownReason, Is.Not.Null.And.Not.Empty);
+            Assert.That(result.ResourceBound.InferredUpperBound, Is.Null);
+        }
     }
 
     [TestCase(false, 4)]

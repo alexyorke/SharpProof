@@ -55,6 +55,8 @@ public sealed class UnmodeledNullablePatternTests
     [TestCase("int x", Result + " == (x < 0 ? -1 : x)", "int? n = x < 0 ? null : x; return n is { } v ? v : -1;")]
     [TestCase("int x", Result + " == (x < 0 ? 1 : 0)", "int? n = x < 0 ? null : x; return n is not { } ? 1 : 0;")]
     [TestCase("int x", Result + " == (x > 3 ? 1 : 0)", "int? n = x < 0 ? null : x; return n is { } and > 3 ? 1 : 0;")]
+    [TestCase("int x", Result + " == (x > 2 ? x : 0)", "int? n = x < 0 ? null : x; return n is { } v and > 2 ? v : 0;")]
+    [TestCase("int x", Result + " == (x > 0 ? x : -1)", "int? n = x < 0 ? null : x; return n switch { > 0 and var v => v, _ => -1 };")]
     [TestCase("int x", Result + " == (x < 3 ? 1 : 0)", "int? n = x < 0 ? null : x; return n is not { } or < 3 ? 1 : 0;")]
     [TestCase("int x", Result + " == 1", "int? n = x < 0 ? null : x; return n is { } or null ? 1 : 0;")]
     [TestCase(
@@ -72,6 +74,8 @@ public sealed class UnmodeledNullablePatternTests
     [TestCase("int x", Result + " == 1", "int? n = x < 0 ? null : x; return n is { } ? 1 : 0;")]
     [TestCase("int x", Result + " == 0", "int? n = x < 0 ? null : x; return n is not { } ? 1 : 0;")]
     [TestCase("int x", Result + " == x", "int? n = x < 0 ? null : x; return n is { } v ? v : 0;")]
+    [TestCase("int x", Result + " == x", "int? n = x < 0 ? null : x; return n is { } v and > 2 ? v : 0;")]
+    [TestCase("int x", Result + " == x", "int? n = x < 0 ? null : x; return n switch { > 0 and var v => v, _ => -1 };")]
     public async Task AnIntNullableRefutesTheOtherClaim(string parameter, string ensured, string body)
     {
         var result = await EnsuresAsync(parameter, ensured, body);
