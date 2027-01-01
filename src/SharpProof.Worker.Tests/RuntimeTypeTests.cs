@@ -18,6 +18,30 @@ public sealed class RuntimeTypeTests
         }
         """;
 
+    private const string Read = "static T Read<T>(object value) => (T)value; ";
+
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return Read<int>(x); } " + Read, true
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return Read<int?>(x) ?? 0; } " + Read, true
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == -1); return Read<int?>(null) ?? -1; } " + Read, true
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() != x); return Read<int>(x); } " + Read, false
+    )]
+    [TestCase("[DoesNotThrow] public static int M() => Read<int>(null); " + Read, false)]
+    [TestCase("[DoesNotThrow] public static long M(int x) => Read<long>(x); " + Read, false)]
+    [TestCase("[DoesNotThrow] public static long M(int x) => Read<long?>(x) ?? -1; " + Read, false)]
+    public async Task BoundUnboxingPreservesPayloadAndFaultObligations(string member, bool proven)
+    {
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is int; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = x; return o is long; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is int?; }")]

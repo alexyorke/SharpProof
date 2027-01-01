@@ -1,17 +1,7 @@
-using System.Numerics;
-
 namespace SharpProof.Compiler.Semantics;
 
 internal sealed partial class ResourceBoundsAnalysis
 {
-    private static bool EmptyReturn(IOperation operation)
-    {
-        operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
-        return operation is IReturnOperation { ReturnedValue: null } ||
-            operation is IBlockOperation { Operations.Length: 1 } block &&
-            block.Operations[0] is IReturnOperation { ReturnedValue: null };
-    }
-
     private Cost CallableBodyCore(IMethodSymbol method, IOperation body, int depth)
     {
         method = ArgumentNullGuard.NotNull(method, nameof(method));
@@ -28,58 +18,52 @@ internal sealed partial class ResourceBoundsAnalysis
             }
             finally { _rootClosures.Remove(method); }
         }
-        if (!method.IsStatic || !method.ReturnsVoid || method.IsGenericMethod || method.ContainingType.IsGenericType ||
-            HasStaticConstructors(method.ContainingType) ||
-            body is not IBlockOperation block || block.Operations.Length < 2 ||
+        if (method.IsGenericMethod || method.ContainingType.IsGenericType ||
+            body is not IBlockOperation { Operations.Length: >= 2 } block ||
             block.Operations[0] is not IConditionalOperation { WhenFalse: null } guard ||
-            !EmptyReturn(guard.WhenTrue) ||
+            BodyOperations(guard.WhenTrue) is not { Length: 1 } exit ||
+            exit[exit.Length - 1] is not IReturnOperation terminal ||
             guard.Condition is not IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThanOrEqual, OperatorMethod: null } condition ||
             condition.LeftOperand is not IParameterReferenceOperation rank ||
             !IsCounterInteger(rank.Parameter.Type.SpecialType) ||
             IntegerConstant(condition.RightOperand) != 0 ||
-            block.Operations[block.Operations.Length - 1] is not IExpressionStatementOperation { Operation: IInvocationOperation tail } ||
+            (block.Operations[block.Operations.Length - 1] switch
+            {
+                IExpressionStatementOperation statement => statement.Operation,
+                IReturnOperation returned => returned.ReturnedValue,
+                _ => null
+            }) is not IInvocationOperation { IsVirtual: false } tail ||
             !SymbolEqualityComparer.Default.Equals(tail.TargetMethod, method))
         { return Visit(body, depth); }
-        var size = Size(rank);
-        if (size is null)
+        if (Visit(terminal, depth + 1).Program.Kind != ResourceProgramKind.Zero)
+        { return Unknown("RecursiveCostUnknown"); }
+        var step = tail.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter, rank.Parameter));
+        if (tail.Arguments.Any(argument => argument != step &&
+            (argument.Parameter is null || argument.Value is not IParameterReferenceOperation forwarded ||
+                !SymbolEqualityComparer.Default.Equals(forwarded.Parameter, argument.Parameter))))
+        { return Unknown("UnsupportedRecursiveArguments"); }
+        if (Size(rank) is not { } size ||
+            step?.Value is not IBinaryOperation { OperatorMethod: null, LeftOperand: IParameterReferenceOperation current } progress ||
+            !SymbolEqualityComparer.Default.Equals(current.Parameter, rank.Parameter) ||
+            IntegerConstant(progress.RightOperand) is not { } amount || amount <= 0 ||
+            amount > CounterIntegerMaximum(rank.Parameter.Type.SpecialType) ||
+            !SymbolEqualityComparer.Default.Equals(progress.Type, rank.Parameter.Type))
         { return Unknown("UnprovedRecursiveProgress"); }
-        Bound? activations = null;
-        ResourceLoopRank? rankProof = null;
-        foreach (var argument in tail.Arguments)
+        var activations = progress.OperatorKind switch
         {
-            if (argument.Parameter is not { } parameter)
-            { return Unknown("UnsupportedRecursiveArguments"); }
-            if (!SymbolEqualityComparer.Default.Equals(parameter, rank.Parameter))
-            {
-                if (argument.Value is not IParameterReferenceOperation forwarded ||
-                    !SymbolEqualityComparer.Default.Equals(forwarded.Parameter, parameter))
-                { return Unknown("UnsupportedRecursiveArguments"); }
-                continue;
-            }
-            if (argument.Value is not IBinaryOperation { OperatorMethod: null } progress ||
-                progress.LeftOperand is not IParameterReferenceOperation current ||
-                !SymbolEqualityComparer.Default.Equals(current.Parameter, parameter) ||
-                IntegerConstant(progress.RightOperand) is not { } amount || amount <= 0)
-            { return Unknown("UnprovedRecursiveProgress"); }
-            var maximum = CounterIntegerMaximum(rank.Parameter.Type.SpecialType);
-            if (amount > maximum || !SymbolEqualityComparer.Default.Equals(progress.Type, rank.Parameter.Type))
-            { return Unknown("UnprovedRecursiveProgress"); }
-            activations = progress.OperatorKind switch
-            {
-                BinaryOperatorKind.Subtract => DivideCeiling(size, amount),
-                BinaryOperatorKind.Divide when amount > 1 => GeometricCount(size, amount, descending: true),
-                _ => null
-            };
-            rankProof = new ResourceLoopRank(progress.OperatorKind == BinaryOperatorKind.Subtract
-                ? ResourceLoopKind.DecreasingSubtract : ResourceLoopKind.DecreasingDivide,
-                size.Expression, ResourceExpression.Zero, amount,
-                CounterIntegerWidth(rank.Parameter.Type.SpecialType), progress.IsChecked);
-        }
-        if (activations is null || rankProof is null)
+            BinaryOperatorKind.Subtract => DivideCeiling(size, amount),
+            BinaryOperatorKind.Divide when amount > 1 => GeometricCount(size, amount, descending: true),
+            _ => null
+        };
+        if (activations is null)
         { return Unknown("UnprovedRecursiveProgress"); }
         if (BudgetExhausted(depth))
         { return Unknown("AnalysisBudgetExceeded"); }
+        var rankProof = new ResourceLoopRank(LoopRankKind(progress.OperatorKind), size.Expression, ResourceExpression.Zero,
+            amount, CounterIntegerWidth(rank.Parameter.Type.SpecialType), progress.IsChecked);
         var prefix = Sequence(block.Operations.Skip(1).Take(block.Operations.Length - 2), depth + 1);
+        if (tail.Instance is { } receiver)
+        { prefix = prefix.Add(Visit(receiver, depth + 1)); }
         return prefix.Scale(activations, rankProof, ResourceRepeatKind.TailRecurrence);
     }
 }

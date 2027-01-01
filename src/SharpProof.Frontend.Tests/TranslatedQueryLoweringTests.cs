@@ -62,11 +62,11 @@ public sealed class TranslatedQueryLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    [TestCase("IEnumerable<int>", "0", true)]
-    [TestCase("IQueryable<int>", "0", true)]
-    [TestCase("IEnumerable<int>", "limit", false)]
-    [TestCase("IQueryable<int>", "limit", false)]
-    public async Task ALocalFunctionCanBuildAQueryWithoutClosingOverItsParameters(string sequence, string threshold, bool exact)
+    [TestCase("IEnumerable<int>", "0", false)]
+    [TestCase("IQueryable<int>", "0", false)]
+    [TestCase("IEnumerable<int>", "limit", true)]
+    [TestCase("IQueryable<int>", "limit", true)]
+    public async Task ALocalFunctionCanBuildAQueryOverItsOwnParameters(string sequence, string threshold, bool captures)
     {
         var (compilation, target) = await CompileMethodAsync(
             "using System.Linq; using System.Collections.Generic; public static class Subject { "
@@ -79,14 +79,23 @@ public sealed class TranslatedQueryLoweringTests
         var model = compilation.GetSemanticModel(local.SyntaxTree);
         var method = (IMethodSymbol)model.GetDeclaredSymbol(local, Token)!;
         var graph = SourceBodyGraphs.CreateGraph(local, method, model, Token);
-        Assert.That(graph != null, Is.EqualTo(exact));
-        if (graph == null)
-        { return; }
+        Assert.That(graph, Is.Not.Null);
 
         var context = new TotalLoweringContext(new IrFactory(), method) { Compilation = compilation };
-        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, Token, opaqueCalls: true);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(context.CaptureInputs, Is.Empty);
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().ToArray();
+        var closure = IrOpaqueCallSite.Describe(IrOpaqueCallEffects.Allocates, "closure-frame");
+        Assert.That(calls.Any(call => IrOperationSites.Describe(context.Factory, call.Operation) == closure), Is.EqualTo(captures));
+        var callbacks = calls.Where(call => (IrOpaqueCallSite.Effects(context.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0)
+            .Select(call => call.Operation).ToArray();
+        Assert.That(callbacks, Is.Not.Empty);
+        var limit = context.Parameters[1].Current;
+        var forgotten = instructions.OfType<IrAssignInstruction>().Where(assign => assign.Target == limit)
+            .Select(assign => assign.Operation);
+        Assert.That(callbacks.All(call => forgotten.Contains(call) == captures), Is.True);
     }
 
     [Test]

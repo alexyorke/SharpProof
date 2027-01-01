@@ -487,7 +487,7 @@ internal static partial class CSharpOperationSemantics
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             "System.Runtime.CompilerServices.Unsafe" when symbol is INamedTypeSymbol unsafeType && MetadataFullName(unsafeType) == identity.Name =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
-            "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or "System.Net.Http" or
+            "System.Runtime" or "System.Runtime.Numerics" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or "System.Net.Http" or
                 "System.Net.Primitives" or "System.Threading.Tasks" or
                 "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),

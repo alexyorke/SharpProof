@@ -78,4 +78,23 @@ public sealed class CapturingLocalFunctionTests
 
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
+
+    [TestCase("System.Action next = () => n++; return next is null ? 0 : n;", 5)]
+    [TestCase("int count = n; System.Func<int> next = () => ++count; return next is null ? 0 : ++count;", 6)]
+    public void LocalFunctionsCreateClosuresOverTheirOwnStorage(string body, int expected)
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int x) { static int Read(int n) { " + body + " } return Read(x); }");
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.Allocates), Is.True);
+        var input = subject.Context.Parameters.Single().Entry;
+        var inputs = System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.Add(input, subject.Value(input, 5));
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(
+            lowered.Program, inputs, 1000, new IrProgramReplayOptions(static _ => null), TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+        Assert.That(subject.Invoke([5]), Is.EqualTo(expected));
+    }
 }
