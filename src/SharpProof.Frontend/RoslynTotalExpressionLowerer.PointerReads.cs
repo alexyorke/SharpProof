@@ -61,50 +61,34 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(right.Value, EmitPointerAccessEffects(operation, right.Continuation), FrontendSubsetClassification.Exact);
     }
 
-    // Pointer-valued operations (arithmetic, conversions between pointers and
-    // integers, relational comparisons): the resulting address/value is not
-    // modeled, mirroring Unsafe.Add<T>/Subtract<T> in dotnet/runtime
-    // (System.Private.CoreLib Unsafe.cs @9fb4d8ab3172ac096a9470e19d08ff5cb2df73cb),
-    // which never dereference for arithmetic. Operands are evaluated exactly
-    // and the result is a fresh havoced value with an unknown fault, so no
-    // equality, ordering, aliasing, or no-throw claim about pointer
-    // arithmetic is ever proven. Compound/inc-dec writes stay refused.
+    // Evaluate the operands and preserve checked faults before forgetting the computed address value.
     private TotalBodyValue? PointerValue(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (depth >= 256 || !AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            operation.Type is not { } resultType)
+            operation.Type is not { } resultType || !CSharpOperationSemantics.IsValueDomain(resultType))
         { return null; }
 
-        if (operation is IBinaryOperation binary && binary.OperatorMethod == null && !binary.IsLifted)
+        var addressValue = operation switch
         {
-            var leftPointer = CSharpOperationSemantics.IsDataPointerType(binary.LeftOperand.Type);
-            var rightPointer = CSharpOperationSemantics.IsDataPointerType(binary.RightOperand.Type);
-            var relational = binary.OperatorKind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
-                BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual;
-            var arithmetic = binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract;
-            if ((!leftPointer && !rightPointer) || (!relational && !arithmetic) ||
-                arithmetic && leftPointer && rightPointer && binary.OperatorKind == BinaryOperatorKind.Add ||
-                relational && resultType.SpecialType != SpecialType.System_Boolean)
-            { return null; }
-        }
-        else if (operation is IConversionOperation conversion && conversion.OperatorMethod == null && !conversion.IsTryCast &&
-            !conversion.Conversion.IsUserDefined &&
-            conversion.Operand.Type is { } operandType &&
-            conversion.Operand is not (ILiteralOperation { ConstantValue: { HasValue: true, Value: null } } or IDefaultValueOperation))
-        {
-            var operandPointer = CSharpOperationSemantics.IsDataPointerType(operandType);
-            var resultPointer = CSharpOperationSemantics.IsDataPointerType(resultType);
-            var operandInteger = IsPointerConversionInteger(operandType);
-            var resultInteger = IsPointerConversionInteger(resultType);
-            if (!(operandPointer && resultInteger) && !(operandInteger && resultPointer))
-            { return null; }
-        }
-        else
+            IBinaryOperation { OperatorMethod: null, IsLifted: false,
+                OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or
+                    BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
+                    BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual } binary =>
+                CSharpOperationSemantics.IsDataPointerType(binary.LeftOperand.Type) ||
+                CSharpOperationSemantics.IsDataPointerType(binary.RightOperand.Type),
+            IConversionOperation { OperatorMethod: null, IsTryCast: false,
+                Conversion: { Exists: true, IsUserDefined: false }, Operand.Type: { } source } =>
+                CSharpOperationSemantics.IsDataPointerType(source) && !CSharpOperationSemantics.IsPointerType(resultType) ||
+                CSharpOperationSemantics.IsDataPointerType(resultType) && !CSharpOperationSemantics.IsPointerType(source),
+            _ => false
+        };
+        if (!addressValue)
         { return null; }
-
         var operands = LowerPointerOperands(operation, block, depth);
-        return operands.Classification.IsExact ? EmitUnknownPointerValue(operation, operands.Continuation) : operands;
+        return operands.Classification.IsExact
+            ? new(Unknown(operation, operands.Continuation, _context.Type(resultType)), operands.Continuation, FrontendSubsetClassification.Exact)
+            : operands;
     }
 
     // Only the effects of a discarded address matter. Walk built-in address
@@ -144,19 +128,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(operation, evaluated.Continuation, evaluated.Classification.Abstention); }
             block = evaluated.Continuation;
         }
-        if (operation is IBinaryOperation { IsChecked: true } or
-            IConversionOperation { IsChecked: true, Operand.Type.TypeKind: not TypeKind.Pointer })
+        if (operation is IBinaryOperation { IsChecked: true, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } ||
+            operation is IConversionOperation conversion && (conversion.IsChecked || ConversionChecked(conversion) != false) &&
+            !(CSharpOperationSemantics.IsPointerType(conversion.Type) && CSharpOperationSemantics.IsPointerType(conversion.Operand.Type)))
         { block = ApplyFaults(operation, [new(IrExceptionKind.Overflow, Unknown(operation, block))], block); }
         return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
-    }
-
-    // nint/nuint are integral for pointer conversions even though they are
-    // outside the scalar-integer lookup used for modeled arithmetic.
-    private static bool IsPointerConversionInteger(ITypeSymbol type)
-    {
-        return CSharpOperationSemantics.TryGetScalarInteger(
-            CSharpOperationSemantics.ScalarSpecialType(type), out _) ||
-            type.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
     }
 
     private TotalBodyValue? LowerFixedBufferAccess(IOperation operation, IFieldReferenceOperation fieldRef, IOperation indexOp,
@@ -253,24 +229,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalBodyValue EmitUnknownPointerRead(IOperation operation, IrBlockId block)
-    { return EmitUnknownPointerResult(operation, block, "pointer-read"); }
-
-    private TotalBodyValue EmitUnknownPointerValue(IOperation operation, IrBlockId block)
-    { return EmitUnknownPointerResult(operation, block, "pointer-value"); }
-
-    private TotalBodyValue EmitUnknownPointerResult(IOperation operation, IrBlockId block, string boundary)
     {
+        const string boundary = "pointer-read";
         const IrOpaqueCallEffects effects = IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Throws;
-        var site = _context.Site(operation);
         var resultType = _context.Type(operation.Type!);
         var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
             IrOpaqueCallSite.MemberName(boundary), resultType, true);
         _builder!.Call(block, _context.OpaqueCallSite(operation, effects, boundary), null, member, null);
-        var throws = _context.Temporary(_factory.BooleanType);
-        var target = _context.Temporary(resultType);
-        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, [throws, target]);
-        var normal = ApplyFaults(operation, [new(IrExceptionKind.Unknown, _factory.Variable(throws))], block);
-        return new(_factory.Variable(target), normal, FrontendSubsetClassification.Exact);
+        var normal = ApplyFaults(operation, [new(IrExceptionKind.Unknown, Unknown(operation, block))], block);
+        return new(Unknown(operation, normal, resultType), normal, FrontendSubsetClassification.Exact);
     }
 
     private static IOperation[]? PointerAccessOperands(IOperation operation)
