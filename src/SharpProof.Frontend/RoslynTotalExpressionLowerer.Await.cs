@@ -11,25 +11,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (ShadowCallSkeleton || !_context.Target.IsAsync || operation.Type == null)
         { return null; }
         var awaited = WithoutConfigureAwait(operation.Operation);
-        if (operation.Type.TypeKind == TypeKind.Dynamic)
+        if (awaited.Type?.TypeKind == TypeKind.Dynamic)
         {
-            // A typed task can return a dynamic value without requiring dynamic await dispatch.
-            if (awaited.Type is not INamedTypeSymbol { Arity: 1 } task || task.TypeArguments[0].TypeKind != TypeKind.Dynamic ||
-                !TotalLoweringContext.IsTaskType(task))
-            {
-                if (LowerDynamicDispatchAwait(operation, block, depth) is { } dispatched)
-                { return dispatched; }
-                if (LowerDynamicCommandAwait(operation, block, depth) is { } commanded)
-                { return commanded; }
-                // Pattern-based await on a statically typed awaitable binds
-                // GetAwaiter without the runtime binder; only the dynamic
-                // result needs object storage, so it shares the generic path.
-                // A dynamic awaited value still requires dynamic dispatch.
-                if (awaited.Type?.TypeKind == TypeKind.Dynamic)
-                { return null; }
-            }
+            return LowerDynamicDispatchAwait(operation, block, depth) ?? LowerDynamicCommandAwait(operation, block, depth);
         }
-        else if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsAdmittedReferenceReturnType(operation.Type))
+        if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsAdmittedReferenceReturnType(operation.Type))
         { return null; }
         if (RoslynVersionCompatibility.CheckDispatch(operation.Operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
@@ -214,43 +200,39 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? LowerCompletedAwait(IAwaitOperation operation, IOperation awaited, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        switch (awaited)
+        if (awaited.Type is not INamedTypeSymbol task || !TotalLoweringContext.IsTaskType(task))
+        { return null; }
+        var result = operation.Type!;
+        if (awaited is IPropertyReferenceOperation { Instance: null, Property: { IsStatic: true, Name: "CompletedTask" } property } &&
+                TotalLoweringContext.IsTaskType(property.ContainingType) ||
+            task.Name == "ValueTask" && awaited is IDefaultValueOperation or
+                IObjectCreationOperation { Constructor.Parameters.IsEmpty: true, Arguments.IsEmpty: true, Initializer: null })
         {
-            case IPropertyReferenceOperation { Property: { Name: "CompletedTask", IsStatic: true } property, Instance: null }
-                when TotalLoweringContext.IsTaskType(property.ContainingType) && operation.Type?.SpecialType == SpecialType.System_Void:
-                return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
-            case IDefaultValueOperation { Type: INamedTypeSymbol { Name: "ValueTask", Arity: 0 } defaultValueTask }
-                when TotalLoweringContext.IsTaskType(defaultValueTask) && operation.Type?.SpecialType == SpecialType.System_Void:
-                return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
-            case IObjectCreationOperation { Constructor: { Parameters.Length: 0, ContainingType: { Name: "ValueTask", Arity: 0 } emptyValueTask }, Arguments.Length: 0, Initializer: null }
-                when TotalLoweringContext.IsTaskType(emptyValueTask) && operation.Type?.SpecialType == SpecialType.System_Void:
-                return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
-            case IInvocationOperation { TargetMethod: { Name: "FromResult", IsStatic: true, Parameters.Length: 1 } method, Arguments.Length: 1 } call
-                when TotalLoweringContext.IsTaskType(method.ContainingType) && method.ContainingType.Arity == 0 &&
-                    TotalLoweringContext.IsTaskType(method.ReturnType) && operation.Type?.SpecialType != SpecialType.System_Void:
-                {
-                    if (LowerAwaitedExactValue(operation, call.Arguments[0].Value, block, depth, out var value) is { } approximate)
-                    { return approximate; }
-                    if (method.ContainingType.Name == "Task")
-                    {
-                        var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                            IrOpaqueCallSite.MemberName(FromResultMember), _factory.BooleanType, true);
-                        _builder!.Call(value.Continuation, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, FromResultMember), null, member, null);
-                    }
-                    return new(_context.BridgeValue(value.Value, _context.Type(operation.Type)), value.Continuation, FrontendSubsetClassification.Exact);
-                }
-            case IObjectCreationOperation { Constructor: { Parameters.Length: 1 } constructor, Arguments.Length: 1, Initializer: null } creation
-                when TotalLoweringContext.IsTaskType(constructor.ContainingType) && constructor.ContainingType.Name == "ValueTask" &&
-                    constructor.ContainingType.Arity == 1 &&
-                    SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, constructor.ContainingType.TypeArguments[0]):
-                {
-                    if (LowerAwaitedExactValue(operation, creation.Arguments[0].Value, block, depth, out var value) is { } approximate)
-                    { return approximate; }
-                    return new(_context.BridgeValue(value.Value, _context.Type(operation.Type)), value.Continuation, FrontendSubsetClassification.Exact);
-                }
-            default:
-                return null;
+            if (result.SpecialType != SpecialType.System_Void && CSharpOperationSemantics.IsOpaqueDomain(result))
+            { return null; }
+            var empty = result.SpecialType == SpecialType.System_Void
+                ? _factory.Boolean(false) : CSharpOperationSemantics.DefaultValue(_factory, _context.Type(result));
+            return new(empty, block, FrontendSubsetClassification.Exact);
         }
+        var payload = awaited switch
+        {
+            IInvocationOperation { TargetMethod: { Name: "FromResult", IsStatic: true, ContainingType: { Arity: 0 } owner }, Arguments.Length: 1 } call
+                when TotalLoweringContext.IsTaskType(owner) => call.Arguments[0],
+            IObjectCreationOperation { Constructor.Parameters.Length: 1, Arguments.Length: 1, Initializer: null } creation
+                when task.Name == "ValueTask" => creation.Arguments[0],
+            _ => null
+        };
+        if (payload?.Parameter is not { } parameter || !SymbolEqualityComparer.Default.Equals(parameter.Type, result))
+        { return null; }
+        if (LowerAwaitedExactValue(operation, payload.Value, block, depth, out var value) is { } approximate)
+        { return approximate; }
+        if (task.Name == "Task")
+        {
+            var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
+                IrOpaqueCallSite.MemberName(FromResultMember), _factory.BooleanType, true);
+            _builder!.Call(value.Continuation, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, FromResultMember), null, member, null);
+        }
+        return new(_context.BridgeValue(value.Value, _context.Type(result)), value.Continuation, FrontendSubsetClassification.Exact);
     }
 
     internal static IOperation WithoutConfigureAwait(IOperation operation)

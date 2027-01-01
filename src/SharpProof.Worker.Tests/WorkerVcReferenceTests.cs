@@ -389,17 +389,32 @@ public sealed class WorkerVcReferenceTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.PostconditionMayBeUndefined));
     }
 
-    [TestCase("int Target(int[] x, long index) { Contract.Ensures(true); return x[index]; }")]
-    [TestCase("int Target(int[] x, ulong index) { Contract.Ensures(true); return x[index]; }")]
-    public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
+    [TestCase("long")]
+    [TestCase("ulong")]
+    public async Task WideArrayReadsPreserveElementValues(string type)
     {
-        ArgumentNullException.ThrowIfNull(member);
-
-        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
-            "using SharpProof.Attributes; public static class Subject { public static " + member + " }"
+        using var project = await ShadowTestProject.CreateAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static int Target(int[] values, {{type}} index) {
+                    Contract.Requires(values != null && values.Length > 0 && index == 0);
+                    Contract.Ensures(Contract.Result<int>() == values[0]);
+                    Contract.Ensures(Contract.Result<int>() != values[0]);
+                    return values[index];
+                }
+            }
+            """
         );
-
-        Assert.That(artifact.Callables.Single().Total, Is.Null);
+        var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single());
+        Assert.That(candidate, Is.Not.Null);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, token), Is.True, reason.ToString());
+        using var solver = new PassiveCallableSolver(plan!);
+        var proof = await solver.VerifyEnsuresAsync(0, cancellationToken: token);
+        var refutation = await solver.VerifyEnsuresAsync(1, cancellationToken: token);
+        Assert.That(proof.Outcome, Is.TypeOf<ProvenOutcome>(), proof.Reason.ToString());
+        Assert.That(refutation.Outcome, Is.TypeOf<RefutedOutcome>(), refutation.Reason.ToString());
     }
 
     [TestCase("int[]")]
