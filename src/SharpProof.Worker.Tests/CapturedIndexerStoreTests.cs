@@ -72,6 +72,20 @@ public sealed class CapturedIndexerStoreTests
     }
 
     [TestCase(
+        "public int M(object[] a, object item) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; a[i++] ??= item; return i; }",
+        true
+    )]
+    [TestCase(
+        "[DoesNotThrow] public void M(object[] a, object item) { Contract.Requires(a != null && a.Length > 0); a[0] ??= item; }",
+        false
+    )]
+    public async Task ConditionalCovariantStoresKeepTheOriginalIndexAndMismatchFault(string member, bool proven)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase(
         "public int F; public int M(Dictionary<int, int> d, bool a) { Contract.Ensures(Contract.Result<int>() == 1); F = 1; d[0] = a ? 1 : 2; return F; }"
     )]
     [TestCase(

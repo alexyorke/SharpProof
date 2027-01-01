@@ -85,11 +85,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue MemberUpdate(IOperation operation, IrTerm old, IrBlockId block, int depth)
     {
         if (operation is IIncrementOrDecrementOperation increment)
-        {
-            return IsLiftedIncrement(increment)
-                ? LiftedMemberIncrement(increment, old, block)
-                : ApplyClassifiedRule(operation, IncrementRule(increment, old, block), block);
-        }
+        { return ApplyIncrementUpdate(increment, old, block); }
         var compound = (ICompoundAssignmentOperation)operation;
         if (AdmitStringAppend(compound))
         { return AppendString(compound, old, block, depth); }
@@ -108,7 +104,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var right = LowerBodyValue(compound.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-        if (compound.IsLifted && (!compound.InConversion.Exists || compound.InConversion.IsIdentity) &&
+        return IsDelegateUpdate(compound)
+            ? ApplyDelegateUpdate(compound, old, right)
+            : ApplyCompoundUpdate(compound, old, right);
+    }
+
+    private TotalBodyValue ApplyIncrementUpdate(IIncrementOrDecrementOperation increment, IrTerm old, IrBlockId block)
+    {
+        if (increment is not { IsLifted: true, OperatorMethod: null } ||
+            CSharpOperationSemantics.ModeledNullableUnderlying(increment.Target.Type) is not { } stepped ||
+            !CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(stepped), out _))
+        { return ApplyClassifiedRule(increment, IncrementRule(increment, old, block), block); }
+        var parts = ReferenceParts(increment.Target.Type!, old);
+        var rule = CSharpOperationSemantics.IntegerArithmetic(_factory,
+            increment.Kind == OperationKind.Increment ? IrBinaryOperator.Add : IrBinaryOperator.Subtract,
+            parts.Value, _factory.Integer(parts.Value.Type, 1L), increment.IsChecked);
+        return MaterializeNullable(increment, increment.Target.Type!, parts.HasValue, present => ApplyRule(increment, rule, present), block);
+    }
+
+    private TotalBodyValue ApplyCompoundUpdate(ICompoundAssignmentOperation compound, IrTerm old, TotalBodyValue right)
+    {
+        if (compound is { IsLifted: true, OperatorMethod: null } &&
+            (!compound.InConversion.Exists || compound.InConversion.IsIdentity) &&
             (!compound.OutConversion.Exists || compound.OutConversion.IsIdentity) &&
             CSharpOperationSemantics.ModeledNullableUnderlying(compound.Target.Type) is { } targetType)
         {
@@ -127,9 +144,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     present => ApplyRule(compound, rule, present), right.Continuation)
                 : Approximate(compound, right.Continuation, rule.Classification.Abstention);
         }
-        return IsDelegateUpdate(compound)
-            ? ApplyDelegateUpdate(compound, old, right)
-            : ApplyClassifiedRule(operation, CompoundRule(compound, old, right.Value, right.Continuation), right.Continuation);
+        return ApplyClassifiedRule(compound, CompoundRule(compound, old, right.Value, right.Continuation), right.Continuation);
     }
 
     // Shared receiver discipline for property read-modify-write and captured
@@ -174,13 +189,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return true;
     }
 
-    internal TotalBodyValue? PinPropertyStoreTarget(IPropertyReferenceOperation target, IrBlockId block, bool readValue = false)
+    internal TotalBodyValue? PinPropertyStoreTarget(IPropertyReferenceOperation target, IrBlockId block, CoreKind use)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls && !readValue ||
+        if (use == CoreKind.Store && (!AllowOpaqueCalls || target.Arguments.IsEmpty) ||
             target.Property is not { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, SetMethod: not null } ||
-            !readValue && target.Arguments.IsEmpty || !HasPlainArguments(target.Arguments))
+            !HasPlainArguments(target.Arguments))
         { return null; }
         if (!TryPinPropertyReceiver(target, pin: true, ref block, out _, out var pinFailure))
         { return null; }
@@ -188,8 +203,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return pinFailure; }
         if (PinIndexerArguments(target, target.Arguments, ref block, 0) is { } failure)
         { return failure; }
-        return readValue ? LowerBodyValue(target, block, 1)
-            : new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
+        return new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? StoreProperty(IOperation store, IPropertyReferenceOperation target, IOperation assigned,
