@@ -159,6 +159,9 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("System.DateTime Target(System.DateTime[] items, int n) { System.Index i = n; return items[i]; }")]
     [TestCase("System.DateTime Target(System.DateTime[] items, int n) { return items[(System.Index)n]; }")]
     [TestCase("int Target(System.DateTime[] items) { var d = items[^1]; return d.Year; }")]
+    [TestCase("int Target(System.DateTime[][] a, int i) { return a[i..].Length; }")]
+    [TestCase("int Target(byte[][][] batches) => batches[1..^1].Length;")]
+    [TestCase("long Target(int[][][,] frames) => frames[..^1].LongLength;")]
     [TestCase("int Target(System.ArraySegment<int> seg, int a) { return seg[a..].Count; }")]
     [TestCase(
         "int Target(System.ReadOnlySpan<char> s, int i) { return TakeSpan(s[..i]); } static int TakeSpan(System.ReadOnlySpan<char> x) => x.Length;"
@@ -168,6 +171,7 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("int Target(System.DateTime[] items, object x) { var d = items[^((int[][])x)[0][0]]; return d.Year; }")]
     [TestCase("int Target(System.DateTime[] items, object x) { var d = items[((System.Index[][])x)[0][0]]; return d.Year; }")]
     [TestCase("int Target(object x) { var d = (((System.DateTime[][][])x)[0][0])[^1]; return d.Year; }")]
+    [TestCase("int Target(object x) { return (((System.Collections.Generic.List<int>[][])x)[0][0])[^1]; }")]
     public void ImplicitIndexerReadsLower(string members)
     {
         using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);

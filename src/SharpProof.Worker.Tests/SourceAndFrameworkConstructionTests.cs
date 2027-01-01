@@ -237,6 +237,17 @@ public sealed class SourceAndFrameworkConstructionTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("[DoesNotThrow] public static Batch M(string x) => new Batch(x);", "Proven")]
+    [TestCase("public static int M(string x) { Contract.Ensures(Contract.Result<int>() == 1); return new Batch(x).Count; }", "Proven")]
+    [TestCase("public static int M(string x) { Contract.Ensures(Contract.Result<int>() == 0); return new Batch(x).Count; }", "Refuted")]
+    public async Task ExpandedReferenceArgumentsDetermineTheConstructedCount(string member, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
     [TestCase("[ZeroAllocations] public static string M() => new string(System.Array.Empty<char>());", "Unknown")]
     [TestCase("[ZeroAllocations] public static string M(char[] a) => new string(a);", "Unknown")]
     [TestCase("[DoesNotThrow] public static string M(char[] a) => new string(a);", "Unknown")]
@@ -245,8 +256,6 @@ public sealed class SourceAndFrameworkConstructionTests
     [TestCase("[DoesNotThrow] public static System.ReadOnlySpan<int> M(int[] a) => new System.ReadOnlySpan<int>(a);", "Unknown")]
     [TestCase("[EnforcePure] public static System.Span<int> M(int[] a) => new System.Span<int>(a);", "Unknown")]
     [TestCase("[DoesNotThrow] public static PrimaryMutable M(int x) => new PrimaryMutable(x, 1.0);", "Unknown")]
-    [TestCase("[DoesNotThrow] public static Batch M(string x) => new Batch(x);", "Unknown")]
-    [TestCase("public static int M(string x) { Contract.Ensures(Contract.Result<int>() == 0); return new Batch(x).Count; }", "Unknown")]
     [TestCase("[EnforcePure] public static PrimaryMutable M(int x) => new PrimaryMutable(x, 1.0);", "Unknown")]
     [TestCase("[ZeroAllocations] public static PrimaryMutable M(int x) => new PrimaryMutable(x, 1.0);", "Unknown")]
     [TestCase(

@@ -8,18 +8,6 @@ internal readonly record struct OperatorOperands(ImmutableArray<IOperation> Oper
 
 internal sealed partial class RoslynTotalProgramLowerer
 {
-    private sealed class SourceCallFrame(IrBlockId entry, Action<IrBlockId, OperationId, IrTerm?> returned,
-        Func<IrExceptionKind, OperationId, Func<IrBlockId, IrBlockId>, IrBlockId> search)
-    {
-        private readonly Func<IrExceptionKind, OperationId, Func<IrBlockId, IrBlockId>, IrBlockId> _guarded_search = search ?? throw new System.ArgumentNullException(nameof(search));
-        private readonly Action<IrBlockId, OperationId, IrTerm?> _guarded_returned = returned ?? throw new System.ArgumentNullException(nameof(returned));
-        internal IrBlockId Entry { get; } = entry.IsDefault ? throw new ArgumentOutOfRangeException(nameof(entry)) : entry;
-        internal void Return(IrBlockId block, OperationId site, IrTerm? value)
-        { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site)); _guarded_returned(block, site, value); }
-        internal IrBlockId Search(IrExceptionKind kind, OperationId site, Func<IrBlockId, IrBlockId> unwind)
-        { unwind = RepositoryParameterGuard.NotNull(unwind, nameof(unwind)); RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site)); return _guarded_search(kind, site, unwind); }
-    }
-
     private TotalBodyValue? PreserveSourceCall(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -1771,7 +1759,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 _calls.MarkSessionUnexpandable(callee.Target, callee.Receiver != null);
             }
-            if (discarded || externalFilterSearch)
+            if (discarded)
             { _calls.DiscardExpansion(poolMark); }
             if (discarded &&
                 BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
@@ -1780,10 +1768,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return unknown; }
             if (discarded && callee.UncheckedTypeInitialization)
             { return null; }
-            // A shared frame cannot replay an abstaining constructor under a
-            // catch filter, and ref/out constructors cannot fall back inline.
-            // Let the construction fallback check the complete call before any
-            // arguments or initializers have been emitted.
+            // Let construction fallback handle an incomplete constructor before
+            // arguments and initializers have been emitted.
             if ((externalFilterSearch || references != null) && !trial.Value.Result.IsExact &&
                 invocation is IObjectCreationOperation { Constructor: { IsImplicitlyDeclared: false } constructor, Type.TypeKind: TypeKind.Class } &&
                 SymbolEqualityComparer.Default.Equals(method, constructor))
@@ -1883,7 +1869,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 argumentBuffer[parameter.Ordinal] = empty.Value;
                 continue;
             }
-            if (argument.ArgumentKind == ArgumentKind.ParamArray && callee.SourceCallPreconditions.IsEmpty &&
+            var arrayArgument = callee.SourceCallPreconditions.IsEmpty
+                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1, graph != null ? parameter : null)
+                : null;
+            if (arrayArgument == null && argument.ArgumentKind == ArgumentKind.ParamArray && callee.SourceCallPreconditions.IsEmpty &&
                 (!callee.UncheckedTypeInitialization || _calls.HasNoBeforeFieldInitStaticAccess(callee.Target, callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))) &&
                 argument.Value is IArrayCreationOperation { IsImplicit: true, Type: IArrayTypeSymbol { IsSZArray: true }, Initializer.ElementValues.IsEmpty: false } array &&
                 _calls.RunsWithOpaqueParams(method, array))
@@ -1896,12 +1885,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 opaqueParams = true;
                 continue;
             }
-            var explicitReferenceArray = method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor &&
-                parameter.Type is IArrayTypeSymbol { IsSZArray: true } &&
-                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation or ICollectionExpressionOperation };
-            var explicitNestedVectorArray = graph != null &&
-                (parameter.RefKind == RefKind.None || parameter.RefKind.IsReadOnlyParameter()) && CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
-                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
             var argumentValue = callee.UsesCallSiteArguments && parameter.Type.TypeKind == TypeKind.Dynamic &&
                 argument.Value is IConversionOperation
                 {
@@ -1910,10 +1893,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     Operand.Type.IsReferenceType: true
                 } dynamicRef
                 ? dynamicRef.Operand : argument.Value;
-            var value = (callee.SourceCallPreconditions.IsEmpty &&
-                (graph == null && (!parameter.IsParams || argument.ArgumentKind == ArgumentKind.Explicit) || explicitReferenceArray || explicitNestedVectorArray)
-                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1, allowNestedVector: explicitNestedVectorArray)
-                : null) ?? _expressions.LowerReceiverValue(argumentValue, block, depth + 1);
+            var value = arrayArgument ?? _expressions.LowerReceiverValue(argumentValue, block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }
@@ -2021,54 +2001,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
         if (externalFilterSearch && awaited)
         { return _expressions.AllowOpaqueCalls ? Opaque() : new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
-        if (externalFilterSearch)
-        {
-            if (!_calls.Spend(callee.Parameters.Length + 2))
-            { throw new RegionIncompleteException(); }
-            var continued = _builder.CreateCallContinuedBlock();
-            var composed = new RoslynTotalProgramLowerer(callee, _cancellationToken, _calls, externalFilterSearch, shadowAncestry: callAncestry, captureShadowCallAncestry: _captureShadowCallAncestry)
-            {
-                _builder = _builder
-            };
-            if (trial is { } decided)
-            { _inlinedInstructions += decided.Result.Program.Blocks.Sum(static source => source.Instructions.Length); }
-            using var sharedCharge = _calls.ChargeCallee();
-            composed.LowerSharedFrame(graph!, entry => new SourceCallFrame(entry.IsDefault ? throw new ArgumentOutOfRangeException(nameof(entry)) : entry, (source, operation, value) =>
-                {
-                    RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
-                    RepositoryParameterGuard.ThrowIfInvalid(source.IsDefault, nameof(source));
-                    if (returned is { } storage && value != null)
-                    { _builder.Assign(source, operation, storage, value); }
-                    _builder.Goto(source, operation, continued);
-                }, (kind, operation, unwind) =>
-                {
-                    RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
-                    unwind = RepositoryParameterGuard.NotNull(unwind, nameof(unwind));
-                    ImportExplicitThrowTypes(composed, IrInstructionMap.Identity);
-                    return ContinueSourceException(callerRegion, callerFilter, kind, operation, unwind);
-                }));
-            foreach (var binding in callee.Variables)
-            {
-                SpendRegion();
-                if (callee.HasForgottenCell(binding.Symbol))
-                { AddSharedCapturedCell(binding.Variable); }
-            }
-            if (composed._sharedCapturedCells != null)
-            {
-                foreach (var capturedCell in composed._sharedCapturedCells)
-                { SpendRegion(); AddSharedCapturedCell(capturedCell); }
-            }
-            if (composed._callPreconditions != null)
-            {
-                foreach (var obligation in composed._callPreconditions)
-                { AddCallPrecondition(obligation.Key, obligation.Value); }
-            }
-            BindArguments();
-            _builder.Goto(block, site, composed._frame!.Entry);
-            WriteBack(continued);
-            Resumed(continued);
-            return new(marker, continued, FrontendSubsetClassification.Exact);
-        }
         var fallback = _expressions.AllowOpaqueCalls && references == null && writeBack == null && !protectedInputs;
         var mark = _calls.Mark();
         var (expanded, lowering, copy) = trial ?? Expand(callee, graph!, externalFilterSearch, callAncestry);
@@ -2108,19 +2040,75 @@ internal sealed partial class RoslynTotalProgramLowerer
         ImportExplicitThrowTypes(expanded, copy);
         var continuation = _builder.CreateCallContinuedBlock();
         var blocks = new IrBlockId[program.Blocks.Length];
+        HashSet<IrBlockId>? deferred = null;
+        foreach (var search in expanded._deferredSearches ?? [])
+        {
+            (deferred ??= []).Add(search.Entry);
+            deferred.Add(search.Resume);
+        }
         for (var index = 0; index < program.Blocks.Length; index++)
         {
             var sourceBlock = program.Blocks[index];
+            if (deferred?.Contains(sourceBlock.Id) == true)
+            { continue; }
             var capacity = sourceBlock.Instructions.Length +
                 (returned != null && sourceBlock.Terminator is IrReturnInstruction { Value: not null } ? 1 : 0);
             blocks[sourceBlock.Id.Value] = _builder.CreateCallBodyBlock(capacity);
+        }
+        if (externalFilterSearch)
+        {
+            _builder.CallWritten.UnionWith(expanded._builder.CallWritten);
+            foreach (var binding in expanded._context.Variables)
+            {
+                SpendRegion();
+                if (expanded._context.HasForgottenCell(binding.Symbol))
+                { AddSharedCapturedCell(binding.Variable); }
+            }
+            foreach (var cell in expanded._sharedCapturedCells ?? [])
+            { SpendRegion(); AddSharedCapturedCell(cell); }
+        }
+        foreach (var search in expanded._deferredSearches ?? [])
+        {
+            var operation = copy.Site(search.Site);
+            var selector = default(IrVarId);
+            List<IrBlockId>? targets = null;
+            blocks[search.Entry.Value] = ContinueSourceException(callerRegion, callerFilter, search.Kind, operation, target =>
+            {
+                if (search.Entry == search.Resume)
+                { return target; }
+                if (targets == null)
+                {
+                    targets = [];
+                    selector = _context.Temporary(RegionInteger);
+                }
+                var landing = RegionBlock("exception:unwind");
+                _builder.Assign(landing, operation, selector, _context.Factory.Integer(RegionInteger, targets.Count));
+                _builder.Goto(landing, operation, blocks[search.Cleanup.Value]);
+                targets.Add(target);
+                return landing;
+            });
+            if (targets != null)
+            {
+                // A normal return can traverse the same finally. Every path
+                // reaching the shared dispatch needs a defined selector.
+                if (targets.Count > 1)
+                { _builder.Assign(block, operation, selector, _context.Factory.Integer(RegionInteger, 0)); }
+                var resume = RegionBlock("exception:resume");
+                blocks[search.Resume.Value] = resume;
+                DispatchTransfers(resume, selector, targets.Count, operation, "exception:dispatch",
+                    index => (targets[index], operation));
+            }
         }
         BindArguments();
         _builder.Goto(block, site, blocks[program.Entry.Value]);
         var hasCallPreconditions = !lowering.CallPreconditions.IsEmpty;
         foreach (var source in program.Blocks)
         {
+            if (deferred?.Contains(source.Id) == true)
+            { continue; }
             var destination = blocks[source.Id.Value];
+            if (expanded._deferredInvalidations?.TryGetValue(source.Id, out var structural) == true)
+            { ForgetAfterSearch(destination, copy.Site(structural), expanded._builder.HasCall); }
             foreach (var instruction in source.Instructions)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
@@ -2130,7 +2118,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     case IrLockInstruction:
                     case IrWriteInstruction:
                     case IrHavocInstruction { Origin: IrHavocOrigin.Approximation }:
-                    case IrCallInstruction { Receiver: null, Target: null }:
+                    case IrCallInstruction:
                     case IrExceptionalExitInstruction:
                         _builder.CloneValidatedInstruction(destination, instruction, copy: copy);
                         break;
@@ -2146,7 +2134,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                         _builder.CloneValidatedInstruction(destination, go, blocks[go.Target.Value], copy: copy);
                         break;
                     case IrThrowInstruction thrown:
-                        var exceptionTarget = program.GetBlock(thrown.Target).Terminator is IrExceptionalExitInstruction
+                        var exceptionTarget = deferred?.Contains(thrown.Target) != true &&
+                            program.GetBlock(thrown.Target).Terminator is IrExceptionalExitInstruction
                             ? callerFilter != null ? callerFilter.Rejected : callerRegion == null ? _ordinaryExceptionalExit
                                 : RegionExceptionTarget(callerRegion, Token(thrown.ExceptionKind, copy.Site(thrown.Operation)))
                             : blocks[thrown.Target.Value];
@@ -2738,25 +2727,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    private void LowerSharedFrame(ControlFlowGraph graph, Func<IrBlockId, SourceCallFrame> createFrame)
-    {
-        if (_calls == null || !_calls.Enter(_context.Target))
-        { throw new RegionIncompleteException(); }
-        try
-        {
-            _ = RemainingStack.Run(() => { LowerCore(graph, createFrame); return true; });
-            if (_abstentions.Count != 0)
-            { throw new RegionIncompleteException(detail: "callee frame abstained"); }
-        }
-        finally
-        { _calls.Leave(_context.Target); }
-    }
-
     internal bool CanBeCopied(FrontendProgramLoweringResult result, TotalLoweringContext frame)
     {
         result = RepositoryParameterGuard.NotNull(result, nameof(result));
         frame = RepositoryParameterGuard.NotNull(frame, nameof(frame));
-        return _frame == null && _sharedCapturedCells is not { Count: > 0 } && _callPreconditions is not { Count: > 0 } &&
+        return !_externalFilterSearch && _sharedCapturedCells is not { Count: > 0 } && _callPreconditions is not { Count: > 0 } &&
             result.CallPreconditions.IsEmpty && !frame.Variables.Any(binding => frame.HasForgottenCell(binding.Symbol));
     }
 
@@ -2781,7 +2756,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return unwind(callerFilter.Rejected); }
         if (callerRegion != null)
         { return RegionExceptionSearch(callerRegion, Token(kind, site), unwind); }
-        return _frame != null ? _frame.Search(kind, site, unwind) : unwind(_ordinaryExceptionalExit);
+        return _externalFilterSearch ? DeferSearch(kind, site, unwind) : unwind(_ordinaryExceptionalExit);
     }
 
     private bool HasEnclosingCatchFilter(ControlFlowRegion? region)

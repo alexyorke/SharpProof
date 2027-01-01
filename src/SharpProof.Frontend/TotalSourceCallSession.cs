@@ -1160,14 +1160,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     sharesOwner = true;
                 }
                 else
-                { sharesOwner = !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken).IsDefault; }
-                if (!sharesOwner && OpaqueCalls && UnknownInitializerCalls && !method.IsStatic && caller.Receiver != null &&
-                    caller.Target.MethodKind == MethodKind.Ordinary && caller.Target.ContainingType.TypeKind == TypeKind.Class &&
-                    !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken, allowReceiver: true).IsDefault)
                 {
-                    capturesReceiver = true;
+                    var shared = SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken);
+                    capturesReceiver = shared.Receiver;
+                    sharesOwner = !shared.Captures.IsDefault &&
+                        (!capturesReceiver || caller.Receiver != null && caller.Target.ContainingType.IsReferenceType);
                 }
-                if (sharesOwner || capturesReceiver)
+                if (sharesOwner)
                 { localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken, shareOwnerStorage: true); }
             }
             if (localGraph == null)
@@ -1240,7 +1239,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame.AdmitsReferenceParameters = readOnlyArguments && !referenceArguments && !contractOnly;
         frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly &&
             (unexpanded || method.MethodKind == MethodKind.Constructor);
-        if (sharesOwner || capturesReceiver)
+        if (sharesOwner)
         { frame.CaptureOwner = caller; }
         ImmutableHashSet<ITypeParameterSymbol>? collectionSlots = null;
         ImmutableHashSet<ITypeParameterSymbol>? valueSlots = null;

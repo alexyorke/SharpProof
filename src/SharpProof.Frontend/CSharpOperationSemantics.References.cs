@@ -226,9 +226,8 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsLength(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        var receiver = property.Instance;
-        return (IsReferenceDomain(receiver?.Type) || IsAdmittedArray(receiver?.Type)) &&
-            receiver?.Type is not IArrayTypeSymbol { IsSZArray: false } &&
+        var type = property.Instance?.Type;
+        return (type is IArrayTypeSymbol ? IsVectorValue(type) : IsReferenceDomain(type)) &&
             CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
     }
 
@@ -265,44 +264,19 @@ internal static partial class CSharpOperationSemantics
                 parameter.Type.SpecialType == parameterType);
     }
 
-    internal static bool IsStringEqualsCall(IMethodSymbol method)
+    internal static bool IsStringEqualityMethod(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return IsStringEqualsShape(method, isStatic: true, parameterCount: 2);
-    }
-
-    internal static bool IsStringInstanceEqualsCall(IMethodSymbol method)
-    {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return IsStringEqualsShape(method, isStatic: false, parameterCount: 1);
-    }
-
-    private static bool IsStringEqualsShape(IMethodSymbol method, bool isStatic, int parameterCount)
-    {
-        // Identity, not the simple name: instance bool(string) also matches
-        // Contains/StartsWith/EndsWith(string), and static bool(string, string)
-        // also matches the equality operators (System/String.Comparison.cs:726,
-        // :728 in dotnet/runtime f9324eef, vs Equals at :609 and :670), so
-        // signature alone is ambiguous.
-        return method.IsStatic == isStatic &&
-            method.OriginalDefinition.GetDocumentationCommentId() == (isStatic
-                ? "M:System.String.Equals(System.String,System.String)"
-                : "M:System.String.Equals(System.String)") &&
-            method.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            method.ContainingType.SpecialType == SpecialType.System_String &&
-            method.Parameters.Length == parameterCount &&
-            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
-                parameter.Type.SpecialType == SpecialType.System_String);
-    }
-
-    internal static TotalScalarRule StringInstanceEquals(IrFactory factory, IrTerm receiver, IrTerm argument)
-    {
-        argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
-        return new(factory.Binary(IrBinaryOperator.StringEquals, receiver, argument),
-            [new(IrExceptionKind.NullReference, factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type)))],
-            FrontendSubsetClassification.Exact);
+        var textCount = method.IsStatic ? 2 : 1;
+        return method is
+            {
+                Name: "Equals", MethodKind: MethodKind.Ordinary, Arity: 0,
+                ContainingType.SpecialType: SpecialType.System_String, ReturnType.SpecialType: SpecialType.System_Boolean
+            } &&
+            IsFrameworkCollectionMember(method) && method.Parameters.Length - textCount is 0 or 1 &&
+            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
+            method.Parameters.Take(textCount).All(static parameter => parameter.Type.SpecialType == SpecialType.System_String) &&
+            (method.Parameters.Length == textCount || method.Parameters[textCount].Type.TypeKind == TypeKind.Enum);
     }
 
     internal static (IOperation Left, IOperation Right) EqualityOperands(IBinaryOperation operation)

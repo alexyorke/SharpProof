@@ -153,11 +153,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var elementType = ((IArrayTypeSymbol)operation.Type!).ElementType;
         var type = _context.Type(operation.Type);
         var storedType = _factory.GetTypeInfo(type).ElementType;
-        var modeled = CSharpOperationSemantics.IsScalar(elementType) || CSharpOperationSemantics.IsModeledStruct(elementType) ||
-            CSharpOperationSemantics.IsAdmittedArray(operation.Type) ||
-            operation is IArrayCreationOperation { Parent: IArgumentOperation argument } &&
-            (elementType.SpecialType == SpecialType.System_String ||
-                elementType.SpecialType == SpecialType.System_Object && argument.Parameter?.IsParams == true);
+        var modeled = elementType.IsReferenceType || CSharpOperationSemantics.IsScalar(elementType) ||
+            CSharpOperationSemantics.IsModeledStruct(elementType);
         var target = _context.Temporary(type);
         var array = _factory.Variable(target);
         _builder!.Allocate(block, _context.Site(operation), type, target, _factory.Integer(elements.Length));

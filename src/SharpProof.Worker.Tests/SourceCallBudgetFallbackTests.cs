@@ -35,6 +35,47 @@ public sealed class SourceCallBudgetFallbackTests
             .ToString();
     }
 
+    [Test]
+    public async Task FilteredSourcePipelinePreservesBothTheResultAndTheFaultPath()
+    {
+        var stages = "public static int Stage0(int divisor) => 120 / divisor; " +
+            string.Join(" ", Enumerable.Range(1, 14).Select(index =>
+                $"public static int Stage{index}(int divisor) => Stage{index - 1}(divisor);"));
+        var response = await VerifyAsync(stages + """
+            public static int M(int divisor)
+            {
+                Contract.Ensures(Contract.Result<int>() == (divisor == 0 ? -1 : 120 / divisor));
+                Contract.Ensures(Contract.Result<int>() == (divisor == 0 ? 0 : 120 / divisor));
+                try { return Stage14(divisor); }
+                catch (DivideByZeroException) when (divisor == 0) { return -1; }
+            }
+            """);
+        var outcomes = response.Manifest.Claims
+            .Where(static claim => claim.Kind == WorkerClaimKind.Postcondition && claim.CallableId.Contains("C.M", StringComparison.Ordinal))
+            .OrderBy(static claim => claim.Ordinal)
+            .Select(claim => response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome);
+        Assert.That(outcomes, Is.EqualTo(new[] { WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted }));
+    }
+
+    [Test]
+    public async Task AnUnmodeledTailCannotHideAFilteredMutation()
+    {
+        var result = await ResultAsync("""
+            static int Counter;
+            static int Update(int x, object rows)
+            {
+                Counter = x;
+                return ((int[][])rows)[0][0];
+            }
+            [EnforcePure] public static int M(int x, object rows)
+            {
+                try { return Update(x, rows); }
+                catch (DivideByZeroException) when (x == 0) { return -1; }
+            }
+            """);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     private static readonly string Pure = Chain("");
     private static readonly string Writes = "public static int Counter; " + Chain("Counter = x;");
     private static readonly string Throws = Chain("if (x == 7) { throw new InvalidOperationException(); }");
