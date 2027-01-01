@@ -1245,6 +1245,28 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
+    [TestCase("static readonly object Value = Pair(1, 2); static object Pair(int a, int b) => (a, b);", InitializationEffect.FreshValues)]
+    [TestCase("static readonly object Value = Make(); static object Make() => 5;", InitializationEffect.FreshValues)]
+    [TestCase("static readonly int Value = Make<int>(); static int Make<T>() => 1;", InitializationEffect.None)]
+    [TestCase("static readonly object Value = Outer(() => 1); static object Outer(System.Func<int> f) => Inner(f); static object Inner(System.Func<int> f) => f;", InitializationEffect.FreshValues)]
+    [TestCase("static readonly object Value = Make(() => 1); static object Make(System.Func<int> f) => f ?? throw new System.Exception();", InitializationEffect.FreshValues)]
+    [TestCase("static readonly object Value = Make(new int?()); static object Make(int? n) => n ?? throw new System.Exception();", InitializationEffect.Effectful)]
+    [TestCase("static readonly object Value = Make(null); static object Make(object o) => o ?? System.Console.ReadLine();", InitializationEffect.Effectful)]
+    [TestCase("static readonly object Value = Make(() => 1); static object Make(System.Func<int> f) => new object[] { f = null, f ?? throw new System.Exception() };", InitializationEffect.Effectful)]
+    [TestCase("static readonly object Value = Even(() => 1); static object Even(System.Func<int> f) => Odd(f); static object Odd(System.Func<int> f) => Even(f);", InitializationEffect.Effectful)]
+    [TestCase("static readonly object Value = Make(); static object Make() => Cell<int>.Make(); static class Cell<T> { static readonly object Next = Cell<Cell<T>[]>.Make(); internal static object Make() => new object(); }", InitializationEffect.Effectful)]
+    [TestCase("static readonly object Value = Make<Loud>(); static T Make<T>() where T : new() => new T(); sealed class Loud { public Loud() => System.Console.WriteLine(); }", InitializationEffect.Effectful)]
+    [TestCase("static readonly object Value = new Grow<int>(); sealed class Grow<T> { static readonly object Next = new Grow<Grow<T>>(); static Grow() { } }", InitializationEffect.Effectful)]
+    [TestCase("static readonly object Value = Make(() => 1); static object Make(System.Func<int> f) => new Lower(f, null); class Upper { object f; protected Upper(System.Func<int> f) { this.f = f ?? throw new System.Exception(); } } sealed class Lower : Upper { internal Lower(System.Func<int> a, System.Func<int> b) : base(a) { } }", InitializationEffect.FreshValues)]
+    [TestCase("static readonly object Value = Make(() => 1); static object Make(System.Func<int> f) => new Lower(f, null); class Upper { object f; protected Upper(System.Func<int> f) { this.f = f ?? throw new System.Exception(); } } sealed class Lower : Upper { internal Lower(System.Func<int> a, System.Func<int> b) : base(b) { } }", InitializationEffect.Effectful)]
+    [TestCase("static readonly object Value = Make(1); static System.Collections.Generic.IEnumerable<int> Make(int a) { yield return a; }", InitializationEffect.Effectful)]
+    [TestCase("static readonly object Value = Make(); [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static object Make() => new object();", InitializationEffect.Effectful)]
+    [TestCase("static readonly Wrapped Value = Make(null); static Wrapped Make(System.Func<int> f) => new Wrapped(f); sealed class Wrapped { static readonly Wrapped Other = new Wrapped(() => 1); System.Func<int> f; internal Wrapped(System.Func<int> f) { this.f = f ?? throw new System.Exception(); } }", InitializationEffect.Effectful)]
+    public void AFactoryIsClassifiedByItsReturnedValue(string members, InitializationEffect expected)
+    {
+        Assert.That(Classify("static class C { " + members + " }", "C"), Is.EqualTo(expected));
+    }
+
     private static InitializationEffect Classify(string source, string typeName, MetadataReference? extra = null)
     {
         var token = TestContext.CurrentContext.CancellationToken;
