@@ -26,6 +26,8 @@ public sealed class InitializedStaticPropertyReadTests
             public static int Count { get; set; } = Touch();
             public static int Constant => 3;
             public static int Computed { get { System.Console.WriteLine(); return Count; } }
+            public static int Read(int x) => Count + x;
+            public static int Choose(int x) => x > 0 ? Count : Count + 1;
             private static int _custom;
             public static int Custom { get => _custom + Count; set => _custom = value + Count; }
             private static int Touch() { System.Console.WriteLine(); return 1; }
@@ -100,6 +102,8 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = EagerStruct.Count; return 3; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = EagerStruct.Computed; return 3; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return H.Tag(OptionsCache.Default, x); }")]
+    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 3); _ = Eager.Read(b.Value + 1); return 3; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x > 0 && x < 100); Contract.Ensures(Contract.Result<int>() == 3); _ = Eager.Choose(x); return 3; }")]
     public async Task AdmittedInitializerStaticPropertiesAreRead(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -235,6 +239,9 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return EagerStruct.Count; }")]
     [TestCase("[EnforcePure] public static object M() => OptionsCache.Default;")]
     [TestCase("[ZeroAllocations] public static object M() => OptionsCache.Default;")]
+    [TestCase("public static int M(Box b) { Contract.Requires(b != null && b.Value == 1); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; _ = Eager.Read(b.Value + 1); return before; }")]
+    [TestCase("[EnforcePure] public static int M(Box b) { Contract.Requires(b != null); return Eager.Read(b.Value + 1); }")]
+    [TestCase("[DoesNotThrow] public static int M(Box b) { Contract.Requires(b != null); return Eager.Read(b.Value + 1); }")]
     public async Task TheReadStaysConservative(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
