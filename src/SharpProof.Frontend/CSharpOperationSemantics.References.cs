@@ -31,21 +31,16 @@ internal static partial class CSharpOperationSemantics
                 (IsValueDomainOrDynamic(array.ElementType));
     }
 
-    internal static IConversionOperation? ReferenceConversion(IOperation operation)
+    internal static bool IsReferenceConversion(IConversionOperation cast)
     {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        if (operation is not IConversionOperation
+        return cast is
         {
-            IsTryCast: false, OperatorMethod: null, Conversion.IsReference: true,
-            Type: { SpecialType: not SpecialType.System_Object } target,
-            Operand.Type: { SpecialType: not SpecialType.System_String } source
-        } conversion || target is IArrayTypeSymbol || !IsReferenceDomain(target))
-        { return null; }
-
-        var supportedSource = source is IArrayTypeSymbol
-            ? conversion.Conversion.IsImplicit && (IsReferenceDomain(source) || IsNestedVector(source))
-            : IsReferenceDomain(source);
-        return supportedSource ? conversion : null;
+            IsTryCast: false, OperatorMethod: null, Conversion.IsUserDefined: false,
+            Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Dynamic } target,
+            Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Array } source
+        } && (cast.Conversion.IsReference || target.TypeKind == TypeKind.Dynamic && cast.Conversion.IsIdentity) &&
+            (cast.Conversion.IsImplicit || source is not IArrayTypeSymbol && source.SpecialType != SpecialType.System_String &&
+                target.TypeKind != TypeKind.Dynamic && target.SpecialType != SpecialType.System_Object);
     }
 
     internal static TotalScalarRule ReferenceDowncast(IrFactory factory, IrTypeId type, IrTerm operand, IrTerm fits)
@@ -394,9 +389,10 @@ internal static partial class CSharpOperationSemantics
             {
                 return Exact(operands[0] is IrNullTerm ? factory.Null(target) : operands[0]);
             }
-            if (target == factory.ObjectType && conversion is
-                { OperatorMethod: null, Conversion: { IsImplicit: true, IsReference: true } } &&
-                factory.GetTypeInfo(operands[0].Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String)
+            if (conversion is { OperatorMethod: null, Conversion: { IsImplicit: true, IsReference: true } } &&
+                (target == factory.ObjectType || conversion.Operand.Type is not IArrayTypeSymbol && IsReferenceConversion(conversion) &&
+                    factory.GetTypeInfo(operands[0].Type).Kind == IrTypeKind.Reference) &&
+                factory.CanCast(target, operands[0]))
             { return Exact(factory.Cast(target, operands[0])); }
             return Fail(factory, FrontendAbstention.UnsupportedOperationKind);
         }

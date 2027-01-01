@@ -9,27 +9,21 @@ public sealed class DelegateEqualityContractTests
     [TestCase("System.Func<string>", "System.Func<object>")]
     [TestCase("System.Action<object>", "System.Action<string>")]
     [TestCase("Reader<string>", "Reader<object>")]
-    public async Task VariantDelegateViewsPreserveIdentityUntilReassignment(string source, string target)
+    public async Task VariantDelegateViewsInContractsPreserveIdentityUntilReassignment(string source, string target)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(target);
 
         const string declaration = "public delegate T Reader<out T>(); ";
-        const string check = "return object.ReferenceEquals(input, view);";
         var parameters = source + " input";
-        var conversion = target + " view = input; ";
-        var identity = await VerifyAsync(
-            parameters,
-            "Contract.Ensures(Contract.Result<bool>()); " + conversion + check,
-            "bool",
-            declaration
-        );
+        var check = "Contract.Ensures(object.ReferenceEquals(Contract.Result<" + target + ">(), (" + target + ")input)); ";
+        var identity = await VerifyAsync(parameters, check + "return input;", target, declaration);
         Assert.That(identity.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), identity.Reason.ToString());
 
         var mutated = await VerifyAsync(
             parameters,
-            "Contract.Requires(input != null); Contract.Ensures(Contract.Result<bool>()); " + conversion + "input = null; " + check,
-            "bool",
+            "Contract.Requires(input != null); " + check + target + " view = input; view = null; return view;",
+            target,
             declaration
         );
         Assert.That(mutated.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), mutated.Reason.ToString());

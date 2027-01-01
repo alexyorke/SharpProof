@@ -408,7 +408,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IInvocationOperation { Instance: { } instance, Arguments.Length: <= 1 } member when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { } underlying && CSharpOperationSemantics.IsScalar(underlying) &&
                 member.TargetMethod.ContainingType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
-                NullableMember(member, underlying) is { } shape:
+                NullableMember(member, underlying, depth) is { } shape:
                 return WithParts(operation, instance, block, depth, shape);
             default:
                 return null;
@@ -595,63 +595,31 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
     }
 
-    private Func<NullableParts, IrBlockId, TotalBodyValue>? NullableMember(IInvocationOperation member, ITypeSymbol underlying)
+    private Func<NullableParts, IrBlockId, TotalBodyValue>? NullableMember(IInvocationOperation member, ITypeSymbol underlying, int depth)
     {
         switch (member.TargetMethod.Name)
         {
             case "Equals" when member.Arguments.Length == 1 && member.TargetMethod.Parameters[0].Type.SpecialType == SpecialType.System_Object:
+                return (parts, current) =>
                 {
                     var argument = member.Arguments[0].Value;
-                    if (IsNullLiteral(argument))
-                    { return (parts, current) => Capture(member, new(Not(parts.HasValue), current, FrontendSubsetClassification.Exact)); }
-                    if (argument is not IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false }, Type.SpecialType: SpecialType.System_Object } boxing ||
-                        boxing.Operand.Type is not { IsValueType: true } boxedType)
-                    {
-                        return !IsReferenceInput(argument.Type) || !IsBoxableValue(underlying) ? null : (parts, current) =>
-                        {
-                            var other = LowerBodyValue(argument, current, 1);
-                            if (!other.Classification.IsExact)
-                            { return Approximate(member, other.Continuation, other.Classification.Abstention); }
-                            var self = AfterArgument(member, parts, other.Continuation, 1);
-                            var isNull = _factory.Binary(IrBinaryOperator.Equal, other.Value, _factory.Null(other.Value.Type));
-                            var boxOfT = RuntimeTest(other.Value, underlying, RuntimeTypeRelations.TestKind.Box);
-                            var same = _factory.Conditional(boxOfT,
-                                _factory.Binary(IrBinaryOperator.Equal, BoxRead(other.Value, underlying, _factory.Boolean(true)), self.Parts.Value),
-                                _factory.Boolean(false));
-                            return Capture(member, new(_factory.Conditional(isNull, Not(self.Parts.HasValue), And(self.Parts.HasValue, same)),
-                                self.Block, FrontendSubsetClassification.Exact));
-                        };
-                    }
-                    if (SymbolEqualityComparer.Default.Equals(boxedType, underlying))
-                    {
-                        return (parts, current) =>
-                        {
-                            var value = LowerBodyValue(boxing.Operand, current, 1);
-                            if (!value.Classification.IsExact)
-                            { return Approximate(member, value.Continuation, value.Classification.Abstention); }
-                            var box = AllocateBox(boxing, boxedType, value.Value, value.Continuation);
-                            var self = AfterArgument(member, parts, box.Continuation, 1);
-                            return Capture(member, new(And(self.Parts.HasValue, _factory.Binary(IrBinaryOperator.Equal, self.Parts.Value, value.Value)),
-                                self.Block, FrontendSubsetClassification.Exact));
-                        };
-                    }
-                    if (!SymbolEqualityComparer.Default.Equals(boxedType, member.Instance!.Type))
-                    { return null; }
-                    return (parts, current) =>
-                    {
-                        var lowered = BodyParts(boxing.Operand, current, 1);
-                        if (lowered is not { Lowered.Classification.IsExact: true } other)
-                        {
-                            return Approximate(member, lowered?.Lowered.Continuation ?? current,
-                                lowered?.Lowered.Classification.Abstention ?? FrontendAbstention.UnsupportedOperationKind);
-                        }
-                        var box = BoxNullable(boxing, other.Parts, other.Lowered.Continuation, underlying);
-                        var self = AfterArgument(member, parts, box.Continuation, 1);
-                        return LiftedComparison(BinaryOperatorKind.Equals, self.Parts, other.Parts) is { } equal
-                            ? Capture(member, new(equal, self.Block, FrontendSubsetClassification.Exact))
-                            : Approximate(member, self.Block, FrontendAbstention.UnsupportedOperationKind);
-                    };
-                }
+                    var other = LowerBodyValue(argument, current, depth + 1);
+                    if (!other.Classification.IsExact)
+                    { return Approximate(member, other.Continuation, other.Classification.Abstention); }
+                    var self = AfterArgument(member, parts, other.Continuation, depth);
+                    var isNull = _factory.Binary(IrBinaryOperator.Equal, other.Value, _factory.Null(other.Value.Type));
+                    var source = argument is IConversionOperation { OperatorMethod: null, Conversion.IsUserDefined: false } conversion
+                        ? conversion.Operand.Type : null;
+                    var boxedType = CSharpOperationSemantics.ModeledNullableUnderlying(source) ?? source;
+                    var boxOfT = CSharpOperationSemantics.IsScalar(boxedType)
+                        ? _factory.Boolean(SymbolEqualityComparer.Default.Equals(boxedType, underlying))
+                        : RuntimeTest(other.Value, underlying, RuntimeTypeRelations.TestKind.Box);
+                    var same = _factory.Conditional(boxOfT,
+                        _factory.Binary(IrBinaryOperator.Equal, BoxRead(other.Value, underlying, _factory.Boolean(true)), self.Parts.Value),
+                        _factory.Boolean(false));
+                    return Capture(member, new(_factory.Conditional(isNull, Not(self.Parts.HasValue), And(self.Parts.HasValue, same)),
+                        self.Block, FrontendSubsetClassification.Exact));
+                };
             case "GetHashCode" when member.Arguments.IsEmpty &&
                 CSharpOperationSemantics.ScalarSpecialType(underlying) is SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Boolean:
                 return (parts, current) =>

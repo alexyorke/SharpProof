@@ -133,6 +133,19 @@ public sealed class TypedReferenceProgramLoweringTests
         }
     }
 
+    [Test]
+    public void NarrowerDelegateViewKeepsTheInvalidCastEdge()
+    {
+        using var subject = TypedProgramSubject.Create("bool Target(System.Func<object> read) => (System.Func<string>)read != null;");
+        Assert.That(subject.Invoke([new Func<object>(() => new object())]), Is.TypeOf<InvalidCastException>());
+        Assert.That(subject.Invoke([null!]), Is.False);
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var throws = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>();
+        Assert.That(throws.Any(static instruction => instruction.ExceptionKind == IrExceptionKind.InvalidCast), Is.True);
+    }
+
     [TestCase(null)]
     [TestCase(0)]
     [TestCase(3)]
