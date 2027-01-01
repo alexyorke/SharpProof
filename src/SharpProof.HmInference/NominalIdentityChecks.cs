@@ -106,6 +106,39 @@ internal static class NominalIdentityChecks
             { ArgumentNullException.ThrowIfNull(diagnostic); return diagnostic.Severity == DiagnosticSeverity.Error; }))
         { throw new InvalidOperationException("Scoped alias code fix did not preserve the parameter and compile with a local extern import."); }
         Program.Log.Info("PASS ScopedExternAliasParameterName");
+        foreach (var scoped in new (string Name, string Source, string Signature)[]
+        {
+            ("Local", "public static class LocalAlias{public static SharedClosed Echo(SharedClosed value){var Left=1;_=Left;return value;}}", "Left::Collision.Box<T1> Echo<T1>(Left::Collision.Box<T1> value)"),
+            ("MemberAndDoc", "/// <summary>Left helper.</summary>\npublic static class MemberAlias{public static int Left=1;public static SharedClosed Echo(SharedClosed value){_=Left;return value;}}", "Left::Collision.Box<T1> Echo<T1>(Left::Collision.Box<T1> value)"),
+            ("TypeParameter", "public static class TypeParamAlias{public static SharedClosed Echo<Left>(SharedClosed value,Left item)=>value;}", "Left::Collision.Box<T1> Echo<Left, T1>(Left::Collision.Box<T1> value, Left item)"),
+            ("Class", "public class Left{public static int Value=1;}public static class ClassAlias{public static SharedClosed Echo(SharedClosed value){_=Left.Value;return value;}}", "Left::Collision.Box<T1> Echo<T1>(Left::Collision.Box<T1> value)"),
+            ("Namespace", "namespace Left{public static class Helper{public static int Value=1;}}public static class NamespaceAlias{public static SharedClosed Echo(SharedClosed value){_=Left.Helper.Value;return value;}}", "Left::Collision.Box<T1> Echo<T1>(Left::Collision.Box<T1> value)")
+        })
+        {
+            var scopedTree = CSharpSyntaxTree.ParseText(scoped.Source, cancellationToken: cancellationToken);
+            var scopedCompilation = CSharpCompilation.Create("ScopedAlias" + scoped.Name, [sharedAlias, scopedTree], references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var result = Program.Results(scopedCompilation, cancellationToken).Single(candidate =>
+            { ArgumentNullException.ThrowIfNull(candidate); return candidate.Method == "Echo"; });
+            if (result.Status != "Suggestion" || result.Signature != scoped.Signature)
+            { throw new InvalidOperationException("Non-alias name " + scoped.Name + " blocked a valid extern import: " + result); }
+            Program.Log.Info("PASS ScopedExternAlias" + scoped.Name);
+        }
+        foreach (var occupied in new (string Name, SyntaxTree[] ExtraTrees, string Source)[]
+        {
+            ("NestedUsingAlias", [], "namespace Outer{using Left=System.String;public static class NestedOccupiedAlias{public static SharedClosed Echo(SharedClosed value)=>value;}}"),
+            ("GlobalUsingAlias", [CSharpSyntaxTree.ParseText("global using Left=System.String;", cancellationToken: cancellationToken)], "public static class GlobalOccupiedAlias{public static SharedClosed Echo(SharedClosed value)=>value;}")
+        })
+        {
+            var occupiedTree = CSharpSyntaxTree.ParseText(occupied.Source, cancellationToken: cancellationToken);
+            var occupiedCompilation = CSharpCompilation.Create("Occupied" + occupied.Name, [sharedAlias, .. occupied.ExtraTrees, occupiedTree], references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var result = Program.Results(occupiedCompilation, cancellationToken).Single(candidate =>
+            { ArgumentNullException.ThrowIfNull(candidate); return candidate.Method == "Echo"; });
+            if (result.Status == "Suggestion")
+            { throw new InvalidOperationException("Conflicting alias " + occupied.Name + " was treated as a safe extern import."); }
+            Program.Log.Info("PASS Conflicting" + occupied.Name + "Guard");
+        }
         var occupiedAliasTree = CSharpSyntaxTree.ParseText("using Left=System.String;public static class OccupiedAlias{public static SharedClosed Echo(SharedClosed value)=>value;}", cancellationToken: cancellationToken);
         var occupiedAliasCompilation = CSharpCompilation.Create("OccupiedAlias", [sharedAlias, occupiedAliasTree], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
