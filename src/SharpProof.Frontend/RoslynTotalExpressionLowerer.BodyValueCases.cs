@@ -64,14 +64,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(allocated.Value, block, FrontendSubsetClassification.Exact);
     }
 
-    private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth, int bytesPerElement)
+    private TotalBodyValue LowerArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth)
     {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var dimensions = new IrTerm[creation.DimensionSizes.Length];
-        IrTerm negative = _factory.Boolean(false);
+        IrTerm? negative = null;
         IrTerm? exceedsIntMax = null;
-        IrTerm beyond = _factory.Boolean(false);
         for (var i = 0; i < dimensions.Length; i++)
         {
             var size = creation.DimensionSizes[i];
@@ -79,81 +76,71 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (!lowered.Classification.IsExact)
             { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
-            dimensions[i] = i == dimensions.Length - 1 ? lowered.Value : Pin(size, lowered.Value, block);
-            var info = _factory.GetTypeInfo(dimensions[i].Type);
+            var value = i == dimensions.Length - 1 ? lowered.Value : Pin(size, lowered.Value, block);
+            dimensions[i] = value;
+            var info = _factory.GetTypeInfo(value.Type);
             if (info.Signed)
-            { negative = Or(negative, _factory.Binary(IrBinaryOperator.LessThan, dimensions[i], _factory.Integer(dimensions[i].Type, 0L))); }
+            {
+                var below = _factory.Binary(IrBinaryOperator.LessThan, value, _factory.Integer(value.Type, 0L));
+                negative = negative == null ? below : Or(negative, below);
+            }
             if (info.Width == 64 || !info.Signed)
             {
                 var maxInt = info.Signed
-                    ? _factory.Integer(dimensions[i].Type, (long)int.MaxValue)
-                    : _factory.Integer(dimensions[i].Type, (ulong)int.MaxValue);
-                var over = _factory.Binary(IrBinaryOperator.GreaterThan, dimensions[i], maxInt);
+                    ? _factory.Integer(value.Type, (long)int.MaxValue) : _factory.Integer(value.Type, (ulong)int.MaxValue);
+                var over = _factory.Binary(IrBinaryOperator.GreaterThan, value, maxInt);
                 exceedsIntMax = exceedsIntMax == null ? over : Or(exceedsIntMax, over);
             }
-            var maxArray = info.Signed
-                ? _factory.Integer(dimensions[i].Type, (long)SmallestMaximumArrayLength)
-                : _factory.Integer(dimensions[i].Type, (ulong)SmallestMaximumArrayLength);
-            beyond = Or(beyond, _factory.Binary(IrBinaryOperator.GreaterThan, dimensions[i], maxArray));
         }
-        block = ApplyGuard(creation, new TotalScalarRule(dimensions[0], [new(IrExceptionKind.Overflow, negative)],
-            FrontendSubsetClassification.Exact), block);
+        var faults = ImmutableArray.CreateBuilder<TotalThrow>(2);
+        if (negative != null)
+        { faults.Add(new(IrExceptionKind.Overflow, negative)); }
         if (exceedsIntMax != null)
-        {
-            block = ApplyGuard(creation, new TotalScalarRule(dimensions[0], [new(IrExceptionKind.Unknown, exceedsIntMax)],
-                FrontendSubsetClassification.Exact), block);
-        }
-        var wide = _factory.GetOrCreateIntegerType(64, true);
-        var limit = _factory.Integer(wide, SmallestMaximumArrayLength / bytesPerElement);
-        var count = dimensions[0].Type == wide ? dimensions[0] : _factory.Cast(wide, dimensions[0]);
-        for (var i = 1; i < dimensions.Length; i++)
-        {
-            var next = dimensions[i].Type == wide ? dimensions[i] : _factory.Cast(wide, dimensions[i]);
-            count = _factory.Binary(IrBinaryOperator.Multiply, count, next);
-            var oversized = _factory.Binary(IrBinaryOperator.GreaterThan, count, limit);
-            beyond = Or(beyond, oversized);
-            if (i < dimensions.Length - 1)
-            { count = Pin(creation, _factory.Conditional(oversized, limit, count), block); }
-        }
-        block = MayFault(creation, beyond, IrOpaqueCallSite.BeyondMaximumArrayLength, block);
-        return AllocateValue(creation, block);
-    }
+        { faults.Add(new(IrExceptionKind.Unknown, exceedsIntMax)); }
+        block = ApplyFaults(creation, faults.ToImmutable(), block);
 
-    private TotalBodyValue LowerArrayCreation(IOperation operation, IArrayCreationOperation arrayCreation, IrBlockId block, int depth)
-    {
-        var dimension = LowerBodyValue(arrayCreation.DimensionSizes[0], block, depth + 1);
-        if (!dimension.Classification.IsExact)
-        { return Approximate(operation, dimension.Continuation, dimension.Classification.Abstention); }
-        block = dimension.Continuation;
-        var info = _factory.GetTypeInfo(dimension.Value.Type);
-        if (info.Signed)
+        if (dimensions.Length > 1)
         {
-            var rule = new TotalScalarRule(dimension.Value,
-                [new(IrExceptionKind.Overflow, _factory.Binary(IrBinaryOperator.LessThan, dimension.Value, _factory.Integer(dimension.Value.Type, 0L)))],
-                FrontendSubsetClassification.Exact);
-            block = ApplyGuard(operation, rule, block);
+            var element = ((IArrayTypeSymbol)creation.Type!).ElementType;
+            var layout = CompilerIdentityBridge.GetNullableUnderlyingType(element) ?? element;
+            var core = _context.Compilation?.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
+            var knownWidth = CSharpOperationSemantics.TryGetRectangularArrayElementWidth(element, out var bytes);
+            var loadable = knownWidth || layout is INamedTypeSymbol { IsGenericType: false } named &&
+                CSharpOperationSemantics.IsFrameworkSymbol(named) && SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, core);
+            var wide = _factory.GetOrCreateIntegerType(64, true);
+            var limit = _factory.Integer(wide, SmallestMaximumArrayLength / (knownWidth ? bytes : ushort.MaxValue));
+            var maximum = _factory.Integer(wide, SmallestMaximumArrayLength);
+            // An unproved layout can fail to load even when the element count is zero.
+            IrTerm beyond = _factory.Boolean(!loadable);
+            IrTerm? count = null;
+            for (var i = 0; i < dimensions.Length; i++)
+            {
+                var next = dimensions[i].Type == wide ? dimensions[i] : _factory.Cast(wide, dimensions[i]);
+                beyond = Or(beyond, _factory.Binary(IrBinaryOperator.GreaterThan, next, maximum));
+                if (count == null)
+                { count = next; continue; }
+                count = _factory.Binary(IrBinaryOperator.Multiply, count, next);
+                var oversized = _factory.Binary(IrBinaryOperator.GreaterThan, count, limit);
+                beyond = Or(beyond, oversized);
+                if (i < dimensions.Length - 1)
+                { count = Pin(creation, _factory.Conditional(oversized, limit, count), block); }
+            }
+            block = MayFault(creation, beyond, IrOpaqueCallSite.BeyondMaximumArrayLength, block);
+            return AllocateValue(creation, block);
         }
-        if (info.Width == 64 || !info.Signed)
-        {
-            var maxInt = info.Signed
-                ? _factory.Integer(dimension.Value.Type, (long)int.MaxValue)
-                : _factory.Integer(dimension.Value.Type, (ulong)int.MaxValue);
-            var overRule = new TotalScalarRule(dimension.Value,
-                [new(IrExceptionKind.Unknown, _factory.Binary(IrBinaryOperator.GreaterThan, dimension.Value, maxInt))],
-                FrontendSubsetClassification.Exact);
-            block = ApplyGuard(operation, overRule, block);
-        }
-        block = ExceedsMaximumArrayLength(operation, arrayCreation.DimensionSizes[0], dimension.Value, block);
-        var type = _context.Type(operation.Type);
+
+        var dimension = dimensions[0];
+        block = ExceedsMaximumArrayLength(creation, creation.DimensionSizes[0], dimension, block);
+        var type = _context.Type(creation.Type);
         var target = _context.Temporary(type);
-        var initialValues = arrayCreation.Initializer == null ? ImmutableArray<IrTerm>.Empty
-            : arrayCreation.Initializer.ElementValues.Select(element =>
+        var initialValues = creation.Initializer == null ? ImmutableArray<IrTerm>.Empty
+            : creation.Initializer.ElementValues.Select(element =>
                 CSharpOperationSemantics.Literal(_factory, element.Type, element.ConstantValue.Value)).ToImmutableArray();
-        var narrowLength = dimension.Value.Type == _factory.IntegerType ? dimension.Value : _factory.Cast(_factory.IntegerType, dimension.Value);
-        var length = arrayCreation.Initializer == null ? narrowLength : _factory.Integer(initialValues.Length);
-        var arraySite = _context.Site(operation);
+        var narrowLength = dimension.Type == _factory.IntegerType ? dimension : _factory.Cast(_factory.IntegerType, dimension);
+        var length = creation.Initializer == null ? narrowLength : _factory.Integer(initialValues.Length);
+        var arraySite = _context.Site(creation);
         _builder!.Allocate(block, arraySite, type, target, length, initialValues);
-        if (TryAllocationRuntimeType(arrayCreation, out var arrayRuntime) && _context.Type(arrayRuntime) == type)
+        if (TryAllocationRuntimeType(creation, out var arrayRuntime) && _context.Type(arrayRuntime) == type)
         {
             RuntimeTypeRelations.RegisterRuntime(_factory, _context.Compilation, type, arrayRuntime, box: false);
             _factory.RegisterAllocationRuntimeType(arraySite, type);
