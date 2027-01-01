@@ -20,6 +20,9 @@ public sealed class CSharpConstructLoweringTests
         + "public sealed class ExtPair { public int X; } "
         + "public static class ExtPairExtensions { public static void Deconstruct(this ExtPair p, out int x) { x = p.X; } } "
         + "public struct CustomValue { public int N; public override string ToString() => N.ToString(); } "
+        + "public struct Cell { public int Number; public int Value => Number; } "
+        + "public readonly struct Extent { public readonly int Size; public Extent(int size) { Size = size; } } "
+        + "public struct Counter { public int Number; public int Next { get { return ++Number; } } } "
         + "public static class Calls { public static void Accept(object[] items) { } public static void AcceptSeq(System.Collections.Generic.IEnumerable<string> items) { } public static T Echo<T>(T[] items) => items[0]; }";
 
     [TestCase("int Target(int x) { object o = x > 0 ? null : new Box(); var s = (string)o; return s == null ? 1 : 0; }")]
@@ -34,6 +37,15 @@ public sealed class CSharpConstructLoweringTests
     [TestCase("int Target(int x) { object o = x > 0 ? new Box() : null; return o is System.DateTime dt ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? new Box() : null; return o is System.DateTime or System.DateTimeOffset ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? new Box() : null; return o is double or float or decimal ? 1 : 0; }")]
+    [TestCase("int Target(int x) { Cell c = default; c.Number = x; return c is { Number: > 0 } v ? v.Number : 0; }")]
+    [TestCase("int Target(int x) { Cell c = default; c.Number = x; return c is not { Value: > 0 } ? 0 : x; }")]
+    [TestCase("int Target(int x) => default(Cell) is { Number: 0 } ? x : -1;")]
+    [TestCase("int Target(int x) { Cell c = default; c.Number = x; if (c is { Number: > 0 } v) v.Number = -1; return c.Number; }")]
+    [TestCase("int Target(int x) => new Extent(x++) is { Size: > 0 } e ? x - e.Size : x;")]
+    [TestCase("int Target(int x) { object o = new Extent(x); return o is Extent { Size: > 0 } e ? e.Size : 0; }")]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)new Extent(x) : x < 0 ? (object)x : null; return o is Extent { Size: > 0 } e ? e.Size : -1; }"
+    )]
     public void StringCastsAndPatternsReplayLikeTheRuntime(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -142,6 +154,7 @@ public sealed class CSharpConstructLoweringTests
     [TestCase("int Target(TimeOnly clock) => clock switch { { Hour: 0 } => 1, { Hour: 12 } => 2, _ => 0 }; public readonly struct TimeOnly { public int Hour { get { System.Console.WriteLine(); return 0; } } }")]
     [TestCase("int Target(object o) => o is int[] { Length: 1 } ? 1 : 0;")]
     [TestCase("bool Target(OpaqueImpl s) => s is IHasValue { X: 1 };")]
+    [TestCase("bool Target(Counter c) => c is { Next: 1 };")]
     [TestCase("bool Target(ObjHolder h) => h is { Value: int[] { Length: 1 } };")]
     [TestCase("bool Target((int, int[]) t) => t is (1, [1, .., 3]);")]
     [TestCase("bool Target(IntArrayPair p) => p is (1, [1, .., 3]);")]
