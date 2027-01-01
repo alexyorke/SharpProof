@@ -167,17 +167,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var target = _context.Temporary(type);
         var array = _factory.Variable(target);
         _builder!.Allocate(block, _context.Site(operation), type, target, _factory.Integer(elements.Length));
+        var vector = operation.Type as IArrayTypeSymbol;
+        var elementType = vector != null && (vector.ElementType.IsReferenceType || CSharpOperationSemantics.IsScalar(vector.ElementType))
+            ? _factory.GetTypeInfo(type).ElementType : null;
         for (var index = 0; index < elements.Length; index++)
         {
             var element = elements[index];
             IrTerm value;
-            if (!CSharpOperationSemantics.IsScalar(element.Type))
+            if (CSharpOperationSemantics.IsScalar(element.Type) && element.ConstantValue.HasValue)
+            { value = CSharpOperationSemantics.Literal(_factory, element.Type, element.ConstantValue.Value); }
+            else
             {
                 TotalBodyValue lowered;
-                if (element.Type == null && element.ConstantValue is { HasValue: true, Value: null } &&
-                    operation.Type is IArrayTypeSymbol nullTarget)
+                if (element.Type == null && element.ConstantValue is { HasValue: true, Value: null } && vector != null)
                 {
-                    lowered = new(_factory.Null(_context.Type(nullTarget.ElementType)), block, FrontendSubsetClassification.Exact);
+                    lowered = new(_factory.Null(_context.Type(vector.ElementType)), block, FrontendSubsetClassification.Exact);
                 }
                 else
                 {
@@ -189,38 +193,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (!lowered.Classification.IsExact)
                 { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
                 block = lowered.Continuation;
-                if (operation.Type is IArrayTypeSymbol created && StoreAsksObject(created.ElementType, element, exactArray: true))
+                if (vector != null && StoreAsksObject(vector.ElementType, element, exactArray: true))
                 {
                     if (!AllowOpaqueCalls)
                     { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                     block = AskObject(element, lowered.Value, block);
                 }
-                if (CSharpOperationSemantics.IsAdmittedArray(operation.Type) &&
-                    _factory.GetTypeInfo(type).ElementType == lowered.Value.Type ||
-                    operation is IArrayCreationOperation
-                    {
-                        Parent: IArgumentOperation argument,
-                        Type: IArrayTypeSymbol arrayType
-                    } &&
-                    (arrayType.ElementType.SpecialType == SpecialType.System_String && lowered.Value.Type == _factory.StringType ||
-                        arrayType.ElementType.SpecialType == SpecialType.System_Object && argument.Parameter?.IsParams == true &&
-                        lowered.Value.Type == _factory.ObjectType))
-                { _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), lowered.Value); }
-                else
-                { ElementWrite(block, _context.FreshWriteSite(element), array); }
-                continue;
-            }
-            if (element.ConstantValue.HasValue)
-            { value = CSharpOperationSemantics.Literal(_factory, element.Type, element.ConstantValue.Value); }
-            else
-            {
-                var lowered = LowerBodyValue(element, block, depth + 1);
-                if (!lowered.Classification.IsExact)
-                { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-                block = lowered.Continuation;
                 value = lowered.Value;
             }
-            _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), value);
+            if (elementType == value.Type)
+            { _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), value); }
+            else
+            { ElementWrite(block, _context.FreshWriteSite(element), array); }
         }
         return new(array, block, FrontendSubsetClassification.Exact);
     }

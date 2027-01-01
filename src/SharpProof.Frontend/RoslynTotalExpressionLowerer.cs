@@ -1932,25 +1932,36 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     internal TotalBodyValue? TryLowerReferenceArrayArgument(IArgumentOperation argument, IrBlockId block, int depth,
-        bool allowNestedVector = false)
+        IParameterSymbol? sourceSlot = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            argument.ArgumentKind == ArgumentKind.ParamArray)
-        { return null; }
         var value = CSharpOperationSemantics.OpaqueArgument(argument.Value);
-        // Passing a nested sequence to an unknown callee can expose its rows.
-        if (!allowNestedVector && CSharpOperationSemantics.IsAdmittedArray(value.Type))
+        if (RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            sourceSlot != null && !SymbolEqualityComparer.Default.Equals(sourceSlot.Type, value.Type))
         { return null; }
         if (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
             !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
         { value = converted; }
-        if (value is IArrayCreationOperation array && CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(array))
-        { return LowerReferenceArrayInitializer(array, block, depth); }
-        if (value is ICollectionExpressionOperation collection && CSharpOperationSemantics.IsSupportedReferenceArrayCollection(collection))
-        { return LowerElementwiseArray(collection, collection.Elements, block, depth); }
-        return null;
+        var elements = value switch
+        {
+            IArrayCreationOperation array when CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(array) =>
+                array.Initializer!.ElementValues,
+            ICollectionExpressionOperation collection when CSharpOperationSemantics.IsSupportedReferenceArrayCollection(collection) =>
+                collection.Elements,
+            _ => default
+        };
+        if (elements.IsDefault)
+        { return null; }
+        var boundReferenceArray = sourceSlot is { RefKind: RefKind.None, Type: IArrayTypeSymbol { ElementType.IsReferenceType: true } } &&
+            CSharpOperationSemantics.IsReferenceDomain(sourceSlot.Type) &&
+            elements.All(static element => element is not IConversionOperation { Operand.Type.IsReferenceType: false });
+        if (!boundReferenceArray && (!AllowOpaqueCalls || argument.ArgumentKind == ArgumentKind.ParamArray ||
+            CSharpOperationSemantics.IsAdmittedArray(value.Type) && (sourceSlot == null || value is not IArrayCreationOperation)))
+        { return null; }
+        return value is IArrayCreationOperation creation
+            ? LowerReferenceArrayInitializer(creation, block, depth)
+            : LowerElementwiseArray(value, elements, block, depth);
     }
 
     private TotalBodyValue LowerReferenceArrayInitializer(IArrayCreationOperation creation, IrBlockId block, int depth)
