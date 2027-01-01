@@ -5,9 +5,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? ArrayClearBody(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (ShadowCallSkeleton || !CSharpOperationSemantics.IsArrayClear(invocation.TargetMethod))
-        { return null; }
-        if (CSharpOperationSemantics.TypedArrayClearReceiver(invocation) is not { Type: IArrayTypeSymbol arrayType } arrayOperation)
+        if (ShadowCallSkeleton ||
+            CSharpOperationSemantics.TypedArrayClearReceiver(invocation) is not { Type: IArrayTypeSymbol arrayType } arrayOperation)
         { return null; }
         var valueBuilder = ImmutableArray.CreateBuilder<IrTerm>(invocation.Arguments.Length);
         valueBuilder.Count = invocation.Arguments.Length;
@@ -45,7 +44,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var writeSite = CSharpOperationSemantics.IsFreshReceiver(arrayOperation.Syntax, _context.Compilation)
             ? _context.FreshWriteSite(invocation) : site;
         var elementType = _context.KnownValueType(arrayType.ElementType) ?? arrayType.ElementType;
-        if (CSharpOperationSemantics.IsScalar(elementType) || CSharpOperationSemantics.IsReferenceDomain(elementType))
+        if (CSharpOperationSemantics.IsScalar(elementType) || elementType.IsReferenceType)
         {
             var zero = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(elementType));
             _builder.ElementStore(nonempty, writeSite, array, index, zero, length);
