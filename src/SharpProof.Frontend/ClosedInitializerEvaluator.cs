@@ -1346,28 +1346,25 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             !Evaluate(array.DimensionSizes[0], frame, out var size) || size == null || !IsIntegralValue(size))
         { return false; }
         var length = ToBig(size);
-        if (length.Sign < 0 || length > MaximumArrayLength)
+        var initializer = array.Initializer;
+        if (length.Sign < 0 || length > MaximumArrayLength ||
+            initializer != null && initializer.ElementValues.Length != (int)length)
         { return false; }
         var items = new object?[(int)length];
         for (var index = 0; index < items.Length; index++)
         {
             if (!Step())
             { return false; }
-            items[index] = DefaultOf(type.ElementType, out var ok);
-            if (!ok)
-            { return false; }
-        }
-        if (array.Initializer is { } initializer)
-        {
-            if (initializer.ElementValues.Length != items.Length)
-            { return false; }
-            for (var index = 0; index < items.Length; index++)
+            if (initializer == null)
             {
-                if (initializer.ElementValues[index] is IArrayInitializerOperation ||
-                    !Evaluate(initializer.ElementValues[index], frame, out var element))
+                items[index] = DefaultOf(type.ElementType, out var ok);
+                if (!ok)
                 { return false; }
-                items[index] = Copy(element);
+                continue;
             }
+            if (!Evaluate(initializer.ElementValues[index], frame, out var element))
+            { return false; }
+            items[index] = Copy(element);
         }
         Current.Allocates = true;
         value = new ArrayValue(type.ElementType, items, Current.Id);

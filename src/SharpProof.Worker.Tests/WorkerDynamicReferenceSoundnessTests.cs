@@ -47,6 +47,12 @@ public sealed class WorkerDynamicReferenceSoundnessTests
     [TestCase("try { d.Change(ref x); } catch (System.Exception) { return x; } return n;", false)]
     [TestCase("try { d.Change(out x); } catch (System.Exception) { return x; } return n;", false)]
     [TestCase("d.Change(ref x); return n;", true)]
+    [TestCase("new System.DateTime(d); return n;", true)]
+    [TestCase("new System.Guid(d); return n;", true)]
+    [TestCase("System.Guid.Parse(d); return n;", true)]
+    [TestCase("int.TryParse(d, out x); return n;", true)]
+    [TestCase("int.TryParse(d, out x); return x;", false)]
+    [TestCase("try { int.TryParse(d, out x); } catch (System.Exception) { return x; } return n;", false)]
     public async Task DynamicCallsInvalidateOnlyTheExposedLocalOnBothExits(string body, bool proven)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -66,6 +72,20 @@ public sealed class WorkerDynamicReferenceSoundnessTests
         await CheckExposedLocal(
             "public delegate void Reader(object data, " + kind + " int cursor); public static int Target(Reader read, dynamic d, int n)",
             body, proven);
+    }
+
+    [Test]
+    public async Task DynamicConstructionOfAValueCanThrow()
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { " +
+            "[DoesNotThrow] public static System.DateTime Target(dynamic ticks) => new System.DateTime(ticks); }"
+        );
+        Assert.That(project.Snapshot.Callables.Single().Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [Test]

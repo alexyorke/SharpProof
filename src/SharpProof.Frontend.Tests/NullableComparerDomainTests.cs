@@ -32,13 +32,16 @@ public sealed class NullableComparerDomainTests
         }
     }
 
-    [TestCase(false, 0)]
-    [TestCase(true, 0)]
-    [TestCase(false, 255)]
-    public async Task PureComparisonClausesRetainReceiverAndDepthSafety(bool isNull, int depth)
+    [TestCase(false, 0, "Comparer")]
+    [TestCase(true, 0, "Comparer")]
+    [TestCase(false, 255, "Comparer")]
+    [TestCase(false, 0, "IComparer")]
+    [TestCase(true, 0, "IComparer")]
+    public async Task PureComparisonClausesRetainReceiverAndDepthSafety(bool isNull, int depth, string view)
     {
         var tree = CSharpSyntaxTree.ParseText(
-            "public static class Probe { public static int Target(System.Collections.Generic.Comparer<int> comparer, int x, int y) => comparer.Compare(x, y); }"
+            "public static class Probe { public static int Target(System.Collections.Generic." + view
+                + "<int> comparer, int x, int y) => comparer.Compare(x, y); }"
         );
         var compilation = CSharpCompilation.Create(
             "NullableComparerClause",

@@ -900,6 +900,75 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         Assert.That(Finishes(members), Is.True);
     }
 
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }", 2)]
+    [TestCase("new[] { new System.Guid(\"00000000-0000-0000-0000-000000000001\") }", 1)]
+    [TestCase("new System.DateTime[0]", 0)]
+    public void ClosedVectorLengthUsesTheSuppliedElements(string expression, int expected)
+    {
+        var (compilation, type) = Compile("static readonly int Done = (" + expression + ").Length;");
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.FreshValues));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [TestCase("new System.DateTime[2]")]
+    [TestCase("new System.DateTime[] { default }")]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2023, 2, 29) }")]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), Fail() }")]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), ReadClock() }")]
+    public void ClosedVectorLengthRequiresEveryElementToBeEvaluated(string expression)
+    {
+        var (compilation, type) = Compile($$"""
+            static System.DateTime Fail() => throw new System.InvalidOperationException();
+            static System.DateTime ReadClock() => System.DateTime.Now;
+            static readonly int Done = ({{expression}}).Length;
+            """);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.Effectful));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token), Is.Null);
+    }
+
+    [Test]
+    public void ClosedVectorInitializerPreservesOrderAndArrayAliases()
+    {
+        var (compilation, type) = Compile("""
+            static readonly int Done;
+            static C()
+            {
+                int count = 0;
+                var starts = new[]
+                {
+                    ++count == 1 ? new System.DateTime(2024, 1, 1) : new System.DateTime(2024, 4, 31),
+                    ++count == 2 ? new System.DateTime(2024, 4, 1) : new System.DateTime(2024, 4, 31)
+                };
+                var alias = starts;
+                starts = new[] { new System.DateTime(2024, 7, 1) };
+                Done = count * 100 + alias.Length * 10 + starts.Length;
+            }
+            """);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(221));
+    }
+
+    [TestCase("var item = new Plain(); var next = new Plain(); var values = new[] { item, item = next }; "
+        + "var alias = values; values = new[] { new Plain() }; alias[0].V = 5; next.V = 9; Done = alias[0].V * 10 + alias[1].V;", 59)]
+    [TestCase("var item = new Pair { A = 3 }; var values = new[] { item, item = default(Pair) }; "
+        + "Done = values[0].A * 10 + values[1].A;", 30)]
+    public void ClosedVectorInitializerPreservesReferenceAndValueSemantics(string body, int expected)
+    {
+        var (compilation, type) = Compile("static readonly int Done; static C() { " + body + " }");
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, TestContext.CurrentContext.CancellationToken)?.Value.Scalar,
+            Is.EqualTo(expected));
+    }
+
     [TestCase(
         "public static partial class C { static readonly int Done = 1; }",
         "public static partial class C { static readonly int b = 2; }"
