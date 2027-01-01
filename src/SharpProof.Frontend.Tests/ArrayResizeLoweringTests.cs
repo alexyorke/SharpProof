@@ -129,6 +129,13 @@ public sealed class ArrayResizeLoweringTests
     [TestCase("var a = new[] { x, 2 }; System.Array.Resize(newSize: 1, array: ref a); return a[0];")]
     [TestCase("var a = new[] { x, 2 }; System.Array.Resize(ref a, x); return a.Length;")]
     [TestCase("object[] a = new object[1]; System.Array.Resize(ref a, x); return a.Length;")]
+    [TestCase("decimal[] a = null; System.Array.Resize(ref a, x); return a.Length;")]
+    [TestCase(
+        "var a = new int?[1]; var old = a; System.Array.Resize(newSize: x, array: ref a); return (a == old ? 10 : 0) + a.Length;"
+    )]
+    [TestCase(
+        "var a = new int[1][]; var old = a; System.Array.Resize(ref a, x); return (a == old ? 10 : 0) + a.Length;"
+    )]
     public void ResizingLocalsMatchesTheRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -194,6 +201,10 @@ public sealed class ArrayResizeLoweringTests
     [TestCase(
         "int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public double[] Items; }"
     )]
+    [TestCase("void Target() { decimal[] a = null; System.Array.Resize(ref a, 1); }")]
+    [TestCase("void Target() { int?[] a = null; System.Array.Resize(ref a, 1); }")]
+    [TestCase("void Target() { int[][] a = null; System.Array.Resize(ref a, 1); }")]
+    [TestCase("int Target(object[][] source) { var a = source; System.Array.Resize(ref a, 2); return a.Length; }")]
     public void OpaqueCopiesRetainAnElementEffectWithoutInventingValues(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -203,14 +214,17 @@ public sealed class ArrayResizeLoweringTests
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
 
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions);
+        var allocation = instructions.OfType<IrAllocationInstruction>().Single();
         var copy = lowering.Program.Blocks.Single(block =>
             block.Name is { } name && subject.Factory.GetString(name) == "array-resize:copy"
         );
         var write = copy.Instructions.OfType<IrWriteInstruction>().Single();
 
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
         Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Element));
         Assert.That(write.IsStore, Is.False);
-        Assert.That(write.Target, Is.Not.Null);
+        Assert.That(write.Target, Is.EqualTo(subject.Factory.Variable(allocation.Target!.Value)));
     }
 
     [TestCase("void Target(int n) { System.Array.Resize(ref Items, n); } static int[] Items;")]
@@ -250,7 +264,6 @@ public sealed class ArrayResizeLoweringTests
         "void Target(B b) { System.Array.Resize(newSize: 1, array: ref __refvalue(__makeref(b), B).Values); } public class B { public int[] Values; }"
     )]
     [TestCase("void Target() { var a = new int[1]; ref var alias = ref a; System.Array.Resize(ref alias, 2); }")]
-    [TestCase("void Target() { int[][] a = null; System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { int[] a = null; System.Array.Resize(ref a, 1); System.Func<int> f = () => a.Length; }")]
     [TestCase("void Target(int n) { int[] a = null; System.Array.Resize(ref a, __refvalue(__makeref(n), int)); }")]
     public void UnsupportedStorageElementsAndSizesKeepTheirRefusal(string member)
@@ -264,8 +277,6 @@ public sealed class ArrayResizeLoweringTests
 
     [TestCase("void Target(int[] a) { System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public struct B { public int[] Values; }")]
-    [TestCase("void Target() { decimal[] a = null; System.Array.Resize(ref a, 1); }")]
-    [TestCase("void Target() { int?[] a = null; System.Array.Resize(ref a, 1); }")]
     public void UnmodeledResizesRunAsUnknownCalls(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

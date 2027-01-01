@@ -392,8 +392,8 @@ internal static class BlockerCensus
         {
             return null;
         }
-        var captures = SourceBodyGraphs.SharedOwnerStorage(local, method, owner, model, cancellationToken);
-        if (captures.IsDefaultOrEmpty || !captures.All(SourceBodyGraphs.IsSharedWritableCapture))
+        var (captures, receiver) = SourceBodyGraphs.SharedOwnerStorage(local, method, owner, model, cancellationToken);
+        if (receiver || captures.IsDefaultOrEmpty || !captures.All(SourceBodyGraphs.IsSharedWritableCapture))
         {
             return null;
         }

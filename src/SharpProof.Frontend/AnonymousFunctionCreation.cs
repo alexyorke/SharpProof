@@ -114,11 +114,11 @@ internal static partial class AnonymousFunctionCreation
         { return false; }
         var references = new HashSet<ISymbol>(storage.Where(static symbol => !CSharpOperationSemantics.IsScalar(
             StorageType(symbol))), SymbolEqualityComparer.Default);
-        return StorageUnreadAfterExposure(owner, references, storage, compilation, spend, cancellationToken, allowDelegateLocal: true);
+        return StorageUnreadAfterExposure(owner, references, storage, compilation, spend, cancellationToken);
     }
 
     internal static bool StorageUnreadAfterExposure(IMethodSymbol owner, IReadOnlyCollection<ISymbol> watched, ImmutableArray<ISymbol> storage,
-        Compilation? compilation, Action? spend, CancellationToken cancellationToken, bool allowDelegateLocal = false)
+        Compilation? compilation, Action? spend, CancellationToken cancellationToken)
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         watched = RepositoryParameterGuard.NotNull(watched, nameof(watched));
@@ -167,7 +167,7 @@ internal static partial class AnonymousFunctionCreation
                 !nodeFlow.CapturedInside.Any(allStorage.Contains))
             { continue; }
             SyntaxNode at = node;
-            if (allowDelegateLocal && node is AnonymousFunctionExpressionSyntax && DelegateLocal(node) is { } holder)
+            if (node is AnonymousFunctionExpressionSyntax && DelegateLocal(node) is { } holder)
             {
                 at = body;
                 foreach (var name in body.DescendantNodes().OfType<IdentifierNameSyntax>())
@@ -266,21 +266,11 @@ internal static partial class AnonymousFunctionCreation
 
         ILocalSymbol? DelegateLocal(SyntaxNode function)
         {
-            var value = function;
-            while (value.Parent is ParenthesizedExpressionSyntax)
-            { value = value.Parent; }
-            if (value.Parent is ArgumentSyntax { RefKindKeyword.RawKind: 0, NameColon: null, Parent: ArgumentListSyntax { Arguments.Count: 1, Parent: BaseObjectCreationExpressionSyntax creation } } &&
-                creation.Initializer == null && model.GetTypeInfo(creation, cancellationToken).Type?.TypeKind == TypeKind.Delegate)
-            {
-                value = creation;
-                while (value.Parent is ParenthesizedExpressionSyntax)
-                { value = value.Parent; }
-            }
-            return value.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } &&
-                declarator.Parent is VariableDeclarationSyntax { Parent: LocalDeclarationStatementSyntax { UsingKeyword.RawKind: 0 } } &&
-                model.GetDeclaredSymbol(declarator, cancellationToken) is ILocalSymbol { RefKind: RefKind.None } holder &&
-                holder.Type.TypeKind == TypeKind.Delegate
-                ? holder : null;
+            if (model.GetOperation(function, cancellationToken)?.Parent is not IDelegateCreationOperation creation ||
+                creation.Parent is not IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } ||
+                declarator.Syntax.Parent?.Parent is not LocalDeclarationStatementSyntax { UsingKeyword.RawKind: 0 })
+            { return null; }
+            return declarator.Symbol is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Delegate } holder ? holder : null;
         }
     }
 
@@ -748,25 +738,20 @@ internal static partial class AnonymousFunctionCreation
             SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition);
     }
 
-    internal static bool HasStableNestedCaptures(IOperation body, ImmutableArray<ISymbol> captures, Func<bool> spend,
-        CancellationToken cancellationToken)
+    internal static HashSet<ISymbol>? NestedWrites(IOperation body, Func<bool> spend, CancellationToken cancellationToken)
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
-        RepositoryParameterGuard.RequireInitialized(captures.IsDefault, nameof(captures), "Array must be initialized.");
-        var watched = new HashSet<ISymbol>(captures, SymbolEqualityComparer.Default);
+        var written = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var operation in body.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!spend())
-            { return false; }
-            var variable = ReferencedStorage(operation);
-            // Owner updates execute in the caller's graph. Only a nested callable can
-            // overwrite a shared binding after it escapes the directly awaited call.
-            if (variable != null && watched.Contains(variable) && WithinFunction(operation, body) && MayChange(operation, 0))
-            { return false; }
+            { return null; }
+            if (ReferencedStorage(operation) is { } variable && WithinFunction(operation, body) && MayChange(operation, 0))
+            { written.Add(variable); }
         }
-        return true;
+        return written;
     }
 
     internal static bool MayChange(IOperation use, int depth)

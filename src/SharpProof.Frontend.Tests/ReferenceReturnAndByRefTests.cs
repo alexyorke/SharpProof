@@ -28,6 +28,10 @@ public sealed class ReferenceReturnAndByRefTests
         {
             private int _element0;
         }
+        public sealed class InlineHolder
+        {
+            public InlineFour Data;
+        }
         """;
 
     [TestCase("ref int Target() => ref F; static int F;")]
@@ -126,6 +130,20 @@ public sealed class ReferenceReturnAndByRefTests
         Assert.That(returns.All(static instruction => instruction.Value == null), Is.True);
     }
 
+    [TestCase("int Target(ref InlineFour buffer, int index) => buffer[index];", true)]
+    [TestCase("int Target(in InlineFour buffer) { int first = buffer[0]; return first; }", true)]
+    [TestCase("int Target(InlineHolder owner, int index) => owner.Data[index];", true)]
+    [TestCase("int Target(ref InlineFour buffer, int index) => ++buffer[index];", false)]
+    [TestCase("void Target(ref InlineFour buffer, int index, bool flag) { buffer[index] = flag ? 1 : 2; }", false)]
+    public void InlineArrayReadsRespectStorageUse(string members, bool expected)
+    {
+        using var subject = TypedProgramSubject.Create(members, HelperTypes);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.EqualTo(expected), lowering.Classification.Abstention.ToString());
+    }
+
     [Test]
     public void LongStructRowAddressesCheckTheFullIndexBeforeAccess()
     {
@@ -169,6 +187,31 @@ public sealed class ReferenceReturnAndByRefTests
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
         Assert.That(instructions.OfType<IrThrowInstruction>().Select(static instruction => instruction.ExceptionKind),
             Does.Contain(IrExceptionKind.Overflow).And.Contain(IrExceptionKind.NullReference).And.Contain(IrExceptionKind.IndexOutOfRange));
+    }
+
+    [TestCase("values[0] = null;")]
+    [TestCase("values[^1] = null;")]
+    public void ClearingAReferenceArrayCannotFailTheCovarianceCheck(string body)
+    {
+        using var subject = TypedProgramSubject.Create("void Target(object[] values) { " + body + " }");
+        object[] values = new string[] { "held" };
+        Assert.That(subject.Invoke([values]), Is.Null);
+        Assert.That(values[0], Is.Null);
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var factory = subject.Factory;
+        var entry = subject.Context.Parameters.Single().Entry;
+        var arrayType = factory.GetVariableInfo(entry).Type;
+        var array = factory.CreateSequenceValue(arrayType, [factory.CreateReferenceValue(factory.ObjectType, new object())]);
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, array);
+        var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(true));
+        var result = new IrProgramInterpreter(factory).Execute(
+            lowering.Program, inputs, 1000, options, TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        var write = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+            .Single(instruction => instruction.Region == IrWriteRegion.Element);
+        Assert.That(write.Target, Is.Not.Null);
     }
 
     [Test]

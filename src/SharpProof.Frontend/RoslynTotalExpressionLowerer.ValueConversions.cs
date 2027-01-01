@@ -82,7 +82,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             } conversion)
         {
             return convert.DeclaringSyntaxReferences.IsEmpty
-                ? MetadataConversionCall(conversion, convert, block, depth)
+                ? MetadataUnaryCall(conversion, conversion.Operand, convert, block, depth)
                 : LowerSourceUserConversion(conversion, convert, block, depth);
         }
         if (SourceOperator != null && operation is IBinaryOperation
@@ -121,9 +121,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !CSharpOperationSemantics.IsUnmodeledDelegateEquality(userOperator) &&
             MetadataOperatorCall(userOperator, operatorMethod, block, depth) is { } operatorCall)
         { return operatorCall; }
-        if (operation is IUnaryOperation { OperatorMethod: { } unaryOperatorMethod, IsLifted: false } userUnary &&
-            MetadataUnaryOperatorCall(userUnary, unaryOperatorMethod, block, depth) is { } unaryOperatorCall)
-        { return unaryOperatorCall; }
+        if (operation is IUnaryOperation { OperatorMethod: { MethodKind: MethodKind.UserDefinedOperator } unaryMethod, IsLifted: false } unary)
+        { return MetadataUnaryCall(unary, unary.Operand, unaryMethod, block, depth); }
         return null;
     }
 
@@ -177,7 +176,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private static bool CanStandardConvert(CSharpCompilation compilation, ITypeSymbol from, ITypeSymbol to)
     {
         if (from.IsRefLikeType || to.IsRefLikeType ||
-            !CSharpOperationSemantics.IsValueDomain(from) || !CSharpOperationSemantics.IsValueDomain(to))
+            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(from) || !CSharpOperationSemantics.IsAdmittedReferenceReturnType(to))
         { return false; }
         if (SymbolEqualityComparer.Default.Equals(from, to))
         { return true; }

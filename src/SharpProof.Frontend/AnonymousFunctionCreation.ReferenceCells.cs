@@ -29,7 +29,7 @@ internal static partial class AnonymousFunctionCreation
             { unforgettables.Add(symbol); }
         }
         if (unforgettables.Count != 0 &&
-            !StorageUnreadAfterExposure(owner, unforgettables, storage, compilation, null, cancellationToken, allowDelegateLocal: true))
+            !StorageUnreadAfterExposure(owner, unforgettables, storage, compilation, null, cancellationToken))
         { return null; }
         var body = declaration switch
         {

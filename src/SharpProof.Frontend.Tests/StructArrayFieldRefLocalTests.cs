@@ -14,22 +14,31 @@ public sealed class StructArrayFieldRefLocalTests
         public struct Cell { public Leaf Nested; public int Value; }
         """;
 
-    [TestCase("int Target(Cell[] items, int i) { ref int n = ref items[i].Value; n = 3; return n; }", 1)]
-    [TestCase("int Target(Cell[] items, int i) { ref int n = ref items[i].Nested.Count; return n++; }", 1)]
-    [TestCase("int Target(Cell[,] items, int i, int j) { ref int n = ref items[i,j].Nested.Count; n += 2; return n; }", 1)]
-    [TestCase("int Target(Cell[,] items, int i, int j) { ref readonly int n = ref items[i,j].Nested.Count; return n; }", 0)]
-    [TestCase("void Target(Cell[,] items, int i, int j) { ref Leaf leaf = ref items[i,j].Nested; leaf.Count++; }", 1)]
-    [TestCase("int Target(Cell[] a, Cell[] b) { ref int n = ref a[0].Value; n = ref b[0].Nested.Count; n++; return n; }", 1)]
-    [TestCase("int Target(Cell[] cells, int i) { ref int n = ref cells[i].Value; ref int other = ref n; return other; }", 0)]
-    [TestCase("int Target(Cell[] cells, int i) { ref int n = ref cells[i].Value; ref int other = ref n; return other++; }", 1)]
-    public void StructElementFieldsCanBindRefLocals(string member, int expectedWrites)
+    [TestCase("int Target(Cell[] items, int i) { ref int n = ref items[i].Value; n = 3; return n; }", 1, 2)]
+    [TestCase("int Target(Cell[] items, int i) { ref int n = ref items[i].Nested.Count; return n++; }", 1, 3)]
+    [TestCase("int Target(Cell[,] items, int i, int j) { ref int n = ref items[i,j].Nested.Count; n += 2; return n; }", 1, 0)]
+    [TestCase("int Target(Cell[,] items, int i, int j) { ref readonly int n = ref items[i,j].Nested.Count; return n; }", 0, 0)]
+    [TestCase("void Target(Cell[,] items, int i, int j) { ref Leaf leaf = ref items[i,j].Nested; leaf.Count++; }", 1, 0)]
+    [TestCase("int Target(Cell[] a, Cell[] b) { ref int n = ref a[0].Value; n = ref b[0].Nested.Count; n++; return n; }", 1, 3)]
+    [TestCase("int Target(Cell[] cells, int i) { ref int n = ref cells[i].Value; ref int other = ref n; return other; }", 0, 0)]
+    [TestCase("int Target(Cell[] cells, int i) { ref int n = ref cells[i].Value; ref int other = ref n; return other++; }", 1, 2)]
+    public void StructElementFieldsCanBindRefLocals(string member, int expectedWrites, int copiedFields)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>().ToArray();
-        Assert.That(writes.Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(expectedWrites));
-        Assert.That(writes.Any(static write => write.Region == IrWriteRegion.Field), Is.False);
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var writes = instructions.OfType<IrWriteInstruction>().ToArray();
+        var fresh = instructions.OfType<IrAllocationInstruction>().Where(allocation => subject.Factory.IsValueStructType(allocation.AllocatedType))
+            .Select(allocation => allocation.Target).ToHashSet();
+        var elements = writes.Where(static write => write.Region == IrWriteRegion.Element).ToArray();
+        var fields = writes.Where(static write => write.Region == IrWriteRegion.Field).ToArray();
+        Assert.That(elements, Has.Length.EqualTo(expectedWrites));
+        Assert.That(elements.All(write => IrWriteSites.IsObservable(subject.Factory, write)), Is.True);
+        Assert.That(elements.Count(static write => write.IsElementStore), Is.EqualTo(copiedFields == 0 ? 0 : expectedWrites));
+        Assert.That(fields, Has.Length.EqualTo(copiedFields));
+        Assert.That(fields.All(write => write.IsFieldStore && !IrWriteSites.IsObservable(subject.Factory, write) &&
+            write.Target is IrCastTerm { Operand: IrVariableTerm receiver } && fresh.Contains(receiver.Variable)), Is.True);
     }
 
     [Test]
@@ -121,6 +130,8 @@ public sealed class StructArrayFieldRefLocalTests
         var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>()
             .Where(static write => write.Region == IrWriteRegion.Element).ToArray();
         Assert.That(writes, Has.Length.EqualTo(2));
+        Assert.That(writes.All(static write => write.IsElementStore), Is.True);
+        Assert.That(writes[1].Index, Is.EqualTo(writes[0].Index));
         Assert.That(writes[0].Target, Is.TypeOf<IrVariableTerm>());
         Assert.That(writes[1].Target, Is.EqualTo(writes[0].Target));
         Assert.That(((IrVariableTerm)writes[0].Target!).Variable, Is.Not.EqualTo(subject.Context.Parameters[0].Current));
