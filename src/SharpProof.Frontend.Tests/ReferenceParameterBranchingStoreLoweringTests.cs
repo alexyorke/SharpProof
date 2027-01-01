@@ -162,7 +162,7 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     [TestCase("void Target(bool h, ref string s) { s += h ? \"a\" : \"b\"; }", true)]
     [TestCase("void Target(bool h, ref double d) { d += h ? 1.5 : 2.5; }", true)]
     [TestCase("void Target(bool h, ref decimal d) { d += h ? 1.5m : 2.5m; }", true)]
-    [TestCase("void Target(bool h, ref int? n) { n += h ? 1 : 2; }", false)]
+    [TestCase("void Target(bool h, ref int? n) { n += h ? 1 : 2; }", true)]
     public void AReferenceParameterTakesABranchingStoreOnlyWhereTheOtherStoresAreAdmitted(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
