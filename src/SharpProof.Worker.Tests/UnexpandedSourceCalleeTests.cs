@@ -756,11 +756,11 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("int i = 0; Values(i++); return i == 1;", "Proven")]
-    [TestCase("int i = 0; Values(i++); return i == 0;", "Unknown", true)]
+    [TestCase("int i = 0; Values(i++); return i == 0;", "Refuted")]
     [TestCase("N = 0; Values(1); return N == 1;", "Unknown")]
-    [TestCase("return Values(1) == null;", "Unknown")]
-    [TestCase("return Values(1) != null;", "Unknown")]
-    public async Task CallingAnAsyncIteratorEvaluatesArgumentsWithoutExecutingTheBody(string body, string outcome, bool needsReplay = false)
+    [TestCase("return Values(1) == null;", "Refuted")]
+    [TestCase("return Values(1) != null;", "Proven")]
+    public async Task CallingAnAsyncIteratorEvaluatesArgumentsWithoutExecutingTheBody(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
@@ -775,10 +775,6 @@ public sealed class UnexpandedSourceCalleeTests
         );
 
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
-        if (needsReplay)
-        {
-            Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
-        }
     }
 
     [TestCase("", "int n = 0; try { Change(ref n); } catch { return n == 0; } return true;", "Unknown")]
@@ -925,8 +921,8 @@ public sealed class UnexpandedSourceCalleeTests
 
     [TestCase("int i = 0; B b = new Holder()[i++]; return i == 1;", "Proven")]
     [TestCase("N = 0; B b = new Holder()[0]; return N == 0;", "Unknown")]
-    [TestCase("try { B b = new Holder()[0]; } catch { return false; } return true;", "Unknown")]
-    public async Task ConversionOfAPropertyTemporaryPreservesEvaluationAndUnknownEffects(string body, string outcome)
+    [TestCase("try { B b = new Holder()[0]; } catch { return false; } return true;", "Proven")]
+    public async Task ConversionOfAPropertyTemporaryPreservesEvaluationAndStaticWrites(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
@@ -944,8 +940,8 @@ public sealed class UnexpandedSourceCalleeTests
 
     [TestCase("", "int i = 0; B b = Make(i++); return i == 1;", "Proven")]
     [TestCase("", "N = 0; B b = Make(0); return N == 0;", "Unknown")]
-    [TestCase("", "B b = Make(0); return b != null;", "Unknown")]
-    [TestCase("", "try { B b = Make(0); } catch { return false; } return true;", "Unknown")]
+    [TestCase("", "B b = Make(0); return b != null;", "Refuted")]
+    [TestCase("", "try { B b = Make(0); } catch { return false; } return true;", "Proven")]
     [TestCase("Contract.Requires(false);", "B b = Make(0); return true;", "Unknown")]
     public async Task AConversionFromAStructPreservesEffects(string requires, string body, string outcome)
     {
@@ -1011,9 +1007,9 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("", "int i = 0; B b = a[i++]; return i == 1;", "Proven")]
-    [TestCase("", "B b = x; return b != null;", "Unknown")]
-    [TestCase("", "x.N = 0; B b = x; return x.N == 0;", "Unknown")]
-    [TestCase("", "try { B b = x; } catch { return false; } return true;", "Unknown")]
+    [TestCase("", "B b = x; return b != null;", "Refuted")]
+    [TestCase("", "x.N = 0; B b = x; return x.N == 0;", "Refuted")]
+    [TestCase("", "try { B b = x; } catch { return false; } return true;", "Refuted")]
     [TestCase("Contract.Requires(x != null);", "B b = x; return true;", "Unknown")]
     public async Task AnImplicitClassConversionRunsOnceWithAllEffects(string requires, string body, string outcome)
     {
@@ -1579,7 +1575,7 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("return Empty<int>(1) != null;", "Unknown")]
-    [TestCase("return !Get<int?>().HasValue;", "Unknown")]
+    [TestCase("return !Get<int?>().HasValue;", "Proven")]
     [TestCase("int old = N; Empty<int>(1); return N == old;", "Unknown")]
     [TestCase("int old = N; View(1); return N == old;", "Unknown")]
     [TestCase("int i = 1; View(i++); return i == 2;", "Proven")]

@@ -490,15 +490,10 @@ internal static class BlockerCensus
                 return "parameter of " + Kind(parameter.Type);
             }
         }
-        if (!method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
-            !CSharpOperationSemantics.HasJaggedReturn(method) && !context.ReturnsDynamicReference)
+        if (TotalLoweringContext.ReturnedType(method) is { } result &&
+            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(result))
         {
-            return "return of " + Kind(method.ReturnType);
-        }
-        if (method.IsAsync && TotalLoweringContext.ReturnedType(method) is { } result &&
-            !CSharpOperationSemantics.IsValueDomain(result) && !context.IsAsyncJaggedResult(result) && !context.ReturnsDynamicReference)
-        {
-            return "async result of " + Kind(result);
+            return (method.IsAsync ? "async result of " : "return of ") + Kind(result);
         }
 
         return method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None)

@@ -58,7 +58,7 @@ internal static partial class CSharpOperationSemantics
     // Only the well-known System.Runtime.InteropServices.StructLayoutAttribute (dotnet/runtime
     // StructLayoutAttribute.cs; Roslyn WellKnownType.System_Runtime_InteropServices_StructLayoutAttribute)
     // carries layout; same-named nested or other-namespace types do not. ObjectStorage uses the same check.
-    private static bool IsStructLayoutAttribute(AttributeData attribute)
+    internal static bool IsStructLayoutAttribute(AttributeData attribute)
     { return MetadataTypeName.Matches(attribute.AttributeClass, "System.Runtime.InteropServices.StructLayoutAttribute"); }
 
     // ContainingSymbol walk: Roslyn honors a StructLayoutAttribute nested in an InteropServices-named
@@ -238,7 +238,7 @@ internal static partial class CSharpOperationSemantics
     { return AutoPropertyBackingField(property, static p => !p.IsStatic && IsPlainProperty(p), IsBodyFreeAccessor, static setter => setter == null); }
 
     internal static IFieldSymbol? StructAutoPropertyField(IPropertySymbol property)
-    { return AutoPropertyBackingField(property, static p => !p.IsStatic && !IsIndexerAbstractOrExtern(p) && IsMutableModeledStruct(p.ContainingType), IsAutoAccessor, static setter => setter is { } method && IsAutoAccessor(method)); }
+    { return AutoPropertyBackingField(property, static p => !p.IsStatic && !IsIndexerAbstractOrExtern(p) && IsModeledStruct(p.ContainingType), IsAutoAccessor, static setter => setter is { } method && IsAutoAccessor(method)); }
 
     internal static IFieldSymbol? UnmodeledStructAutoPropertyField(IPropertySymbol property)
     { return AutoPropertyBackingField(property, static p => !p.IsStatic && !IsIndexerAbstractOrExtern(p) && p.ContainingType.TypeKind == TypeKind.Struct && !IsModeledStruct(p.ContainingType), IsAutoAccessor, static setter => setter == null || IsAutoAccessor(setter)); }
@@ -313,20 +313,16 @@ internal static partial class CSharpOperationSemantics
         return instance is IInstanceReferenceOperation && instance.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax;
     }
 
-    private static bool HasNoAccessorBody(SyntaxNode syntax)
-    {
-        return syntax is Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null };
-    }
-
     private static bool IsBodyFreeAccessor(IMethodSymbol accessor)
     {
         return accessor.DeclaringSyntaxReferences.Length == 1 &&
-            HasNoAccessorBody(accessor.DeclaringSyntaxReferences[0].GetSyntax());
+            IsBodyFreeAccessorSyntax(accessor.DeclaringSyntaxReferences[0].GetSyntax());
     }
 
     private static bool IsBodyFreeAccessorSyntax(SyntaxNode syntax)
     {
-        return HasNoAccessorBody(syntax) || syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax;
+        return syntax is Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null }
+            or Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax;
     }
 
     private static bool IsAutoAccessor(IMethodSymbol accessor)
@@ -362,11 +358,8 @@ internal static partial class CSharpOperationSemantics
     internal static IFieldSymbol? InitSetterField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        // Record positional properties declare accessors on the parameter, which may be body-free there.
-        if (!IsPlainProperty(property) || property.IsStatic ||
-            property.SetMethod is not { IsInitOnly: true } setter || HasSynchronizedEntry(setter) ||
-            !property.ContainingType.IsReferenceType ||
-            !(setter.DeclaringSyntaxReferences.Length == 1 && IsBodyFreeAccessorSyntax(setter.DeclaringSyntaxReferences[0].GetSyntax())))
+        if (!IsPlainProperty(property) || property.IsStatic || !property.ContainingType.IsReferenceType ||
+            property.SetMethod is not { IsInitOnly: true } setter || !IsAutoAccessor(setter))
         { return null; }
         return BackingField(property);
     }

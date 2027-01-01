@@ -173,8 +173,7 @@ internal sealed partial class TotalLoweringContext
             }
             if (type is INamedTypeSymbol named)
             {
-                hasHashSetType |= CSharpOperationSemantics.IsFrameworkSetType(named) ||
-                    CSharpOperationSemantics.IsFrameworkGenericInterface(named, "ICollection`1", 1);
+                hasHashSetType |= IsHashSetReceiverType(named);
                 hasComparerType |= CSharpOperationSemantics.IsFrameworkComparerType(named);
             }
         }

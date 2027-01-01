@@ -75,23 +75,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue? TryLowerUserOperator(IOperation operation, IrBlockId block, int depth)
     {
-        if (AllowOpaqueCalls && SourceOperator != null && operation is IConversionOperation
+        if (operation is IConversionOperation
             {
                 IsTryCast: false, Conversion: { IsUserDefined: true, IsNullable: false },
-                OperatorMethod:
-                {
-                    DeclaringSyntaxReferences.IsEmpty: false, IsStatic: true, ContainingType.TypeKind: TypeKind.Class or TypeKind.Struct,
-                    Parameters.Length: 1
-                } convert
-            } sourceConversion &&
-            LowerSourceUserConversion(sourceConversion, convert, block, depth) is { } userConversionCall)
-        { return userConversionCall; }
+                OperatorMethod: { MethodKind: MethodKind.Conversion, IsStatic: true, Parameters.Length: 1 } convert
+            } conversion)
+        {
+            return convert.DeclaringSyntaxReferences.IsEmpty
+                ? MetadataConversionCall(conversion, convert, block, depth)
+                : LowerSourceUserConversion(conversion, convert, block, depth);
+        }
         if (SourceOperator != null && operation is IBinaryOperation
             {
                 OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary,
                 OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
             } binaryOperator &&
-            SourceOperator(operation, sourceBinary, [binaryOperator.LeftOperand, binaryOperator.RightOperand], block, depth) is { } sourceBinaryCall)
+            SourceOperator(operation, sourceBinary, new([binaryOperator.LeftOperand, binaryOperator.RightOperand]), block, depth) is { } sourceBinaryCall)
         { return sourceBinaryCall; }
         if (AllowOpaqueCalls && operation is IBinaryOperation
             {
@@ -104,7 +103,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceUnary, IsLifted: false
             } unaryOperator &&
-            SourceOperator(operation, sourceUnary, [unaryOperator.Operand], block, depth) is { } sourceUnaryCall)
+            SourceOperator(operation, sourceUnary, new([unaryOperator.Operand]), block, depth) is { } sourceUnaryCall)
         { return sourceUnaryCall; }
         if (AllowOpaqueCalls && operation is IUnaryOperation
             {
@@ -125,12 +124,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (operation is IUnaryOperation { OperatorMethod: { } unaryOperatorMethod, IsLifted: false } userUnary &&
             MetadataUnaryOperatorCall(userUnary, unaryOperatorMethod, block, depth) is { } unaryOperatorCall)
         { return unaryOperatorCall; }
-        if (operation is IConversionOperation
-            {
-                IsTryCast: false, Conversion: { IsUserDefined: true, IsNullable: false }, OperatorMethod: { } conversionMethod
-            } userConversion &&
-            MetadataConversionCall(userConversion, conversionMethod, block, depth) is { } metadataConversion)
-        { return metadataConversion; }
         return null;
     }
 
@@ -165,42 +158,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? LowerSourceUserConversion(IConversionOperation conversion, IMethodSymbol convert, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (conversion.Operand.Type is not { IsRefLikeType: false } operandType ||
-            conversion.Type is not { IsRefLikeType: false } resultType ||
-            convert.Parameters[0].Type is not { IsRefLikeType: false } paramType ||
-            convert.ReturnType is not { IsRefLikeType: false } returnType ||
-            !CSharpOperationSemantics.IsValueDomain(operandType) || !CSharpOperationSemantics.IsValueDomain(paramType) ||
-            !CSharpOperationSemantics.IsValueDomain(returnType) || !CSharpOperationSemantics.IsValueDomain(resultType))
+        if (SourceOperator == null || conversion.Operand.Type is not { } operandType || conversion.Type is not { } resultType ||
+            _context.Compilation is not CSharpCompilation csharp || ConversionChecked(conversion) is not { } isChecked)
         { return null; }
-        var exactInput = SymbolEqualityComparer.Default.Equals(operandType, paramType);
-        var exactOutput = SymbolEqualityComparer.Default.Equals(resultType, returnType);
-        if (exactInput && exactOutput)
-        { return SourceOperator?.Invoke(conversion, convert, [conversion.Operand], block, depth); }
-        if (_context.Compilation is not CSharpCompilation csharp ||
-            ConversionChecked(conversion) is not { } isChecked ||
-            !exactInput && (!CanStandardConvert(csharp, operandType, paramType) ||
-                !IsExactStandardConversion(csharp, operandType, paramType) && HasNoPreconditions?.Invoke(convert, _context) != true) ||
-            !exactOutput && !CanStandardConvert(csharp, returnType, resultType))
+        var paramType = convert.Parameters[0].Type;
+        var returnType = convert.ReturnType;
+        if (!CanStandardConvert(csharp, operandType, paramType) || !CanStandardConvert(csharp, returnType, resultType) ||
+            !IsExactStandardConversion(csharp, operandType, paramType) && HasNoPreconditions?.Invoke(convert, _context) != true)
         { return null; }
-        var called = exactInput
-            ? SourceOperator?.Invoke(conversion, convert, [conversion.Operand], block, depth)
-            : SourceConvertedOperator?.Invoke(conversion, convert, conversion.Operand,
-                (value, current) => ApplyStandardConversion(conversion, csharp, value, operandType, paramType, isChecked, current),
-                block, depth);
-        if (called is not { } converted)
-        { return null; }
-        if (!converted.Classification.IsExact || exactOutput)
-        { return converted; }
+        var operands = new OperatorOperands([conversion.Operand], Adapt: SymbolEqualityComparer.Default.Equals(operandType, paramType)
+            ? null : (value, current) => ApplyStandardConversion(conversion, csharp, value, operandType, paramType, isChecked, current));
+        var called = SourceOperator(conversion, convert, operands, block, depth);
+        if (called is not { Classification.IsExact: true } converted || SymbolEqualityComparer.Default.Equals(returnType, resultType))
+        { return called; }
         return ApplyStandardConversion(conversion, csharp, converted.Value, returnType, resultType, isChecked, converted.Continuation);
     }
 
     private static bool CanStandardConvert(CSharpCompilation compilation, ITypeSymbol from, ITypeSymbol to)
     {
-        if (SymbolEqualityComparer.Default.Equals(from, to))
-        { return true; }
         if (from.IsRefLikeType || to.IsRefLikeType ||
             !CSharpOperationSemantics.IsValueDomain(from) || !CSharpOperationSemantics.IsValueDomain(to))
         { return false; }
+        if (SymbolEqualityComparer.Default.Equals(from, to))
+        { return true; }
         var standard = compilation.ClassifyConversion(from, to);
         if (!standard.Exists || standard.IsUserDefined)
         { return false; }
