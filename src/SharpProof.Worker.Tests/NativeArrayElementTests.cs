@@ -85,6 +85,26 @@ internal sealed class NativeArrayElementTests
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
+    [TestCase("long", "index >= 0 && index < (long)values.Length", true)]
+    [TestCase("ulong", "index < (ulong)values.Length", true)]
+    [TestCase("long", "index == -1", false)]
+    [TestCase("long", "index == 4294967296L", false)]
+    [TestCase("ulong", "index == 4294967296UL", false)]
+    [TestCase("ulong", "index == ulong.MaxValue", false)]
+    public async Task WideArrayReadsRespectFullIndexBounds(string type, string condition, bool proven)
+    {
+        var preparation = Prepare(
+            $"[DoesNotThrow] public static int Target(int[] values, {type} index) {{ "
+            + $"Contract.Requires(values != null && values.Length > 0 && {condition}); return values[index]; }}");
+        Assert.That(preparation.Total, Is.Not.Null);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(result.Outcome is ProvenOutcome, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("return values[index];", true)]
     [TestCase("values[index] = new object(); return null;", false)]
     public async Task UnsignedReferenceElementsKeepBoundsAndCovariance(string body, bool proven)

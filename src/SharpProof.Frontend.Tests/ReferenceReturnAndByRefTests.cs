@@ -100,6 +100,7 @@ public sealed class ReferenceReturnAndByRefTests
     [TestCase("ref dynamic Target(dynamic[] a) => ref a[^1];")]
     [TestCase("ref int[][] Target(int[][][] a) => ref a[^1];")]
     [TestCase("ref int[][] Target(int[][][] a, int i) { ref int[][] r = ref a[i]; return ref r; }")]
+    [TestCase("ref int Target(int[] a) { ref int r = ref a[0]; ref int saved = ref r; r = ref a[1]; return ref saved; }")]
     [TestCase("ref dynamic Target(dynamic[] a, int i) { ref dynamic r = ref a[i]; return ref r; }")]
     [TestCase("ref readonly dynamic Target(in dynamic x) { ref readonly dynamic r = ref x; return ref r; }")]
     [TestCase("ref int[][] Target(ref int[][] x, ref int[][] y) { ref int[][] r = ref x; r = ref y; return ref r; }")]
@@ -149,6 +150,22 @@ public sealed class ReferenceReturnAndByRefTests
                 Assert.That(replay.Exception?.Kind, Is.EqualTo(expected));
             }
         }
+    }
+
+    [TestCase("long")]
+    [TestCase("ulong")]
+    public void WideIndexAddressProjectionSurvivesSourceExpansion(string type)
+    {
+        using var subject = TypedProgramSubject.Create(
+            $"ref MutableCell Target(MutableCell[] a, {type} i) => ref Read(a, i); " +
+            $"static ref MutableCell Read(MutableCell[] a, {type} i) => ref a[i];", HelperTypes);
+        subject.Context.ProjectReferenceReturn();
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrThrowInstruction>().Select(static instruction => instruction.ExceptionKind),
+            Does.Contain(IrExceptionKind.Overflow).And.Contain(IrExceptionKind.NullReference).And.Contain(IrExceptionKind.IndexOutOfRange));
     }
 
     [Test]

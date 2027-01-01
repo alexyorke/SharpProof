@@ -98,6 +98,10 @@ public sealed class ListStateOracleTests
     [TestCase("""var data = new System.Collections.Generic.List<string>() { "a" }; int i = 0; data[data.Count - 1] += (i++ == 0 ? "" : "en") + (i++ == 1 ? "te" : "de"); return data[0] == "ate" ? i : -1;""")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; var alias = data; data[0] += (data = new System.Collections.Generic.List<int>()).Count; return alias[0];")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return data[^1]++ * 100 + data[0] * 10 + data[1];")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; int n = 2; return data[^n++]++ * 100 + data[0] * 10 + n;")]
+    [TestCase("var data = new System.Collections.Generic.List<long>() { 4, 6 }; int n = 2; return (int)(data[^n] += n = 1);")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; int n = 2; data[^n] = 8; return data[^n];")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; int n = 2; return (data[^n] += data[0] = 8) * 10 + data[0];")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return --data[^1] * 100 + data[0] * 10 + data[1];")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { int.MaxValue }; return unchecked(++data[^1]);")]
     [TestCase(
@@ -150,6 +154,8 @@ public sealed class ListStateOracleTests
     [TestCase("var empty = new System.Collections.Generic.List<string>(); int zero = 0; empty[^1] += (1 / zero).ToString(); return 0;")]
     [TestCase("var empty = new System.Collections.Generic.List<string>(); empty[^1] = \"x\"; return 0;")]
     [TestCase("var items = new System.Collections.Generic.List<string>(); items.Add(\"x\"); items[^0] = \"y\"; return 0;")]
+    [TestCase("int n = -1; return data[^n];")]
+    [TestCase("int n = int.MinValue; return data[^n];")]
     public async Task BoundsFaultKindAgreesWithCompiledRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);

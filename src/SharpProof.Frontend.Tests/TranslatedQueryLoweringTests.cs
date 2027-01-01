@@ -62,6 +62,33 @@ public sealed class TranslatedQueryLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("IEnumerable<int>", "0", true)]
+    [TestCase("IQueryable<int>", "0", true)]
+    [TestCase("IEnumerable<int>", "limit", false)]
+    [TestCase("IQueryable<int>", "limit", false)]
+    public async Task ALocalFunctionCanBuildAQueryWithoutClosingOverItsParameters(string sequence, string threshold, bool exact)
+    {
+        var (compilation, target) = await CompileMethodAsync(
+            "using System.Linq; using System.Collections.Generic; public static class Subject { "
+                + $"public static {sequence} Target({sequence} source) {{ "
+                + $"static {sequence} Filter({sequence} rows, int limit) => from row in rows where row > {threshold} select row; "
+                + "return Filter(source, 3); } }"
+        );
+        var declaration = await target.DeclaringSyntaxReferences.Single().GetSyntaxAsync(Token);
+        var local = declaration.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var model = compilation.GetSemanticModel(local.SyntaxTree);
+        var method = (IMethodSymbol)model.GetDeclaredSymbol(local, Token)!;
+        var graph = SourceBodyGraphs.CreateGraph(local, method, model, Token);
+        Assert.That(graph != null, Is.EqualTo(exact));
+        if (graph == null)
+        { return; }
+
+        var context = new TotalLoweringContext(new IrFactory(), method) { Compilation = compilation };
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, Token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(context.CaptureInputs, Is.Empty);
+    }
+
     [Test]
     public async Task QueryCapturingAStringForgetsItsCurrentValueAfterExposure()
     {

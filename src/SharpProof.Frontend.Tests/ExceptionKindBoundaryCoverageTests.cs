@@ -126,9 +126,9 @@ public sealed class ExceptionKindBoundaryCoverageTests
         using var image = new System.IO.MemoryStream();
 
         Assert.That(missing.Emit(image).Success, Is.False);
-        Assert.That(CSharpOperationSemantics.TryCatchKinds(missing, null, out var rejected), Is.False);
+        Assert.That(CSharpOperationSemantics.TryCatchKinds(missing, null, out var rejected, out _), Is.False);
         Assert.That(rejected.IsDefault, Is.True);
-        Assert.That(CSharpOperationSemantics.TryCatchKinds(subject.Compilation, null, out var admitted), Is.True);
+        Assert.That(CSharpOperationSemantics.TryCatchKinds(subject.Compilation, null, out var admitted, out _), Is.True);
         Assert.That(admitted, Is.EquivalentTo(Enum.GetValues<IrExceptionKind>()));
 
         var lowering = subject.Lower();
@@ -217,7 +217,8 @@ public sealed class ExceptionKindBoundaryCoverageTests
             CSharpOperationSemantics.TryCatchKinds(
                 subject.Compilation,
                 subject.Compilation.GetSpecialType(rejectedType),
-                out var rejectedKinds
+                out var rejectedKinds,
+                out _
             ),
             Is.False
         );
@@ -225,7 +226,7 @@ public sealed class ExceptionKindBoundaryCoverageTests
 
         var overflow = subject.Compilation.GetTypeByMetadataName("System.OverflowException")!;
 
-        Assert.That(CSharpOperationSemantics.TryCatchKinds(subject.Compilation, overflow, out var kinds), Is.True);
+        Assert.That(CSharpOperationSemantics.TryCatchKinds(subject.Compilation, overflow, out var kinds, out _), Is.True);
         Assert.That(kinds, Is.EquivalentTo(OverflowKinds));
 
         var lowering = subject.Lower();

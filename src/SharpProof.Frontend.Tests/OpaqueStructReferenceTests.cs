@@ -228,13 +228,11 @@ public sealed class OpaqueStructReferenceTests
         );
     }
 
-    [TestCase("int Target(ref Cell value) => value.Get();")]
     [TestCase("void Target(ref Cell value) => value.Bump();")]
     [TestCase("void Target(ref Cell value) { value.Number = 1; }")]
     [TestCase("int Target(ref Cell value) { ref Cell alias = ref value; return alias.Get(); }")]
     [TestCase("void Target(out Cell value) { value.Number = 1; }")]
     [TestCase("void Target(out Cell value) { value = default; value.Number++; }")]
-    [TestCase("int Target(out Cell value) { value = default; return value.Get(); }")]
     [TestCase("void Target(out Cell value) { value = default; value.Bump(); }")]
     [TestCase("void Target(out Cell value) { value = default; Set(ref value.Number); } static void Set(ref int n) { n = 1; }")]
     public void MembersAndStoresThroughAModeledReferenceAbstain(string member)
@@ -252,6 +250,7 @@ public sealed class OpaqueStructReferenceTests
     [TestCase("string Target(string[] a) { ref string r = ref a[0]; return r; }")]
     [TestCase("int Target(int x) { ref int r = ref x; return r; }")]
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; r = ref a[1]; return r; }")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; ref int s = ref r; return s; }")]
     public void ARefLocalBoundToAScalarElementLowersExactly(string member)
     {
         using var subject = TypedProgramSubject.Create(member, "");
@@ -264,7 +263,7 @@ public sealed class OpaqueStructReferenceTests
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; Set(ref r); return r; } static void Set(ref int v) => v = 1;")]
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; return Read(in r); } static int Read(in int v) => v;")]
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; return Read(r); } static int Read(in int v) => v;")]
-    [TestCase("int Target(int[] a) { ref int r = ref a[0]; ref int s = ref r; return s; }")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; ref int s = ref r; Set(ref s); return s; } static void Set(ref int v) => v = 1;")]
     public void OtherRefLocalsStayClosed(string member)
     {
         using var subject = TypedProgramSubject.Create(member, "");
@@ -322,15 +321,20 @@ public sealed class OpaqueStructReferenceTests
     }
 
     [TestCase("int Target(in Cell value) => value.Get();")]
-    [TestCase("void Target(in Cell value) => value.Bump();")]
     [TestCase("int Target(ref readonly Cell value) => value.Get();")]
+    [TestCase("int Target(ref Cell value) => value.Get();")]
+    [TestCase("int Target(out Cell value) { value = default; return value.Get(); }")]
+    [TestCase("void Target(in Cell value) => value.Bump();")]
     [TestCase("void Target(ref readonly Cell value) => value.Bump();")]
-    public void MembersOnAReadOnlyStructReferenceAbstain(string member)
+    public void StructReferencesExpandReadOnlyMembersAndDefensiveCopies(string member)
     {
         using var subject = TypedProgramSubject.Create(member, ModeledCell);
         subject.Context.AdmitsReferenceParameters = true;
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
     [TestCase("int Target(ref int? value) => value.GetValueOrDefault();", false)]

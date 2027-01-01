@@ -94,6 +94,38 @@ public sealed class StaticPropertyEntrySelectorLoweringTests
         Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
     }
 
+    [TestCase("int Target(string left, string right) => left.Length == right.Length ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(Pair p, int[] a) => p.Count < a.Length ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(FieldPair p, FieldPair q) { var copy = p; if (q.Flag) copy = q; return copy.Flag == p.Inner.Flag ? Cache<int>.Value : Cache<int>.Direct; }")]
+    [TestCase("int Target(string text, string prefix) => text[text.Length - 1] == prefix[0] ? Cache<int>.Value : Cache<int>.Direct;")]
+    public void ComposedSelectorsKeepBothInitializerBoundaries(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members, Types, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        Assert.That(calls.Select(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan!)
+            .Select(span => subject.Source.Substring(span.Start, span.Length)), Is.EquivalentTo(new[] { "Cache<int>.Value", "Cache<int>.Direct" }));
+    }
+
+    [TestCase("int Target(Holder h, int[] a) => h.Flag && a.Length > 0 ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(int[] a) => a[0] == a.Length ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(EvilPair p, int[] a) => p.Evil == (a.Length > 0) ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(ref Pair p, int[] a) => p.Count < a.Length ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(string text, bool flag, int[] values) { int n = 0; if (flag) n = values[0]; return n == text.Length ? Cache<int>.Value : Cache<int>.Direct; }")]
+    public void ComposedSelectorsCannotTreatHeapReadsOrUserCodeAsEntryValues(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members, Types, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     // Heap receivers and user getters can observe initializer effects, so
     // they cannot be entry-value selectors on the guarded selector route
     // above (which pins the selector value from entry). As condition
