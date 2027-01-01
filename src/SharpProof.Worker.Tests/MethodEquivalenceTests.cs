@@ -427,6 +427,147 @@ public sealed class MethodEquivalenceTests
     }
 
     [Test]
+    public async Task StaticConstructorWithSideEffectsOrThrowIsNotProvenEquivalent()
+    {
+        const string source = """
+            using System;
+            using SharpProof.Attributes;
+
+            public static class ThrowingType {
+                static ThrowingType() {
+                    throw new InvalidOperationException("boom");
+                }
+
+                [EquivalentTo("cctor-soundness")]
+                public static int AddOne(int x) => unchecked(x + 1);
+            }
+
+            public static class CleanType {
+                [EquivalentTo("cctor-soundness")]
+                public static int AddOne(int x) => unchecked(x + 1);
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
+
+    [Test]
+    public async Task StaticFieldInitializerWithSideEffectIsNotProvenEquivalent()
+    {
+        const string source = """
+            using System;
+            using SharpProof.Attributes;
+
+            public static class SideEffectType {
+                public static int Counter = Init();
+
+                private static int Init() => throw new InvalidOperationException("init");
+
+                [EquivalentTo("cctor-field-init")]
+                public static int Identity(int x) => x;
+            }
+
+            public static class PureType {
+                [EquivalentTo("cctor-field-init")]
+                public static int Identity(int x) => x;
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
+
+    [Test]
+    public async Task StaticConstructorSideEffectOnRightTargetIsNotProvenEquivalent()
+    {
+        const string source = """
+            using System;
+            using SharpProof.Attributes;
+
+            public static class AlphaClean {
+                [EquivalentTo("cctor-right")]
+                public static int Double(int x) => unchecked(x + x);
+            }
+
+            public static class ZetaThrowing {
+                static ZetaThrowing() {
+                    throw new InvalidOperationException("boom");
+                }
+
+                [EquivalentTo("cctor-right")]
+                public static int Double(int x) => unchecked(x * 2);
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
+
+    [Test]
+    public async Task StaticFieldInitializerAllocatingFreshValueIsNotProvenEquivalent()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+
+            public static class AllocatingInitType {
+                public static readonly object Marker = new object();
+
+                [EquivalentTo("cctor-alloc-init")]
+                public static int Identity(int x) => x;
+            }
+
+            public static class PlainType {
+                [EquivalentTo("cctor-alloc-init")]
+                public static int Identity(int x) => x;
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(claim.Result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
+    [Test]
+    public async Task EffectFreeCrossTypeEquivalenceRemainsProven()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+
+            public static class FirstType {
+                public const int Scale = 2;
+
+                [EquivalentTo("clean-cross-type")]
+                public static int DoubleAdd(int x) => unchecked(x + x);
+            }
+
+            public static class SecondType {
+                public static readonly int Factor = 2;
+
+                [EquivalentTo("clean-cross-type")]
+                public static int DoubleMul(int x) => unchecked(x * 2);
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(claim.Result.Reason, Is.EqualTo(WorkerClaimReason.None));
+    }
+
+    [Test]
     public async Task RefutedEquivalenceProducesSarifAndCachesIdentically()
     {
         const string source = """
