@@ -1077,8 +1077,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             BodyGetterField(propertyRead) is { } getterField)
         { return FieldRead(operation, getterField, propertyRead.Instance, block, depth); }
         if (depth < 256 && operation is IIsNullOperation { Operand: var nullable } &&
-            (CSharpOperationSemantics.IsReferenceDomain(nullable.Type) || CSharpOperationSemantics.IsJaggedReference(nullable) ||
-                AllowOpaqueCalls && nullable.Type?.TypeKind == TypeKind.Dynamic || CSharpOperationSemantics.IsMixedArrayType(nullable.Type)))
+            (CSharpOperationSemantics.IsReferenceDomain(nullable.Type) || CSharpOperationSemantics.IsAdmittedArray(nullable.Type) ||
+                AllowOpaqueCalls && nullable.Type?.TypeKind == TypeKind.Dynamic))
         {
             var value = LowerBodyValue(nullable, block, depth + 1);
             return value.Classification.IsExact
@@ -1095,9 +1095,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return floatingMatch; }
         if (depth < 256 && operation is IIsPatternOperation { Value: var patternInput } isPattern &&
             (CSharpOperationSemantics.IsScalar(patternInput.Type) || CSharpOperationSemantics.IsReferenceDomain(patternInput.Type) ||
-                (CSharpOperationSemantics.IsJaggedReference(patternInput) ||
+                (CSharpOperationSemantics.IsAdmittedArray(patternInput.Type) ||
                     AllowOpaqueCalls && patternInput.Type?.TypeKind == TypeKind.Dynamic ||
-                    CSharpOperationSemantics.IsPointerType(patternInput.Type) || CSharpOperationSemantics.IsMixedArrayType(patternInput.Type)) &&
+                    CSharpOperationSemantics.IsPointerType(patternInput.Type)) &&
                 NullPatternPolarity(isPattern.Pattern) != null))
         {
             var input = LowerBodyValue(patternInput, block, depth + 1);
@@ -4173,8 +4173,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return _factory.Boolean(true); }
 
         if ((CSharpOperationSemantics.IsReferenceDomain(input) || CSharpOperationSemantics.IsAdmittedArray(input) ||
-                CSharpOperationSemantics.IsMixedArrayType(input) || input.TypeKind == TypeKind.Dynamic ||
-                CSharpOperationSemantics.IsPointerType(input)) &&
+                input.TypeKind == TypeKind.Dynamic || CSharpOperationSemantics.IsPointerType(input)) &&
             pattern is IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } })
         { return _factory.Binary(IrBinaryOperator.Equal, value, _factory.Null(value.Type)); }
 

@@ -18,6 +18,7 @@ public sealed class StringSliceLoweringTests
     [TestCase("return s[s.IndexOf('/')..].Length;")]
     [TestCase("return s[(a == 0 ? 0 : a)..(b < 0 ? s.Length : b)].Length;")]
     [TestCase("return s[^a..(b < 0 ? s.Length : b)].Length;")]
+    [TestCase("int[][] v = new int[3][]; return v[a..b].Length;")]
     public void TheVerifiedBodyLowers(string body)
     {
         using var subject = Create(body);
@@ -61,7 +62,6 @@ public sealed class StringSliceLoweringTests
     [TestCase("return s[(System.Index)a..(b < 0 ? s.Length : b)].Length;")]
     [TestCase("return s[..(b < 0 ? ^a : ^b)].Length;")]
     [TestCase("System.Index i = a; return s[i..(b < 0 ? s.Length : b)].Length;")]
-    [TestCase("int[][] v = new int[3][]; return v[a..b].Length;")]
     [TestCase("return s[__refvalue(__makeref(a), int)..].Length;")]
     [TestCase("return __refvalue(__makeref(s), string)[a..].Length;")]
     public void OtherShapesKeepTheirRefusal(string body)
