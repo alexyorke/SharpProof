@@ -3,6 +3,9 @@ using SharpProof.Frontend.Host;
 
 namespace SharpProof.Frontend;
 
+internal readonly record struct OperatorOperands(ImmutableArray<IOperation> Operations, ImmutableArray<IrTerm> Lifted = default,
+    Func<IrTerm, IrBlockId, TotalBodyValue>? Adapt = null);
+
 internal sealed partial class RoslynTotalProgramLowerer
 {
     private sealed class SourceCallFrame(IrBlockId entry, Action<IrBlockId, OperationId, IrTerm?> returned,
@@ -210,34 +213,20 @@ internal sealed partial class RoslynTotalProgramLowerer
         return default;
     }
 
-    private readonly record struct OperatorOperands(ImmutableArray<IOperation> Operations, ImmutableArray<IrTerm> Lifted = default,
-        Func<IrTerm, IrBlockId, TotalBodyValue>? Adapt = null);
-
-    private TotalBodyValue? InlineSourceOperator(IOperation operation, IMethodSymbol method, ImmutableArray<IOperation> operands,
+    private TotalBodyValue? InlineSourceOperator(IOperation operation, IMethodSymbol method, OperatorOperands operands,
         IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        RepositoryParameterGuard.RequireInitialized(operands.IsDefault, nameof(operands), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(operands.Operations.IsDefault, nameof(operands), "Array must be initialized.");
         if (_preserveSourceCall != null ||
             operation is ICompoundAssignmentOperation && _calls?.HasNoPreconditions(_context, method) != true)
         { return null; }
         if (operation is IBinaryOperation { IsLifted: true } binary)
         {
             return _expressions.LiftedSourceComparison(binary, method, block, depth, (present, values) =>
-                InlineSourceMember(operation, method, null, [], present, depth, operands: new(operands, values)));
+                InlineSourceMember(operation, method, null, [], present, depth, operands: operands with { Lifted = values }));
         }
-        return InlineSourceMember(operation, method, null, [], block, depth, operands: new(operands));
-    }
-
-    private TotalBodyValue? InlineSourceConvertedOperator(IOperation operation, IMethodSymbol method, IOperation operand,
-        Func<IrTerm, IrBlockId, TotalBodyValue> adapt, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
-        adapt = RepositoryParameterGuard.NotNull(adapt, nameof(adapt));
-        if (_preserveSourceCall != null)
-        { return null; }
-        return InlineSourceMember(operation, method, null, [], block, depth, operands: new([operand], Adapt: adapt));
+        return InlineSourceMember(operation, method, null, [], block, depth, operands: operands);
     }
 
     private TotalBodyValue? InlineSourceConstruction(IObjectCreationOperation creation, IrBlockId block, int depth)
@@ -1124,7 +1113,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 SourceCall = InlineSourceCall,
                 AwaitedSourceCall = InlineAwaitedSourceCall,
                 SourceOperator = InlineSourceOperator,
-                SourceConvertedOperator = InlineSourceConvertedOperator,
                 TypeInitializationFree = calls.HasNoTypeInitialization,
                 AdmitsArrayWidening = calls.UnknownInitializerCalls,
                 RootBody = IsRootBody,
