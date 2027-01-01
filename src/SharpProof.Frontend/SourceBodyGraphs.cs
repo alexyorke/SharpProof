@@ -569,7 +569,6 @@ internal static class SourceBodyGraphs
                     break;
                 case IAnonymousFunctionOperation nested:
                     if (method is not { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: IMethodSymbol } ||
-                        nested.Syntax is not AnonymousFunctionExpressionSyntax ||
                         Captures(nested, nested.Symbol, cancellationToken, visited))
                     { return true; }
                     continue;

@@ -173,20 +173,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
         IrVarId storage = default;
         IFieldReferenceOperation? held = null;
         var tracked = store != null && TryUnmodeledStructPlace(instance, out storage, out held);
-        var owner = tracked ? held?.Instance : instance;
         IrTerm? receiver = null;
-        if (owner != null && !IsImplicitThis(owner) &&
-            (held != null || owner is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
+        if (held != null)
         {
-            var lowered = LowerBodyValue(owner, block, depth + 1);
+            if (!TryLowerStructPlaceOwner(operation, held.Instance, block, depth, out receiver, out block, out var failure))
+            { return failure; }
+            receiver = Pin(held.Instance!, receiver!, block);
+        }
+        else if (!tracked && !IsImplicitThis(instance) &&
+            instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+        {
+            var lowered = LowerBodyValue(instance, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
-            if (held != null)
-            {
-                receiver = Pin(owner, lowered.Value, block);
-                block = ApplyFaults(operation, CSharpOperationSemantics.FieldWrite(_factory, receiver, receiver).Throws, block);
-            }
         }
         var index = LowerBodyValue(indexOp, block, depth + 1);
         if (!index.Classification.IsExact)
