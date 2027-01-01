@@ -9,45 +9,45 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (operation.Value.Type is not { IsTupleType: true } tupleType)
         { return DeconstructCall(operation, block, depth); }
-        var leaves = ImmutableArray.CreateBuilder<IOperation>();
+        var leaves = ImmutableArray.CreateBuilder<(IOperation Target, bool AddressFirst)>();
         var literal = CSharpOperationSemantics.TupleLiteral(operation.Value);
         if (!TryCollectTupleTargets(operation.Target, tupleType, leaves, depth, literal))
         { return null; }
         var targets = leaves.ToImmutable();
-        var hasParameters = targets.Any(static target => target is IParameterReferenceOperation);
+        var hasParameters = targets.Any(static leaf => leaf.Target is IParameterReferenceOperation);
         if (hasParameters)
         {
             var captures = _context.OwnerCapturedStorage(Spend, Calls);
-            if (captures.IsDefault || targets.Any(target => target is IParameterReferenceOperation parameter &&
+            if (captures.IsDefault || targets.Any(leaf => leaf.Target is IParameterReferenceOperation parameter &&
                 captures.Contains(parameter.Parameter, SymbolEqualityComparer.Default)))
             { return null; }
         }
-        var hasFields = targets.Any(static target => target is IFieldReferenceOperation or IPropertyReferenceOperation);
-        var hasArrays = targets.Any(static target => target is IArrayElementReferenceOperation);
-        if ((hasFields || hasArrays) && (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation) ||
-            hasArrays && (hasParameters || hasFields ||
-                targets.All(static target => target is IArrayElementReferenceOperation) &&
-                targets.Any(static target => target is IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation })))
+        var hasLocations = targets.Any(static leaf => leaf.Target is IMemberReferenceOperation or IArrayElementReferenceOperation);
+        if (hasLocations && (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation))
         { return null; }
-        foreach (var element in targets.OfType<IArrayElementReferenceOperation>())
+        foreach (var (target, addressFirst) in targets)
         {
+            if (target is not IArrayElementReferenceOperation element)
+            { continue; }
             var location = PinArrayElementTarget(element, block);
+            if (location.Classification.IsExact && addressFirst)
+            { location = ElementAccess(element, null, location.Continuation, depth + 1, addressOnly: true); }
             if (!location.Classification.IsExact)
             { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
             block = location.Continuation;
         }
         // Each nested target contributes at least two leaves, including discards.
         // Only a one-to-one literal can supply the values for direct stores.
-        if ((hasParameters || hasFields || hasArrays) && literal?.Elements.Length == targets.Length)
+        if ((hasParameters || hasLocations) && literal?.Elements.Length == targets.Length)
         { return LowerTupleLiteral(literal, block, depth + 1, targets, operation.Parent is IExpressionStatementOperation); }
         var source = LowerBodyValue(operation.Value, block, depth + 1);
         if (!source.Classification.IsExact)
         { return Approximate(operation, source.Continuation, source.Classification.Abstention); }
-        return StoreUnknownElements(targets, source, depth);
+        return StoreTupleElements(targets, source, depth);
     }
 
     private TotalBodyValue LowerTupleLiteral(ITupleOperation tuple, IrBlockId block, int depth,
-        ImmutableArray<IOperation> targets = default, bool discardResult = false)
+        ImmutableArray<(IOperation Target, bool AddressFirst)> targets = default, bool discardResult = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var values = targets.IsDefault ? null : new IrTerm[targets.Length];
@@ -58,28 +58,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (!lowered.Classification.IsExact)
             { return Approximate(tuple, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
-            if (values != null && targets[i] is not IDiscardOperation)
+            if (values != null && targets[i].Target is not IDiscardOperation)
             { values[i] = Pin(component, lowered).Value; }
         }
         if (values != null)
         {
-            for (var i = 0; i < targets.Length; i++)
-            {
-                if (targets[i] is IArrayElementReferenceOperation element)
-                {
-                    var store = ElementAccess(element, element, block, depth + 1, tupleElement: (tuple.Elements[i], values[i]));
-                    if (!store.Classification.IsExact || i == targets.Length - 1)
-                    { return store; }
-                    block = store.Continuation;
-                }
-                else if (TupleTargetField(targets[i]) is { } field)
-                { Store(block, ReceiverWriteSite(targets[i], TupleTargetInstance(targets[i])), IrWriteRegion.Field, field, _context.ReceiverValue(), values[i]); }
-                else if (TryStorage(targets[i], out var storage))
-                { StoreLocal(targets[i], targets[i], storage, new(values[i], block, FrontendSubsetClassification.Exact)); }
-            }
+            var source = new TotalBodyValue(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
+            var stored = StoreTupleElements(targets, source, depth, literal: (tuple, values));
+            if (!stored.Classification.IsExact || discardResult)
+            { return stored; }
+            block = stored.Continuation;
         }
-        if (discardResult)
-        { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
         return new(Unknown(tuple, block, _context.Type(tuple.Type)), block, FrontendSubsetClassification.Exact);
     }
 
@@ -104,18 +93,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
-    private static IOperation? TupleTargetInstance(IOperation target)
-    {
-        return target switch
-        {
-            IFieldReferenceOperation field => field.Instance,
-            IPropertyReferenceOperation property => property.Instance,
-            _ => null
-        };
-    }
-
-    private bool TryCollectTupleTargets(IOperation target, ITypeSymbol type, ImmutableArray<IOperation>.Builder targets, int depth,
-        ITupleOperation? literal = null)
+    private bool TryCollectTupleTargets(IOperation target, ITypeSymbol type,
+        ImmutableArray<(IOperation Target, bool AddressFirst)>.Builder targets, int depth, ITupleOperation? literal = null)
     {
         if (depth >= 256 || !CSharpOperationSemantics.IsValueDomain(type))
         { return false; }
@@ -163,28 +142,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
         if (!supported)
         { return false; }
-        targets.Add(target);
+        // The compiler takes the address of a sealed element before evaluating the tuple.
+        targets.Add((target, target is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { ElementType.IsSealed: true } }));
         return true;
     }
 
-    private TotalBodyValue StoreUnknownElements(ImmutableArray<IOperation> targets, TotalBodyValue source, int depth, bool byCall = false)
+    private TotalBodyValue StoreTupleElements(ImmutableArray<(IOperation Target, bool AddressFirst)> targets, TotalBodyValue source, int depth,
+        (ITupleOperation Tuple, IrTerm[] Values)? literal = null, bool byCall = false)
     {
-        foreach (var target in targets)
+        for (var index = 0; index < targets.Length; index++)
         {
+            var (target, addressFirst) = targets[index];
             if (target is IDiscardOperation)
             { continue; }
             var block = source.Continuation;
-            var value = Unknown(target, block, _context.Type(target.Type));
+            var value = literal?.Values[index] ?? Unknown(target, block, _context.Type(target.Type));
             if (target is IArrayElementReferenceOperation element)
             {
-                source = ElementAccess(element, element, block, depth + 1, tupleElement: (element, value));
+                source = ElementAccess(element, element, block, depth + 1,
+                    tupleElement: (literal?.Tuple.Elements[index] ?? element, value), alreadyChecked: addressFirst);
                 if (!source.Classification.IsExact)
                 { return source; }
                 continue;
             }
-            if (TupleTargetField(target) is { } field)
+            if (target is IMemberReferenceOperation member && TupleTargetField(member) is { } field)
             {
-                Store(block, ReceiverWriteSite(target, TupleTargetInstance(target)), IrWriteRegion.Field, field, _context.ReceiverValue(), value);
+                Store(block, ReceiverWriteSite(target, member.Instance), IrWriteRegion.Field, field, _context.ReceiverValue(), value);
                 continue;
             }
             if (!TryStorage(target, out var storage))
