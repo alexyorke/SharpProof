@@ -147,6 +147,9 @@ public sealed class TypedSourceCallLoweringTests
         34
     )]
     [TestCase("public sealed class Box { public int Value; }", "var box=new Box(); return box.Value;", 0)]
+    [TestCase("public sealed class Box { public System.Guid Key; public Box Next; }", "return new Box().Next == null ? 1 : 0;", 1)]
+    [TestCase("public sealed record Box { public string Value { get; init; } }", "return new Box().Value == null ? 1 : 0;", 1)]
+    [TestCase("public sealed class Box<T> { public Box<T> Next; }", "return new Box<int>().Next == null ? 1 : 0;", 1)]
     [TestCase("public sealed class Box { public int Value { get; set; } }", "var box=new Box { Value=7 }; return box.Value;", 7)]
     [TestCase(
         "public sealed class Box { public int Value=7; public event System.Action Changed; }",
@@ -976,7 +979,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("var p = (A: x, B: (x, x++)); return p.A;", true)]
     [TestCase("var p = (x, __refvalue(__makeref(x), int)); return x;", false)]
     [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", true)]
-    [TestCase("var p = (x, x); p.Item1 = 7; return x;", false)]
+    [TestCase("var p = (x, x); p.Item1 = 7; return x;", true)]
     [TestCase("(x, _) = (1, 2); return x;", true)]
     public void TupleLiteralsRequireSupportedElementsAndValueUses(string body, bool exact)
     {
