@@ -498,6 +498,12 @@ public sealed class WorkerVcReferenceTests
     [TestCase("return Allocate<int>();", "result != rows && result.Length == 2", "static T[][] Allocate<T>() => new T[2][];")]
     [TestCase("return Missing<int[][]>();", "result == null", "static T Missing<T>() => default(T);")]
     [TestCase("return Wrap(row);", "result != rows && result.Length == 1", "static T[][] Wrap<T>(T[] value) => new T[][] { value };")]
+    [TestCase("return Forward(rows); T[][] Forward<T>(T[][] input) => input;", "result == rows", "")]
+    [TestCase(
+        "return Copy(rows); static T[][] Copy<T>(T[][] input) => new T[input.Length][];",
+        "result != rows && result.Length == rows.Length",
+        ""
+    )]
     public Task GenericJaggedSourceCallsPreserveAliasesAndFreshness(string body, string predicate, string helper)
     {
         return CheckJaggedResultAsync("int[][]", "int[][] rows, int[] row", body, predicate, helper);
@@ -585,6 +591,12 @@ public sealed class WorkerVcReferenceTests
     [TestCase("int[,][]", "return Keep(rows);", "result == rows", "static T[,][] Keep<T>(T[,][] input) => input;")]
     [TestCase("int[][,]", "return Create<int>();", "result != rows && result.Length == 3", "static T[][,] Create<T>() => new T[3][,];")]
     [TestCase("int[,][]", "return Missing<int[,][]>();", "result == null", "static T Missing<T>() => default(T);")]
+    [TestCase(
+        "int[][,]",
+        "return new Reader().Keep(rows);",
+        "result == rows",
+        "private sealed class Reader { public T[][,] Keep<T>(T[][,] input) => input; }"
+    )]
     public Task GenericMixedRankResultsPreserveIdentityAndDefaults(string type, string body, string predicate, string helper)
     {
         return CheckJaggedResultAsync(type, type + " rows", body, predicate, helper);
