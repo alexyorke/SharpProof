@@ -203,7 +203,7 @@ public sealed class SourcePropertyLoweringTests
     [TestCase("int Target(InitClass c) => c.ReadsStaticProp;", false)]
     [TestCase("int Target(InitClass c) => c.CallsStaticMethod;", false)]
     [TestCase("int Target(InitClass c) => c.StaticEventRef;", false)]
-    [TestCase("int Target(InitClass c) => c.CreatesInitClass;", false)]
+    [TestCase("int Target(InitClass c) => c.CreatesInitClass;", true)]
     [TestCase("int Target(InitClass c) => c.StaticMethodGroup;", false)]
     [TestCase("int Target(InitClass c) => c.UsesBinaryOp;", false)]
     [TestCase("int Target(InitClass c) => c.UsesUnaryOp;", false)]
