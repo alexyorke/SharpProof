@@ -13,7 +13,10 @@ public sealed class SourceGraphShapeCoverageTests
     [TestCase("int Peer(int value) { return input + value; } int Local(int value) { return Peer(value); }", false)]
     [TestCase("static int Peer(int value) { return value; } static int Local(int value) { return Peer(value); }", true)]
     [TestCase("static int Local(int value) { static int Nested(int other) { return other; } return Nested(value); }", true)]
-    [TestCase("static int Local(int value) { int Nested() { return value; } return Nested(); }", false)]
+    [TestCase("static int Local(int value) { int Nested() { return value; } return Nested(); }", true)]
+    [TestCase("static int Local(int value) { int Read() => value; int Twice() => Read() + Read(); return Twice(); }", true)]
+    [TestCase("int Local(int value) { int Nested() => value + input; return Nested(); }", false)]
+    [TestCase("int Peer(int z) => z + input; int Local(int value) { int Nested() => Peer(value); return Nested(); }", false)]
     public async Task LocalFunctionGraphsRequireAnIndependentParameterOnlyBody(string declarations, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(declarations);
