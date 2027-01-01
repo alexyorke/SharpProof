@@ -261,40 +261,32 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 // other type. Dispatch (invocations, virtual getters) and
                 // reads of the callee type's own storage do not.
                 call.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
-                    IsEntryRootedRead(argument.Value, method.ContainingType)) &&
-                preceding.All(precedingValue => IsEntryRootedRead(precedingValue, method.ContainingType)) &&
+                    IsEntryInput(argument.Value, 0, IsRootedRead)) &&
+                preceding.All(precedingValue => IsEntryInput(precedingValue, 0, IsRootedRead)) &&
                 _calls!.MayRunLeadingCallInitializer(method.ContainingType) &&
                 _calls.CanTakeLeadingInitializer(method.ContainingType) &&
                 !IsWithinCallerTypeInitialization(method.ContainingType);
-        }
 
-        // An entry input, or a non-static field / getter-field property read
-        // rooted at one, on a type other than the callee's. The read resolves
-        // to a plain field value: no dispatch executes in the argument.
-        static bool IsEntryRootedRead(IOperation value, INamedTypeSymbol calleeType, int depth = 0)
-        {
-            if (depth > 8)
-            { return false; }
-            if (IsEntryInput(value))
-            { return true; }
-            return value switch
+            bool IsRootedRead(IOperation read, int depth)
             {
-                IParenthesizedOperation parenthesized =>
-                    IsEntryRootedRead(parenthesized.Operand, calleeType, depth + 1),
-                IConversionOperation { OperatorMethod: null, Conversion.IsImplicit: true } conversion =>
-                    IsEntryRootedRead(conversion.Operand, calleeType, depth + 1),
-                IFieldReferenceOperation { Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None } field, Instance: { } instance }
-                    when !SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, calleeType.OriginalDefinition) =>
-                    IsEntryRootedRead(instance, calleeType, depth + 1),
-                IPropertyReferenceOperation { Property: { IsStatic: false, RefKind: RefKind.None } property, Arguments.IsEmpty: true, Instance: { } instance }
-                    when !SymbolEqualityComparer.Default.Equals(property.ContainingType.OriginalDefinition, calleeType.OriginalDefinition) &&
-                        CSharpOperationSemantics.GetterField(property, admits: static field => !field.IsVolatile && field.RefKind == RefKind.None) is { IsReadOnly: true, AssociatedSymbol: IPropertySymbol } =>
-                    IsEntryRootedRead(instance, calleeType, depth + 1),
-                IArrayElementReferenceOperation element =>
-                    IsEntryRootedRead(element.ArrayReference, calleeType, depth + 1) &&
-                    element.Indices.All(index => IsEntryRootedRead(index, calleeType, depth + 1)),
-                _ => false
-            };
+                if (read.Type?.TypeKind == TypeKind.Dynamic)
+                { return false; }
+                bool Stable(IOperation operand) => IsEntryInput(operand, depth + 1, IsRootedRead);
+                return read switch
+                {
+                    IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } => true,
+                    IFieldReferenceOperation { Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None } field, Instance: { } instance }
+                        when !SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, method.ContainingType.OriginalDefinition) =>
+                        Stable(instance),
+                    IPropertyReferenceOperation { Property: { IsStatic: false, RefKind: RefKind.None } property, Arguments.IsEmpty: true, Instance: { } instance }
+                        when !SymbolEqualityComparer.Default.Equals(property.ContainingType.OriginalDefinition, method.ContainingType.OriginalDefinition) &&
+                            CSharpOperationSemantics.GetterField(property, admits: static field => !field.IsVolatile && field.RefKind == RefKind.None) is { IsReadOnly: true, AssociatedSymbol: IPropertySymbol } =>
+                        Stable(instance),
+                    IArrayElementReferenceOperation element =>
+                        Stable(element.ArrayReference) && element.Indices.All(Stable),
+                    _ => false
+                };
+            }
         }
     }
 
@@ -379,11 +371,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // A readonly field of the current class instance is stable across an
         // initializer. A copy from mutable storage can already have observed
         // that initializer, so it cannot extend a guarded prefix.
-        return IsEntryInput(assignment.Value) || guarded && assignment.Value is IFieldReferenceOperation
-        {
-            Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.None },
-            Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
-        };
+        return IsEntryInput(assignment.Value, 0, guarded ? IsOwnReadOnlyField : null);
     }
 
     // An array element read from an entry array with entry indices cannot
@@ -739,28 +727,22 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // A value that cannot observe an implicit initializer: an entry
         // input, a capture of one, or a pure selector read (instance field
         // or single-field getter) on such a value.
-        bool IsBenignGuardedValue(IOperation value, int depth = 0)
+        bool IsBenignGuardedValue(IOperation value) => IsEntryInput(value, 0, IsBenignMember);
+
+        bool IsBenignMember(IOperation read, int depth)
         {
-            if (depth > 8)
+            if (read.Type?.TypeKind == TypeKind.Dynamic)
             { return false; }
-            if (IsEntryInput(value))
-            { return true; }
-            return value switch
+            bool Stable(IOperation operand) => IsEntryInput(operand, depth + 1, IsBenignMember);
+            return read switch
             {
                 IFlowCaptureReferenceOperation captureReference =>
-                    captureValues.TryGetValue(captureReference.Id, out var definition) &&
-                        IsBenignGuardedValue(definition, depth + 1),
-                IParenthesizedOperation parenthesized => IsBenignGuardedValue(parenthesized.Operand, depth + 1),
-                IConversionOperation conversion when conversion.OperatorMethod == null =>
-                    IsBenignGuardedValue(conversion.Operand, depth + 1),
-                IFieldReferenceOperation field when !field.Field.IsVolatile && field.Instance is { } receiver =>
-                    IsBenignGuardedValue(receiver, depth + 1),
-                IPropertyReferenceOperation property when property.Arguments.IsEmpty &&
-                    property.Property.RefKind == RefKind.None &&
-                    (CSharpOperationSemantics.HasPureBackingField(property.Property) ||
-                        IsSingleMemberReturnProperty(property.Property)) &&
-                    property.Instance is { } propertyReceiver =>
-                    IsBenignGuardedValue(propertyReceiver, depth + 1),
+                    captureValues.TryGetValue(captureReference.Id, out var definition) && Stable(definition),
+                IFieldReferenceOperation { Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None }, Instance: { } receiver } =>
+                    Stable(receiver),
+                IPropertyReferenceOperation { Property: { IsStatic: false, RefKind: RefKind.None }, Arguments.IsEmpty: true, Instance: { } receiver } property
+                    when CSharpOperationSemantics.HasPureBackingField(property.Property) ||
+                        IsSingleMemberReturnProperty(property.Property) => Stable(receiver),
                 _ => false
             };
         }
@@ -1426,7 +1408,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 IsTryCast: true, OperatorMethod: null, Conversion.IsReference: true,
                 Type.IsReferenceType: true, Operand.Type.IsReferenceType: true
             } test)
-        { return IsEntryInput(test.Operand, depth + 1); }
+        { return IsEntryInput(test.Operand, depth + 1, stableRead); }
         while (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, IsChecked: false } conversion &&
             conversion.Conversion is { IsUserDefined: false } &&
             (conversion.Conversion.IsImplicit && (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference ||
@@ -1440,7 +1422,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             value = conversion.Operand;
         }
         if (stableRead != null && value is IInstanceReferenceOperation { Type.IsValueType: true })
-        { return false; }
+        { return stableRead(value, depth); }
         if (value.ConstantValue.HasValue ||
             value is IDefaultValueOperation ||
             value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } ||
@@ -1539,11 +1521,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             !dispatch.Arguments.All(static argument => IsIdentityByValueArgument(argument) &&
                 IsEntryInput(argument.Value)) ||
             !outer.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
-                (argument == firstArgument || IsEntryInput(argument.Value) || argument.Value is IFieldReferenceOperation
-                {
-                    Field: { IsStatic: false, IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None },
-                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
-                })) ||
+                (argument == firstArgument || IsEntryInput(argument.Value, 0, IsOwnReadOnlyField))) ||
             IsWithinCallerTypeInitialization(method.ContainingType) ||
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) != true || _calls.HasNoTypeInitialization(method.ContainingType))
         { return null; }
@@ -1593,7 +1571,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
         var firstExpression = returned is IBinaryOperation { LeftOperand: IConditionalOperation branch } ? branch : returned;
         if (firstExpression is IConditionalOperation { WhenTrue: IInvocationOperation left, WhenFalse: IInvocationOperation right } choice &&
-            EntryInput(choice.Condition) && SymbolEqualityComparer.Default.Equals(left.TargetMethod.ContainingType, right.TargetMethod.ContainingType))
+            IsEntryInput(choice.Condition, 0, IsOwnReadOnlyField) && SymbolEqualityComparer.Default.Equals(left.TargetMethod.ContainingType, right.TargetMethod.ContainingType))
         { leading = left; alternate = right; }
         // A field-reading call at the first observable evaluation also covers
         // later calls in a larger expression or subsequent statements.
@@ -1648,9 +1626,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
             method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
             !method.GetAttributes().IsEmpty || call.Arguments.Any(argument =>
-                !IsIdentityByValueArgument(argument) ||
-                !(method.ContainingType.TypeKind == TypeKind.Struct
-                    ? IsEntryInput(argument.Value) : EntryInput(argument.Value))))
+                !IsIdentityByValueArgument(argument) || !IsEntryInput(argument.Value, 0, IsOwnReadOnlyField)))
         { return false; }
         var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
         if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
@@ -1679,7 +1655,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 OperatorMethod: null, OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
             } binary && ReadsOwnValue(binary.LeftOperand) && ReadsOwnStorage(binary.RightOperand) ||
-            value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
+            value is IConditionalOperation conditional && IsEntryInput(conditional.Condition, 0, IsOwnReadOnlyField) &&
                 ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
 
         // A readonly value stored in the receiver is independent of the
@@ -1730,17 +1706,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         };
     }
 
-    private static bool EntryInput(IOperation value)
-    {
-        if (value is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean } negate)
-        { value = negate.Operand; }
-        return value.ConstantValue.HasValue || value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+    private static bool IsOwnReadOnlyField(IOperation value, int _) =>
+        value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } or
             IFieldReferenceOperation
             {
                 Field: { IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None, IsStatic: false },
                 Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
             };
-    }
 
     private static bool IsInitializerGuardThrow(IOperation? branch)
     {
