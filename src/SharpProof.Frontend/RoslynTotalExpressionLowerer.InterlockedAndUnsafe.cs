@@ -7,67 +7,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? InterlockedOrUnsafeBody(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || ShadowCallSkeleton || InConstructionInitializer?.Invoke() == true)
-        { return null; }
         var method = invocation.TargetMethod;
-        if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
-            method.IsVararg || !method.DeclaringSyntaxReferences.IsEmpty)
+        var returnsByRef = ReturnsByRefOrReadonly(method);
+        if (!returnsByRef && !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            returnsByRef && !IsValueUse(invocation))
         { return null; }
-        var compilation = _context.Compilation ?? invocation.SemanticModel?.Compilation;
-        var isInterlocked = CSharpOperationSemantics.IsFrameworkInterlocked(method.ContainingType, compilation);
-        var isUnsafe = !isInterlocked && CSharpOperationSemantics.IsFrameworkUnsafe(method.ContainingType, compilation);
-        if (!isInterlocked && !isUnsafe)
-        { return null; }
-        var returnsByRef = method.ReturnsByRef || method.ReturnsByRefReadonly;
-        var hasRefParameter = method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None);
-        if (!hasRefParameter && !(isUnsafe && returnsByRef))
-        { return null; }
-        if (isInterlocked && returnsByRef)
-        { return null; }
-        if (isUnsafe && returnsByRef && !IsValueUse(invocation))
-        { return null; }
-        var isRoot = RootBody?.Invoke() != false;
-        if (!CanLowerFrameworkRefCall(invocation, compilation, isRoot, nesting: 0))
-        { return null; }
-        var exposed = new List<IrVarId>();
-        var seenLocals = new HashSet<IrVarId>();
-        var escapedSymbols = isUnsafe && method.Name == "AsPointer" ? new List<ISymbol>() : null;
-        var lowered = LowerFrameworkRefCall(invocation, block, depth, exposed, seenLocals, escapedSymbols);
-        if (escapedSymbols != null)
-        {
-            foreach (var symbol in escapedSymbols)
-            { _context.MarkEscapedAddress(symbol); }
-        }
-        return lowered;
+        return LowerMetadataRefCall(invocation, block, depth, escapeAddresses: false);
     }
 
     private TotalBodyValue? InterlockedOrUnsafeRefReturn(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || ShadowCallSkeleton || InConstructionInitializer?.Invoke() == true)
+        if (!ReturnsByRefOrReadonly(invocation.TargetMethod))
         { return null; }
-        var compilation = _context.Compilation ?? invocation.SemanticModel?.Compilation;
-        if (!CSharpOperationSemantics.IsFrameworkRefProducer(invocation.TargetMethod, compilation))
-        { return null; }
-        var isRoot = RootBody?.Invoke() != false;
-        if (!CanLowerFrameworkRefCall(invocation, compilation, isRoot, nesting: 0))
-        { return null; }
-        var exposed = new List<IrVarId>();
-        var seenLocals = new HashSet<IrVarId>();
-        var escapedSymbols = new List<ISymbol>();
-        var lowered = LowerFrameworkRefCall(invocation, block, depth, exposed, seenLocals, escapedSymbols);
-        foreach (var symbol in escapedSymbols)
-        { _context.MarkEscapedAddress(symbol); }
-        return lowered.Classification.IsExact
-            ? new(_factory.Boolean(true), lowered.Continuation, FrontendSubsetClassification.Exact)
+        var lowered = LowerMetadataRefCall(invocation, block, depth, escapeAddresses: true);
+        return lowered is { Classification.IsExact: true } exact
+            ? new(_factory.Boolean(true), exact.Continuation, FrontendSubsetClassification.Exact)
             : lowered;
     }
 
     private TotalBodyValue? UnsafeRefMutation(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || ShadowCallSkeleton || InConstructionInitializer?.Invoke() == true)
-        { return null; }
         var target = operation switch
         {
             ISimpleAssignmentOperation { IsRef: false, Target: IInvocationOperation assigned } => assigned,
@@ -75,17 +36,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ICompoundAssignmentOperation { Target: IInvocationOperation compounded } => compounded,
             _ => null
         };
-        if (target == null)
-        { return null; }
-        var compilation = _context.Compilation ?? target.SemanticModel?.Compilation;
-        if (!IsFrameworkUnsafeMutableRefCall(target, compilation) || !IsAdmittedCallType(operation.Type))
-        { return null; }
-        var isRoot = RootBody?.Invoke() != false;
-        if (!CanLowerFrameworkRefCall(target, compilation, isRoot, nesting: 0))
+        if (target == null || !target.TargetMethod.ReturnsByRef || target.TargetMethod.ReturnsByRefReadonly ||
+            !IsAdmittedCallType(operation.Type))
         { return null; }
         var exposed = new List<IrVarId>();
-        var seenLocals = new HashSet<IrVarId>();
-        var old = LowerFrameworkRefCall(target, block, depth + 1, exposed, seenLocals, escapedSymbols: null);
+        if (LowerMetadataRefCall(target, block, depth + 1, escapeAddresses: false, exposed) is not { } old)
+        { return null; }
         if (!old.Classification.IsExact)
         { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
         var outputs = ToExposedOutputs(exposed);
@@ -94,24 +50,33 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var right = LowerBodyValue(store.Value, old.Continuation, depth + 1);
             if (!right.Classification.IsExact)
             { return Approximate(store, right.Continuation, right.Classification.Abstention); }
-            var written = EmitUnsafeRefWrite(store, target.TargetMethod, right.Value, right.Continuation, outputs);
-            return new(right.Value, written, FrontendSubsetClassification.Exact);
+            return new(right.Value, EmitUnsafeRefWrite(store, target.TargetMethod, right.Value, right.Continuation, outputs),
+                FrontendSubsetClassification.Exact);
         }
         var next = UpdateValue(operation, old.Value, old.Continuation, depth);
-        if (!next.Classification.IsExact)
-        { return next; }
-        var updated = EmitUnsafeRefWrite(operation, target.TargetMethod, next.Value, next.Continuation, outputs);
-        return MutationResult(operation, old.Value, next.Value, updated);
+        return next.Classification.IsExact
+            ? MutationResult(operation, old.Value, next.Value,
+                EmitUnsafeRefWrite(operation, target.TargetMethod, next.Value, next.Continuation, outputs))
+            : next;
     }
 
-    private static bool IsFrameworkUnsafeMutableRefCall(IInvocationOperation invocation, Compilation? compilation)
+    private TotalBodyValue? LowerMetadataRefCall(IInvocationOperation invocation, IrBlockId block, int depth,
+        bool escapeAddresses, List<IrVarId>? exposed = null)
     {
-        var method = invocation.TargetMethod;
-        return invocation.Instance == null && method is
-        {
-            IsStatic: true, MethodKind: MethodKind.Ordinary, IsVararg: false,
-            DeclaringSyntaxReferences.IsEmpty: true, ReturnsByRef: true, ReturnsByRefReadonly: false
-        } && CSharpOperationSemantics.IsFrameworkUnsafe(method.ContainingType, compilation);
+        if (!AllowOpaqueCalls || ShadowCallSkeleton || InConstructionInitializer?.Invoke() == true)
+        { return null; }
+        var compilation = _context.Compilation ?? invocation.SemanticModel?.Compilation;
+        return CanLowerFrameworkRefCall(invocation, compilation, RootBody?.Invoke() != false, nesting: 0)
+            ? LowerFrameworkRefCall(invocation, block, depth, exposed ?? [], [], escapeAddresses)
+            : null;
+    }
+
+    private static bool HasEscapingAddressSignature(IMethodSymbol method)
+    {
+        return CSharpOperationSemantics.IsPointerType(method.ReturnType) ||
+            TotalSourceCallSession.MayBeRefLike(method.ReturnType) ||
+            method.Parameters.Any(static parameter => parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                (CSharpOperationSemantics.IsPointerType(parameter.Type) || TotalSourceCallSession.MayBeRefLike(parameter.Type)));
     }
 
     private static bool IsAdmittedCallType(ITypeSymbol? type)
@@ -127,6 +92,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
             method.IsVararg || !method.DeclaringSyntaxReferences.IsEmpty ||
             !method.ReturnsVoid && !IsAdmittedCallType(method.ReturnType) ||
+            IsSharpProofApi(method.ContainingNamespace) ||
             MetadataCallee?.Invoke(method) != null)
         { return false; }
         foreach (var argument in invocation.Arguments)
@@ -164,7 +130,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return isRoot && CSharpOperationSemantics.IsFrameworkElementAccess(element); }
         if (value is IPropertyReferenceOperation property && IsAdmittedSpanElement(property))
         { return isRoot; }
-        if (value is IInvocationOperation nested && CSharpOperationSemantics.IsFrameworkRefProducer(nested.TargetMethod, compilation))
+        if (value is IInvocationOperation nested && ReturnsByRefOrReadonly(nested.TargetMethod))
         { return CanLowerFrameworkRefCall(nested, compilation, isRoot, nesting + 1); }
         return refKind.IsReadOnlyParameter() && IsAdmittedCallType(value.Type);
     }
@@ -241,10 +207,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalBodyValue LowerFrameworkRefCall(IInvocationOperation invocation, IrBlockId block, int depth,
-        List<IrVarId> parentExposed, HashSet<IrVarId> parentSeen, List<ISymbol>? escapedSymbols)
+        List<IrVarId> parentExposed, HashSet<IrVarId> parentSeen, bool escapeAddresses)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
+        escapeAddresses |= HasEscapingAddressSignature(method);
         var arguments = invocation.Arguments;
         var values = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length);
         values.Count = arguments.Length;
@@ -268,7 +235,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             }
             else
             {
-                lowered = LowerFrameworkRefArgument(argument.Value, parameter, block, depth + 1, callExposed, callSeen, escapedSymbols);
+                lowered = LowerFrameworkRefArgument(argument.Value, parameter, block, depth + 1, callExposed, callSeen, escapeAddresses);
                 if (!lowered.Classification.IsExact)
                 { return Approximate(invocation, lowered.Continuation, lowered.Classification.Abstention); }
                 values[index] = lowered.Value;
@@ -286,12 +253,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalBodyValue LowerFrameworkRefArgument(IOperation rawValue, IParameterSymbol parameter, IrBlockId block, int depth,
-        List<IrVarId> exposed, HashSet<IrVarId> seenLocals, List<ISymbol>? escapedSymbols)
+        List<IrVarId> exposed, HashSet<IrVarId> seenLocals, bool escapeAddresses)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var value = UnwrapFrameworkRefArgument(rawValue);
-        if (!MayRetainReference(parameter))
-        { escapedSymbols = null; }
+        escapeAddresses &= MayRetainReference(parameter);
         var defaultTerm = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(parameter.Type));
         if (value is IFlowCaptureReferenceOperation capture)
         {
@@ -302,7 +268,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 var capturedStorage = _context.Variable(capturedSymbol);
                 if (seenLocals.Add(capturedStorage))
                 { exposed.Add(capturedStorage); }
-                escapedSymbols?.Add(capturedSymbol);
+                if (escapeAddresses)
+                { _context.MarkEscapedAddress(capturedSymbol); }
                 return new(parameter.RefKind == RefKind.Out ? defaultTerm : _factory.Variable(capturedStorage),
                     block, FrontendSubsetClassification.Exact);
             }
@@ -314,10 +281,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _ = TryReferenceArgumentStorage(value, out var storage);
             if (seenLocals.Add(storage))
             { exposed.Add(storage); }
-            if (escapedSymbols != null)
+            if (escapeAddresses)
             {
-                ISymbol symbol = value is ILocalReferenceOperation local ? local.Local : ((IParameterReferenceOperation)value).Parameter;
-                escapedSymbols.Add(symbol);
+                _context.MarkEscapedAddress(value is ILocalReferenceOperation local
+                    ? local.Local
+                    : ((IParameterReferenceOperation)value).Parameter);
             }
             return new(parameter.RefKind == RefKind.Out ? defaultTerm : _factory.Variable(storage),
                 block, FrontendSubsetClassification.Exact);
@@ -345,7 +313,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 var checkedBlock = CheckReceiver(fieldRef, receiver.Value, receiver.Continuation);
                 return new(defaultTerm, checkedBlock, FrontendSubsetClassification.Exact);
             }
-            var structContainer = LowerFrameworkRefArgument(fieldRef.Instance!, parameter, block, depth + 1, exposed, seenLocals, escapedSymbols);
+            var structContainer = LowerFrameworkRefArgument(fieldRef.Instance!, parameter, block, depth + 1, exposed, seenLocals, escapeAddresses);
             return structContainer.Classification.IsExact
                 ? new(defaultTerm, structContainer.Continuation, FrontendSubsetClassification.Exact)
                 : structContainer;
@@ -369,7 +337,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (value is IInvocationOperation nested)
         {
-            var nestedCall = LowerFrameworkRefCall(nested, block, depth + 1, exposed, seenLocals, escapedSymbols);
+            var nestedCall = LowerFrameworkRefCall(nested, block, depth + 1, exposed, seenLocals, escapeAddresses);
             return nestedCall.Classification.IsExact
                 ? new(defaultTerm, nestedCall.Continuation, FrontendSubsetClassification.Exact)
                 : nestedCall;
