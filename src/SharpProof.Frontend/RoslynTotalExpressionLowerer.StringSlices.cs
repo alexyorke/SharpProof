@@ -86,7 +86,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return Capture(access, new(value, block, FrontendSubsetClassification.Exact));
         }
         AllocationMayHappen(access, block, "array-slice");
-        return Capture(access, new(NonNullSequence(access, _context.Type(access.Type), block), block, FrontendSubsetClassification.Exact));
+        return Capture(access, new(NonNullReference(access, _context.Type(access.Type), block), block, FrontendSubsetClassification.Exact));
     }
 
     internal TotalBodyValue LowerSliceOperand(IOperation operand, IArrayElementReferenceOperation? array, IrBlockId block, int depth)
@@ -111,7 +111,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var member = _factory.GetOrCreateMemberSnapshot(CompilerIdentityBridge.InternSymbol(_factory, indexer),
             _factory.StringType, display, _factory.BooleanType, true, [.. values.Select(static value => value.Type)]);
         _builder!.CallSnapshot(block, _context.OpaqueCallSite(access, IrOpaqueCallEffects.Allocates, display), null, member, null, values);
-        return NonNullString(access, block);
+        return NonNullReference(access, _factory.StringType, block);
     }
 
     private IrTerm Outside(IrTerm value, IrTerm least, IrTerm most)

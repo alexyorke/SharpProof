@@ -1095,7 +1095,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 }
             default:
                 return operation is ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class or TypeKind.TypeParameter } caught
-                    ? CaughtException(caught, block) : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
+                    ? new(NonNullReference(caught, _context.Type(caught.Type), block), block, FrontendSubsetClassification.Exact)
+                    : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
         }
     }
 

@@ -25,15 +25,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(value), address.Continuation, FrontendSubsetClassification.Exact);
     }
 
-    private IrVariableTerm Unknown(IOperation operation, IrBlockId block, IrTypeId type)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        var unknown = _context.Temporary(type);
-        _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
-        return _factory.Variable(unknown);
-    }
-
     private TotalScalarRule IncrementRule(IIncrementOrDecrementOperation operation, IrTerm old, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
