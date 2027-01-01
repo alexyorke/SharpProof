@@ -2,47 +2,9 @@ namespace SharpProof.Compiler.Semantics;
 
 internal sealed partial class ResourceBoundsAnalysis
 {
-    private Bound? ArraySize(IOperation operation, bool charged = false)
-    {
-        operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
-        if (operation is IParameterReferenceOperation parameter && parameter.Parameter.Type is IArrayTypeSymbol)
-        {
-            return _arrayArguments.TryGetValue(parameter.Parameter, out var argument) ? argument :
-                Bound.Parameter(parameter.Parameter, ResourceInputKind.ArrayLength);
-        }
-        if (charged && operation is IArrayCreationOperation { DimensionSizes.Length: 1, Initializer: null } array)
-        { return Size(array.DimensionSizes[0]); }
-        return null;
-    }
-
-    private Bound? StringSize(IOperation operation)
-    {
-        operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
-        if (operation.Type?.SpecialType != SpecialType.System_String)
-        { return null; }
-        if (operation is IParameterReferenceOperation parameter)
-        {
-            return _stringArguments.TryGetValue(parameter.Parameter, out var argument) ? argument :
-                Bound.Parameter(parameter.Parameter, ResourceInputKind.StringLength);
-        }
-        if (operation.ConstantValue is { HasValue: true } constant)
-        { return constant.Value is string text ? Bound.Number(text.Length) : constant.Value is null ? Bound.Zero : null; }
-        return null;
-    }
-
     private static IOperation RepeatedStringCount(IObjectCreationOperation creation)
     {
         return creation.Arguments.Single(static argument => argument.Parameter!.Ordinal == 1).Value;
-    }
-
-    private void BindArgumentBounds(IParameterSymbol parameter, IOperation value)
-    {
-        parameter = ArgumentNullGuard.NotNull(parameter, nameof(parameter));
-        value = ArgumentNullGuard.NotNull(value, nameof(value));
-        _scalarArguments.Add(parameter, Size(value, charged: true));
-        _arrayArguments.Add(parameter, ArraySize(value, charged: true));
-        _stringArguments.Add(parameter, value is IObjectCreationOperation creation && CSharpOperationSemantics.IsRepeatedCharacterStringCreation(creation)
-            ? Size(RepeatedStringCount(creation), charged: true) : StringSize(value));
     }
 
     private Cost WithSourceActivation(IMethodSymbol method, IOperation? receiver,
@@ -61,7 +23,9 @@ internal sealed partial class ResourceBoundsAnalysis
             {
                 if (argument.Parameter is not { } formal || (uint)formal.Ordinal >= (uint)method.Parameters.Length)
                 { return Unknown(method.MethodKind == MethodKind.Constructor ? "UnboundConstructorArgument" : "UnboundCallArgument"); }
-                BindArgumentBounds(method.Parameters[formal.Ordinal], argument.Value);
+                var value = argument.Value is IObjectCreationOperation creation && CSharpOperationSemantics.IsRepeatedCharacterStringCreation(creation)
+                    ? RepeatedStringCount(creation) : argument.Value;
+                _argumentBounds.Add(method.Parameters[formal.Ordinal], Size(value, charged: true));
             }
             return body(cost);
         }
@@ -70,9 +34,7 @@ internal sealed partial class ResourceBoundsAnalysis
             _activeMethods.Remove(method);
             foreach (var parameter in method.Parameters)
             {
-                _scalarArguments.Remove(parameter);
-                _arrayArguments.Remove(parameter);
-                _stringArguments.Remove(parameter);
+                _argumentBounds.Remove(parameter);
             }
         }
     }
