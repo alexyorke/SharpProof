@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -217,7 +218,17 @@ public sealed class InterlockedAndUnsafeLoweringTests
             opaqueCalls: true
         );
 
-        Assert.That(lowered.IsExact, Is.False);
+        var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression, token)!;
+        Assert.That(CSharpOperationSemantics.IsFrameworkUnsafe(invocation.TargetMethod.ContainingType, compilation), Is.False);
+        Assert.That(CSharpOperationSemantics.IsFrameworkRefProducer(invocation.TargetMethod, compilation), Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.IsOpaqueCall(context.Factory, call.Operation), Is.True);
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(context.Factory, call.Operation), Is.False);
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(static item => item.ExceptionKind == IrExceptionKind.Unknown), Is.True);
     }
 
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)

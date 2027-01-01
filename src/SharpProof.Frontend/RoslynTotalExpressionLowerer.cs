@@ -1600,24 +1600,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         if (operation is not (IInvocationOperation or IPropertyReferenceOperation))
         { return false; }
-        var current = operation;
-        while (current.Parent is IParenthesizedOperation parenthesized)
-        { current = parenthesized; }
-        return current.Parent switch
-        {
-            ISimpleAssignmentOperation { IsRef: false } assignment => ReferenceEquals(assignment.Value, current),
-            IArgumentOperation { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } argument =>
-                ReferenceEquals(argument.Value, current),
-            IReturnOperation returned => ReferenceEquals(returned.ReturnedValue, current) &&
-                !ReturnsByRefOrReadonly(_context.Target),
-            IBinaryOperation or IUnaryOperation or IConversionOperation or IIsNullOperation or
-                IIsTypeOperation or IIsPatternOperation or IDiscardOperation => true,
-            IConditionalOperation { IsRef: false } => true,
-            IFieldReferenceOperation field => ReferenceEquals(field.Instance, current) && operation.Type?.IsReferenceType == true,
-            IPropertyReferenceOperation property => ReferenceEquals(property.Instance, current) && operation.Type?.IsReferenceType == true,
-            IInvocationOperation call => ReferenceEquals(call.Instance, current) && operation.Type?.IsReferenceType == true,
-            _ => false
-        };
+        while (operation.Parent is IParenthesizedOperation parenthesized)
+        { operation = parenthesized; }
+        // A discarded result is never read, and an unresolved capture may retain the address.
+        // A value-type receiver can still be mutated through its original storage.
+        return operation.Parent is not (IExpressionStatementOperation or IFlowCaptureOperation) &&
+            operation.Syntax.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax &&
+            IsValueUse(operation) &&
+            (operation.Type?.IsReferenceType == true ||
+                operation.Parent is not (IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation));
     }
 
     private TotalBodyValue? OpaqueCall(IOperation operation, IMethodSymbol method, IOperation? instance,
