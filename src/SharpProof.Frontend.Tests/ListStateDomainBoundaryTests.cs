@@ -39,6 +39,23 @@ public sealed class ListStateDomainBoundaryTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
     }
 
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => Last(data); static int Last(System.Collections.Generic.List<int> data) => data[^1];", true, true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => Last(data); static int Last(System.Collections.Generic.List<int> data) => data[^1];", false, true)]
+    [TestCase("void Target(System.Collections.Generic.List<int> data, int v) => SetLast(data, v); static void SetLast(System.Collections.Generic.List<int> data, int v) => data[^1] = v;", false, true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => Last(data); static int Last(System.Collections.Generic.List<int> data) => data[^1]++;", true, true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => new Child(data).Value; public class Base { public int Value; public Base(int value) => Value = value; } public class Child : Base { public Child(System.Collections.Generic.List<int> data) : base(data[^1]) { } }", true, true)]
+    [TestCase("int Target(System.Collections.Generic.IList<int> data) => Last(data); static int Last(System.Collections.Generic.IList<int> data) => data[^1];", false, false)]
+    [TestCase("void Target(System.Collections.Generic.IList<int> data, int v) => SetLast(data, v); static void SetLast(System.Collections.Generic.IList<int> data, int v) => data[^1] = v;", false, false)]
+    public void FromEndListAccessInHelpersAndInitializersFollowsListAdmission(string member, bool opaqueCalls, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: opaqueCalls);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(exact), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^1]++;", true)]
     [TestCase("int Target(System.Collections.Generic.List<int> data) => --data[^1];", true)]
     [TestCase("int Target(System.Collections.Generic.List<int> data) => checked(++data[^1]);", true)]
