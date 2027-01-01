@@ -234,7 +234,7 @@ internal static class RuntimeGuardReader
         }
 
         if (mentioned.Length == 1 &&
-            TryRead(disjunct, context, out var subject, out var atom) &&
+            TryRead(disjunct, operation => SubjectOf(operation, context), out var subject, out var atom) &&
             subject is not null &&
             SymbolEqualityComparer.Default.Equals(subject, mentioned[0]) &&
             TypeFits(subject, atom))
@@ -265,16 +265,12 @@ internal static class RuntimeGuardReader
         }
     }
 
-    private static bool TypeFits(ISymbol subject, RejectionAtom atom)
+    internal static bool TypeFits(ISymbol subject, RejectionAtom atom)
     {
-        return SubjectType(subject) is { } type && (atom.Kind is RejectionKind.Null or RejectionKind.NotNull
-            ? type.IsReferenceType
-            : IntegralDomain.TryGet(type, out _, out _));
-    }
-
-    private static ITypeSymbol? SubjectType(ISymbol subject)
-    {
-        return subject is IParameterSymbol parameter ? parameter.Type : (subject as IPropertySymbol)?.Type;
+        return (subject as ITypeSymbol ?? (subject as IParameterSymbol)?.Type ?? (subject as IPropertySymbol)?.Type) is { } type &&
+            (atom.Kind is RejectionKind.Null or RejectionKind.NotNull
+                ? type.IsReferenceType
+                : IntegralDomain.TryGet(type, out _, out _));
     }
 
     private static ISymbol? SubjectOf(IOperation operation, Context context)
@@ -367,14 +363,14 @@ internal static class RuntimeGuardReader
         return RejectionAtom.TryCanonical(kind, constant, out atom);
     }
 
-    private static bool TryRead(IOperation operation, Context context, out ISymbol? subject, out RejectionAtom atom)
+    internal static bool TryRead(IOperation operation, Func<IOperation, ISymbol?> subjectOf, out ISymbol? subject, out RejectionAtom atom)
     {
         subject = null;
         atom = default;
         switch (DeclaredValidationReader.Strip(operation))
         {
             case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
-                if (!TryRead(negation.Operand, context, out subject, out var inner))
+                if (!TryRead(negation.Operand, subjectOf, out subject, out var inner))
                 {
                     return false;
                 }
@@ -383,26 +379,26 @@ internal static class RuntimeGuardReader
                 return true;
 
             case IIsPatternOperation { Pattern: IConstantPatternOperation constant } isNull
-                when SubjectOf(isNull.Value, context) is { } nullSubject && DeclaredValidationReader.IsNullLiteral(constant.Value):
+                when subjectOf(isNull.Value) is { } nullSubject && DeclaredValidationReader.IsNullLiteral(constant.Value):
                 subject = nullSubject;
                 atom = new(RejectionKind.Null, 0);
                 return true;
 
             case IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: IConstantPatternOperation constant } } isNotNull
-                when SubjectOf(isNotNull.Value, context) is { } notNullSubject && DeclaredValidationReader.IsNullLiteral(constant.Value):
+                when subjectOf(isNotNull.Value) is { } notNullSubject && DeclaredValidationReader.IsNullLiteral(constant.Value):
                 subject = notNullSubject;
                 atom = new(RejectionKind.NotNull, 0);
                 return true;
 
             case IBinaryOperation comparison:
-                return TryReadComparison(comparison, context, out subject, out atom);
+                return TryReadComparison(comparison, subjectOf, out subject, out atom);
 
             default:
                 return false;
         }
     }
 
-    private static bool TryReadComparison(IBinaryOperation comparison, Context context, out ISymbol? subject, out RejectionAtom atom)
+    private static bool TryReadComparison(IBinaryOperation comparison, Func<IOperation, ISymbol?> subjectOf, out ISymbol? subject, out RejectionAtom atom)
     {
         subject = null;
         atom = default;
@@ -415,13 +411,13 @@ internal static class RuntimeGuardReader
         var right = DeclaredValidationReader.Strip(comparison.RightOperand);
         IOperation other;
         bool subjectOnLeft;
-        if (SubjectOf(left, context) is { } leftSubject)
+        if (subjectOf(left) is { } leftSubject)
         {
             subject = leftSubject;
             other = right;
             subjectOnLeft = true;
         }
-        else if (SubjectOf(right, context) is { } rightSubject)
+        else if (subjectOf(right) is { } rightSubject)
         {
             subject = rightSubject;
             other = left;
