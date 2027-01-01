@@ -15,9 +15,10 @@ namespace SharpProof.Worker.Test;
 internal sealed class ExactVirtualTargetTests
 {
     private const string Types =
-        "public class A { public virtual int F(int x) => x + 1; public virtual int P => 7; } "
-        + "public class B : A { public override int F(int x) => x + 2; public override int P => 8; } "
+        "public class A : I { public virtual int F(int x) => x + 1; public virtual int P => 7; } "
+        + "public class B : A { public override int F(int n) => n + 2; public override int P => 8; } "
         + "public sealed class C : B { } "
+        + "public sealed class R : B, I { public new int F(int n) => n + 5; } "
         + "public sealed class S : A { public override int F(int x) => x + 3; } "
         + "public class M : A { public sealed override int F(int x) => x + 4; } public class N : M { } "
         + "public class D : B { public int G(int x) => base.F(x); } "
@@ -32,7 +33,14 @@ internal sealed class ExactVirtualTargetTests
     [TestCase("B b, int x", "b.F(x)", "x + 2", WorkerClaimOutcome.Unknown)]
     [TestCase("A a, int x", "a.F(x)", "x + 1", WorkerClaimOutcome.Unknown)]
     [TestCase("I i, int x", "i.F(x)", "x + 1", WorkerClaimOutcome.Unknown)]
-    [TestCase("C c, int x", "((A)c).F(x)", "x + 2", WorkerClaimOutcome.Unknown)]
+    [TestCase("C c, int x", "((A)c).F(x)", "x + 2", WorkerClaimOutcome.Proven)]
+    [TestCase("C c, int x", "((A)c).F(x: x)", "x + 1", WorkerClaimOutcome.Refuted)]
+    [TestCase("C c, int x", "((I)c).F(x)", "x + 2", WorkerClaimOutcome.Proven)]
+    [TestCase("C c, int x", "((I)c).F(x)", "x + 1", WorkerClaimOutcome.Refuted)]
+    [TestCase("C c, int x", "((A)c).P + x", "8 + x", WorkerClaimOutcome.Proven)]
+    [TestCase("R r, int x", "((I)r).F(x)", "x + 5", WorkerClaimOutcome.Proven)]
+    [TestCase("R r, int x", "((A)r).F(x)", "x + 2", WorkerClaimOutcome.Proven)]
+    [TestCase("R r, int x", "((I)r).F(x)", "x + 2", WorkerClaimOutcome.Refuted)]
     public async Task ExactTargetsRunTheirBody(string parameters, string call, string expected, WorkerClaimOutcome outcome)
     {
         var claim = await VerifyAsync(
@@ -74,15 +82,18 @@ internal sealed class ExactVirtualTargetTests
             );
         var declared = compilation.GetTypeByMetadataName("A")!.GetMembers("F").OfType<IMethodSymbol>().Single();
 
-        var target = RoslynTotalProgramLowerer.ExactVirtualTarget(declared, receiver, baseCall: false);
+        var target = RoslynTotalProgramLowerer.ExactVirtualTarget(declared, receiver, baseCall: false).Method;
 
         Assert.That(target!.ContainingType.Name, Is.EqualTo("B"));
     }
 
-    [Test]
-    public async Task ANullSealedReceiverIsNotPure()
+    [TestCase("S s", "s.F(x)")]
+    [TestCase("C c", "((I)c).F(x)")]
+    public async Task ANullSealedReceiverCanThrow(string parameter, string call)
     {
-        var claim = await VerifyAsync(Types + "public static class T { [DoesNotThrow] public static int Target(S s, int x) => s.F(x); }");
+        var claim = await VerifyAsync(
+            Types + "public static class T { [DoesNotThrow] public static int Target(" + parameter + ", int x) => " + call + "; }"
+        );
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }

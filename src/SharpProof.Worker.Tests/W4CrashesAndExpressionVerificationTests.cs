@@ -115,6 +115,7 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase(
         "[DoesNotThrow] public static int M(byte[][][] batches) { Contract.Requires(batches != null && batches.Length >= 2); return batches[1..^1].Length; }"
     )]
+    [TestCase("[DoesNotThrow] public static int M() { Thickness t = 5; return t.V; }")]
     public async Task ValidClaimsAreProven(string member, bool justComplete = false)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -134,6 +135,7 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[DoesNotThrow] public static int M() { object o = new object(); return ((int[])o).Length; }")]
     [TestCase("[DoesNotThrow] public static int M() { object o = new object(); var a = (Action)o; return a != null ? 1 : 0; }")]
     [TestCase("[DoesNotThrow] public static Index M(int n) => ^n;")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() != 5); Thickness t = 5; return t.V; }")]
     [TestCase("[DoesNotThrow] public static int M(int[] a) { Contract.Requires(a != null && a.Length == 2); return a[0..5].Length; }")]
     [TestCase(
         "[DoesNotThrow] public static int M(byte[][][] batches) { Contract.Requires(batches != null && batches.Length == 1); return batches[1..^1].Length; }"
@@ -181,7 +183,6 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase(
         "public static bool M(object o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<bool>()); return o is true; }"
     )]
-    [TestCase("[DoesNotThrow] public static int M() { Thickness t = 5; return t.V; }")]
     public async Task UnmodeledOrAmbiguousClaimsStayUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
