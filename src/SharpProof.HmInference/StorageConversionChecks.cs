@@ -41,7 +41,28 @@ internal static class StorageConversionChecks
             ("InferredLocalRetainsStorage", "static object M(object value,int tag){var copy=value;copy=new object();return value;}", "object M<T1>(object value, T1 tag)"),
             ("ExplicitRefLocalRetainsStorage", "class Box<T>{public T Value=default!;}static Box<object> M(Box<object> value,int tag){ref object alias=ref value.Value;_=alias;return value;}", "global::Cases.Box<object> M<T1>(global::Cases.Box<object> value, T1 tag)"),
             ("ExplicitReadonlyRefLocalRetainsStorage", "class Box<T>{public T Value=default!;}static Box<object> M(Box<object> value,int tag){ref readonly object alias=ref value.Value;_=alias;return value;}", "global::Cases.Box<object> M<T1>(global::Cases.Box<object> value, T1 tag)"),
-            ("RefReassignmentRetainsStorage", "static ref object M(ref object left,ref object right,int tag){ref object alias=ref left;alias=ref right;return ref alias;}", "ref object M<T1>(ref object left, ref object right, T1 tag)")
+            ("RefReassignmentRetainsStorage", "static ref object M(ref object left,ref object right,int tag){ref object alias=ref left;alias=ref right;return ref alias;}", "ref object M<T1>(ref object left, ref object right, T1 tag)"),
+            ("NullableFieldLift", "class Box<T>{public T Value=default!;}static void M(Box<int?> box,int value){box.Value=value;}", "void M<T1>(global::Cases.Box<T1?> box, T1 value) where T1 : struct"),
+            ("NullableElementLift", "static void M(int?[] items,int value){items[0]=value;}", "void M<T1>(T1?[] items, T1 value) where T1 : struct"),
+            ("NullablePropertyLift", "class Box<T>{public T Value{get;set;}=default!;}static void M(Box<int?> box,int value){box.Value=value;}", "void M<T1>(global::Cases.Box<T1?> box, T1 value) where T1 : struct"),
+            ("NullableIndexerLift", "class Box<T>{public T this[int index]{get=>default!;set{}}}static void M(Box<int?> box,int index,int value){box[index]=value;}", "void M<T1>(global::Cases.Box<T1?> box, int index, T1 value) where T1 : struct"),
+            ("NullableListElementLift", "static void M(List<int?> items,int value){items[0]=value;}", "void M<T1>(global::System.Collections.Generic.List<T1?> items, T1 value) where T1 : struct"),
+            ("NullableRefParameterLift", "static void M(ref int? slot,int value){slot=value;}", "void M<T1>(ref T1? slot, T1 value) where T1 : struct"),
+            ("NullableOutParameterLift", "static void M(out int? slot,int value){slot=value;}", "void M<T1>(out T1? slot, T1 value) where T1 : struct"),
+            ("FieldBoxingConversion", "class Box<T>{public T Value=default!;}static void M(Box<object> box,int value){box.Value=value;}", "void M<T1, T2>(global::Cases.Box<T1> box, T2 value) where T2 : T1"),
+            ("ArrayBoxingConversion", "static void M(object[] items,int value){items[0]=value;}", "void M<T1, T2>(T1[] items, T2 value) where T2 : T1"),
+            ("AssignExpressionBoxing", "class Box<T>{public T Value=default!;}static object M(Box<object> box,int value)=>box.Value=value;", "T1 M<T1, T2>(global::Cases.Box<T1> box, T2 value) where T2 : T1"),
+            ("BaseSubtypeFieldStore", "class Base{}class Derived:Base{}class Box<T>{public T Value=default!;}static void M(Box<Base> box,Derived value){box.Value=value;}", "void M<T1, T2>(global::Cases.Box<T1> box, T2 value) where T2 : T1"),
+            ("NestedTupleLiftAndBox", "class Box<T>{public T Value=default!;}static void M(Box<(object,int?)> box,(int,int) value){box.Value=value;}", "void M<T1, T2, T3>(global::Cases.Box<(T1, T2?)> box, (T3, T2) value) where T2 : struct where T3 : T1"),
+            ("RefReturnNullableLift", "class Box<T>{public T Value=default!;}static ref T GetRef<T>(Box<T> box)=>ref box.Value;static void M(Box<int?> box,int value){GetRef(box)=value;}", "void M<T1>(global::Cases.Box<T1?> box, T1 value) where T1 : struct")
+        ];
+        (string Name, string Source)[] concreteControls =
+        [
+            ("NumericWideningArrayControl", "static void M(long[] items,int value){items[0]=value;}"),
+            ("LiftedNumericWideningControl", "class Box<T>{public T Value=default!;}static void M(Box<long?> box,int value){box.Value=value;}"),
+            ("UserDefinedConversionStoreControl", "class From{public static implicit operator To(From f)=>new To();}class To{}class Box<T>{public T Value=default!;}static void M(Box<To> box,From value){box.Value=value;}"),
+            ("DynamicTargetStoreControl", "class Box<T>{public T Value=default!;}static void M(Box<dynamic> box,int value){box.Value=value;}"),
+            ("DynamicSourceStoreControl", "class Box<T>{public T Value=default!;}static void M(Box<object> box,dynamic value){box.Value=value;}")
         ];
         foreach (var test in tests)
         {
@@ -57,6 +78,20 @@ internal static class StorageConversionChecks
             { throw new InvalidOperationException(test.Name + ": expected " + test.Signature + "; got " + result.Status + ": " + (result.Signature ?? result.Message)); }
             Program.Log.Info("PASS " + test.Name);
         }
-        return tests.Length;
+        foreach (var control in concreteControls)
+        {
+            var source = "#nullable enable\nusing System;using System.Collections.Generic;using System.Threading.Tasks;class Cases{" + control.Source + "}";
+            var compilation = Program.Compile([CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)]);
+            var errors = compilation.GetDiagnostics(cancellationToken).Where(diagnostic =>
+            { ArgumentNullException.ThrowIfNull(diagnostic); return diagnostic.Severity == DiagnosticSeverity.Error; }).ToArray();
+            if (errors.Length != 0)
+            { throw new InvalidOperationException(control.Name + " fixture: " + errors[0]); }
+            var result = Program.Results(compilation, cancellationToken).Single(candidate =>
+            { ArgumentNullException.ThrowIfNull(candidate); return candidate.Method == "M"; });
+            if (result.Status != "Concrete")
+            { throw new InvalidOperationException(control.Name + ": expected Concrete; got " + result.Status + ": " + (result.Signature ?? result.Message)); }
+            Program.Log.Info("PASS " + control.Name);
+        }
+        return tests.Length + concreteControls.Length;
     }
 }

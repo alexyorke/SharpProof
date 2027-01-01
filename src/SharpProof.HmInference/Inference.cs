@@ -1454,42 +1454,27 @@ public static partial class Inference
                 defaultAssignedStorages.Add(storage);
                 return merged;
             }
-            if (HasDefaultValueAnnotation(target) && targetSyntax is MemberAccessExpressionSyntax or ElementAccessExpressionSyntax)
+            var sameType = sourceType is null || SymbolEqualityComparer.Default.Equals(targetType, sourceType);
+            var isDynamic = sourceType is IDynamicTypeSymbol || targetType is IDynamicTypeSymbol
+                || sourceType is not null && IsDynamicIdentityBoundary(sourceType, targetType);
+            if (!sameType && !isDynamic)
+            { BindConvertedArgument(sourceType!, targetType, value, target); return target; }
+            if (sameType && !isDynamic)
             {
-                if (sourceType is null || SymbolEqualityComparer.Default.Equals(targetType, sourceType)
-                    && sourceType is not IDynamicTypeSymbol && targetType is not IDynamicTypeSymbol && !IsDynamicIdentityBoundary(sourceType, targetType))
+                if (HasDefaultValueAnnotation(target) && targetSyntax is MemberAccessExpressionSyntax or ElementAccessExpressionSyntax)
                 { return MergeDefaultValues(target, value); }
-                BindConvertedArgument(sourceType, targetType, value, target);
-                return target;
+                if (sourceType is not null && target.FreeVariables().Count == 0
+                    && targetSyntax.Parent is not AssignmentExpressionSyntax { Right: RefExpressionSyntax })
+                { BindFixedConversion(value, target, targetType, false); return target; }
             }
-            if (sourceType is not null && SymbolEqualityComparer.Default.Equals(targetType, sourceType)
-                && sourceType is not IDynamicTypeSymbol && targetType is not IDynamicTypeSymbol
-                && !IsDynamicIdentityBoundary(sourceType, targetType) && target.FreeVariables().Count == 0
-                && targetSyntax.Parent is not AssignmentExpressionSyntax { Right: RefExpressionSyntax })
-            {
-                BindFixedConversion(value, target, targetType, false);
-                return target;
-            }
-            if (sourceType is not null && !SymbolEqualityComparer.Default.Equals(targetType, sourceType))
-            {
-                // Assignment conversions are not HM equality. Keep both original
-                // endpoints so widening/boxing still happens at the assignment.
-                HmType.Unify(target, CSharpTypes.Rigid(targetType));
-                HmType.Unify(value, CSharpTypes.Rigid(sourceType));
-            }
+            if (!sameType)
+            { HmType.Unify(target, CSharpTypes.Rigid(targetType)); HmType.Unify(value, CSharpTypes.Rigid(sourceType!)); }
             else if (target.Root.Name == CSharpTypes.NullableReference && value.Root.Name != CSharpTypes.NullableReference)
-            {
-                HmType.Unify(target.Root.Arguments[0], value);
-            }
+            { HmType.Unify(target.Root.Arguments[0], value); }
             else if (value.Root.Name == CSharpTypes.NullableReference && target.Root.Name != CSharpTypes.NullableReference)
-            {
-                HmType.Unify(target, value.Root.Arguments[0]);
-            }
+            { HmType.Unify(target, value.Root.Arguments[0]); }
             else
-            {
-                HmType.Unify(target, value);
-            }
-
+            { HmType.Unify(target, value); }
             return target;
         }
 
