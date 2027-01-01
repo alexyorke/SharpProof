@@ -25,6 +25,21 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase(">= 0", true)]
+    [TestCase("> 0", false)]
+    public async Task LoopInitializerStringCanChangeAtAnEscapedCallback(string comparison, bool proven)
+    {
+        var result = await ResultForSourceAsync(
+            "using SharpProof.Attributes; public static class C { public static int M(string n, System.Action<System.Func<int>> sink) { "
+            + "Contract.Requires(n != null && n.Length > 0); Contract.Ensures(Contract.Result<int>() " + comparison + "); "
+            + "for (string label = n; label != null;) { int length = label.Length; sink(() => label.Length); "
+            + "return label == null ? 0 : length; } return 0; } }"
+        );
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason + " " + result.Diagnostic);
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody), result.Diagnostic?.ToString());
+    }
+
     [TestCase("() => n = null")]
     [TestCase("() => System.GC.KeepAlive(n)")]
     public async Task APostconditionReadsTheCurrentStringEvenWhenItPrecedesTheCallbackInSource(string callback)
