@@ -402,7 +402,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     CSharpOperationSemantics.IsScalar(use.Local.Type);
 
             default:
-                return IsValueUse(current, context.Target, rejectAnyTupleParent: false);
+                return IsValueUse(current, context.Target);
         }
     }
 
