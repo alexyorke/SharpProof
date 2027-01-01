@@ -3956,9 +3956,13 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int copy = Read(ref n); return copy;", true)]
     [TestCase("var copy = Read(ref n); return n;", true)]
+    [TestCase("var snapshot = new[] { Read(ref n) }; return snapshot.Length;", true)]
+    [TestCase("int total = 0; total += Read(ref n); return total;", true)]
     [TestCase("Read(ref n) = 1; return n;", false)]
+    [TestCase("Read(ref n) += 1; return n;", false)]
+    [TestCase("Read(ref n)++; return n;", false)]
     [TestCase("Send(ref Read(ref n)); return n;", false)]
-    [TestCase("return Read(ref n);", false)]
+    [TestCase("return Read(ref n);", true)]
     public void AReferenceReturnRequiresAnImmediateCopy(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -4106,6 +4110,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int[] Target() => Empty<int>(); static T[] Empty<T>() => System.Array.Empty<T>();")]
     [TestCase("System.ReadOnlySpan<int> Target() => View(1); static System.ReadOnlySpan<T> View<T>(T n) => default;")]
+    [TestCase("int Target(int[] a) => Read(a); static ref T Read<T>(T[] a) => ref a[0];")]
     public void UnknownCallsUseTheConstructedResultType(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -4120,12 +4125,15 @@ public sealed class TypedSourceCallLoweringTests
 
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
 
+        Assert.That(IrOpaqueCallSite.IsOpaqueCall(subject.Factory, call.Operation), Is.True);
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        Assert.That(subject.Factory.GetMemberInfo(call.Member).ReturnType, Is.EqualTo(subject.Context.Type(subject.Context.Target.ReturnType)));
     }
 
     [TestCase("System.Span<int> Target(ref int x) => View(ref x); static System.Span<T> View<T>(ref T x) => new System.Span<T>(ref x);")]
     [TestCase("System.Span<int> Target(System.Span<int> x) => View(x); static System.Span<T> View<T>(System.Span<T> x) => x;")]
-    [TestCase("int Target(int[] a) => Read(a); static ref T Read<T>(T[] a) => ref a[0];")]
+    [TestCase("int Target(int[] a) { Read(a) = 1; return a[0]; } static ref T Read<T>(T[] a) => ref a[0];")]
     public void UnknownResultDoesNotPermitEscapingReferences(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
