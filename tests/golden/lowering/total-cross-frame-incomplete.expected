@@ -1,8 +1,44 @@
-classification: ClosedAbstention/UnsupportedControlFlow
+classification: ClosedAbstention/UnsupportedOperationKind
 entry: b0
 parameter: 0 entry=v0:int[width=32,signed=True] current=v1:int[width=32,signed=True] old=v2:int[width=32,signed=True]
 result: v3:int[width=32,signed=True]
 variable: v1:int[width=32,signed=True] source=x
-block: b0 incomplete:candidate
-  i0 op11 Return void source=none
-diagnostic: op11 UnsupportedControlFlow candidate:cfg:callee frame abstained
+block: b0 entry
+  i0 op0 Assign v1:int[width=32,signed=True] = v0 source=none
+  i1 op0 Assign v2:int[width=32,signed=True] = v0 source=none
+  i3 op0 Goto b3 source=none
+block: b1 filter:accepted
+  i17 op0 Return void source=none
+block: b2 filter:rejected
+  i18 op0 Return void source=none
+block: b3 cfg:0
+  i4 op0 Goto b4 source=none
+block: b4 cfg:1
+  i5 op2 Assign v10:int[width=32,signed=True] = 0 source=total-cross-frame-incomplete.cs:tokens["Callee","(","x",")"]#1
+  i6 op3 Assign v11:int[width=32,signed=True] = v1 source=total-cross-frame-incomplete.cs:tokens["x"]#2
+  i7 op1 Assign v3:int[width=32,signed=True] = v10 source=total-cross-frame-incomplete.cs:tokens["Callee","(","x",")"]#1
+  i8 op1 Return v3 source=total-cross-frame-incomplete.cs:tokens["Callee","(","x",")"]#1
+block: b5 cfg:2
+  i9 op13 Assign v15:int[width=32,signed=True] = v1 source=total-cross-frame-incomplete.cs:tokens["x"]#3
+  i10 op14 Assign v16:int[width=32,signed=True] = 0 source=total-cross-frame-incomplete.cs:tokens["0"]#1
+  i11 op15 Assign v17:bool[width=0,signed=False] = (v15 > v16) source=total-cross-frame-incomplete.cs:tokens["x",">","0"]#1
+  i12 op12 Branch v17 ? b1 : b2 source=total-cross-frame-incomplete.cs:tokens["x",">","0"]#1
+block: b6 cfg:3
+  i13 op17 Assign v18:int[width=32,signed=True] = v1 source=total-cross-frame-incomplete.cs:tokens["x"]#4
+  i14 op16 Assign v3:int[width=32,signed=True] = v18 source=total-cross-frame-incomplete.cs:tokens["x"]#4
+  i15 op16 Return v3 source=total-cross-frame-incomplete.cs:tokens["x"]#4
+block: b7 cfg:4
+  i16 op0 Return void source=none
+block: b8 exceptional:exit
+  i2 op0 ExceptionalExit source=none
+term: ir0 Variable type=t1:int width=32 signed=True value=v0
+term: ir1 Variable type=t1:int width=32 signed=True value=v10
+term: ir2 Integer type=t1:int width=32 signed=True bits=0 value=0
+term: ir3 Variable type=t1:int width=32 signed=True value=v1
+term: ir13 Variable type=t1:int width=32 signed=True value=v3
+term: ir14 Variable type=t1:int width=32 signed=True value=v15
+term: ir15 Variable type=t1:int width=32 signed=True value=v16
+term: ir16 Binary type=t0:bool width=0 signed=False value=(v15 > v16)
+term: ir17 Variable type=t0:bool width=0 signed=False value=v17
+term: ir18 Variable type=t1:int width=32 signed=True value=v18
+diagnostic: op11 UnsupportedOperationKind Invocation@total-cross-frame-incomplete.cs:tokens["Callee"]#1

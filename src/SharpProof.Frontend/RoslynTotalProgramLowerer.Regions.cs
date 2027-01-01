@@ -410,7 +410,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private IrBlockId RegionExceptionTarget(ControlFlowRegion source, RegionExceptionToken token)
     {
         RepositoryParameterGuard.RequireInitialized(token.Site.IsDefault, nameof(token), "Value must be initialized.");
-        if (_regionFilters is { Count: > 0 } || _frame != null)
+        if (_regionFilters is { Count: > 0 } || _externalFilterSearch)
         { return RegionExceptionSearch(source, token); }
         var throughFinally = ImmutableArray.CreateBuilder<ControlFlowRegion>();
         var target = _regionExceptionalExit;
@@ -613,31 +613,16 @@ internal sealed partial class RoslynTotalProgramLowerer
     private void FinishRegionFinally(RegionFinally state, OperationId structural)
     {
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
-        var block = state.Dispatch;
-        for (var index = 0; index < state.Transfers.Count; index++)
+        DispatchTransfers(state.Dispatch, state.Selector, state.Transfers.Count, structural, "finally:dispatch", index =>
         {
-            SpendRegion();
             var transfer = state.Transfers[index];
             var continued = RegionBlock("finally:continue");
             if (transfer.Exception is { } exception)
-            {
-                _builder.Throw(continued, exception.Site, exception.Kind, transfer.Target);
-            }
+            { _builder.Throw(continued, exception.Site, exception.Kind, transfer.Target); }
             else
             { _builder.Goto(continued, transfer.Site, transfer.Target); }
-            if (index == state.Transfers.Count - 1)
-            { _builder.Goto(block, structural, continued); }
-            else
-            {
-                var next = RegionBlock("finally:dispatch");
-                var match = _context.Factory.Binary(IrBinaryOperator.Equal, _context.Factory.Variable(state.Selector),
-                    _context.Factory.Integer(RegionInteger, index));
-                _builder.Branch(block, structural, match, continued, next);
-                block = next;
-            }
-        }
-        if (state.Transfers.Count == 0)
-        { Return(block, structural); }
+            return (continued, structural);
+        });
     }
 
     private RegionExceptionToken Token(IrExceptionKind kind, OperationId site)
