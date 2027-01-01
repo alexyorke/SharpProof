@@ -543,7 +543,7 @@ internal sealed partial class TotalLoweringContext
             parent is IArgumentOperation { Parameter.RefKind: RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter } ||
             parent is IPropertyReferenceOperation property && CSharpOperationSemantics.IsLength(property) ||
             parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
-            parent is IIsNullOperation ||
+            parent is IIsNullOperation or IIsTypeOperation or IIsPatternOperation ||
             parent is IConditionalOperation { IsRef: false } ||
             parent is ICoalesceOperation { ValueConversion.MethodSymbol: null } ||
             parent is IExpressionStatementOperation)
