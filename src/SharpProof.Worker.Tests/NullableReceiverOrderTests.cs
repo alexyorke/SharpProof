@@ -39,6 +39,7 @@ public sealed class NullableReceiverOrderTests
     [TestCase(false, "", "int? n = 1; return n.Equals(Writers.Boxed(n = null));")]
     [TestCase(true, "", "int? n = 1; return n.Equals(Writers.Nothing(n = null) + 1);")]
     [TestCase(false, "", "int? n = 1; return n.Equals(n = null);")]
+    [TestCase(false, "", "int? n = 1; return n.Equals((long?)(n = null));")]
     [TestCase(1, "", "var h = new Holder(); h.Field = 1; return h.Field.GetValueOrDefault(h.Clear());")]
     [TestCase(1, "", "var h = new Holder(); h.Field = 1; return h.Field.GetValueOrDefault((h.Field = null) ?? 0);")]
     [TestCase(1, "", "Holder.Shared = 1; return Holder.Shared.GetValueOrDefault(Holder.ClearShared());")]
@@ -105,6 +106,7 @@ public sealed class NullableReceiverOrderTests
     [TestCase(1, "", "S? s = new S(1); return s.GetValueOrDefault(new S(Writers.Nothing(2))).Value;")]
     [TestCase(true, "", "int? n = 1; return n.Equals(Writers.Boxed(n = null));")]
     [TestCase(true, "", "int? n = 1; return n.Equals(1);")]
+    [TestCase(true, "", "int? n = 1; return n.Equals((long?)(n = null));")]
     public async Task TheValueTheMemberReadsIsProven(object claimed, string parameters, string body)
     {
         var member = Member(claimed, parameters, body);
