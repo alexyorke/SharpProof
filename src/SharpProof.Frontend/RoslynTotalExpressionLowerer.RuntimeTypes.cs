@@ -30,12 +30,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             (CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsModeledStruct(type));
     }
 
-    private ITypeSymbol? BoxedValueType(ITypeSymbol? type)
-    {
-        var known = type is ITypeParameterSymbol ? _context.KnownValueType(type) : type;
-        return IsBoxableValue(known) ? known : null;
-    }
-
     private IrTerm RuntimeTest(IrTerm value, ITypeSymbol target, RuntimeTypeRelations.TestKind kind)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
@@ -108,11 +102,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
         switch (operation)
         {
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsImplicit: true, IsUserDefined: false } } boxing when
-                BoxedValueType(boxing.Operand.Type) is { } boxedType && boxing.Type is { IsReferenceType: true } &&
-                boxing.Type is not ITypeParameterSymbol:
+                boxing.Type is { IsReferenceType: true } and not ITypeParameterSymbol &&
+                _context.KnownValueType(boxing.Operand.Type) is { IsValueType: true } source:
                 {
+                    var underlying = CSharpOperationSemantics.ModeledNullableUnderlying(source);
+                    if (!IsBoxableValue(underlying ?? source))
+                    { return null; }
+                    if (underlying != null)
+                    {
+                        return WithParts(operation, boxing.Operand, block, depth,
+                            (parts, current) => BoxNullable(operation, parts, current, underlying));
+                    }
                     var value = LowerBodyValue(boxing.Operand, block, depth + 1);
-                    return value.Classification.IsExact ? AllocateBox(operation, boxedType, value.Value, value.Continuation)
+                    return value.Classification.IsExact ? AllocateBox(operation, source, value.Value, value.Continuation)
                         : Approximate(operation, value.Continuation, value.Classification.Abstention);
                 }
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false } } unboxing when
