@@ -19,84 +19,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (PointerAccessOperands(operation) is not { } children)
         { return null; }
         if (children.Length == 2 && UnwrapFixedBufferField(children[0]) is { } fixedBuffer)
-        { return LowerFixedBufferRead(operation, fixedBuffer, children[1], block, depth); }
+        { return LowerFixedBufferAccess(operation, fixedBuffer, children[1], block, depth); }
         if (!CSharpOperationSemantics.IsDataPointerType(children[0].Type))
         { return null; }
         var address = LowerPointerOperands(operation, block, depth);
         return address.Classification.IsExact ? EmitUnknownPointerRead(operation, address.Continuation) : address;
     }
 
-    private TotalBodyValue? FixedBufferStore(IOperation operation, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            operation is not ISimpleAssignmentOperation
-            {
-                IsRef: false,
-                Target: { Kind: OperationKind.None, Syntax: ElementAccessExpressionSyntax { ArgumentList.Arguments.Count: 1 } } target
-            } assignment ||
-            target.Type is not { } elementType || !CSharpOperationSemantics.IsValueDomain(elementType))
-        { return null; }
-
-        var children = target.ChildOperations.ToArray();
-        if (children.Length != 2 || UnwrapFixedBufferField(children[0]) is not { } fixedBuffer ||
-            !IsConstantInBounds(children[1], fixedBuffer.Field.FixedSize))
-        { return null; }
-
-        var holder = fixedBuffer.Instance;
-        while (holder is IFieldReferenceOperation nested && IsFieldOfUnmodeledStruct(nested))
-        {
-            Spend?.Invoke();
-            holder = nested.Instance;
-        }
-        var local = TryStructStorage(holder, out var storage);
-        var held = holder as IFieldReferenceOperation;
-        if (!local && held is not
-            {
-                Instance: not null,
-                Field: { IsStatic: false, IsVolatile: false, ContainingType.IsReferenceType: true }
-            } || held != null && !CSharpOperationSemantics.HasIndependentFieldStorage(held.Field))
-        { return null; }
-
-        IrTerm? receiver = null;
-        if (!local && !IsImplicitThis(held!.Instance))
-        {
-            var lowered = LowerBodyValue(held.Instance!, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            receiver = lowered.Value;
-            var check = CSharpOperationSemantics.FieldWrite(_factory, receiver, receiver);
-            block = ApplyFaults(operation, check.Throws, lowered.Continuation);
-        }
-
-        var right = LowerBodyValue(assignment.Value, block, depth + 1);
-        if (!right.Classification.IsExact)
-        { return right; }
-
-        var changed = _context.Temporary(local ? _factory.GetVariableInfo(storage).Type : _context.Type(held!.Type));
-        _builder!.Havoc(right.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, changed);
-        if (local)
-        {
-            var assigned = _builder.Assign(right.Continuation, _context.Site(operation), storage, _factory.Variable(changed));
-            _builder.Write(right.Continuation, assigned.Operation, IrWriteRegion.Local);
-        }
-        else
-        {
-            var region = held!.Instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
-            Store(right.Continuation, ReceiverWriteSite(assignment, held.Instance), region, held.Field,
-                receiver ?? ImplicitReceiver(held.Instance), _factory.Variable(changed));
-        }
-        return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
-    }
-
-    // Writes through a data pointer (and dynamic-index fixed-buffer writes)
-    // target memory whose identity is not modeled: evaluating the pointer,
-    // index, and assigned value is exact, and the store itself is an opaque
-    // boundary with all effects plus variable havoc and an unknown fault, so
-    // no aliasing between the pointee and any modeled location is ever
-    // claimed. This mirrors Unsafe.Write<T> in dotnet/runtime
-    // (System.Private.CoreLib Unsafe.cs): a raw store with no bounds or type
-    // protection. Compound and inc/dec writes stay refused.
+    // A write to an untracked address may alias any modeled location.
+    // Preserve all effects and an unknown fault on that path.
     private TotalBodyValue? PointerWriteStore(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -118,38 +49,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (PointerAccessOperands(target) is not { } children)
         { return null; }
         if (children.Length == 2 && UnwrapFixedBufferField(children[0]) is { } fixedBuffer)
-        {
-            // FixedBufferStore handles constant in-bounds writes. A constant
-            // index must never fall through to the dynamic opaque store.
-            if (children[1].ConstantValue.HasValue || fixedBuffer.Instance is not { } bufferOwner ||
-                CSharpOperationSemantics.IsDataPointerType(bufferOwner.Type))
-            { return null; }
-            if (!IsImplicitThis(bufferOwner) &&
-                bufferOwner is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
-            {
-                var loweredOwner = LowerBodyValue(bufferOwner, block, depth + 1);
-                if (!loweredOwner.Classification.IsExact)
-                { return Approximate(operation, loweredOwner.Continuation, loweredOwner.Classification.Abstention); }
-                block = loweredOwner.Continuation;
-            }
-            var index = LowerBodyValue(children[1], block, depth + 1);
-            if (!index.Classification.IsExact)
-            { return Approximate(operation, index.Continuation, index.Classification.Abstention); }
-            block = index.Continuation;
-        }
-        else
-        {
-            if (!CSharpOperationSemantics.IsDataPointerType(children[0].Type))
-            { return null; }
-            var address = LowerPointerOperands(target, block, depth);
-            if (!address.Classification.IsExact)
-            { return Approximate(operation, address.Continuation, address.Classification.Abstention); }
-            block = address.Continuation;
-        }
-        var right = LowerBodyValue(assignment.Value, block, depth + 1);
+        { return LowerFixedBufferAccess(operation, fixedBuffer, children[1], block, depth); }
+        if (!CSharpOperationSemantics.IsDataPointerType(children[0].Type))
+        { return null; }
+        var address = LowerPointerOperands(target, block, depth);
+        if (!address.Classification.IsExact)
+        { return Approximate(operation, address.Continuation, address.Classification.Abstention); }
+        var right = LowerBodyValue(assignment.Value, address.Continuation, depth + 1);
         if (!right.Classification.IsExact)
         { return right; }
-        return new(right.Value, EmitPointerWriteEffects(operation, right.Continuation), FrontendSubsetClassification.Exact);
+        return new(right.Value, EmitPointerAccessEffects(operation, right.Continuation), FrontendSubsetClassification.Exact);
     }
 
     // Pointer-valued operations (arithmetic, conversions between pointers and
@@ -250,68 +159,90 @@ internal sealed partial class RoslynTotalExpressionLowerer
             type.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
     }
 
-    private IrBlockId EmitPointerWriteEffects(IOperation operation, IrBlockId block)
-    {
-        const string boundary = "pointer-write";
-        var site = _context.Site(operation);
-        var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-            IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
-        _builder!.Call(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, boundary), null, member, null);
-        var throws = _context.Temporary(_factory.BooleanType);
-        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
-        return ApplyFaults(operation, [new(IrExceptionKind.Unknown, _factory.Variable(throws))], block);
-    }
-
-    private TotalBodyValue? LowerFixedBufferRead(IOperation operation, IFieldReferenceOperation fieldRef, IOperation indexOp,
+    private TotalBodyValue? LowerFixedBufferAccess(IOperation operation, IFieldReferenceOperation fieldRef, IOperation indexOp,
         IrBlockId block, int depth)
     {
-        if (fieldRef.Instance is not { } instance)
+        var store = operation as ISimpleAssignmentOperation;
+        if (fieldRef.Instance is not { } instance || store != null && CSharpOperationSemantics.IsDataPointerType(instance.Type))
         { return null; }
-        var current = block;
-        if (!IsImplicitThis(instance) &&
+        var size = fieldRef.Field.FixedSize;
+        var inBounds = IsConstantInBounds(indexOp, size);
+        if (store != null && indexOp.ConstantValue.HasValue && !inBounds)
+        { return null; }
+
+        IrVarId storage = default;
+        IFieldReferenceOperation? held = null;
+        var tracked = store != null && TryUnmodeledStructPlace(instance, out storage, out held);
+        IrTerm? receiver = null;
+        if (held != null)
+        {
+            if (!TryLowerStructPlaceOwner(operation, held.Instance, block, depth, out receiver, out block, out var failure))
+            { return failure; }
+            receiver = Pin(held.Instance!, receiver!, block);
+        }
+        else if (!tracked && !IsImplicitThis(instance) &&
             instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
         {
-            var loweredInstance = LowerBodyValue(instance, current, depth + 1);
-            if (!loweredInstance.Classification.IsExact)
-            { return Approximate(operation, loweredInstance.Continuation, loweredInstance.Classification.Abstention); }
-            current = loweredInstance.Continuation;
+            var lowered = LowerBodyValue(instance, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
         }
-        var index = LowerBodyValue(indexOp, current, depth + 1);
+        var index = LowerBodyValue(indexOp, block, depth + 1);
         if (!index.Classification.IsExact)
         { return Approximate(operation, index.Continuation, index.Classification.Abstention); }
-        current = index.Continuation;
-
-        var size = fieldRef.Field.FixedSize;
-        if (IsConstantInBounds(indexOp, size))
-        { return new(Unknown(operation, current, _context.Type(operation.Type!)), current, FrontendSubsetClassification.Exact); }
-
-        if (indexOp.Type is { } indexType &&
-            CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(indexType), out var integer) &&
-            _factory.GetTypeInfo(index.Value.Type).Kind == IrTypeKind.Integer)
+        block = index.Continuation;
+        var integer = _factory.GetTypeInfo(index.Value.Type);
+        IrTerm? value = null;
+        if (store != null)
         {
-            var limit = integer.IsSigned
-                ? _factory.Integer(index.Value.Type, size)
-                : _factory.Integer(index.Value.Type, (ulong)size);
-            var tooHigh = _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, index.Value, limit);
-            var outside = integer.IsSigned
-                ? Or(_factory.Binary(IrBinaryOperator.LessThan, index.Value, _factory.Integer(index.Value.Type, 0L)), tooHigh)
+            // The right-hand side can change both the receiver and the index.
+            if (tracked && !inBounds)
+            { index = Pin(indexOp, index); }
+            var right = LowerBodyValue(store.Value, block, depth + 1);
+            if (!right.Classification.IsExact)
+            { return right; }
+            if (store.Parent is not IExpressionStatementOperation)
+            { right = Pin(store.Value, right); }
+            value = right.Value;
+            block = right.Continuation;
+            if (!tracked || !inBounds && integer.Kind != IrTypeKind.Integer)
+            { return new(value, EmitPointerAccessEffects(operation, block), FrontendSubsetClassification.Exact); }
+        }
+        else if (!inBounds && integer.Kind != IrTypeKind.Integer)
+        { return EmitUnknownPointerRead(operation, block); }
+
+        var done = block;
+        if (!inBounds)
+        {
+            var offset = integer.Width < 32 ? _factory.Cast(_factory.IntegerType, index.Value) : index.Value;
+            var tooHigh = _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, offset, _factory.Integer(offset.Type, size));
+            var outside = integer.Signed
+                ? Or(_factory.Binary(IrBinaryOperator.LessThan, offset, _factory.Integer(offset.Type, 0L)), tooHigh)
                 : tooHigh;
             var site = _context.Site(operation);
             var oob = _builder!.CreateBlock("fixed-buffer:oob");
-            var done = _builder.CreateBlock("fixed-buffer:done");
-            _builder.Branch(current, site, outside, oob, done);
-            var oobContinuation = EmitPointerReadEffects(operation, oob);
-            _builder.Goto(oobContinuation, site, done);
-            return new(Unknown(operation, done, _context.Type(operation.Type!)), done, FrontendSubsetClassification.Exact);
+            done = _builder.CreateBlock("fixed-buffer:done");
+            var inside = store != null ? _builder.CreateBlock("fixed-buffer:store") : done;
+            _builder.Branch(block, site, outside, oob, inside);
+            _builder.Goto(EmitPointerAccessEffects(operation, oob), site, done);
+            block = inside;
         }
-
-        return EmitUnknownPointerRead(operation, current);
+        if (store != null)
+        {
+            StoreUnmodeledStructPlace(store, storage, held, receiver, block);
+            if (block != done)
+            { _builder!.Goto(block, _context.Site(operation), done); }
+        }
+        return new(value ?? Unknown(operation, done, _context.Type(operation.Type!)), done, FrontendSubsetClassification.Exact);
     }
 
-    private IrBlockId EmitPointerReadEffects(IOperation operation, IrBlockId block)
+    private IrBlockId EmitPointerAccessEffects(IOperation operation, IrBlockId block)
     {
-        const string boundary = "pointer-read";
-        const IrOpaqueCallEffects effects = IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Throws;
+        var write = operation is ISimpleAssignmentOperation;
+        var boundary = write ? "pointer-write" : "pointer-read";
+        var effects = write ? IrOpaqueCallEffects.All :
+            IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Throws;
         var site = _context.Site(operation);
         var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
             IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);

@@ -7,6 +7,21 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class MethodGroupRefusalRegressionTests
 {
+    [TestCase("return new System.Action(Callbacks.Run<int>);", "public static class Callbacks { public static void Run<T>() {} }")]
+    [TestCase("return new System.Action(Callbacks<int>.Run);", "public static class Callbacks<T> { public static void Run() {} }")]
+    [TestCase("return new(Callbacks.Run);", "public static class Callbacks { public static void Run() {} }")]
+    [TestCase("static void Local() {} return new System.Action(Local);", "")]
+    public void ExplicitMethodGroupsAllocateFreshDelegates(string body, string declarations)
+    {
+        using var subject = TypedProgramSubject.Create("System.Action Target() { " + body + " }", declarations);
+        Assert.That(subject.Invoke([]), Is.Not.SameAs(subject.Invoke([])));
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var allocation = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrAllocationInstruction>().Single();
+        Assert.That(IrStaticDelegateAllocationSite.Matches(subject.Factory, allocation), Is.True);
+    }
+
     [TestCase("new System.Action(input)")]
     [TestCase("new(input)")]
     public void ExplicitDelegateCopiesWrapTheInputWithoutInvokingIt(string expression)
