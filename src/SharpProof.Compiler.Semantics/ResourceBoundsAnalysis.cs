@@ -277,10 +277,13 @@ internal sealed partial class ResourceBoundsAnalysis
                 result = returned.ReturnedValue is { } value ? Visit(value, depth + 1) : Cost.Zero;
                 break;
             case IForLoopOperation loop:
-                result = For(loop, depth);
+                result = Sequence(loop.Before, depth);
+                if (_unknown is null)
+                { result = result.Add(Loop(loop.Condition, BodyOperations(loop.Body).AddRange(loop.AtLoopBottom), depth)); }
                 break;
             case IWhileLoopOperation loop:
-                result = While(loop, depth);
+                result = loop.ConditionIsTop && !loop.ConditionIsUntil
+                    ? Loop(loop.Condition, BodyOperations(loop.Body), depth) : Unknown("UnsupportedLoop");
                 break;
             case IInvocationOperation invocation:
                 result = Call(invocation, depth);

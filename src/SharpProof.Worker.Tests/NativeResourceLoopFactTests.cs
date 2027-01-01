@@ -51,6 +51,21 @@ internal sealed partial class NativeResourceContractTests
         "var a=new int[new int[1000].Length];",
         "UnsupportedAllocationSize"
     )]
+    [TestCase(
+        "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),1)]",
+        "for(int i=0;i<n;) { if(n>0) continue; i++; }",
+        "UnsupportedOperation:Branch"
+    )]
+    [TestCase(
+        "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),1)]",
+        "int i=0; for(;i<n;i++) { i=0; }",
+        "UnstableInputOrCounter"
+    )]
+    [TestCase(
+        "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),1)]",
+        "int i=0; for(;i<n;i+=2) {}",
+        "LoopCounterMayOverflow"
+    )]
     public async Task ProgramsThatMissARealCostCannotPublishAProof(string attributes, string body, string reason)
     {
         ArgumentNullException.ThrowIfNull(attributes);
