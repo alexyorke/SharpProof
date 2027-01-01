@@ -312,30 +312,42 @@ internal static partial class AnonymousFunctionCreation
 
     private static bool? Captures(IOperation target, ITypeSymbol? delegateType, Compilation? compilation,
         CancellationToken cancellationToken, ref bool newShape, ref bool writesCaptures, ref ImmutableArray<ISymbol> unreadWrites,
-        ref ImmutableArray<ISymbol> referenceWrites)
+        ref ImmutableArray<ISymbol> referenceWrites, IMethodSymbol? expectedOwner = null, Action? spend = null)
     {
-        var function = target as IAnonymousFunctionOperation;
-        var symbol = function?.Symbol ?? (target as IFlowAnonymousFunctionOperation)?.Symbol;
-        if (symbol == null || compilation == null)
+        var localGroup = expectedOwner != null;
+        var function = localGroup ? null : target as IAnonymousFunctionOperation;
+        var symbol = localGroup
+            ? (target as IMethodReferenceOperation)?.Method is { MethodKind: MethodKind.LocalFunction, IsStatic: false } groupMethod
+                ? groupMethod.OriginalDefinition : null
+            : function?.Symbol ?? (target as IFlowAnonymousFunctionOperation)?.Symbol;
+        var owner = symbol?.ContainingSymbol as IMethodSymbol;
+        if (symbol == null || compilation == null ||
+            localGroup && (owner == null ||
+                !SymbolEqualityComparer.Default.Equals(owner.OriginalDefinition, expectedOwner!.OriginalDefinition) ||
+                !(IsAdmittedOwner(owner) || owner.MethodKind is MethodKind.AnonymousFunction or MethodKind.LocalFunction)))
         { return null; }
-        ExpressionSyntax? expression = target.Syntax is AnonymousFunctionExpressionSyntax lambda ? lambda : OutermostQuery(target.Syntax);
+        SyntaxNode? expression = localGroup
+            ? symbol.DeclaringSyntaxReferences is { Length: 1 } refs
+                ? refs[0].GetSyntax(cancellationToken) as LocalFunctionStatementSyntax : null
+            : target.Syntax is AnonymousFunctionExpressionSyntax lambda ? lambda : OutermostQuery(target.Syntax);
         if (expression == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
         { return null; }
-        var owner = symbol.ContainingSymbol as IMethodSymbol;
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
-        var nestedQuote = delegateType == null && owner is { MethodKind: MethodKind.AnonymousFunction, DeclaringSyntaxReferences.Length: 1 } &&
+        var isQuery = expression is QueryExpressionSyntax;
+        var nestedQuote = !localGroup && delegateType == null && owner is { MethodKind: MethodKind.AnonymousFunction, DeclaringSyntaxReferences.Length: 1 } &&
             owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is AnonymousFunctionExpressionSyntax enclosing &&
             enclosing.SyntaxTree == expression.SyntaxTree && QuotedLambdaBody.Conversion(model, enclosing, cancellationToken) != null;
         if (owner is { DeclaringSyntaxReferences.Length: not 1 } ||
-            !nestedQuote && owner is { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: not IMethodSymbol } ||
+            !localGroup && !nestedQuote && owner is { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: not IMethodSymbol } ||
             owner == null && symbol.ContainingSymbol is not (IFieldSymbol or IPropertySymbol or IEventSymbol))
         { return null; }
+        var requireNoClosure = localGroup && !IsAdmittedOwner(owner!);
         var remaining = MaximumWork;
         var usesThis = false;
-        var isQuery = expression is QueryExpressionSyntax;
-        if (function == null)
+        IOperation? rootOperation = localGroup ? model.GetOperation(expression, cancellationToken) : function;
+        if (rootOperation == null)
         {
-            if (model.GetOperation(expression, cancellationToken) is not { } root)
+            if (localGroup || model.GetOperation(expression, cancellationToken) is not { } root)
             { return null; }
             foreach (var operation in root.DescendantsAndSelf())
             {
@@ -343,31 +355,33 @@ internal static partial class AnonymousFunctionCreation
                 if (--remaining < 0)
                 { return null; }
                 if (operation is IAnonymousFunctionOperation anonymous && SymbolEqualityComparer.Default.Equals(anonymous.Symbol, symbol))
-                { function = anonymous; break; }
+                { rootOperation = anonymous; break; }
             }
-            if (function == null)
+            if (rootOperation == null)
             { return null; }
         }
         HashSet<ISymbol>? queryReferenced = null;
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         (IMethodSymbol Owner, HashSet<ISymbol> Cells)? frame =
-            delegateType != null && !isQuery && owner != null ? (owner, captured) : null;
-        var counters = frame != null && owner?.IsAsync == true && !symbol.IsAsync
+            delegateType != null && !isQuery && owner != null && !requireNoClosure ? (owner, captured) : null;
+        var counters = frame != null && !localGroup && owner?.IsAsync == true && !symbol.IsAsync
             ? new HashSet<ISymbol>(SymbolEqualityComparer.Default) : null;
-        foreach (var operation in function.Descendants())
+        foreach (var operation in rootOperation.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            spend?.Invoke();
             var local = LocalFunctionCallee(operation);
             if (--remaining < 0 ||
                 operation is ILocalFunctionOperation { Symbol: { IsStatic: false } localFunction } && !DeclaredWithin(localFunction, symbol) ||
-                local != null && !DeclaredWithin(local, symbol) &&
+                local != null && !SymbolEqualityComparer.Default.Equals(local.OriginalDefinition, symbol.OriginalDefinition) &&
+                    !DeclaredWithin(local.OriginalDefinition, symbol.OriginalDefinition) &&
                     !CollectLocalFunctionCaptures(local, compilation, ref remaining, cancellationToken,
-                        WithinFunction(operation, function) ? null : frame, operation is IInvocationOperation ? counters : null))
+                        WithinFunction(operation, rootOperation) ? null : frame, operation is IInvocationOperation ? counters : null))
             { return null; }
             newShape |= local != null || operation is ILocalFunctionOperation;
             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             { usesThis = true; }
-            if (isQuery && !IsInsideNameOf(operation, function) &&
+            if (isQuery && !IsInsideNameOf(operation, rootOperation) &&
                 ReferencedStorage(operation) is { } referenced && referenced is not ILocalSymbol { IsConst: true })
             { (queryReferenced ??= new(SymbolEqualityComparer.Default)).Add(referenced); }
         }
@@ -397,7 +411,7 @@ internal static partial class AnonymousFunctionCreation
             }
             if (capture is not (ILocalSymbol or IParameterSymbol))
             { return null; }
-            if (!SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner) &&
+            if (!SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol?.OriginalDefinition, owner.OriginalDefinition) &&
                 (!nestedQuote || capture.ContainingSymbol is not IMethodSymbol enclosingOwner ||
                     !SourceBodyGraphs.StableCapture(capture, enclosingOwner, model, cancellationToken)))
             { return null; }
@@ -406,7 +420,7 @@ internal static partial class AnonymousFunctionCreation
         // A clause with no external storage or receiver needs no owner frame.
         if (!usesThis && captured.Count == 0)
         { return false; }
-        if (owner == null || usesThis && owner.MethodKind == MethodKind.Constructor ||
+        if (owner == null || requireNoClosure || usesThis && owner.MethodKind == MethodKind.Constructor ||
             !nestedQuote && !IsAdmittedOwner(owner) && (usesThis || owner.ContainingSymbol is not IMethodSymbol))
         { return null; }
         if (captured.Count != 0)
@@ -416,9 +430,11 @@ internal static partial class AnonymousFunctionCreation
             var writes = false;
             HashSet<ISymbol>? unread = null;
             HashSet<ISymbol>? directReferences = null;
+            HashSet<int>? groups = null;
             if (body == null || body.Descendants().Any(operation =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                spend?.Invoke();
                 var variable = ReferencedStorage(operation);
                 if (--remaining < 0)
                 { return true; }
@@ -426,8 +442,12 @@ internal static partial class AnonymousFunctionCreation
                 { return false; }
                 writes = true;
                 if (!WithinAnonymousFunction(operation, body))
-                { return counters?.Contains(variable) != true || !IsAtomicCounterUpdate(operation, compilation); }
-                switch (ClassifyLambdaCaptureWrite(operation, variable, body, compilation, captured))
+                {
+                    groups ??= LocalFunctionGroupSpans(body.Descendants(), owner, cancellationToken);
+                    if (!IsCallbackUse(operation, body, groups))
+                    { return counters?.Contains(variable) != true || !IsAtomicCounterUpdate(operation, compilation); }
+                }
+                switch (ClassifyLambdaCaptureWrite(operation, variable, body, compilation, captured, groups))
                 {
                     case LambdaCaptureWriteVerdict.Scalar:
                         break;
@@ -692,7 +712,7 @@ internal static partial class AnonymousFunctionCreation
         for (var container = capture.ContainingSymbol; container is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction } nested;
             container = nested.ContainingSymbol)
         {
-            if (SymbolEqualityComparer.Default.Equals(nested, function))
+            if (SymbolEqualityComparer.Default.Equals(nested.OriginalDefinition, function.OriginalDefinition))
             { return true; }
         }
         return false;
@@ -716,6 +736,21 @@ internal static partial class AnonymousFunctionCreation
             { return true; }
         }
         return false;
+    }
+
+    private static HashSet<int> LocalFunctionGroupSpans(IEnumerable<IOperation> operations, IMethodSymbol owner, CancellationToken cancellationToken)
+    {
+        var groups = new HashSet<int>();
+        foreach (var operation in operations)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (operation is IMethodReferenceOperation { Parent: IDelegateCreationOperation,
+                    Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } method } &&
+                SymbolEqualityComparer.Default.Equals(method.ContainingSymbol?.OriginalDefinition, owner.OriginalDefinition) &&
+                method.DeclaringSyntaxReferences.Length == 1)
+            { groups.Add(method.DeclaringSyntaxReferences[0].Span.Start); }
+        }
+        return groups;
     }
 
     private static IMethodSymbol? LocalFunctionCallee(IOperation operation) => operation switch
