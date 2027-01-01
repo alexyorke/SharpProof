@@ -7,6 +7,21 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class MethodGroupRefusalRegressionTests
 {
+    [TestCase("return new System.Action(Callbacks.Run<int>);", "public static class Callbacks { public static void Run<T>() {} }")]
+    [TestCase("return new System.Action(Callbacks<int>.Run);", "public static class Callbacks<T> { public static void Run() {} }")]
+    [TestCase("return new(Callbacks.Run);", "public static class Callbacks { public static void Run() {} }")]
+    [TestCase("static void Local() {} return new System.Action(Local);", "")]
+    public void ExplicitMethodGroupsAllocateFreshDelegates(string body, string declarations)
+    {
+        using var subject = TypedProgramSubject.Create("System.Action Target() { " + body + " }", declarations);
+        Assert.That(subject.Invoke([]), Is.Not.SameAs(subject.Invoke([])));
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var allocation = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrAllocationInstruction>().Single();
+        Assert.That(IrStaticDelegateAllocationSite.Matches(subject.Factory, allocation), Is.True);
+    }
+
     [TestCase("new System.Action(input)")]
     [TestCase("new(input)")]
     public void ExplicitDelegateCopiesWrapTheInputWithoutInvokingIt(string expression)
@@ -66,6 +81,8 @@ public sealed class MethodGroupRefusalRegressionTests
     [TestCase("System.Action Target(bool pick, string a, string b) => (pick ? a ?? b : b).Bump;")]
     [TestCase("System.Action Target(string s) { return Next(s ?? string.Empty).Bump; } static string Next(string s) => s;")]
     [TestCase("System.Action Target(string s, string other) => Next(s ?? other).Bump; static string Next(string s) => s;")]
+    [TestCase("System.Action Target(object item) => (item as string).Bump;")]
+    [TestCase("System.Action Target(string value, string next) => new System.Action((value = next).Bump);")]
     public void ClosedExtensionGroupsCaptureTheirReceiver(string members)
     {
         using var subject = TypedProgramSubject.Create(members, "public static class Ext { public static void Bump(this string s) { } }");

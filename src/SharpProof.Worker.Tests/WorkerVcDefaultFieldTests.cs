@@ -7,6 +7,12 @@ namespace SharpProof.Worker.Test;
 internal sealed class WorkerVcDefaultFieldTests
 {
     [TestCase("public int Value;", "return cell.Value;", 0, 0, WorkerClaimOutcome.Proven)]
+    [TestCase("public System.Guid Key; public Cell Next;", "return cell.Next == null ? 1 : 0;", 1, 1, WorkerClaimOutcome.Proven)]
+    [TestCase(
+        "public System.Guid Key; public Cell Next;",
+        "var alias = cell; alias.Next = new Cell(); return cell.Next == null ? 1 : 0;",
+        1, 0, WorkerClaimOutcome.Refuted
+    )]
     [TestCase("public bool Value;", "return cell.Value ? 1 : 0;", 0, 0, WorkerClaimOutcome.Proven)]
     [TestCase("public int Value;", "cell.Value = 7; return cell.Value;", 7, 7, WorkerClaimOutcome.Proven)]
     [TestCase("public int Value;", "return cell.Value;", 1, 0, WorkerClaimOutcome.Refuted)]

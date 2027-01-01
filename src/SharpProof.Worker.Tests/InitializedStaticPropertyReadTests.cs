@@ -109,6 +109,32 @@ public sealed class InitializedStaticPropertyReadTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("new System.Lazy<int>(() => 42)", 7)]
+    [TestCase("new System.Lazy<int>(() => 42)", 8)]
+    [TestCase("new System.Collections.Generic.List<int>(4)", 7)]
+    [TestCase("new System.Collections.Generic.List<int>(4)", 8)]
+    public async Task FinishedFrameworkCreationPreservesTheLaterStaticValue(string creation, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(creation);
+        var result = await ResultAsync(
+            $$"""
+            public static int M()
+            {
+                Contract.Ensures(Contract.Result<int>() == {{expected}});
+                return FrameworkCache.Done;
+            }
+            """,
+            $$"""
+            public static class FrameworkCache
+            {
+                private static readonly object Cache = {{creation}};
+                public static readonly int Done = 7;
+            }
+            """);
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(expected == 7), result.Reason.ToString());
+    }
+
     [TestCase("offset", true)]
     [TestCase("selected", false)]
     public async Task ComposedSelectorsPreserveEntryValuesAndForgetInitializerResults(string returned, bool proven)

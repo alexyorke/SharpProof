@@ -29,78 +29,68 @@ internal static partial class CSharpOperationSemantics
             IsReferenceDomain(creation.Type) &&
             (creation.Initializer == null
                 ? IsSupportedArrayDimensionType(creation.DimensionSizes[0].Type)
-                : creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
-                    creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
-                    length == creation.Initializer.ElementValues.Length &&
-                    creation.Initializer.ElementValues.All(IsConstantArrayElement));
+                : ArrayInitializerElements(creation) is { IsDefault: false } elements && elements.All(IsConstantArrayElement));
     }
 
-    internal static bool IsSupportedRectangularArrayInitializer(IArrayCreationOperation creation, bool allowOpaque = false)
+    internal static ImmutableArray<IOperation> ArrayInitializerElements(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        if (creation is not { Type: IArrayTypeSymbol { Rank: >= 2 } array, Initializer: { } initializer } ||
-            creation.DimensionSizes.Length != array.Rank || !IsReferenceDomain(array))
-        { return false; }
-        var bytesPerElement = TryGetRectangularArrayElementWidth(array.ElementType, out var width) ? width : 8;
-        var limit = 0x7FEFFFFFL / bytesPerElement;
+        if (creation is not { Type: IArrayTypeSymbol array, Initializer: { } initializer } ||
+            creation.DimensionSizes.Length != array.Rank || array.Rank == 1 && !array.IsSZArray ||
+            !(IsReferenceDomain(array) || IsAdmittedArray(array)))
+        { return default; }
+        var limit = array.IsSZArray ? 0x7FEFFFFF : 0x7FEFFFFF /
+            (TryGetRectangularArrayElementWidth(array.ElementType, out var width) ? width : 8);
         var dimensions = new int[array.Rank];
         long total = 1;
         for (var i = 0; i < array.Rank; i++)
         {
-            if (creation.DimensionSizes[i].ConstantValue is not { HasValue: true, Value: int length } || length < 0)
-            { return false; }
+            var size = creation.DimensionSizes[i];
+            if (size.Type?.SpecialType != SpecialType.System_Int32 ||
+                size.ConstantValue is not { HasValue: true, Value: int length } ||
+                length is < 0 or > 0x7FEFFFFF || length != 0 && total > limit / length)
+            { return default; }
             dimensions[i] = length;
-            if (length != 0 && total > limit / length)
-            { return false; }
             total *= length;
         }
-        var numeric = IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType);
-        var admittedOpaque = allowOpaque && IsValueDomain(array.ElementType);
-        return MatchesDimension(initializer, 0);
+        var leaves = array.IsSZArray ? null : ImmutableArray.CreateBuilder<IOperation>();
+        return Collect(initializer, 0) ? leaves?.ToImmutable() ?? initializer.ElementValues : default;
 
-        bool MatchesDimension(IArrayInitializerOperation current, int depth)
+        bool Collect(IArrayInitializerOperation current, int depth)
         {
             if (current.ElementValues.Length != dimensions[depth])
             { return false; }
-            if (depth == array.Rank - 1)
-            {
-                return current.ElementValues.All(element =>
-                    (SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) ||
-                        element.Type == null && element.ConstantValue is { HasValue: true, Value: null }) &&
-                    (numeric || admittedOpaque || IsConstantArrayElement(element)));
-            }
-            return current.ElementValues.All(nested =>
-                nested is IArrayInitializerOperation nestedInitializer && MatchesDimension(nestedInitializer, depth + 1));
+            if (depth < array.Rank - 1)
+            { return current.ElementValues.All(nested => nested is IArrayInitializerOperation next && Collect(next, depth + 1)); }
+            if (!current.ElementValues.All(element =>
+                SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) ||
+                element.Type == null && element.ConstantValue is { HasValue: true, Value: null }))
+            { return false; }
+            leaves?.AddRange(current.ElementValues);
+            return true;
         }
     }
 
     internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation is { Type: IArrayTypeSymbol array, DimensionSizes.Length: 1, Initializer: { } initializer } &&
-            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
-            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
-            length == initializer.ElementValues.Length && IsElementwiseArray(array, initializer.ElementValues);
+        return creation.Type is IArrayTypeSymbol { IsSZArray: true } array &&
+            ArrayInitializerElements(creation) is { IsDefault: false } elements && IsElementwiseArray(array, elements);
     }
 
     internal static bool IsSupportedReferenceArrayInitializer(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation is { Type: IArrayTypeSymbol array, DimensionSizes.Length: 1, Initializer: { } initializer } &&
-            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
-            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
-            length == initializer.ElementValues.Length && IsReferenceElementArray(array, initializer.ElementValues);
+        return creation.Type is IArrayTypeSymbol { IsSZArray: true } array &&
+            ArrayInitializerElements(creation) is { IsDefault: false } elements && IsReferenceElementArray(array, elements);
     }
 
     internal static bool IsSupportedValueArrayInitializer(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation is { Type: IArrayTypeSymbol { IsSZArray: true } array, DimensionSizes.Length: 1, Initializer: { } initializer } &&
-            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
-            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
-            length == initializer.ElementValues.Length && IsReferenceDomain(array) &&
-            (array.ElementType is ITypeParameterSymbol { IsReferenceType: false } ||
-                array.ElementType.TypeKind == TypeKind.Struct);
+        return creation.Type is IArrayTypeSymbol { IsSZArray: true } array &&
+            array.ElementType is ITypeParameterSymbol { IsReferenceType: false } or { TypeKind: TypeKind.Struct } &&
+            !ArrayInitializerElements(creation).IsDefault;
     }
 
     internal static bool IsSupportedReferenceArrayCollection(ICollectionExpressionOperation collection)
@@ -203,7 +193,7 @@ internal static partial class CSharpOperationSemantics
             collection.Elements.All(IsConstantArrayElement);
     }
 
-    private static bool IsConstantArrayElement(IOperation element)
+    internal static bool IsConstantArrayElement(IOperation element)
     {
         return element is not ISpreadOperation &&
             (element.ConstantValue.HasValue &&
@@ -926,32 +916,9 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsExplicitDelegateCreation(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return !creation.IsImplicit && IsNamedDelegateType(creation.Type) &&
-            creation.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax &&
-            creation.Target is IMethodReferenceOperation
-            {
-                Method: { MethodKind: MethodKind.Ordinary, Arity: 0, ContainingType.Arity: 0 }
-            } target &&
-            !IsDispatched(target.Method) &&
-            (target is { Instance: null, Method: { IsStatic: true } } &&
-                IsUnboundMethodGroup(creation, target.Method) ||
-                target is { Instance: { Type: { } receiverType } } &&
-                IsMethodGroupReceiverKind(receiverType) &&
-                IsOrdinaryInstanceMethod(target.Method));
-    }
-
-    internal static bool IsStaticExplicitDelegateCreation(IDelegateCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Target is IMethodReferenceOperation { Instance: null, Method: { IsStatic: true } } &&
-            IsExplicitDelegateCreation(creation);
-    }
-
-    private static bool IsUnboundMethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
-    {
-        return !method.IsExtensionMethod ||
-            creation.Type is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } &&
-            invoke.Parameters.Length == method.Parameters.Length;
+        return !creation.IsImplicit && creation.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax &&
+            DelegateMethodGroup(creation) is { Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction } method } target &&
+            !IsDispatched(method) && target.Instance?.Type?.IsValueType != true;
     }
 
     internal static IOperation? ClosedExtensionReceiver(IDelegateCreationOperation creation, Compilation? compilation)
@@ -968,78 +935,8 @@ internal static partial class CSharpOperationSemantics
 
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.Syntax.SyntaxTree);
         return model.GetOperation(reference.Syntax) is IMethodReferenceOperation { Instance: { } receiver } original &&
-            SymbolEqualityComparer.Default.Equals(method, original.Method) && IsReferenceDomain(receiver.Type) &&
-            IsAdmittedExtensionReceiver(receiver, depth: 0)
+            SymbolEqualityComparer.Default.Equals(method, original.Method) && IsReferenceDomain(receiver.Type)
             ? receiver : null;
-    }
-
-    private static bool IsAdmittedExtensionReceiver(IOperation receiver, int depth)
-    {
-        if (depth > 8)
-        { return false; }
-        return receiver switch
-        {
-            IParameterReferenceOperation or ILocalReferenceOperation or IInstanceReferenceOperation or
-                IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation or
-                IObjectCreationOperation or IArrayElementReferenceOperation or IArrayCreationOperation or
-                ILiteralOperation => true,
-            IParenthesizedOperation parenthesized => IsAdmittedExtensionReceiver(parenthesized.Operand, depth + 1),
-            IConversionOperation { ConstantValue: { HasValue: true, Value: null } } => true,
-            IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion =>
-                IsAdmittedExtensionReceiver(conversion.Operand, depth + 1),
-            IConditionalOperation { IsRef: false, WhenFalse: { } whenFalse } conditional =>
-                IsAdmittedExtensionReceiver(conditional.WhenTrue, depth + 1) &&
-                IsAdmittedExtensionReceiver(whenFalse, depth + 1),
-            ICoalesceOperation coalesce => IsReferenceDomain(coalesce.Value.Type) &&
-                IsReferenceDomain(coalesce.WhenNull.Type) &&
-                IsAdmittedExtensionReceiver(coalesce.Value, depth + 1) &&
-                IsAdmittedExtensionReceiver(coalesce.WhenNull, depth + 1),
-            _ => false
-        };
-    }
-
-    // The single receiver-kind gate below covers both branches; the ordinary
-    // branch needs no repeated receiver check (its former ContainingTypeInstance
-    // exemption is subsumed by that gate).
-    internal static bool IsInstanceMethodGroupConversion(IDelegateCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return IsNamedDelegateType(creation.Type) &&
-            creation.Target is IMethodReferenceOperation
-            {
-                Instance: { Type: { } receiverType },
-                Method: { } method
-            } &&
-            !method.IsStatic &&
-            IsMethodGroupReceiverKind(receiverType) &&
-            (method.MethodKind == MethodKind.DelegateInvoke && IsNamedDelegateType(receiverType) ||
-                IsOrdinaryInstanceMethod(method) && !IsDispatched(method));
-    }
-
-    internal static bool IsValueTypeMethodGroupConversion(IDelegateCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return IsNamedDelegateType(creation.Type) &&
-            creation.Target is IMethodReferenceOperation
-            {
-                Instance: { Type: { IsValueType: true, IsRefLikeType: false } receiverType },
-                Method: { } method
-            } &&
-            IsOrdinaryInstanceMethod(method) &&
-            receiverType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
-    }
-
-    internal static bool IsStaticMethodGroupConversion(IDelegateCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return !IsExplicitDelegateCreation(creation) &&
-            IsNamedDelegateType(creation.Type) &&
-            creation.Target is IMethodReferenceOperation
-            {
-                Instance: null,
-                Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction, IsStatic: true, ReducedFrom: null } method
-            } &&
-            IsUnboundMethodGroup(creation, method);
     }
 
     // Roslyn reports TypeKind.Delegate only for named delegate types: its

@@ -17,19 +17,15 @@ internal sealed partial class RoslynTotalProgramLowerer
             })
         { return fallback; }
         var syntax = condition.Syntax;
-        while (syntax.Parent is ParenthesizedExpressionSyntax parent)
-        { syntax = parent; }
-        var sourceGuard = syntax.Parent is ForStatementSyntax increasing && increasing.Condition?.Span == syntax.Span ||
-            syntax.Parent is WhileStatementSyntax decreasing && decreasing.Condition.Span == syntax.Span;
-        if (!sourceGuard && syntax.Parent is BinaryExpressionSyntax disjunction &&
-            disjunction.IsKind(SyntaxKind.LogicalOrExpression))
+        while (syntax.Parent is ParenthesizedExpressionSyntax or BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalOrExpression })
+        { syntax = syntax.Parent; }
+        var guard = syntax.Parent switch
         {
-            SyntaxNode guard = disjunction;
-            while (guard.Parent is ParenthesizedExpressionSyntax parent)
-            { guard = parent; }
-            sourceGuard = guard.Parent is WhileStatementSyntax phased && phased.Condition.Span == guard.Span;
-        }
-        if (!sourceGuard)
+            ForStatementSyntax loop => loop.Condition,
+            WhileStatementSyntax loop => loop.Condition,
+            _ => null
+        };
+        if (guard?.Span != syntax.Span)
         { return fallback; }
         return _context.Factory.CreateOperation(IrSourceLoopEntry.GuardMarker, _context.Factory.GetOperationInfo(fallback).SourceSpan);
     }
