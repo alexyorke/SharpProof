@@ -290,9 +290,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                 ? new(_context.Factory.Null(_context.Type(creation.Type)), block, FrontendSubsetClassification.Exact)
                 : null;
         }
-        var slot = _context.Temporary(_context.Type(creation.Type));
-        var receiver = _context.Factory.Variable(slot);
+        IrVarId? slot = null;
         IrTerm? created = null;
+        IrTerm Receiver()
+        {
+            if (created != null)
+            { return created; }
+            slot ??= _context.Temporary(_context.Type(creation.Type));
+            return _context.Factory.Variable(slot.Value);
+        }
         IrBlockId Allocate(IrBlockId current)
         {
             RepositoryParameterGuard.ThrowIfInvalid(current.IsDefault, nameof(current));
@@ -341,7 +347,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             if (constructor.ContainingType.BaseType?.SpecialType == SpecialType.System_Object)
             {
-                var initialize = LowerConstructionInitializers(initializers, receiver, creation, depth, fresh: true,
+                var initialize = LowerConstructionInitializers(initializers, Receiver, creation, depth, fresh: true,
                     allowFallback: _expressions.AllowOpaqueCalls && creation.Initializer == null);
                 return initialize == null ? null : Complete(initialize(Allocate(block)));
             }
@@ -358,12 +364,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             TotalBodyValue? based;
             if (baseConstructor.IsImplicitlyDeclared)
             {
-                based = InlineImplicitConstruction(creation, baseConstructor.ContainingType, receiver, block, depth,
+                based = InlineImplicitConstruction(creation, baseConstructor.ContainingType, Receiver, block, depth,
                     fresh: true, allocate: Allocate, derivedInitializers: initializers);
             }
             else
             {
-                var initialize = LowerConstructionInitializers([.. initializers, .. baseInitializers], receiver, creation,
+                var initialize = LowerConstructionInitializers([.. initializers, .. baseInitializers], Receiver, creation,
                     depth, fresh: true, allowFallback: _expressions.AllowOpaqueCalls && creation.Initializer == null &&
                         _calls.HasNoPreconditions(_context, baseConstructor));
                 if (initialize == null)
@@ -372,13 +378,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                     ? _expressions.EmitOpaqueCall(creation, baseConstructor, [], initialize(Allocate(block)), null,
                         _calls.OpaqueEffects?.Invoke(baseConstructor) ?? IrOpaqueCallEffects.All)
                     : InlineSourceMember(creation, baseConstructor, null, [], block, depth,
-                        prelude: current => initialize(Allocate(current)), constructedReceiver: () => receiver);
+                        prelude: current => initialize(Allocate(current)), constructedReceiver: Receiver);
             }
             if (based is not { } ran)
             { return null; }
             return ran.Classification.IsExact ? Complete(ran.Continuation) : new(created!, ran.Continuation, ran.Classification);
         }
-        var stores = LowerConstructionInitializers(initializers, receiver, creation, depth, fresh: true, allowFallback: canCallOpaque);
+        var stores = LowerConstructionInitializers(initializers, Receiver, creation, depth, fresh: true, allowFallback: canCallOpaque);
         if (stores == null)
         { return null; }
         if (InlineSourceMember(creation, constructor, null, creation.Arguments, block, depth,
@@ -387,8 +393,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return null; }
         if (created == null)
         {
-            _builder.Havoc(body.Continuation, _context.Site(creation), IrHavocKind.Variables, IrHavocOrigin.Approximation, slot);
-            created = receiver;
+            var unknown = slot ?? _context.Temporary(_context.Type(creation.Type));
+            _builder.Havoc(body.Continuation, _context.Site(creation), IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
+            created = _context.Factory.Variable(unknown);
         }
         return body.Classification.IsExact ? Complete(body.Continuation) : new(created, body.Continuation, body.Classification);
     }
@@ -721,7 +728,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 return LowerSynthesizedRecordCopyBaseCall(invocation, constructor, block, depth);
             }
             if (receiver != null && baseChain && invocation.Arguments.IsEmpty && constructor.ContainingType.TypeKind == TypeKind.Class &&
-                InlineImplicitConstruction(invocation, constructor.ContainingType, receiver, block, depth, _expressions.FreshReceiver) is { } implicitBase)
+                InlineImplicitConstruction(invocation, constructor.ContainingType, () => receiver, block, depth, _expressions.FreshReceiver) is { } implicitBase)
             {
                 return implicitBase;
             }
@@ -761,7 +768,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             !(baseChain && CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _context.Compilation, _cancellationToken)) &&
             TryConstructionInitializers(constructor, out var initializers, allowMetadataBase: _expressions.AllowOpaqueCalls))
         {
-            var initialize = LowerConstructionInitializers(initializers, receiver, invocation, depth, _expressions.FreshReceiver,
+            var initialize = LowerConstructionInitializers(initializers, () => receiver, invocation, depth, _expressions.FreshReceiver,
                 allowFallback: _expressions.AllowOpaqueCalls && !initializers.IsEmpty && _calls!.HasNoPreconditions(_context, constructor));
             if (initialize == null && !baseChain && !canFallbackOpaque)
             { return null; }
@@ -868,7 +875,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         return fields.MoveToImmutable();
     }
 
-    private TotalBodyValue? InlineImplicitConstruction(IOperation site, INamedTypeSymbol type, IrTerm receiver,
+    private TotalBodyValue? InlineImplicitConstruction(IOperation site, INamedTypeSymbol type, Func<IrTerm> receiver,
         IrBlockId block, int depth, bool fresh, Func<IrBlockId, IrBlockId>? allocate = null,
         ImmutableArray<(IFieldSymbol Field, IOperation Value)> derivedInitializers = default)
     {
@@ -954,7 +961,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         return terminal == null
             ? new(_context.Factory.Boolean(false), Initialize(block), FrontendSubsetClassification.Exact)
             : InlineSourceMember(site, terminal, null, [], block, depth,
-                prelude: Initialize, constructedReceiver: () => receiver, opaqueConstructor: opaqueBase != null || opaqueDeclaredBase);
+                prelude: Initialize, constructedReceiver: receiver, opaqueConstructor: opaqueBase != null || opaqueDeclaredBase);
 
         IrBlockId Initialize(IrBlockId current)
         { return initialize(allocate?.Invoke(current) ?? current); }
@@ -1044,13 +1051,13 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private Func<IrBlockId, IrBlockId>? LowerConstructionInitializers(ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
-        IrTerm receiver, IOperation site, int depth, bool fresh, bool allowFallback)
+        Func<IrTerm> receiver, IOperation site, int depth, bool fresh, bool allowFallback)
     {
         if (initializers.IsEmpty)
         { return static block => block; }
         if (!allowFallback || _externalFilterSearch ||
             _regionGraph != null && (EnclosingRegionFilter(_regionSource.EnclosingRegion) != null || HasEnclosingCatchFilter(_regionSource.EnclosingRegion)))
-        { return block => StoreConstructionInitializers(initializers, receiver, block, depth, fresh); }
+        { return block => StoreConstructionInitializers(initializers, receiver(), block, depth, fresh); }
 
         // Only a complete fragment can be attached. The caller still evaluates
         // the arguments and allocates the receiver before entering that fragment.
@@ -1067,7 +1074,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         };
         try
         {
-            var program = fragment.LowerInitializerFragment(initializers, receiver, depth, fresh);
+            var program = fragment.LowerInitializerFragment(initializers, receiver(), depth, fresh);
             return block => ImportProgram(fragment, program, IrInstructionMap.Identity, block, _context.Site(site));
         }
         catch (RegionIncompleteException) when (!fragment._constructionLimitExceeded &&

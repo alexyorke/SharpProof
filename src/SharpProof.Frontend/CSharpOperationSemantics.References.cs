@@ -352,8 +352,10 @@ internal static partial class CSharpOperationSemantics
     {
         if (operation is IArrayElementReferenceOperation access)
         { return ArrayReadRule(factory, access, operands); }
-        if (operation is IPropertyReferenceOperation property && IsLength(property))
+        if (operation is IPropertyReferenceOperation property)
         {
+            if (!IsLength(property))
+            { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
             var receiver = operands[0];
             var length = factory.Length(receiver);
             return new(property.Type?.SpecialType == SpecialType.System_Int64
