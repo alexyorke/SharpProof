@@ -115,7 +115,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var valueType = CSharpOperationSemantics.ModeledNullableUnderlying(compound.Value.Type);
             var operandType = valueType ?? compound.Value.Type;
             if (operandType == null || valueType == null && !SymbolEqualityComparer.Default.Equals(operandType, targetType) ||
-                LiftedShape(compound.OperatorKind, targetType, operandType, targetType) == LiftedKind.None)
+                !IsLiftedScalar(compound.OperatorKind, targetType, operandType, targetType))
             { return Approximate(compound, right.Continuation, FrontendAbstention.UnsupportedMutation); }
             var rightParts = valueType == null
                 ? new NullableParts(_factory.Boolean(true), right.Value)

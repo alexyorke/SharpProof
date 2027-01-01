@@ -11,7 +11,7 @@ public sealed class StructConstructorEffectTests
     [TestCase("struct", false)]
     [TestCase("record struct", false)]
     [TestCase("record struct", true)]
-    public async Task OpenStructConstructorsKeepWritesOnlyWhenInitializerOrderIsKnown(string kind, bool splitInitializers)
+    public async Task OpenStructConstructorsKeepDefaultStoresAndOneEffectfulPart(string kind, bool splitInitializers)
     {
         ArgumentNullException.ThrowIfNull(kind);
         const string code = "private readonly int _code = System.Console.Read();";
@@ -32,9 +32,7 @@ public sealed class StructConstructorEffectTests
         Assert.That(graph, Is.Not.Null);
         var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true);
 
-        Assert.That(lowered.IsExact, Is.EqualTo(!splitInitializers), lowered.Classification.Abstention.ToString());
-        if (splitInitializers)
-        { return; }
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
 
         var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
         var writes = instructions.OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field).ToArray();

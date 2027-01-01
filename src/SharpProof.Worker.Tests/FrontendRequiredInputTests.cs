@@ -40,7 +40,7 @@ public sealed class FrontendRequiredInputTests
         var attributeType = ValidCompilation.GetTypeByMetadataName(ContractApiMetadata.EnforcePure)!;
 
         var tryCatchCompilationError = Assert.Throws<ArgumentNullException>(
-            () => _ = CSharpOperationSemantics.TryCatchKinds(null!, exceptionType, out _)
+            () => _ = CSharpOperationSemantics.TryCatchKinds(null!, exceptionType, out _, out _)
         );
         var thrownTypeCompilationError = Assert.Throws<ArgumentNullException>(
             () => _ = CSharpOperationSemantics.ThrownType(null!, creation)
@@ -74,7 +74,7 @@ public sealed class FrontendRequiredInputTests
     public async Task ValidFrontendInputsUseRealCompilerAndContractSymbols()
     {
         var exceptionType = ValidCompilation.GetTypeByMetadataName("System.Exception")!;
-        var catchKindsFound = CSharpOperationSemantics.TryCatchKinds(ValidCompilation, exceptionType, out var catchKinds);
+        var catchKindsFound = CSharpOperationSemantics.TryCatchKinds(ValidCompilation, exceptionType, out var catchKinds, out _);
         var creation = await GetExceptionCreationAsync();
         var thrownType = CSharpOperationSemantics.ThrownType(ValidCompilation, creation);
         var attribute = GetRealEnforcePureAttribute();
