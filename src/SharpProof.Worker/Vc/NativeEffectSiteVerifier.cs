@@ -10,33 +10,9 @@ internal static class NativeEffectSiteVerifier
         WorkerBudgets budgets, CancellationToken cancellationToken, MethodResourceBudget? resourceBudget = null)
     { System.ArgumentNullException.ThrowIfNull(budgets, nameof(budgets)); System.ArgumentNullException.ThrowIfNull(preparation, nameof(preparation)); return VerifySitesAsync(preparation, budgets, WorkerEffectContractKind.EnforcePure, resourceBudget, cancellationToken); }
 
-    internal static async Task<PassiveCallableCheckResult> VerifyCapabilitiesAsync(CompilerCallablePreparation preparation,
+    internal static Task<PassiveCallableCheckResult> VerifyCapabilitiesAsync(CompilerCallablePreparation preparation,
         WorkerBudgets budgets, CancellationToken cancellationToken, MethodResourceBudget? resourceBudget = null)
-    {
-        System.ArgumentNullException.ThrowIfNull(budgets);
-        ArgumentNullGuard.NotNull(preparation, nameof(preparation));
-        var claims = ClaimsByContract(preparation, WorkerEffectContractKind.AllowedCapabilities);
-        return claims.Length != 1 ? Unknown(WorkerClaimReason.UnsupportedContract)
-            : await VerifyCapabilityClaimAsync(preparation, claims[0].ClaimId, budgets, cancellationToken, resourceBudget).ConfigureAwait(false);
-    }
-
-    private static async Task<PassiveCallableCheckResult> VerifyCapabilityClaimAsync(CompilerCallablePreparation preparation,
-        string claimId, WorkerBudgets budgets, CancellationToken cancellationToken, MethodResourceBudget? resourceBudget = null)
-    {
-        ArgumentNullGuard.NotNull(budgets, nameof(budgets));
-        cancellationToken.ThrowIfCancellationRequested();
-        var claims = ClaimsByContract(preparation, WorkerEffectContractKind.AllowedCapabilities);
-        if (claims.Length != 1 || claims[0].ClaimId != claimId ||
-            !preparation.Entry.ClaimIds.Contains(claimId) ||
-            preparation.Total == null || !preparation.Total.ValidEffectClaimIds.Contains(claimId))
-        { return Unknown(WorkerClaimReason.UnsupportedContract); }
-        CompilerEffectClaimArtifactCodec.Validate(claims[0]);
-        if (!preparation.Total.EffectsCompleteAtEntry && !preparation.Total.EntryConstructsFreshValues)
-        { return Unknown(WorkerClaimReason.UnsupportedBody); }
-        var candidate = PassiveCallableArtifactAdapter.Enroll(preparation, effectClaim: true)!;
-        return await VerifyCapabilityProjectionAsync(candidate, claims[0].Constraint.AllowedCapabilities, budgets, cancellationToken, resourceBudget)
-            .ConfigureAwait(false);
-    }
+    { return VerifySitesAsync(preparation, budgets, WorkerEffectContractKind.AllowedCapabilities, resourceBudget, cancellationToken); }
 
     internal static async Task<PassiveCallableCheckResult> VerifyCapabilityProjectionAsync(
         PassiveCallableCandidate candidate, WorkerEffectCapabilitySet allowed, WorkerBudgets budgets,
@@ -76,21 +52,9 @@ internal static class NativeEffectSiteVerifier
         return capabilities;
     }
 
-    internal static async Task<PassiveCallableCheckResult> VerifyEffectContractAsync(CompilerCallablePreparation preparation,
+    internal static Task<PassiveCallableCheckResult> VerifyEffectContractAsync(CompilerCallablePreparation preparation,
         WorkerBudgets budgets, CancellationToken cancellationToken, MethodResourceBudget? resourceBudget = null)
-    {
-        ArgumentNullGuard.NotNull(preparation, nameof(preparation));
-        ArgumentNullGuard.NotNull(budgets, nameof(budgets));
-        var claims = ClaimsByContract(preparation, WorkerEffectContractKind.EffectContract);
-        if (claims.Length != 1 || preparation.Total is not { } total || !total.ValidEffectClaimIds.Contains(claims[0].ClaimId) ||
-            total.ExceptionConstraints.FirstOrDefault(constraint => constraint.ClaimId == claims[0].ClaimId) is not { } exceptions)
-        { return Unknown(WorkerClaimReason.UnsupportedContract); }
-        if (!total.EffectsCompleteAtEntry)
-        { return Unknown(WorkerClaimReason.UnsupportedBody); }
-        var candidate = PassiveCallableArtifactAdapter.Enroll(preparation, effectClaim: true)!;
-        return await VerifyEffectContractProjectionAsync(candidate, claims[0].Constraint, exceptions.AllowedKinds,
-            budgets, cancellationToken, resourceBudget).ConfigureAwait(false);
-    }
+    { return VerifySitesAsync(preparation, budgets, WorkerEffectContractKind.EffectContract, resourceBudget, cancellationToken); }
 
     internal static async Task<PassiveCallableCheckResult> VerifyEffectContractProjectionAsync(
         PassiveCallableCandidate candidate, CompilerEffectConstraintArtifact constraint,
@@ -200,25 +164,12 @@ internal static class NativeEffectSiteVerifier
         return effects;
     }
 
-    internal static async Task<PassiveCallableCheckResult> VerifySynchronizationShadowAsync(
+    internal static Task<PassiveCallableCheckResult> VerifySynchronizationShadowAsync(
         CompilerCallablePreparation preparation, string claimId, WorkerEffectCapabilitySet expectedMask,
         WorkerBudgets budgets, CancellationToken cancellationToken)
     {
-        ArgumentNullGuard.NotNull(preparation, nameof(preparation));
-        ArgumentNullGuard.NotNull(budgets, nameof(budgets));
-        cancellationToken.ThrowIfCancellationRequested();
-        var claims = ClaimsByContract(preparation, WorkerEffectContractKind.AllowedCapabilities);
-        if (claims.Length != 1 || claims[0].ClaimId != claimId ||
-            !preparation.Entry.ClaimIds.Contains(claimId) ||
-            preparation.Total == null || !preparation.Total.ValidEffectClaimIds.Contains(claimId))
-        { return Unknown(WorkerClaimReason.UnsupportedContract); }
-        try
-        { CompilerEffectClaimArtifactCodec.Validate(claims[0]); }
-        catch (InvalidDataException) { return Unknown(WorkerClaimReason.UnsupportedContract); }
-        var allowed = claims[0].Constraint.AllowedCapabilities;
-        if (allowed != expectedMask || (allowed & ~WorkerEffectCapabilitySet.Synchronization) != 0)
-        { return Unknown(WorkerClaimReason.UnsupportedContract); }
-        return await VerifyCapabilityClaimAsync(preparation, claimId, budgets, cancellationToken).ConfigureAwait(false);
+        return VerifySitesAsync(preparation, budgets, WorkerEffectContractKind.AllowedCapabilities, null, cancellationToken,
+            (claimId, expectedMask));
     }
 
     internal static async Task<PassiveCallableCheckResult> VerifySynchronizationProjectionAsync(
@@ -233,22 +184,55 @@ internal static class NativeEffectSiteVerifier
 
     private static async Task<PassiveCallableCheckResult> VerifySitesAsync(CompilerCallablePreparation preparation,
         WorkerBudgets budgets, WorkerEffectContractKind contract, MethodResourceBudget? resourceBudget,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, (string ClaimId, WorkerEffectCapabilitySet Mask)? synchronization = null)
     {
         ArgumentNullGuard.NotNull(preparation, nameof(preparation));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         cancellationToken.ThrowIfCancellationRequested();
-        var claims = ClaimsByContract(preparation, contract);
-        if (claims.Length != 1)
+        if (preparation.EffectClaims.Where(item => item.ContractKind == contract).ToImmutableArray() is not [var claim])
         { return Unknown(WorkerClaimReason.UnsupportedContract); }
-        if (preparation.Total == null)
-        { return Unknown(WorkerClaimReason.UnsupportedBody); }
-        if (!preparation.Total.ValidEffectClaimIds.Contains(claims[0].ClaimId))
+        if (preparation.Total is not { } total)
+        {
+            return Unknown(contract is WorkerEffectContractKind.ZeroAllocations or WorkerEffectContractKind.EnforcePure
+                ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.UnsupportedContract);
+        }
+        if (!total.ValidEffectClaimIds.Contains(claim.ClaimId) ||
+            contract == WorkerEffectContractKind.AllowedCapabilities && !preparation.Entry.ClaimIds.Contains(claim.ClaimId))
         { return Unknown(WorkerClaimReason.UnsupportedContract); }
-        if (!preparation.Total.EffectsCompleteAtEntry &&
-            !(contract == WorkerEffectContractKind.EnforcePure && preparation.Total.EntryConstructsFreshValues))
+        if (contract == WorkerEffectContractKind.AllowedCapabilities)
+        {
+            if (synchronization is { } expected && (expected.ClaimId != claim.ClaimId ||
+                expected.Mask != claim.Constraint.AllowedCapabilities ||
+                (expected.Mask & ~WorkerEffectCapabilitySet.Synchronization) != 0))
+            { return Unknown(WorkerClaimReason.UnsupportedContract); }
+            try
+            { CompilerEffectClaimArtifactCodec.Validate(claim); }
+            catch (InvalidDataException) when (synchronization != null)
+            { return Unknown(WorkerClaimReason.UnsupportedContract); }
+        }
+        var exceptions = contract == WorkerEffectContractKind.EffectContract
+            ? total.ExceptionConstraints.FirstOrDefault(item => item.ClaimId == claim.ClaimId) : null;
+        if (contract == WorkerEffectContractKind.EffectContract && exceptions == null)
+        { return Unknown(WorkerClaimReason.UnsupportedContract); }
+
+        // Fresh initializers include copied static fields and mutable static stores.
+        const WorkerEffectSet fresh = WorkerEffectSet.Allocates | WorkerEffectSet.ReadsStaticState | WorkerEffectSet.WritesStaticState;
+        var permitted = contract switch
+        {
+            WorkerEffectContractKind.EnforcePure or WorkerEffectContractKind.AllowedCapabilities => fresh,
+            WorkerEffectContractKind.EffectContract => claim.Constraint.AllowedEffects,
+            _ => WorkerEffectSet.None
+        };
+        if (!total.EffectsCompleteAtEntry && (!total.EntryConstructsFreshValues || (fresh & ~permitted) != 0))
         { return Unknown(WorkerClaimReason.UnsupportedBody); }
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation, effectClaim: true)!;
+        if (contract == WorkerEffectContractKind.AllowedCapabilities)
+        { return await VerifyCapabilityProjectionAsync(candidate, claim.Constraint.AllowedCapabilities,
+            budgets, cancellationToken, resourceBudget).ConfigureAwait(false); }
+        if (exceptions != null)
+        { return await VerifyEffectContractProjectionAsync(candidate, claim.Constraint, exceptions.AllowedKinds,
+            budgets, cancellationToken, resourceBudget).ConfigureAwait(false); }
         if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
         { return Unknown(WorkerClaimReason.UnsupportedExpression); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
@@ -265,11 +249,6 @@ internal static class NativeEffectSiteVerifier
             EntryModel = result.Outcome is ProvenOutcome ? entry.EntryModel : result.EntryModel,
             HasFeasibleEntryWitness = result.Outcome is ProvenOutcome or RefutedOutcome
         };
-    }
-
-    private static ImmutableArray<CompilerEffectClaimArtifact> ClaimsByContract(CompilerCallablePreparation preparation, WorkerEffectContractKind contract)
-    {
-        return preparation.EffectClaims.Where(claim => claim.ContractKind == contract).ToImmutableArray();
     }
 
     private static PassiveCallableCheckResult Unknown(WorkerClaimReason reason)
