@@ -18,6 +18,12 @@ public sealed class EnumeratorAndIteratorSoundnessTests
         + "using System.Threading.Tasks;\n"
         + "using SharpProof.Attributes;\n";
 
+    private const string Cursor =
+        "public ref struct Cursor { readonly ReadOnlySpan<int> items; int index; static int disposed; "
+        + "public Cursor(int[] values) { items = values; index = 0; } "
+        + "public bool MoveNext() { if (index + 1 >= items.Length) return false; index++; return true; } "
+        + "public readonly int Current => items.Length == 0 ? 0 : items[index]; public void Dispose() { disposed++; index = 0; } } ";
+
     [TestCase(
         "public static int M(ReadOnlySpan<int> s) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); bool any = false; foreach (var x in s) { if (x == 0) { any = true; } } return any ? 1 : 0; }"
     )]
@@ -35,6 +41,14 @@ public sealed class EnumeratorAndIteratorSoundnessTests
     )]
     [TestCase(
         "public static bool M() { Contract.Ensures(Contract.Result<bool>()); int i = 0; _ = Items(); i++; return i == 1; } private static IEnumerable<int> Items([Optional] int n) { yield return n; }"
+    )]
+    [TestCase(
+        Cursor + "public static int M(int[] values) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); "
+            + "var cursor = new Cursor(values); if (!cursor.MoveNext()) return 0; return cursor.Current == 0 ? 0 : 1; }"
+    )]
+    [TestCase(
+        Cursor + "public static int M(int[] values) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); "
+            + "try { using var cursor = new Cursor(values); if (!cursor.MoveNext()) return 0; return cursor.Current == 0 ? 0 : 1; } catch { return 0; } }"
     )]
     public async Task ClaimsThatHoldAcrossSpanEnumeratorsAndIteratorsAreProven(string member)
     {
@@ -78,6 +92,11 @@ public sealed class EnumeratorAndIteratorSoundnessTests
     [TestCase(
         "public static int N; public struct S { public async IAsyncEnumerable<int> Items() { N++; await Task.Yield(); yield return N; } } public static bool M(S s) { Contract.Ensures(Contract.Result<bool>()); N = 0; _ = s.Items(); return N == 0; }"
     )]
+    [TestCase(
+        Cursor + "public static int M(int[] values) { Contract.Ensures(Contract.Result<int>() == 0); "
+            + "var cursor = new Cursor(values); if (!cursor.MoveNext()) return 0; return cursor.Current == 0 ? 0 : 1; }"
+    )]
+    [TestCase(Cursor + "[EnforcePure] public static void M(int[] values) { using var cursor = new Cursor(values); }")]
     public async Task ClaimsDependingOnElementsOrOpaqueEffectsAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
