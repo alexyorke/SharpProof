@@ -4429,8 +4429,12 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("System.Span<int> a", "a", true)]
     [TestCase("System.Span<int> a", "a.Slice(1)", true)]
+    [TestCase("System.Span<int> a", "a.Slice(1).Slice(0, 2)", true)]
+    [TestCase("System.Span<int> a", "a[1..].Slice(0, 2)", true)]
     [TestCase("System.Span<int> a", "local", false)]
+    [TestCase("System.Span<int> a", "local.Slice(1).Slice(0)", false)]
     [TestCase("scoped System.Span<int> a", "a", false)]
+    [TestCase("scoped System.Span<int> a", "a.Slice(1).Slice(0)", false)]
     public void ByValueSpanArgumentsRequireCallerLifetime(string parameter, string value, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(parameter);
@@ -4459,8 +4463,11 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("System.ReadOnlySpan<int>", "data.Slice(1)", true)]
     [TestCase("System.Span<int>", "data.Slice(1, 2)", true)]
+    [TestCase("System.ReadOnlySpan<int>", "data.Slice(1)[..2]", true)]
     [TestCase("scoped System.ReadOnlySpan<int>", "data.Slice(1)", false)]
+    [TestCase("scoped System.ReadOnlySpan<int>", "data.Slice(1)[..2]", false)]
     [TestCase("System.Span<int>", "copy.Slice(1)", false)]
+    [TestCase("System.Span<int>", "copy.Slice(1)[..2]", false)]
     public void OnlySlicesOfCallerSpansCanCarryReferences(string parameter, string argument, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(parameter);
@@ -4476,6 +4483,21 @@ public sealed class TypedSourceCallLoweringTests
         var lowered = LowerClaim(subject);
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ImplicitReadonlyViewsOfNestedSlicesKeepTheCallerLifetime()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(I sink, System.Span<int> data) { int n = 0; sink.Write(data.Slice(1).Slice(0, 2), ref n); return n; }",
+            "public interface I { void Write(System.ReadOnlySpan<int> bytes, ref int n); }"
+        );
+
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Last();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
     [TestCase("int Target(I s, scoped ref State state) => s.Read(ref state);")]
