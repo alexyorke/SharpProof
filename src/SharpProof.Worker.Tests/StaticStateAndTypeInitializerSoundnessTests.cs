@@ -185,6 +185,33 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
         Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
+    [TestCase(12, true)]
+    [TestCase(7, false)]
+    public async Task IndexerComputesAStaticPrice(int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public sealed class Prices
+            {
+                private readonly int[] values = { 7, 12, 20 };
+                public int this[int index] { get { return values[index]; } }
+            }
+            public static class Defaults
+            {
+                public static readonly int Standard = new Prices()[1];
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Standard;
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("public int M(string text) { Contract.Ensures(Contract.Result<int>() == 1); _ = Lookup.Read(Key(text), culture); return 1; }", true)]
     [TestCase("[EnforcePure] public int M(string text) => Lookup.Read(Key(text), culture);", false)]
     [TestCase("[DoesNotThrow] public int M(string text) => Lookup.Read(Key(text), culture);", false)]
