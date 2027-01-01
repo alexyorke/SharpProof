@@ -171,9 +171,6 @@ public sealed class AsyncLoweringTests
 
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value;")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value.Read();")]
-    [TestCase(
-        "async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic command = value; await Commands.Execute(command); return null; } static class Commands { public static System.Threading.Tasks.Task Execute(object input) => System.Threading.Tasks.Task.CompletedTask; }"
-    )]
     public void DynamicResultRejectsUnsupportedOperations(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -681,6 +678,7 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("await When((dynamic)input);", true, true)]
+    [TestCase("dynamic item = input; await When(item);", true, true)]
     [TestCase("await When((dynamic)input);", false, false)]
     [TestCase("await When((dynamic)input).ConfigureAwait(false);", true, false)]
     [TestCase(
@@ -739,6 +737,7 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("dynamic command = value; await Commands.Execute(command);", true, true)]
+    [TestCase("await Commands.Execute((dynamic)value);", true, true)]
     [TestCase("dynamic command = value; await Commands.Execute(command);", false, false)]
     [TestCase("dynamic command = value; await Commands.Execute(command);", true, false, "public static int Execute(string item) => 0;")]
     [TestCase(
@@ -781,6 +780,27 @@ public sealed class AsyncLoweringTests
         else if (lowering.IsExact)
         {
             Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-dispatch").And.Contain("await"));
+        }
+    }
+
+    [TestCase(
+        "async System.Threading.Tasks.Task<int> Target(object value, int seed) { dynamic item = value; await Commands.Execute(item); return seed; } "
+            + "static class Commands { public static System.Threading.Tasks.Task Execute(string item) => System.Threading.Tasks.Task.CompletedTask; }"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic command = value; await Commands.Execute(command); return null; } static class Commands { public static System.Threading.Tasks.Task Execute(object input) => System.Threading.Tasks.Task.CompletedTask; }"
+    )]
+    public void DiscardedDynamicCommandsKeepBothEffectsInAValueReturningCaller(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        foreach (var name in new[] { "dynamic-dispatch", "await" })
+        {
+            var call = calls.Single(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:" + name);
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         }
     }
 
