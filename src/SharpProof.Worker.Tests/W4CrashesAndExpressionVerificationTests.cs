@@ -113,6 +113,9 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static Range M(Index a, Index b) => a..b;")]
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static Index M(int n) { Contract.Requires(n >= 0); return ^n; }")]
     [TestCase("[DoesNotThrow] public static int M(int[] a) { Contract.Requires(a != null && a.Length >= 4); return a[0..4].Length; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(byte[][][] batches) { Contract.Requires(batches != null && batches.Length >= 2); return batches[1..^1].Length; }"
+    )]
     [TestCase("[DoesNotThrow] public static int M() { Thickness t = 5; return t.V; }")]
     public async Task ValidClaimsAreProven(string member, bool justComplete = false)
     {
@@ -136,6 +139,9 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[DoesNotThrow] public static Index M(int n) => ^n;")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() != 5); Thickness t = 5; return t.V; }")]
     [TestCase("[DoesNotThrow] public static int M(int[] a) { Contract.Requires(a != null && a.Length == 2); return a[0..5].Length; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(byte[][][] batches) { Contract.Requires(batches != null && batches.Length == 1); return batches[1..^1].Length; }"
+    )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); DayOfWeek? d = DayOfWeek.Monday; return (int?)d ?? 0; }"
     )]
@@ -170,6 +176,9 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[DoesNotThrow] public static DateTime M(DateTime? d) => (DateTime)d;")]
     [TestCase("[DoesNotThrow] public static Action M(object o) => (Action)o;")]
     [TestCase("[ZeroAllocations] public static int[] M(int[] a) { Contract.Requires(a != null && a.Length >= 4); return a[0..4]; }")]
+    [TestCase(
+        "[ZeroAllocations] public static int M(byte[][][] batches) { Contract.Requires(batches != null && batches.Length == 3); return batches[1..^1].Length; }"
+    )]
     [TestCase("[ZeroAllocations] public static SealedRec M(SealedRec r) { Contract.Requires(r != null); return r with { A = 1 }; }")]
     [TestCase("[DoesNotThrow] public static SealedRec M(SealedRec r) => r with { A = 1 };")]
     [TestCase("[DoesNotThrow] public static SealedWithReq M(SealedWithReq r) { Contract.Requires(r != null); return r with { A = 1 }; }")]
