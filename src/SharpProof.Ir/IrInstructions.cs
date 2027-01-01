@@ -379,21 +379,21 @@ internal sealed partial class IrHavocInstruction : IrInstruction
         OperationId operation,
         IrHavocKind havocKind,
         ImmutableArray<IrVarId> variables,
-        IrHavocOrigin origin = IrHavocOrigin.Approximation
+        IrHavocOrigin origin = IrHavocOrigin.Approximation,
+        bool nonNull = false
     ) : base(id, IrInstructionKind.Havoc, operation)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
         RepositoryParameterGuard.RequireInitialized(variables.IsDefault, nameof(variables), "Array must be initialized.");
-        (HavocKind, Variables) =
-            (havocKind, variables);
-        Origin = origin;
+        (HavocKind, Variables, Origin, NonNull) = (havocKind, variables, origin, nonNull);
     }
 
     public IrHavocKind HavocKind { get; }
 
     public ImmutableArray<IrVarId> Variables { get; }
     public IrHavocOrigin Origin { get; }
+    public bool NonNull { get; }
 }
 
 internal sealed partial class IrThrowInstruction : IrInstruction, IIrTerminator

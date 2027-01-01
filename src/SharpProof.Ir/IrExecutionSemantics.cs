@@ -104,6 +104,7 @@ internal sealed class IrHavocRequest(
     public IrVarId Variable { get; } = (variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : variable);
     public int Occurrence { get; } = occurrence;
     public IrHavocOrigin Origin { get; } = origin;
+    internal bool NonNull { get; init; }
 }
 
 internal sealed class IrProgramReplayOptions(Func<IrHavocRequest, IrValue?> havocValueProvider)

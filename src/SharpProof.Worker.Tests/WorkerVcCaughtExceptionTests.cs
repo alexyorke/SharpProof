@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Smt;
+using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
@@ -112,6 +113,24 @@ public sealed class WorkerVcCaughtExceptionTests
         Assert.That(outcomes[0], Is.Not.TypeOf<ProvenOutcome>());
     }
 
+    [TestCase("catch (System.Exception e) when (e != null) { return 1; } catch { return 2; }", 1, true)]
+    [TestCase("catch (System.Exception e) when (e != null) { return 1; } catch { return 2; }", 2, false)]
+    [TestCase("catch (System.Exception e) { var saved = e; e = null; return saved != null && e == null ? 2 : 1; }", 2, true)]
+    [TestCase("catch (System.Exception e) { e = null; return e != null ? 1 : 2; }", 1, false)]
+    public async Task NonNullEvidenceFollowsTheCaughtValueThroughFiltersAndCopies(string handler, int claimed, bool valid)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        var body = "try { return 10 / x; } " + handler;
+        using var project = await ShadowTestProject.CreateAsync(Source(body, $"Contract.Result<int>() == {claimed}"));
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.DeclaredClaims().Single();
+        Assert.That(claim.Outcome, valid ? Is.EqualTo(WorkerClaimOutcome.Proven) : Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+            claim.Reason.ToString());
+        Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
+    }
+
     [Test]
     public async Task NullTestOfTheVariableIsNotClaimed()
     {
@@ -125,7 +144,7 @@ public sealed class WorkerVcCaughtExceptionTests
             3
         );
 
-        Assert.That(outcomes[0], Is.Not.TypeOf<ProvenOutcome>());
+        Assert.That(outcomes[0], Is.TypeOf<ProvenOutcome>());
         Assert.That(outcomes[1], Is.Not.TypeOf<ProvenOutcome>());
         Assert.That(outcomes[0], Is.Not.TypeOf<RefutedOutcome>());
         Assert.That(outcomes[1], Is.Not.TypeOf<RefutedOutcome>());

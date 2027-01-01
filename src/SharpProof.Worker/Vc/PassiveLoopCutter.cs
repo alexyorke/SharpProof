@@ -415,7 +415,7 @@ internal sealed partial class PassiveLoopCutter
                         { callMarkers.Add(copied.Id, assign.Id); }
                         break;
                     case IrHavocInstruction havoc:
-                        builder.Havoc(encoded, havoc.Operation, havoc.HavocKind, havoc.Origin, [.. havoc.Variables]);
+                        builder.CloneValidatedInstruction(encoded, havoc);
                         break;
                     case IrAssumeInstruction assume:
                         builder.Assume(encoded, assume.Operation, assume.Condition);
