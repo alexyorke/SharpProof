@@ -84,6 +84,14 @@ public sealed class LambdaEffectTests
     [TestCase("public sealed class C { public int n; public static void M(C o) { var f = [EnforcePure] (int x) => { o.n = x; }; } }", new[] { "SP0002" })]
     [TestCase("public static class C { public static int State; public static void M(int k) { var f = [EnforcePure] async () => { await System.Threading.Tasks.Task.Yield(); State = k; }; } }", new[] { "SP0002" })]
     [TestCase("public static class C { public static void M(int[] a) { foreach (int n in a) { var f = [EnforcePure] () => n; } } }", new string[0])]
+    [TestCase(
+        "public static class Subject { public static void Configure() { var f = [EnforcePure] async (int x) => { System.Func<int> g = () => x; return g; }; } }",
+        new string[0]
+    )]
+    [TestCase(
+        "public static class Subject { public static void Configure() { var f = [EnforcePure] (int x) => { System.Func<int> g = () => x; return g(); }; } }",
+        new[] { "SP0002" }
+    )]
     public async Task ALambdaWithBoundInputsIsAnalyzed(string source, string[] expected)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -260,9 +268,6 @@ public sealed class LambdaEffectTests
     }
 
     [TestCase(
-        "public static class Subject { public static void Configure() { var f = [EnforcePure] async (int x) => { System.Func<int> g = () => x; return g; }; } }"
-    )]
-    [TestCase(
         "public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] () => { int Read() => n; return Read(); }; } }"
     )]
     [TestCase(
@@ -270,9 +275,6 @@ public sealed class LambdaEffectTests
     )]
     [TestCase(
         "public static class Subject { public static void Configure() { int k = 0; var f = [EnforcePure] () => { k++; return k; }; } }"
-    )]
-    [TestCase(
-        "public static class Subject { public static void Configure() { var f = [EnforcePure] (int x) => { System.Func<int> g = () => x; return g(); }; } }"
     )]
     [TestCase("public static class C { public static void M(int k) { var f = [EnforcePure] () => k; k++; } }")]
     [TestCase("public static class C { public static void M(int k) { var f = [EnforcePure] () => k; System.Action a = () => k++; } }")]

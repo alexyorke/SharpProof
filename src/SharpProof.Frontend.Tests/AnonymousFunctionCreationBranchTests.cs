@@ -582,11 +582,11 @@ public sealed class AnonymousFunctionCreationBranchTests
         return (context, lowered);
     }
 
-    [TestCase("y => x + y")]
-    [TestCase("y => y + n")]
-    [TestCase("y => y + Field")]
-    [TestCase("y => y + Read()")]
-    public async Task OuterLambdaRefusesNestedCapturesIncludingIndirectOnes(string inner)
+    [TestCase("y => x + y", true)]
+    [TestCase("y => y + n", false)]
+    [TestCase("y => y + Field", false)]
+    [TestCase("y => y + Read()", false)]
+    public async Task OuterLambdaAdmitsOnlyItsOwnNestedCaptures(string inner, bool owned)
     {
         ArgumentNullException.ThrowIfNull(inner);
 
@@ -603,11 +603,16 @@ public sealed class AnonymousFunctionCreationBranchTests
             .First();
         var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
 
-        Assert.That(SourceBodyGraphs.CreateGraph(outer, owner, model, Token), Is.Null);
-
+        var graph = SourceBodyGraphs.CreateGraph(outer, owner, model, Token);
+        Assert.That(graph != null, Is.EqualTo(owned));
         var creation = model.GetOperation(outer, Token)!.Descendants().OfType<IDelegateCreationOperation>().Single();
-
-        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.EqualTo(owned ? true : (bool?)null));
+        if (graph != null)
+        {
+            var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+            var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        }
     }
 
     [TestCase("public class C(int n) { public System.Func<int> F = () => n; }", null)]
