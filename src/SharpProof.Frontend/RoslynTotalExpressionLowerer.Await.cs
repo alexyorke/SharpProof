@@ -43,9 +43,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
             !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target))
         {
-            // Async source callees need separate result binding for a dynamic return.
-            if (operation.Type.TypeKind == TypeKind.Dynamic)
-            { return null; }
             var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
             if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
             { return inlined; }
