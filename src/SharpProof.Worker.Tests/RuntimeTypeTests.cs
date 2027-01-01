@@ -77,6 +77,7 @@ public sealed class RuntimeTypeTests
     [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is int[] a)) { return 0; } return a.Length; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a.Length : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is string[][] a)) { return 0; } return a.Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][][] a ? a.Length : 0; }")]
     [TestCase(
         "[DoesNotThrow] public static int M(object o) { if (o is int[][] rows && rows.Length > 0) { var row = rows[0]; if (row != null && row.Length > 0) return row[0]; } return 0; }"
     )]
@@ -146,7 +147,6 @@ public sealed class RuntimeTypeTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][][] a ? a.Length : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[,][] a ? a.Length : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a[0][0] : 0; }")]
     public async Task UnsupportedOrUnguardedJaggedArrayCastsStayUnknown(string member)

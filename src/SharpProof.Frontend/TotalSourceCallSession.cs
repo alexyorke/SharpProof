@@ -1088,10 +1088,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 { return false; }
                 if (IsOmittedNullReference(parameter, argument))
                 { useCallSiteArguments |= !CSharpOperationSemantics.IsAdmittedArray(parameter.Type); }
-                else if (OpaqueCalls && IsEmptyParamsArray(argument) && CSharpOperationSemantics.IsJaggedArrayInput(parameter))
+                else if (OpaqueCalls && IsEmptyParamsArray(argument) &&
+                    parameter.RefKind == RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type))
                 { }
                 else if (OpaqueCalls && argument.ArgumentKind == ArgumentKind.ParamArray && parameter.IsParams &&
-                    CSharpOperationSemantics.IsJaggedArrayInput(parameter) &&
+                    parameter.RefKind == RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
                     SymbolEqualityComparer.Default.Equals(argument.Value.Type, parameter.Type))
                 { }
                 else if (argument.ArgumentKind != ArgumentKind.Explicit || !argument.InConversion.IsIdentity ||

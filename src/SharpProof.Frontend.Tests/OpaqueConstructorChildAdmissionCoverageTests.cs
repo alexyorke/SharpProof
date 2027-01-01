@@ -7,28 +7,27 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class OpaqueConstructorChildAdmissionCoverageTests
 {
-    private static readonly int[][] s_constructorInput =
-    [
-        [17],
-    ];
-
     [Test]
-    public void ActualExceptionConstructionRetainsUnboxingChildAndTypedAllocationControl()
+    public void ActualExceptionConstructionPreservesArrayCastFaultsAndTypedAllocationControl()
     {
-        using var rejected = TypedProgramSubject.Create(
+        using var subject = TypedProgramSubject.Create(
             "object Target(object value) => new System.ArgumentOutOfRangeException(\"value\", ((int[][])value)[0][0], \"bad\");"
         );
-        var actual = rejected.Invoke([s_constructorInput]);
+        var actual = subject.Invoke([new[] { new[] { 17 } }]);
 
         Assert.That(actual, Is.TypeOf<ArgumentOutOfRangeException>());
         Assert.That(((ArgumentOutOfRangeException)actual!).ActualValue, Is.EqualTo(17));
         Assert.That(((ArgumentOutOfRangeException)actual!).ParamName, Is.EqualTo("value"));
 
-        var rejectedLowering = rejected.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(subject.Invoke(["word"]), Is.TypeOf<InvalidCastException>());
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>()
+            .Select(instruction => instruction.ExceptionKind), Does.Contain(IrExceptionKind.InvalidCast));
 
-        Assert.That(rejectedLowering.IsExact, Is.False);
-        Assert.That(rejectedLowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
-        Assert.That(rejectedLowering.ConstructionLimitExceeded, Is.False);
+        using var rejected = TypedProgramSubject.Create(
+            "object Target(int value) => new System.ArgumentOutOfRangeException(\"value\", __refvalue(__makeref(value), int), \"bad\");");
+        Assert.That(rejected.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
 
         using var supported = TypedProgramSubject.Create(
             "object Target(int value) => new System.ArgumentOutOfRangeException(\"value\", value, \"bad\");"
