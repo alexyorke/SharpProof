@@ -228,13 +228,11 @@ public sealed class OpaqueStructReferenceTests
         );
     }
 
-    [TestCase("int Target(ref Cell value) => value.Get();")]
     [TestCase("void Target(ref Cell value) => value.Bump();")]
     [TestCase("void Target(ref Cell value) { value.Number = 1; }")]
     [TestCase("int Target(ref Cell value) { ref Cell alias = ref value; return alias.Get(); }")]
     [TestCase("void Target(out Cell value) { value.Number = 1; }")]
     [TestCase("void Target(out Cell value) { value = default; value.Number++; }")]
-    [TestCase("int Target(out Cell value) { value = default; return value.Get(); }")]
     [TestCase("void Target(out Cell value) { value = default; value.Bump(); }")]
     [TestCase("void Target(out Cell value) { value = default; Set(ref value.Number); } static void Set(ref int n) { n = 1; }")]
     public void MembersAndStoresThroughAModeledReferenceAbstain(string member)
@@ -322,15 +320,20 @@ public sealed class OpaqueStructReferenceTests
     }
 
     [TestCase("int Target(in Cell value) => value.Get();")]
-    [TestCase("void Target(in Cell value) => value.Bump();")]
     [TestCase("int Target(ref readonly Cell value) => value.Get();")]
+    [TestCase("int Target(ref Cell value) => value.Get();")]
+    [TestCase("int Target(out Cell value) { value = default; return value.Get(); }")]
+    [TestCase("void Target(in Cell value) => value.Bump();")]
     [TestCase("void Target(ref readonly Cell value) => value.Bump();")]
-    public void MembersOnAReadOnlyStructReferenceAbstain(string member)
+    public void StructReferencesExpandReadOnlyMembersAndDefensiveCopies(string member)
     {
         using var subject = TypedProgramSubject.Create(member, ModeledCell);
         subject.Context.AdmitsReferenceParameters = true;
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
     [TestCase("int Target(ref int? value) => value.GetValueOrDefault();", false)]

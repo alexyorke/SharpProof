@@ -159,6 +159,17 @@ public sealed class TypedSourceCallLoweringTests
         7
     )]
     [TestCase(
+        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { public int Other=8; }",
+        "var box=new Box(); return box.Value+box.Other;",
+        15
+    )]
+    [TestCase(
+        "public sealed partial class Box { public int Value=Seed(); static int Seed()=>7; } " +
+        "public sealed partial class Box { public int Other=8; public Box() : this(1) { } private Box(int n) { Other+=n; } }",
+        "var box=new Box(); return box.Value+box.Other;",
+        16
+    )]
+    [TestCase(
         "public class Root { public int Value = 6; public Root() { Value++; } } " +
         "public class Middle<T> : Root { public Middle() { } } public sealed class Box : Middle<string> { public Box() { } }",
         "var box=new Box(); return box.Value;",
@@ -239,9 +250,10 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
     [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed = () => { }; public Box() { } }", "return new Box().Value;", 7)]
     [TestCase(
-        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { public int Other=8; }",
-        "var box=new Box(); return box.Value;",
-        7
+        "public sealed partial class Box { public int Value=Seed(); static int Seed()=>7; } " +
+        "public sealed partial class Box { public int Other=Seed(); }",
+        "var box=new Box(); return box.Value+box.Other;",
+        14
     )]
     [TestCase(
         "public class Root { } public class Middle<T> : Root { public int Value = 7; public Middle() { } } public sealed class Box : Middle<string> { public Box() { } }",
@@ -1434,6 +1446,26 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    private const string CounterTypes =
+        "public struct Counter { public int Count; public void Bump() { Count++; } "
+        + "public void Reset() { this = default; } public readonly int Peek() => Count; "
+        + "public int Prop { get { this = default; return Count; } } "
+        + "public readonly int ReadOnlyProp => Count + 1; } "
+        + "public struct Pair { public Counter Left; } public sealed class Holder { public Counter Field; }";
+
+    [TestCase("int Target(in Counter c) => c.Peek();", typeof(IrConditionalTerm))]
+    [TestCase("int Target(in Counter c) => c.ReadOnlyProp;", typeof(IrBinaryTerm))]
+    public void ReadOnlyMembersOnBorrowedReceiversUseTheSourceValue(string member, Type expected)
+    {
+        using var subject = TypedProgramSubject.Create(member, CounterTypes);
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrAssignInstruction>().Select(static assign => assign.Value), Has.Some.InstanceOf(expected));
+    }
+
     [TestCase("int Target() { var c = new Counter(); c.Reset(); return c.Count; }")]
     [TestCase("int Target() { var c = new Counter(); try { c.Bump(); } catch { } return c.Count; }")]
     [TestCase("int Target() { var p = new Pair(); p.Left.Bump(); return p.Left.Count; }")]
@@ -1441,20 +1473,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(Counter[] a) { a[0].Bump(); return a[0].Count; }")]
     [TestCase("int Target(ref Counter c) { c.Bump(); return c.Count; }")]
     [TestCase("int Target(ref Counter c) => c.Prop;")]
-    [TestCase("int Target(in Counter c) => c.Peek();")]
-    [TestCase("int Target(in Counter c) => c.ReadOnlyProp;")]
     [TestCase("int Target() { new Counter().Reset(); return 0; }")]
     public void ModeledStructOpaqueFallbackLowersWithReceiverInvalidation(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        const string types =
-            "public struct Counter { public int Count; public void Bump() { Count++; } "
-            + "public void Reset() { this = default; } public readonly int Peek() => Count; "
-            + "public int Prop { get { this = default; return Count; } } "
-            + "public readonly int ReadOnlyProp => Count + 1; } "
-            + "public struct Pair { public Counter Left; } public sealed class Holder { public Counter Field; }";
-        using var subject = TypedProgramSubject.Create(member, types);
+        using var subject = TypedProgramSubject.Create(member, CounterTypes);
         subject.Context.AdmitsReferenceParameters = true;
         var lowered = LowerClaim(subject);
 
