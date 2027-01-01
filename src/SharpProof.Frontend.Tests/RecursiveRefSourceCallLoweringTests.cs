@@ -165,4 +165,88 @@ public sealed class RecursiveRefSourceCallLoweringTests
             """);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
+
+    [Test]
+    public void RecursiveInCallLowersExactAndForgetsTheInStorage()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            int Target(in int x) => Helper(x, in x);
+            static int Helper(int n, in int x) { if (n <= 0) return x; return Helper(n - 1, in x); }
+            """);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsReferenceParameters = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var block = lowered.Program.Blocks.Single(block => block.Instructions.OfType<IrCallInstruction>().Any());
+        var call = block.Instructions.OfType<IrCallInstruction>().Single();
+        var after = block.Instructions.SkipWhile(instruction => instruction != call).Skip(1).ToArray();
+        var unknowns = after.OfType<IrHavocInstruction>().SelectMany(havoc => havoc.Variables).ToHashSet();
+
+        Assert.That(after.OfType<IrAssignInstruction>().Any(assign => assign.Target == context.Parameters[0].Current &&
+            assign.Value is IrVariableTerm value && unknowns.Contains(value.Variable)), Is.True,
+            "The recursive re-entry is an opaque call, so the shared in storage must be forgotten afterwards.");
+    }
+
+    [Test]
+    public void RecursiveInCallInsideFilterForgetsTheSlotBeforeAnExceptionalExit()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            int Target(in int x) { try { return Helper(x, in x); } catch (System.Exception) when (x == 7) { return 0; } }
+            static int Helper(int n, in int x) { if (n <= 0) return x; return Helper(n - 1, in x); }
+            """);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsReferenceParameters = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var block = lowered.Program.Blocks.Single(block => block.Instructions.OfType<IrCallInstruction>().Any());
+        var call = block.Instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var after = block.Instructions.SkipWhile(instruction => instruction != call).Skip(1).ToArray();
+        var unknowns = after.OfType<IrHavocInstruction>().SelectMany(havoc => havoc.Variables).ToHashSet();
+        Assert.That(after.OfType<IrAssignInstruction>().Any(assign => assign.Target == context.Parameters[0].Current &&
+            assign.Value is IrVariableTerm value && unknowns.Contains(value.Variable)), Is.True);
+    }
+
+    [TestCase("int Target(int[] a) => Helper(3, in a[0]); static int Helper(int n, in int x) => n <= 0 ? x : Helper(n - 1, in x);")]
+    [TestCase("int Target() => Helper(3, in _s); static int _s; static int Helper(int n, in int x) => n <= 0 ? x : Helper(n - 1, in x);")]
+    public void RecursiveInHeapAndStaticPlacesStayRefusedWithoutUnknownInitializerMode(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void ExplicitStaticConstructorIndexerWithInParameterLowersExact()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(ExplicitIndexer box, int x) => box[in x];",
+            """
+            public sealed class ExplicitIndexer
+            {
+                public static int s_shared;
+                static ExplicitIndexer() { s_shared = System.Environment.TickCount; }
+                public int this[in int index] => index + s_shared;
+            }
+            """);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        var x = lowered.Variables.Single(binding => binding.Symbol.Name == "x").Variable;
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions);
+        Assert.That(instructions.OfType<IrAssignInstruction>().Any(assign => assign.Target == x), Is.True,
+            "The opaque indexer call may run the explicit static constructor and alias x, so x must be forgotten.");
+    }
 }
