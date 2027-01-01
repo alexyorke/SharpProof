@@ -64,7 +64,8 @@ internal static partial class CSharpOperationSemantics
             { return current.ElementValues.All(nested => nested is IArrayInitializerOperation next && Collect(next, depth + 1)); }
             if (!current.ElementValues.All(element =>
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) ||
-                element.Type == null && element.ConstantValue is { HasValue: true, Value: null }))
+                array.ElementType.IsReferenceType && element.Type == null &&
+                element.ConstantValue is { HasValue: true, Value: null }))
             { return false; }
             leaves?.AddRange(current.ElementValues);
             return true;
@@ -74,57 +75,18 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Type is IArrayTypeSymbol { IsSZArray: true } array &&
-            ArrayInitializerElements(creation) is { IsDefault: false } elements && IsElementwiseArray(array, elements);
-    }
-
-    internal static bool IsSupportedReferenceArrayInitializer(IArrayCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Type is IArrayTypeSymbol { IsSZArray: true } array &&
-            ArrayInitializerElements(creation) is { IsDefault: false } elements && IsReferenceElementArray(array, elements);
-    }
-
-    internal static bool IsSupportedValueArrayInitializer(IArrayCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Type is IArrayTypeSymbol { IsSZArray: true } array &&
-            array.ElementType is ITypeParameterSymbol { IsReferenceType: false } or { TypeKind: TypeKind.Struct } &&
-            !ArrayInitializerElements(creation).IsDefault;
-    }
-
-    internal static bool IsSupportedReferenceArrayCollection(ICollectionExpressionOperation collection)
-    {
-        collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
-        return collection.Type is IArrayTypeSymbol array && collection.ConstructMethod == null &&
-            !collection.Elements.IsEmpty && IsReferenceElementArray(array, collection.Elements);
-    }
-
-    private static bool IsReferenceElementArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
-    {
-        return IsVectorValue(array) && (IsReferenceDomain(array.ElementType) || IsAdmittedArray(array.ElementType)) &&
-            elements.All(element => element is not ISpreadOperation &&
-                (SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) ||
-                    element.Type == null && element.ConstantValue is { HasValue: true, Value: null }));
+        return creation.Type is IArrayTypeSymbol { IsSZArray: true } && !ArrayInitializerElements(creation).IsDefault;
     }
 
     internal static bool IsSupportedElementwiseArrayCollection(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
         return collection.Type is IArrayTypeSymbol array && collection.ConstructMethod == null &&
-            !collection.Elements.IsEmpty && IsElementwiseArray(array, collection.Elements);
-    }
-
-    private static bool IsElementwiseArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
-    {
-        return array.IsSZArray &&
-            (IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType) ||
-                IsPointerType(array.ElementType) ||
-                array.ElementType.SpecialType == SpecialType.System_DateTime ||
-                CompilerIdentityBridge.GetNullableUnderlyingType(array.ElementType) is { IsUnmanagedType: true }) &&
-            IsReferenceDomain(array) &&
-            elements.All(element => element is not ISpreadOperation &&
-                SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
+            !collection.Elements.IsEmpty && IsVectorValue(array) &&
+            collection.Elements.All(element => element is not ISpreadOperation &&
+                (SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) ||
+                    array.ElementType.IsReferenceType && element.Type == null &&
+                    element.ConstantValue is { HasValue: true, Value: null }));
     }
 
     internal static bool TryGetRectangularArrayElementWidth(ITypeSymbol element, out int bytes)
@@ -852,18 +814,6 @@ internal static partial class CSharpOperationSemantics
     {
         return IsOpaqueDomain(type) && !IsModeledStruct(type) &&
             type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
-    }
-
-    internal static bool IsImplicitDefaultStructCreation(IObjectCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation is
-        {
-            Type: { IsValueType: true, TypeKind: TypeKind.Struct } type,
-            Constructor.IsImplicitlyDeclared: true,
-            Arguments.IsEmpty: true
-        } && creation.Initializer is not { Initializers.IsEmpty: false } &&
-            IsOpaqueUnmodeledStruct(type);
     }
 
     internal static bool IsOpaqueStringCreation(IObjectCreationOperation creation)

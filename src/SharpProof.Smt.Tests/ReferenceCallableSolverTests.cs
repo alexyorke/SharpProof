@@ -376,6 +376,40 @@ public sealed class ReferenceCallableSolverTests
         AssertAssumptions(factory, query, model);
     }
 
+    [Test]
+    public async Task StructArrayWitnessesReconstructFieldValuesAtTheObservedIndices()
+    {
+        var factory = new IrFactory();
+        var cell = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Cell");
+        factory.RegisterValueStructType(cell);
+        var type = factory.GetOrCreateSequenceType(factory.CreateIdentity(), cell, "Cell[]");
+        var first = factory.CreateVariable("first", type);
+        var alias = factory.CreateVariable("alias", type);
+        var field = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "field:Count", factory.IntegerType, false);
+        var left = factory.SequenceAccess(factory.Variable(first), factory.Integer(0));
+        var right = factory.SequenceAccess(factory.Variable(alias), factory.Integer(1));
+        var count = factory.PureOpaque(field, factory.Cast(factory.ObjectType, left));
+        var other = factory.PureOpaque(field, factory.Cast(factory.ObjectType, right));
+        var assumptions = ImmutableArray.Create(
+            NotNull(factory, first),
+            Assume(factory, Equal(factory, factory.Variable(first), factory.Variable(alias))),
+            Assume(factory, Equal(factory, factory.Length(factory.Variable(first)), factory.Integer(2))),
+            Assume(factory, factory.Binary(IrBinaryOperator.NotEqual, left, factory.Null(cell))),
+            Assume(factory, factory.Binary(IrBinaryOperator.NotEqual, right, factory.Null(cell))),
+            Assume(factory, Equal(factory, count, factory.Integer(7))),
+            Assume(factory, Equal(factory, other, factory.Integer(2)))
+        );
+
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+        var kernel = new ProofKernel(session);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var same = factory.SequenceAccess(factory.Variable(alias), factory.Integer(0));
+        Assert.That(await kernel.VerifyAsync(Query(factory, assumptions, Equal(factory, left, same), [first, alias]), token),
+            Is.TypeOf<ProvenOutcome>());
+        Assert.That(await kernel.VerifyAsync(Query(factory, assumptions, Equal(factory, count, other), [first, alias]), token),
+            Is.TypeOf<RefutedOutcome>());
+    }
+
     [TestCase(-1)]
     [TestCase(3)]
     [TestCase(int.MaxValue)]

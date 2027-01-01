@@ -59,18 +59,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private bool CapturesElement(IFlowCaptureOperation capture, IArrayElementReferenceOperation element)
     {
-        if (!_expressions.AllowOpaqueCalls || !IsRootBody() || _mergedCaptures?.Contains(capture.Id) == true)
-        { return false; }
         var use = _context.CaptureUse(capture.Id);
-        if (use == CoreKind.Update)
-        {
-            return (element.Type?.IsValueType == true || element.Type?.SpecialType == SpecialType.System_String) &&
-                CSharpOperationSemantics.IsModeledElementAccess(element);
-        }
-        if (use != CoreKind.Store ||
-            !CSharpOperationSemantics.IsModeledElementAccess(element) && !_expressions.IsAdmittedArrayIndexAccess(element))
+        if (!IsRootBody() || _mergedCaptures?.Contains(capture.Id) == true || !_expressions.CanMutateElement(element, use))
         { return false; }
-        if (!_context.ReadsCapturedStore(capture.Id))
+        if (use == CoreKind.Update || !_context.ReadsCapturedStore(capture.Id))
         { return true; }
         var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type);
         return element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } &&
@@ -1250,7 +1242,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // the walk at itself and classifies as None below.
         if (refKind is RefKind.Ref or RefKind.Out && fieldReference.Field.IsReadOnly)
         { return OwnStorageKind.None; }
-        var root = StructFieldChainRoot(fieldReference, static reference =>
+        var root = CSharpOperationSemantics.StructFieldChainRoot(fieldReference, static reference =>
             reference.Field is { RefKind: RefKind.None, IsFixedSizeBuffer: false, IsVolatile: false } &&
             (reference.Field.ContainingType.TypeKind == TypeKind.Struct ||
                 reference.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }));
@@ -1266,24 +1258,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 OwnStorageKind.This,
             _ => OwnStorageKind.None
         };
-    }
-
-    // The storage operation at the head of a field chain: steps through
-    // field references the caller's predicate admits. Each caller keeps
-    // its own per-field guards (owner kind included) as the predicate;
-    // the walk itself is shared.
-    private static IOperation StructFieldChainRoot(IOperation value, Func<IFieldReferenceOperation, bool> canStep)
-    {
-        var root = value;
-        while (root is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } reference &&
-            canStep(reference))
-        { root = owner; }
-        return root;
-    }
-
-    private static bool HasStructOwner(IFieldReferenceOperation reference)
-    {
-        return reference.Instance?.Type?.TypeKind == TypeKind.Struct;
     }
 
     private static bool IsLeadingBeforeFieldInitRefOperator(IOperation operation)
@@ -1870,7 +1844,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackManagedValueReceivers(graph);
         _context.TrackReferenceReturnCaptures(graph);
         if (_preserveSourceCall == null && _calls?.OpaqueCalls == true && IsRootBody())
-        { _context.TrackStringSliceCaptures(graph); }
+        { _context.TrackSliceCaptures(graph); }
         _context.PrepareCapturedReferences(graph, _calls, _cancellationToken);
         ReserveOwnInstructions(graph);
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
@@ -2391,6 +2365,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when use == CoreKind.Store &&
                     (_expressions.IsImplicitThis(property.Instance) || _expressions.IsUnmodeledStructThis(property.Instance)):
                 return CapturePlace(propertyCapture, block);
+            case IFlowCaptureOperation { Value: IMemberReferenceOperation { Member.IsStatic: false, Instance: not null } projected } projectionCapture
+                when use is CoreKind.Store or CoreKind.Update &&
+                    _expressions.PinStructPlace(projectionCapture, projected, block, out var projection) is { } bound:
+                return CapturePlace(projectionCapture, block, bound, projection);
             case IFlowCaptureOperation { Value: IMemberReferenceOperation { Instance: { } receiver } member } memberCapture
                 when use is CoreKind.Store or CoreKind.Update && IsPinnableStoreReceiver(receiver) &&
                     (member is IFieldReferenceOperation || use == CoreKind.Store &&
@@ -2434,8 +2412,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return CapturePlace(fieldCapture, block);
             case IFlowCaptureOperation capture:
                 {
-                    var operand = _context.StringSliceCapture(capture.Id)?.Value ?? capture.Value;
-                    var value = _expressions.LowerReceiverValue(operand, block, 0);
+                    var value = _context.SliceCapture(capture.Id) is { } bound
+                        ? _expressions.LowerSliceOperand(bound.Value, bound.Array, block, 0)
+                        : _expressions.LowerReceiverValue(capture.Value, block, 0);
                     if (!value.Classification.IsExact)
                     { Abstain(new(_context.Site(capture.Value), value.Classification.Abstention)); }
                     _context.RecordConcatenationOperands(capture.Id, value.ConcatenationOperands);
@@ -2448,7 +2427,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
-    private IrBlockId CapturePlace(IFlowCaptureOperation capture, IrBlockId block, TotalBodyValue? location = null)
+    private IrBlockId CapturePlace(IFlowCaptureOperation capture, IrBlockId block, TotalBodyValue? location = null, Place? projection = null)
     {
         if (location is { Classification.IsExact: false } failed)
         {
@@ -2461,7 +2440,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             // A compound assignment reads its target before the RHS. A simple store
             // needs only the location and performs its write checks after the RHS.
-            var read = _expressions.LowerBodyValue(capture.Value, block);
+            var read = projection != null ? location!.Value : _expressions.LowerBodyValue(capture.Value, block);
             if (!read.Classification.IsExact)
             {
                 Abstain(new(_context.Site(capture.Value), read.Classification.Abstention));
@@ -2472,7 +2451,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _builder.Assign(block, _context.Site(capture), storage, read.Value);
             original = _context.Factory.Variable(storage);
         }
-        _context.RecordCapturedPlace(capture, original);
+        _context.RecordCapturedPlace(capture, original, projection);
         return block;
     }
 

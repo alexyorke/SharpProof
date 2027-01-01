@@ -45,6 +45,33 @@ public sealed class AsyncTaskLikeClassLoweringTests
         }
     }
 
+    [TestCase("public void Start(int id) => throw new System.InvalidOperationException();")]
+    [TestCase("public void SetResult(T value, int id) => throw new System.InvalidOperationException();")]
+    [TestCase(
+        "public void Start(int id) => throw new System.InvalidOperationException(); "
+            + "public void SetResult(T value, int id) => throw new System.InvalidOperationException();"
+    )]
+    public void BuilderOverloadsOutsideTheCallShapeKeepTheCompilerBindingAndEffects(string overloads)
+    {
+        ArgumentNullException.ThrowIfNull(overloads);
+        var source = TaskLikeClassFixture.Source.Replace(
+            "public void SetResult(T value) { }",
+            "public static T Published; public void SetResult(T value) { Published = value; } " + overloads,
+            StringComparison.Ordinal
+        );
+        using var subject = TypedProgramSubject.Create("async Work<int> Target(int x) => x + 1;", source, admitsAsync: true);
+        var token = subject.Invoke([6])!;
+        var builder = token.GetType().Assembly.GetType("Builder`1")!.MakeGenericType(typeof(int));
+        Assert.That(builder.GetField("Published")!.GetValue(null), Is.EqualTo(7));
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
+            .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name));
+        Assert.That(calls, Is.SupersetOf(new[] { "opaque-call:async-builder-start", "opaque-call:async-builder-result", "opaque-call:async-builder-fault" }));
+    }
+
     [TestCase("")]
     [TestCase("machine = default;")]
     [TestCase("machine.MoveNext(); machine.MoveNext();")]
@@ -53,6 +80,19 @@ public sealed class AsyncTaskLikeClassLoweringTests
         using var subject = TypedProgramSubject.Create(
             "async Work Target() { }", TaskLikeClassFixture.Source.Replace("machine.MoveNext(); }", start + " }", StringComparison.Ordinal),
             admitsAsync: true);
+        Assert.That(subject.Context.HasScalarSignature, Is.False);
+        Assert.That(subject.Lower().IsExact, Is.False);
+    }
+
+    [Test]
+    public void AnUnrelatedOverloadCannotHideAStartThatSkipsTheBody()
+    {
+        var source = TaskLikeClassFixture.Source.Replace(
+            "machine.MoveNext(); }",
+            "} public void Start(int id) { }",
+            StringComparison.Ordinal
+        );
+        using var subject = TypedProgramSubject.Create("async Work Target() { }", source, admitsAsync: true);
         Assert.That(subject.Context.HasScalarSignature, Is.False);
         Assert.That(subject.Lower().IsExact, Is.False);
     }

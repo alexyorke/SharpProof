@@ -32,6 +32,45 @@ internal sealed class NativeArrayElementTests
     }
 
     [Test]
+    public async Task FromEndUpdatesKeepTheirHeapWrite()
+    {
+        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            Prepare("[EnforcePure] public static void Target(int[] values) { " + Guarded + "values[^2]--; }"),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
+        Assert.That(result.WriteWitness, Is.Not.Null);
+    }
+
+    [TestCase("offset > 0 && offset <= values.Length", "values[^offset]--;", true)]
+    [TestCase("offset >= 0 && offset <= values.Length", "values[^offset]--;", false)]
+    [TestCase("offset > 0 && offset <= values.Length", "values[^offset] ^= 7;", true)]
+    [TestCase("offset > 0", "values[^offset] ^= 7;", false)]
+    [TestCase("offset > 0 && offset <= values.Length", "checked { values[^offset]--; }", false)]
+    public async Task FromEndUpdatesRequireValidOffsetsAndPreserveOverflow(string condition, string body, bool proven)
+    {
+        var preparation = Prepare(
+            "[DoesNotThrow] public static void Target(int[] values, int offset) { " +
+            "Contract.Requires(values != null && " + condition + "); " + body + " }");
+        Assert.That(preparation.Total, Is.Not.Null);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome is ProvenOutcome, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase("flag ? 123 : 43", WorkerClaimOutcome.Proven)]
+    [TestCase("flag ? 3 : 43", WorkerClaimOutcome.Refuted)]
+    public async Task FromEndUpdatesReadBeforeTheRightHandSideWrites(string expected, WorkerClaimOutcome outcome)
+    {
+        var preparation = Prepare(
+            "public static int Target(bool flag) { Contract.Ensures(Contract.Result<int>() == (" + expected + ")); " +
+            "var a = new[] { 5, 7 }; int n = 2; a[^(n++)] ^= flag ? (a[0] = 9) : 1; return a[0] * 10 + n; }",
+            effects: false);
+        Assert.That(await PostconditionAsync(preparation), Is.EqualTo(outcome));
+    }
+
+    [Test]
     public async Task GuardedStoresNeitherThrowNorAllocate()
     {
         var preparation = Prepare(

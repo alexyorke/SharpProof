@@ -29,6 +29,40 @@ public sealed class DictionaryDomainBoundaryTests
         Assert.That(context.IsDefaultDictionaryOrigin(property.Instance!), Is.EqualTo(expected));
     }
 
+    [TestCase("System.Collections.Generic.IReadOnlyDictionary<int, int> view = data; return view[1];", true)]
+    [TestCase("System.Collections.Generic.IReadOnlyDictionary<int, int> view = data; return view.ContainsKey(1) ? 1 : 0;", true)]
+    [TestCase("System.Collections.Generic.IDictionary<int, int> edit = data; edit.Add(1, 17); return 17;", true)]
+    [TestCase("System.Collections.Generic.IDictionary<int, int> edit = data; edit[1] = 17; return 17;", true)]
+    [TestCase("System.Collections.Generic.IDictionary<int, int> view = incoming; return view[1];", false)]
+    [TestCase("System.Collections.Generic.IDictionary<int, int> edit = data; edit = incoming; return edit[1];", false)]
+    [TestCase("System.Collections.Generic.IDictionary<int, int> edit = new Other(); return edit.ContainsKey(1) ? 1 : 0;", false)]
+    [TestCase(
+        "System.Collections.Generic.IDictionary<int, int> edit = new System.Collections.Generic.Dictionary<int, int>(comparer); return edit[1];",
+        false
+    )]
+    [TestCase(
+        "System.Collections.Generic.IDictionary<int, int> edit = data; ref var alias = ref edit; alias = incoming; return edit[1];",
+        false
+    )]
+    public void DictionaryViewsRequireProvenMapStorage(string body, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Collections.Generic.IDictionary<int, int> incoming, System.Collections.Generic.IEqualityComparer<int> comparer) "
+                + "{ var data = new System.Collections.Generic.Dictionary<int, int>(); " + body + " } "
+                + "sealed class Other : System.Collections.Generic.Dictionary<int, int>, System.Collections.Generic.IDictionary<int, int> "
+                + "{ bool System.Collections.Generic.IDictionary<int, int>.ContainsKey(int key) => false; }"
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(
+            lowered.IsExact && lowered.Program.Blocks.SelectMany(block => block.Instructions)
+                .Any(instruction => IrOpaqueCallSite.DictionaryInitializationPrimitive(subject.Factory, instruction.Operation) == "System_Int32"),
+            Is.EqualTo(expected)
+        );
+    }
+
     [TestCase("receiver", 255)]
     [TestCase("argument", 254)]
     [TestCase("value", 254)]

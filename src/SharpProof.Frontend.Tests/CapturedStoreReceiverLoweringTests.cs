@@ -26,6 +26,8 @@ public sealed class CapturedStoreReceiverLoweringTests
     )]
     [TestCase("int i = 0; var k = new K(); k.Q = i++ == 0 ? 7 : 8; return k.Q * 10 + i;")]
     [TestCase("int i = 0; var k = new K(); k.Z = i++ == 0 ? 7 : 8; return k.Z * 10 + i;")]
+    [TestCase("var s = new Sv(); var previous = s; int i = 0; s.N = i++ == 0 ? 1 : 2; return s.N * 100 + previous.N * 10 + i;")]
+    [TestCase("var s = new Sv(); s.N = 3; var previous = s; s.N = (s.N = 5) > 4 ? 1 : 2; return s.N * 10 + previous.N;")]
     public void AStoreThroughAReceiverWithABranchingValueRunsLikeTheCompiledCode(string body)
     {
         RunsLikeTheCompiledCode(body, opaqueCalls: false);
@@ -187,7 +189,7 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(System.Func<K> f, bool x) { f().Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(System.Func<K> f, bool x) { f().Z = x ? 1 : 2; }", true)]
     [TestCase("void Target(K k, K j, bool x, bool y) { (x ? k : j).Q = y ? 1 : 2; }", true)]
-    [TestCase("void Target(Sv s, bool x) { s.N = x ? 1 : 2; }", false)]
+    [TestCase("void Target(Sv s, bool x) { s.N = x ? 1 : 2; }", true)]
     [TestCase("void Target(System.Collections.Generic.Dictionary<string, K> d, string k, K j, bool x) { d[k] = x ? j : null; }", true)]
     [TestCase("void Target(System.Collections.Generic.IDictionary<string, K> d, string k, K j) { d[k] = j ?? d[k]; }", true)]
     [TestCase("void Target(System.Collections.Generic.List<K> d, int i, K j, bool x) { d[i + 1] = x ? j : null; }", true)]
@@ -199,7 +201,7 @@ public sealed class CapturedStoreReceiverLoweringTests
         false
     )]
     [TestCase("void Target(K k, bool x) { k.Q += x ? 1 : 2; }", true)]
-    public void AReceiverOfABranchingStoreLowersOnlyWhenItHoldsAReference(
+    public void ABranchingStoreRequiresAnAddressableReceiver(
         string member, bool admitted, bool leadingInitialization = false)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -232,6 +234,64 @@ public sealed class CapturedStoreReceiverLoweringTests
             Assert.That(initializer.Id.Value, Is.LessThan(read.Id.Value));
             Assert.That(instructions.OfType<IrBranchInstruction>().Any(branch => branch.Id.Value > read.Id.Value), Is.True);
         }
+    }
+
+    [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? \"a\" : \"b\"; }", false)]
+    [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? \"a\" : \"b\"; }", true)]
+    [TestCase("string Target(string[] a, int i, string x) => a[i++] = x ?? \"b\";", null)]
+    [TestCase("string Target(string[] a, int i, string x) => a[i++] = x ?? \"b\";", "value")]
+    public void StringStoresUpdateTheCapturedSlotInTheCallerHeap(string member, object? argument)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var parameters = subject.Context.Parameters;
+        var type = factory.GetVariableInfo(parameters[0].Entry).Type;
+        var value = argument switch
+        {
+            bool flag => factory.CreateBooleanValue(flag),
+            string text => factory.CreateStringValue(text),
+            _ => factory.CreateNullValue(factory.StringType),
+        };
+        foreach (var initial in new string?[][] { [null], [null, "untouched"] })
+        {
+            var native = initial.ToArray();
+            var expected = subject.Invoke([native, 0, argument!]);
+            var array = factory.CreateSequenceValue(type, initial.Select(item =>
+                item == null ? factory.CreateNullValue(factory.StringType) : factory.CreateStringValue(item)));
+            var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+                .Add(parameters[0].Entry, array)
+                .Add(parameters[1].Entry, factory.CreateIntegerValue(0))
+                .Add(parameters[2].Entry, value);
+            var replay = new IrProgramInterpreter(factory).Execute(lowering.Program, inputs);
+
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue?.Payload, Is.EqualTo(expected));
+            for (var index = 0; index < native.Length; index++)
+            {
+                Assert.That(replay.Heap!.TryReadElement(array, index, out var stored), Is.True);
+                Assert.That(stored.Payload, Is.EqualTo(native[index]));
+            }
+        }
+    }
+
+    [TestCase("K", true)]
+    [TestCase("object", false)]
+    [TestCase("System.Func<object>", false)]
+    public void ReferenceStoresRequireACompatibleRuntimeElementType(string element, bool hasSlot)
+    {
+        using var subject = TypedProgramSubject.Create($"void Target({element}[] a, {element} value) {{ a[0] = value; }}", Types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var write = instructions.OfType<IrWriteInstruction>().Single(item => item.Region == IrWriteRegion.Element);
+        Assert.That(write.IsElementStore, Is.EqualTo(hasSlot));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(item => item.ExceptionKind == IrExceptionKind.Unknown),
+            Is.EqualTo(!hasSlot));
     }
 
     [Test]

@@ -1550,12 +1550,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                 allowReferenceReturn: projectReferenceReturn);
         }
         // A filter or finally can observe a write before the callee returns.
-        ImmutableArray<(int Ordinal, IrVarId Storage)> sharedArguments =
+        ImmutableArray<(int Ordinal, IrVarId Storage, bool Observable)> sharedArguments =
             references == null && shared.Count == 0
                 ? []
                 : [.. (references ?? []).Where(item => item.Local != null && (!unexpanded || shared.Contains(item.Ordinal)))
                     .Concat((readOnly ?? []).Where(item => shared.Contains(item.Ordinal)))
-                    .Select(item => (item.Ordinal, item.Local!.Value))];
+                    .Select(item => (item.Ordinal, item.Local!.Value, protectedOutputs || _externalFilterSearch || shared.Contains(item.Ordinal)))];
         var unknownConstructorReads = constructedReceiver != null && readOnly != null && !protectedInputs;
         ImmutableArray<IFieldSymbol> positional = default;
         if (constructedReceiver != null && !opaqueConstructor && method.ContainingType.IsRecord &&
@@ -2363,7 +2363,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { return null; }
                 if (references?.Any(other => other.Local == storage) == true)
                 { requiresUnexpanded = true; }
-                else if (value is IParameterReferenceOperation { Parameter: var callerReference } && _context.IsCallerStorageReference(callerReference))
+                else if (value is IParameterReferenceOperation { Parameter: var callerReference } &&
+                    _context.IsCallerStorageReference(callerReference) && !_context.HasPrivateOutputSlot(callerReference))
                 { _ = shared.Add(parameter.Ordinal); }
                 slot = storage;
             }
@@ -2372,10 +2373,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 if (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) ||
                     !CSharpOperationSemantics.IsValueDomain(parameter.Type))
                 { return null; }
-                if (OwnerStorage(value) is { } owner)
-                { (mutatedStorage ??= []).Add(owner); }
-                else if (!IsUntrackedPlace(value))
+                if (!TryReferencePlace(value, out var owner))
                 { return null; }
+                if (owner is { } slotOwner)
+                { (mutatedStorage ??= []).Add(slotOwner); }
                 requiresUnexpanded = true;
             }
             (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, slot));
@@ -2383,35 +2384,24 @@ internal sealed partial class RoslynTotalProgramLowerer
         return requiresUnexpanded && !_expressions.AllowOpaqueCalls ? null : references?.ToImmutable();
     }
 
-    private IrVarId? OwnerStorage(IOperation place)
+    private bool TryReferencePlace(IOperation place, out IrVarId? owner)
     {
-        var root = StructFieldChainRoot(place, static reference =>
-            reference.Field is { IsReadOnly: false, RefKind: RefKind.None } component &&
-            (CSharpOperationSemantics.IsMutableModeledStruct(component.ContainingType) ||
-                IsUnmodeledStructComponent(component)));
-        if (root is IInstanceReferenceOperation && root != place && (_context.Target.IsReadOnly || _context.Target.MethodKind == MethodKind.Constructor))
-        { return null; }
-        return root is ILocalReferenceOperation or IParameterReferenceOperation or IInstanceReferenceOperation
+        var independent = true;
+        var root = CSharpOperationSemantics.StructFieldChainRoot(place, reference =>
+        {
+            var field = reference.Field;
+            if (reference.Instance?.Type?.TypeKind != TypeKind.Struct || !IsWritablePlace(field))
+            { return false; }
+            independent &= field is { IsReadOnly: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } } &&
+                CSharpOperationSemantics.HasIndependentFieldStorage(field);
+            return true;
+        });
+        owner = independent && root is (ILocalReferenceOperation or IParameterReferenceOperation or IInstanceReferenceOperation) &&
+            (root == place || root is not IInstanceReferenceOperation ||
+                !_context.Target.IsReadOnly && _context.Target.MethodKind != MethodKind.Constructor)
             ? OpaqueStructStorage(root) : null;
-    }
-
-    // A field of an unmodeled (for example generic) struct still aliases
-    // its owner's storage slot. Stepping to the owner is sound for the
-    // opaque-call invalidation in the extended-outputs path when the
-    // component has independent storage; the final root check in
-    // OwnerStorage rejects heap receivers.
-    private static bool IsUnmodeledStructComponent(IFieldSymbol field)
-    {
-        return field.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
-            !field.IsVolatile && !field.IsFixedSizeBuffer &&
-            CSharpOperationSemantics.HasIndependentFieldStorage(field);
-    }
-
-    // Struct fields live in their owner's storage. The place is untracked when
-    // that owner is a static or class field, a vector element or an unmodeled struct receiver.
-    private bool IsUntrackedPlace(IOperation place)
-    {
-        var root = StructFieldChainRoot(place, static reference => HasStructOwner(reference) && IsWritablePlace(reference.Field));
+        if (owner != null)
+        { return true; }
         return root switch
         {
             IArrayElementReferenceOperation element => CSharpOperationSemantics.IsModeledVectorElementAccess(element),
@@ -2471,12 +2461,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                     break;
                 case IFieldReferenceOperation or IArrayElementReferenceOperation when CSharpOperationSemantics.IsValueDomain(parameter.Type):
                     requiresUnexpanded = true;
-                    if (argument.Value is IFieldReferenceOperation { Field.IsStatic: false } fieldInput)
-                    {
-                        var root = StructFieldChainRoot(fieldInput, static reference => HasStructOwner(reference));
-                        if (_expressions.TryStructStorage(root, out var structStorage))
-                        { (mutatedStorage ??= []).Add(structStorage); }
-                    }
+                    var root = CSharpOperationSemantics.StructFieldChainRoot(argument.Value);
+                    if (_expressions.TryStructStorage(root, out var structStorage))
+                    { (mutatedStorage ??= []).Add(structStorage); }
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     break;
                 default:
@@ -2662,8 +2649,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         { live = _context.Receiver?.Current; }
         if (!mutating || method.IsAsync || copied)
         { return true; }
-        var root = StructFieldChainRoot(instance,
-            static reference => reference.Field.RefKind == RefKind.None && HasStructOwner(reference));
+        var root = CSharpOperationSemantics.StructFieldChainRoot(instance,
+            static reference => reference is { Field.RefKind: RefKind.None, Instance.Type.TypeKind: TypeKind.Struct });
         mutatedReceiver = _context.CapturedRefStructReceiver(root) is { } parameter
             ? _context.Variable(parameter) : OpaqueStructStorage(root);
         return !modeled || mutatedReceiver != null || root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
