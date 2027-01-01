@@ -29,6 +29,9 @@ public sealed class RuntimeTypeTests
         "public static bool M(string text) { Contract.Ensures(Contract.Result<bool>()); System.IComparable view = text; return object.ReferenceEquals(view, text); }"
     )]
     [TestCase(
+        "public static bool M(string text) { Contract.Requires(text != null); Contract.Ensures(!Contract.Result<bool>()); System.IComparable view = text; text = null; return object.ReferenceEquals(view, text); }"
+    )]
+    [TestCase(
         "public static bool M(string text) { Contract.Ensures(Contract.Result<bool>() == (text == null)); System.Collections.Generic.IEnumerable<char> view = text; return view == null; }"
     )]
     [TestCase("[EnforcePure] public static bool M(object o) { return o is System.Nullable<System.DateTime>; }")]
@@ -69,6 +72,9 @@ public sealed class RuntimeTypeTests
 
     [TestCase(
         "public static bool M(string text) { Contract.Requires(text != null); Contract.Ensures(Contract.Result<bool>()); System.IConvertible view = (System.IConvertible)text; return object.ReferenceEquals(view, null); }"
+    )]
+    [TestCase(
+        "public static bool M(string text) { Contract.Requires(text != null); Contract.Ensures(Contract.Result<bool>()); System.IComparable view = text; text = null; return object.ReferenceEquals(view, text); }"
     )]
     [TestCase("[DoesNotThrow] public static long M(int x) { object o = x; return (long)o; }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return o is int k ? 10 / k : 0; }")]
