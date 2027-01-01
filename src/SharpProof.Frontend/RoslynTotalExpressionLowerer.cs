@@ -2623,14 +2623,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (vector && indices[0].Type != _factory.IntegerType)
             { indices[0] = _factory.Cast(_factory.IntegerType, indices[0]); }
             var elementType = ((IArrayTypeSymbol)access.ArrayReference.Type!).ElementType;
-            var modeled = vector && (CSharpOperationSemantics.IsScalar(elementType) || _context.KnownScalarType(elementType) != null ||
+            var concrete = _context.ConcreteArray(access.ArrayReference)?.ElementType;
+            var modeled = vector && (_context.KnownScalarType(elementType) != null || CSharpOperationSemantics.IsScalar(concrete) ||
                 CSharpOperationSemantics.IsModeledStruct(elementType) ||
-                _context.ConcreteArray(access.ArrayReference) is { } knownArray && CSharpOperationSemantics.IsScalar(knownArray.ElementType)) &&
+                stored != null && elementType.IsReferenceType && !CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType)) &&
                 _factory.GetTypeInfo(array.Value.Type).ElementType == _context.Type(elementType);
             var source = (mutation as ISimpleAssignmentOperation)?.Value ?? tupleElement?.Source;
-            if (source != null && stored is { } asking &&
-                StoreAsksObject(_context.ConcreteArray(access.ArrayReference)?.ElementType ?? elementType, source,
-                    exactArray: _context.ConcreteArray(access.ArrayReference) != null))
+            if (source != null && stored is { } asking && StoreAsksObject(concrete ?? elementType, source, exactArray: concrete != null))
             { block = AskObject(mutation ?? access, asking.Value, block); }
             if (!alreadyChecked && !modeled && (addressOnly && !readOnlyAddress || stored != null))
             { block = GuardArrayCompatibility(access, elementType, block, stored?.Value, mutation); }
