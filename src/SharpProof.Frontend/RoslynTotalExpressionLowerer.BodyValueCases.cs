@@ -871,9 +871,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
             access.Indices.Length != 1 ||
-            access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } arrayType ||
-            access.Type is not IArrayTypeSymbol { IsSZArray: true } ||
-            !CSharpOperationSemantics.IsValueDomain(arrayType.ElementType) ||
+            !CSharpOperationSemantics.IsVectorValue(access.ArrayReference.Type) ||
+            !SymbolEqualityComparer.Default.Equals(access.ArrayReference.Type, access.Type) ||
             !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Range", compilation))
         { return null; }
         var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);

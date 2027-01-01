@@ -216,23 +216,6 @@ internal static partial class CSharpOperationSemantics
         } && IsJaggedVector(conversion.Type);
     }
 
-    internal static bool IsJaggedReference(IOperation? operation)
-    {
-        return operation switch
-        {
-            IParameterReferenceOperation parameter => IsAdmittedArray(parameter.Parameter.Type),
-            IArrayElementReferenceOperation element => IsNestedVector(element.Type) && IsModeledElementAccess(element),
-            IFieldReferenceOperation field => IsNestedVectorField(field.Field),
-            IFlowCaptureReferenceOperation capture => IsNestedVector(capture.Type) || IsMixedArrayType(capture.Type),
-            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsNestedVectorLocal(local.Local) || IsMixedArrayLocal(local.Local) ||
-                local.Local.RefKind != RefKind.None && (IsNestedVector(local.Local.Type) || IsMixedArrayType(local.Local.Type)),
-            IConversionOperation conversion => IsJaggedObjectCast(conversion),
-            IInvocationOperation invocation => HasJaggedReturn(invocation.TargetMethod),
-            IPropertyReferenceOperation property => property.Property.GetMethod is { } getter && HasJaggedReturn(getter),
-            _ => false
-        };
-    }
-
     internal static bool IsArrayClear(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
