@@ -1543,6 +1543,23 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("return i == 1 && snapshot.Length == 1;", "Proven")]
+    [TestCase("return x == 0;", "Unknown")]
+    public async Task AReadOnlyReferenceSnapshotPreservesArgumentAndCallEffects(string claim, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var result = await VerifyAsync(Subject(
+            "",
+            "static ref readonly int Read(ref int value, int offset) { value++; return ref value; }",
+            "int x = 0; int i = 0; var snapshot = new[] { Read(ref x, i++) }; " + claim
+        ));
+
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
     [TestCase("", "N = 0; Write(ref a); return N == 0;", "Unknown")]
     [TestCase("", "int i = 0; Write(ref a, i++); return i == 1;", "Proven")]
     [TestCase("Contract.Requires(n > 0);", "Write(ref a); return true;", "Unknown")]
