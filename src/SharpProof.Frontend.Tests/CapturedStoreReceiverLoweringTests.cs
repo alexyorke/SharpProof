@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using NUnit.Framework;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
@@ -65,6 +67,49 @@ public sealed class CapturedStoreReceiverLoweringTests
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(result.ConsumedApproximation, Is.False);
         Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)subject.Invoke([flag])!)));
+    }
+
+    [TestCase("/=")]
+    [TestCase("=")]
+    public void CallerArrayFaultsPreserveTheStorePhase(string assignment)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int[] a, int i, bool h) { " +
+            "SharpProof.Attributes.Contract.Ensures(SharpProof.Attributes.Contract.Result<int>() == -1 || SharpProof.Attributes.Contract.Result<int>() == 0); " +
+            "SharpProof.Attributes.Contract.Ensures(SharpProof.Attributes.Contract.Result<int>() == -1 || SharpProof.Attributes.Contract.Result<int>() == (h ? 2 : 0)); " +
+            "int n = 0; try { a[i] " + assignment + " h ? (n = 2) : 1; } " +
+            "catch (System.NullReferenceException) { return n; } catch (System.IndexOutOfRangeException) { return n; } return -1; }",
+            references: TestMetadataReferences.WithSharpProof);
+        var binding = new TotalContractBinder(subject.Compilation, subject.Factory).BindTotal(subject.Context);
+        Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
+        Assert.That(binding.Clauses, Has.Length.EqualTo(2));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = subject.Factory;
+        var parameters = subject.Context.Parameters;
+        var arrayType = factory.GetVariableInfo(parameters[0].Entry).Type;
+        var elementType = factory.GetTypeInfo(arrayType).ElementType!.Value;
+        int[]?[] arrays = [null, [], [3], [int.MaxValue, int.MinValue], [int.MinValue, -1], [3, 5, 8]];
+        foreach (var values in arrays)
+        {
+            foreach (var index in new[] { -1, 0, 1, 2, int.MaxValue })
+            {
+                foreach (var flag in new[] { false, true })
+                {
+                    var array = values == null ? factory.CreateNullValue(arrayType) :
+                        factory.CreateSequenceValue(arrayType, values.Select(value => factory.CreateIntegerValue(elementType, value)));
+                    var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+                        .Add(parameters[0].Entry, array)
+                        .Add(parameters[1].Entry, subject.Value(parameters[1].Entry, index))
+                        .Add(parameters[2].Entry, subject.Value(parameters[2].Entry, flag));
+                    var result = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs);
+                    var expected = subject.Invoke([values?.Clone()!, index, flag]);
+                    Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), result.Unsupported?.Detail);
+                    Assert.That(result.ConsumedApproximation, Is.False);
+                    Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)expected!)));
+                }
+            }
+        }
     }
 
     private static void RunsLikeTheCompiledCode(string body, bool opaqueCalls)
