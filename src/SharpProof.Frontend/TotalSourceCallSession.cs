@@ -1199,6 +1199,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 argument.ArgumentKind == ArgumentKind.ParamCollection && (!opaqueCallable || !parameter.IsParams || argument.Value is not ICollectionExpressionOperation) ||
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol && argument.ArgumentKind != ArgumentKind.ParamCollection &&
                     (argument.ArgumentKind != ArgumentKind.Explicit || argument.IsImplicit || !argument.InConversion.IsIdentity) ||
+                !contractOnly && parameter.RefKind is RefKind.Ref or RefKind.Out && MayBeRefLike(parameter.Type) &&
+                    !HasCallerLifetime(argument.Value, parameter.RefKind, caller) ||
                 argument.ArgumentKind == ArgumentKind.DefaultValue &&
                     (!argument.Value.ConstantValue.HasValue && !CSharpOperationSemantics.IsOmittedOpaqueDefault(argument)))
             { return false; }
