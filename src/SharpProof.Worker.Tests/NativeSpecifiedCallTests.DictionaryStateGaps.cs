@@ -286,4 +286,65 @@ internal sealed partial class NativeSpecifiedCallTests
             WorkerClaimOutcome.Unknown
         );
     }
+
+    [Test]
+    public async Task NullableListAndDictionaryJoinsPreserveNullFaultsAndCoalescingFallbacks()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "bool choose",
+            "Contract.Ensures(Contract.Result<int>() == 17); "
+                + "System.Collections.Generic.IList<int> data = choose ? new System.Collections.Generic.List<int>() : null; "
+                + "data ??= new System.Collections.Generic.List<int>(); data.Add(17); return data[0];",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool choose, System.Collections.Generic.IList<int> incoming",
+            "Contract.Ensures(Contract.Result<int>() == 0); "
+                + "System.Collections.Generic.IList<int> data = choose ? new System.Collections.Generic.List<int>() : null; "
+                + "data ??= incoming; return data.Count;",
+            WorkerClaimOutcome.Unknown
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool missing",
+            "Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 7); "
+                + "System.Collections.Generic.IList<int> data = missing ? null : new System.Collections.Generic.List<int>(); "
+                + "try { return data.Count; } catch (System.NullReferenceException) { return 7; }",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool missing",
+            "Contract.Ensures(Contract.Result<int>() == 0); "
+                + "System.Collections.Generic.IList<int> data = missing ? null : new System.Collections.Generic.List<int>(); "
+                + "try { return data.Count; } catch (System.NullReferenceException) { return 7; }",
+            WorkerClaimOutcome.Refuted
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool choose",
+            "Contract.Ensures(Contract.Result<int>() == 23); "
+                + "System.Collections.Generic.IDictionary<int, int> data = choose ? new System.Collections.Generic.Dictionary<int, int>() : null; "
+                + "data ??= new System.Collections.Generic.Dictionary<int, int>(); data[17] = 23; return data[17];",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool choose, System.Collections.Generic.IDictionary<int, int> incoming",
+            "Contract.Ensures(Contract.Result<int>() == 23); "
+                + "System.Collections.Generic.IDictionary<int, int> data = choose ? new System.Collections.Generic.Dictionary<int, int>() : null; "
+                + "data ??= incoming; data[17] = 23; return data[17];",
+            WorkerClaimOutcome.Unknown
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool missing",
+            "Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 7); "
+                + "System.Collections.Generic.Dictionary<int, int> data = missing ? null : new System.Collections.Generic.Dictionary<int, int>(); "
+                + "try { return data.Count; } catch (System.NullReferenceException) { return 7; }",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool missing",
+            "Contract.Ensures(Contract.Result<int>() == 0); "
+                + "System.Collections.Generic.Dictionary<int, int> data = missing ? null : new System.Collections.Generic.Dictionary<int, int>(); "
+                + "try { return data.Count; } catch (System.NullReferenceException) { return 7; }",
+            WorkerClaimOutcome.Refuted
+        );
+    }
 }
