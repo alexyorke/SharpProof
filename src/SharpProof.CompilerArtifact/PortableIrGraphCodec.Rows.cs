@@ -53,7 +53,7 @@ internal static partial class PortableIrGraphCodec
             IrInstructionKind.Call or IrInstructionKind.Allocate => Slots.A | Slots.B | Slots.C | Slots.Items,
             IrInstructionKind.Assume or IrInstructionKind.Assert or IrInstructionKind.Goto or
                 IrInstructionKind.Return or IrInstructionKind.Lock => Slots.A,
-            IrInstructionKind.Havoc => Slots.A | Slots.Items,
+            IrInstructionKind.Havoc => Slots.A | Slots.B | Slots.Items,
             IrInstructionKind.Branch => Slots.A | Slots.B | Slots.C,
             IrInstructionKind.Throw => Slots.A | Slots.B,
             IrInstructionKind.ExceptionalExit => Slots.None,
@@ -93,6 +93,7 @@ internal static partial class PortableIrGraphCodec
             row.A, row.B, row.C, -1, 0, null, row.Items, row.Location);
         Require(row.Kind == IrInstructionKind.Havoc || row.Origin == IrHavocOrigin.Approximation,
             "Only havoc instructions may carry an origin.");
+        Require(row.Kind != IrInstructionKind.Havoc || row.B is -1 or 1, "The havoc domain is not canonical.");
     }
 
     private static void RequireCanonicalLocationSlots(PortableIrLocation row)
@@ -258,7 +259,7 @@ internal static partial class PortableIrGraphCodec
                 case IrAssertInstruction assertion:
                     return InstructionRow(instruction, operation, TermIndex(assertion.Condition));
                 case IrHavocInstruction havoc:
-                    return InstructionRow(instruction, operation, Wire(havoc.HavocKind, HavocKinds),
+                    return InstructionRow(instruction, operation, Wire(havoc.HavocKind, HavocKinds), havoc.NonNull ? 1 : -1,
                         items: [.. havoc.Variables.Select(VariableIndex).OrderBy(static index => index)]);
                 case IrBranchInstruction branch:
                     return InstructionRow(instruction, operation, TermIndex(branch.Condition),
@@ -398,7 +399,7 @@ internal static partial class PortableIrGraphCodec
                     return builder.Assert(block, Operation(row.Operation), Term(row.A));
                 case IrInstructionKind.Havoc:
                     return builder.HavocSnapshot(block, Operation(row.Operation), Wire(row.A, HavocKinds),
-                        row.Origin, [.. row.Items.Select(Variable)]);
+                        row.Origin, [.. row.Items.Select(Variable)], nonNull: row.B == 1);
                 case IrInstructionKind.Branch:
                     return builder.Branch(block, Operation(row.Operation), Term(row.A),
                         Block(row.B, blocks), Block(row.C, blocks));

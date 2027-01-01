@@ -12,6 +12,43 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class PortableIrGraphCodecTests
 {
+    [TestCase(-1, false, true)]
+    [TestCase(1, false, true)]
+    [TestCase(0, false, false)]
+    [TestCase(2, false, false)]
+    [TestCase(1, true, false)]
+    public void HavocReferenceDomainRoundTripsOnlyCanonicalRows(int domain, bool scalar, bool valid)
+    {
+        var factory = new IrFactory();
+        var variable = factory.CreateVariable("value", scalar ? factory.IntegerType : factory.ObjectType);
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        builder.Havoc(entry, factory.CreateOperation(), IrHavocKind.Variables, variable);
+        builder.Return(entry, factory.CreateOperation(), factory.Variable(variable));
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        var graph = PortableIrGraphCodec.Encode(factory, builder.Build(), [], variables: null, cancellationToken: cancellation).Graph;
+        var row = graph.Blocks.Single().Instructions[0];
+        Assert.That(row.B, Is.EqualTo(-1));
+        graph = graph.ReplaceRow(row, row with { B = domain });
+        if (!valid)
+        {
+            Assert.Throws<InvalidDataException>(() => PortableIrGraphCodec.Decode(graph, externalVariableIndices: null,
+                cancellationToken: cancellation));
+            return;
+        }
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(graph, WorkerProtocolJson.Options);
+        var decoded = PortableIrGraphCodec.Decode(JsonSerializer.Deserialize<PortableIrGraph>(bytes, WorkerProtocolJson.Options)!,
+            externalVariableIndices: null, cancellationToken: cancellation);
+        var reencoded = PortableIrGraphCodec.Encode(decoded.Factory, decoded.Program, decoded.Roots, variables: null,
+            cancellationToken: cancellation).Graph;
+        AssertGraphJsonEqual(graph, reencoded);
+
+        var replay = new IrProgramInterpreter(decoded.Factory).Execute(decoded.Program!, null, 16,
+            new IrProgramReplayOptions(request => decoded.Factory.CreateNullValue(
+                decoded.Factory.GetVariableInfo(request.Variable).Type)), cancellation);
+        Assert.That(replay.Status, Is.EqualTo(domain == -1 ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Unsupported));
+    }
+
     [Test]
     public void CompleteObjectStorageSurvivesPortableRoundTrip()
     {

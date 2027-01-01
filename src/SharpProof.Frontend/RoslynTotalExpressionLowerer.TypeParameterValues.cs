@@ -99,19 +99,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
             FrontendSubsetClassification.Exact), block);
     }
 
-    private IrVariableTerm Fresh(IOperation operation, IrTypeId type, IrBlockId block)
+    private IrVariableTerm Fresh(IOperation operation, IrTypeId type, IrBlockId block, bool nonNull = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var target = _context.Temporary(type);
-        _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
+        _builder!.HavocSnapshot(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, [target], nonNull);
         return _factory.Variable(target);
     }
 
-    private IrVariableTerm Unknown(IOperation operation, IrBlockId block)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return Fresh(operation, _factory.BooleanType, block);
-    }
+    private IrVariableTerm Unknown(IOperation operation, IrBlockId block, IrTypeId? type = null)
+    { return Fresh(operation, type ?? _factory.BooleanType, block); }
 
     private void AllocationMayHappen(IOperation operation, IrBlockId block, string boundary)
     {

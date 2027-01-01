@@ -101,7 +101,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { _builder.Branch(block, site, match.Shape, matched, missed); }
         var start = _factory.Integer(list.Patterns.Length - 1);
         SliceAllocation(slice, method, value, start, _factory.Length(value), matched);
-        BindPatternLocal(slice, local, NonNullString(slice, matched), matched);
+        BindPatternLocal(slice, local, NonNullReference(slice, _factory.StringType, matched), matched);
         _builder.Assign(matched, site, result, _factory.Boolean(true));
         _builder.Goto(matched, site, join);
         BindPatternLocal(slice, local, _factory.Null(_factory.StringType), missed);

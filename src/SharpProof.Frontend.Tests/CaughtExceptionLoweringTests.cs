@@ -59,6 +59,33 @@ public sealed class CaughtExceptionLoweringTests
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
     }
 
+    [TestCase("catch (System.Exception e) when (e != null) { return 1; } catch { return 2; }", 1)]
+    [TestCase("catch (System.Exception e) { var saved = e; e = null; return saved != null && e == null ? 2 : 1; }", 2)]
+    public void OnlyTheIncomingCaughtValueExcludesNull(string handler, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        using var subject = TypedProgramSubject.Create("int Target(int x) { try { return 10 / x; } " + handler + " }");
+        Assert.That(subject.Invoke([0]), Is.EqualTo(expected));
+        var lowered = subject.Lower();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = subject.Factory;
+        var entry = subject.Context.Parameters.Single().Entry;
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, subject.Value(entry, 0));
+        var interpreter = new IrProgramInterpreter(factory);
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        var rejected = interpreter.Execute(lowered.Program, inputs, 128,
+            new IrProgramReplayOptions(request => factory.CreateNullValue(factory.GetVariableInfo(request.Variable).Type)), cancellation);
+        Assert.That(rejected.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
+        Assert.That(rejected.Instruction, Is.TypeOf<IrHavocInstruction>());
+
+        var valid = interpreter.Execute(lowered.Program, inputs, 128,
+            new IrProgramReplayOptions(request => factory.CreateReferenceValue(
+                factory.GetVariableInfo(request.Variable).Type, new DivideByZeroException())), cancellation);
+        Assert.That(valid.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(valid.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+        Assert.That(valid.ConsumedApproximation, Is.True);
+    }
+
     [Test]
     public void PathThatAvoidsTheHandlerMatchesTheCompiledProgram()
     {

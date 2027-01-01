@@ -368,14 +368,22 @@ internal sealed class PassiveCallableVcPlan
         Action<IrBranchInstruction, bool>? sourceLoopEntryObserver = null,
         Action<IrInstruction, IrValue?, bool>? completedInstructionObserver = null)
     {
-        return new(request => request.Origin == IrHavocOrigin.Input
-            ? initial != null && initial.TryGetValue(request.Variable, out var input) ? input : null
-            : request.Origin == IrHavocOrigin.SpecResult ? null
-            : Factory.GetVariableInfo(request.Variable).Type == Factory.BooleanType
-            ? Factory.CreateBooleanValue(false)
-            : Factory.GetTypeInfo(Factory.GetVariableInfo(request.Variable).Type).Kind == IrTypeKind.Integer
-                ? Factory.CreateIntegerValue(Factory.GetVariableInfo(request.Variable).Type, 0L)
-                : Factory.CreateNullValue(Factory.GetVariableInfo(request.Variable).Type))
+        return new(request =>
+        {
+            if (request.Origin == IrHavocOrigin.Input)
+            { return initial != null && initial.TryGetValue(request.Variable, out var input) ? input : null; }
+            if (request.Origin == IrHavocOrigin.SpecResult)
+            { return null; }
+            var type = Factory.GetTypeInfo(Factory.GetVariableInfo(request.Variable).Type);
+            if (!request.NonNull)
+            { return type.CreateDefaultValue(Factory); }
+            return type.Kind switch
+            {
+                IrTypeKind.String => Factory.CreateStringValue(""),
+                IrTypeKind.Sequence => Factory.CreateSequenceValue(type.Id, []),
+                _ => Factory.CreateReferenceValue(type.Id, new object())
+            };
+        })
         {
             ConcreteHavocValueProvider = ReplayFrameworkValue,
             ConcreteOpaqueValueProvider = ObserveFrameworkOpaqueValue,

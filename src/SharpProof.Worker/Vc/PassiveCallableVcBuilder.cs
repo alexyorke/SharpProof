@@ -615,6 +615,8 @@ internal sealed class PassiveCallableVcBuilder
                             }
                             else if (_inputBindings.TryGetValue(variable, out var approximatedInput) && approximatedInput == variable)
                             { return null; }
+                            else if (havoc.NonNull)
+                            { Fact(Guard(reach, Not(Equal(replacement, _factory.Null(type)))), havoc.Operation, "non-null"); }
                             else if (_candidate.TrustsExceptionMessages && type == _factory.BooleanType &&
                                 (IrOpaqueCallSite.ExceptionInitializationKind(_factory, havoc.Operation) != null ||
                                  IrOpaqueCallSite.ScalarExceptionInitializationKind(_factory, havoc.Operation) != null ||

@@ -895,7 +895,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             [new(IrExceptionKind.Unknown, isNull), new(IrExceptionKind.ArgumentOutOfRange, outside)],
             FrontendSubsetClassification.Exact), block).Continuation;
         AllocationMayHappen(access, block, "array-slice");
-        return Capture(access, new(NonNullSequence(access, _context.Type(access.Type), block), block, FrontendSubsetClassification.Exact));
+        return Capture(access, new(NonNullReference(access, _context.Type(access.Type), block), block, FrontendSubsetClassification.Exact));
     }
 
     private TotalBodyValue LowerOpaqueTypeTest(IOperation operation, IOperation typeTestOperand, IrBlockId block, int depth)

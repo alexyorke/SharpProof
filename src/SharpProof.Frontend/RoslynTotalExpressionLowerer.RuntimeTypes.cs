@@ -237,18 +237,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(unboxing, new(Unknown(unboxing, continuation, _context.Type(target)), continuation, FrontendSubsetClassification.Exact));
     }
 
-    private IrTerm NonNullSequence(IOperation operation, IrTypeId type, IrBlockId block)
+    private IrTerm NonNullReference(IOperation operation, IrTypeId type, IrBlockId block)
     {
-        var made = Fresh(operation, type, block);
-        return _factory.Conditional(_factory.Binary(IrBinaryOperator.Equal, made, _factory.Null(type)),
-            _factory.EmptyArray(type), made);
-    }
-
-    private IrTerm NonNullString(IOperation operation, IrBlockId block)
-    {
-        var made = Fresh(operation, _factory.StringType, block);
-        return _factory.Conditional(_factory.Binary(IrBinaryOperator.Equal, made, _factory.Null(_factory.StringType)),
-            _factory.String(""), made);
+        var kind = _factory.GetTypeInfo(type).Kind;
+        var value = Fresh(operation, type, block, nonNull: kind == IrTypeKind.Reference);
+        if (kind == IrTypeKind.Reference)
+        { return value; }
+        return _factory.Conditional(_factory.Binary(IrBinaryOperator.Equal, value, _factory.Null(type)),
+            kind == IrTypeKind.Sequence ? _factory.EmptyArray(type) : _factory.String(""), value);
     }
 
     private TotalBodyValue? ReferenceDowncastBody(IConversionOperation downcast, IrBlockId block, int depth)
@@ -316,7 +312,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var absent = _builder.CreateBlock("sequence:null");
         var join = _builder.CreateBlock("sequence:join");
         _builder.Branch(block, site, present, matched, absent);
-        _builder.Assign(matched, site, result, NonNullSequence(operation, type, matched));
+        _builder.Assign(matched, site, result, NonNullReference(operation, type, matched));
         _builder.Goto(matched, site, join);
         _builder.Assign(absent, site, result, _factory.Null(type));
         _builder.Goto(absent, site, join);
@@ -386,11 +382,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var missedBlock = _builder.CreateBlock("pattern:missed");
             var joinBlock = _builder.CreateBlock("pattern:join");
             _builder.Branch(current, site, test, matchedBlock, missedBlock);
-            var bound = _factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence
-                ? NonNullSequence(operation, type, matchedBlock)
-                : matched.SpecialType == SpecialType.System_String
-                    ? NonNullString(operation, matchedBlock)
-                    : Fresh(operation, type, matchedBlock);
+            var bound = matched.IsReferenceType
+                ? NonNullReference(operation, type, matchedBlock)
+                : Fresh(operation, type, matchedBlock);
             BindPatternLocal(operation, declared, bound, matchedBlock);
             _builder.Goto(matchedBlock, site, joinBlock);
             BindPatternLocal(operation, declared, CSharpOperationSemantics.DefaultValue(_factory, type), missedBlock);
