@@ -2419,12 +2419,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return CapturePlace(staticPropertyCapture, block);
             case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } staticField } staticFieldCapture
                 when use == CoreKind.Store &&
-                    (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                        _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
+                    (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly) ||
+                        _expressions.IsInitializedStaticWrite(staticField.Field) ||
                         _expressions.IsThreadStaticCoalescingStore(staticField) ||
                         (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
                             staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
-                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
+                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly) ||
                         _expressions.CanLowerVolatileFieldWrite(staticField.Field)):
                 return CapturePlace(staticFieldCapture, block);
             case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: false } unmodeledField } unmodeledFieldCapture

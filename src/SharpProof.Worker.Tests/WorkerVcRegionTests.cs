@@ -9,6 +9,39 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class WorkerVcRegionTests
 {
+    [TestCase(9, "Proven")]
+    [TestCase(8, "Refuted")]
+    public async Task ConditionalRethrowPreservesTheFaultAndFinallyUpdate(int overflowResult, string expected)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static int Target(int days, bool propagate) {
+                    Contract.Requires(days == 0 || days == 1 || days == 20);
+                    Contract.Ensures(Contract.Result<int>() == (days == 20 ? 156 : !propagate ? 3 : days == 0 ? 7 : {{overflowResult}}));
+                    int total = 0;
+                    try {
+                        try { total = checked((byte)(3100 / days)); }
+                        catch (System.ArithmeticException) {
+                            total = 2;
+                            if (propagate) throw;
+                        }
+                        finally { total++; }
+                    }
+                    catch (System.DivideByZeroException) { total += 4; }
+                    catch (System.OverflowException) { total += 6; }
+                    return total;
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.DeclaredClaims().Single();
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(expected)), claim.Reason.ToString());
+    }
+
     internal const string CapturedReturnSource = """
         using SharpProof.Attributes;
         public static class Subject { public static int Target(int x) {
