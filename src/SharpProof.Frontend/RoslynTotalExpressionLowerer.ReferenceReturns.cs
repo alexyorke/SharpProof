@@ -73,7 +73,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     OpaqueCall(operation, member.Method, member.Instance, member.Arguments, block, depth, allowReferenceReturn: true) ??
                     Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case ILocalReferenceOperation local:
-                return local.Local.RefKind != RefKind.None && RefTarget(local) is { } target && _boundAliases?.Contains(target) == true
+                return local.Local.RefKind != RefKind.None && RefTarget(local) is { } target && _boundAliases?.ContainsKey(target) == true
                     ? new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
                     : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             default:
@@ -167,13 +167,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
         block = ApplyRule(access, guard, block).Continuation;
-        if (!readOnly && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(arrayType.ElementType))
-        {
-            var mismatch = _context.Temporary(_factory.BooleanType);
-            _builder!.Havoc(block, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-            block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
-        }
+        if (!readOnly)
+        { block = GuardArrayCompatibility(access, arrayType.ElementType, block); }
         return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
     }
 
@@ -192,12 +187,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var index = LowerBodyValue(access.Argument, target.Continuation, depth + 1);
         if (!index.Classification.IsExact)
         { return Approximate(access, index.Continuation, index.Classification.Abstention); }
-        var outside = _factory.Binary(IrBinaryOperator.OrElse,
-            _factory.Binary(IrBinaryOperator.LessThan, index.Value, _factory.Integer(0)),
-            _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, index.Value, _factory.Integer(length)));
-        var guard = new TotalScalarRule(_factory.Boolean(true), [new(IrExceptionKind.IndexOutOfRange, outside)],
-            FrontendSubsetClassification.Exact);
-        return new(_factory.Boolean(true), ApplyRule(access, guard, index.Continuation).Continuation,
-            FrontendSubsetClassification.Exact);
+        var outside = Outside(index.Value, _factory.Integer(0), _factory.Integer(length - 1));
+        var normal = ApplyFaults(access, [new(IrExceptionKind.IndexOutOfRange, outside)], index.Continuation);
+        return new(_factory.Boolean(true), normal, FrontendSubsetClassification.Exact);
     }
 }

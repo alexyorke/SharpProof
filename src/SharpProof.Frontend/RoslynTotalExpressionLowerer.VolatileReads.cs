@@ -2,47 +2,17 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalBodyValue? VolatileFieldRead(IMemberReferenceOperation read, IFieldSymbol field, IrBlockId block, int depth)
+    private bool CanAccessVolatileStorage(IFieldSymbol field)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var owner = field.ContainingType;
-        if (!AllowOpaqueCalls || !IsValueUse(read) || !CSharpOperationSemantics.HasIndependentFieldStorage(field) ||
-            !CSharpOperationSemantics.IsValueDomain(field.Type) ||
-            !field.IsStatic && !owner.IsReferenceType)
-        { return null; }
-        if (field.IsStatic && owner.StaticConstructors.Length != 0 &&
-            (ShadowCallSkeleton || !FieldInitializationFree(read, owner) && !IsInitializedOwnType(owner) && !IsInitializedAtEntry(owner)))
-        {
-            if (ShadowCallSkeleton)
-            { return null; }
-            var initializer = TakeUnknownOrLeadingInitializer(owner, read, includeGuarded: false);
-            if (initializer == null)
-            { return null; }
-            block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
-        }
-        if (!field.IsStatic && !IsImplicitThis(read.Instance))
-        {
-            var receiver = LowerBodyValue(read.Instance!, block, depth + 1);
-            if (!receiver.Classification.IsExact)
-            { return Approximate(read, receiver.Continuation, receiver.Classification.Abstention); }
-            block = CheckReceiver(read, receiver.Value, receiver.Continuation);
-        }
-        var display = CompilerIdentityBridge.CreateSymbolDisplay(field);
-        var synchronization = _context.OpaqueCallSite(read, IrOpaqueCallEffects.Synchronizes, display);
-        var member = _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, field), _context.Type(owner),
-            IrOpaqueCallSite.MemberName("volatile:" + display), _factory.BooleanType, true, []);
-        _builder!.CallSnapshot(block, synchronization, null, member, null, []);
-        _builder.Havoc(block, synchronization, IrHavocKind.Memory, IrHavocOrigin.Approximation);
-        var value = _context.Temporary(_context.Type(field.Type));
-        _builder.Havoc(block, field.IsStatic ? _context.StaticReadSite(read) : _context.Site(read),
-            IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
+        return AllowOpaqueCalls && field.IsVolatile && CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
+            CSharpOperationSemantics.IsValueDomain(field.Type) &&
+            (field.IsStatic || field.ContainingType.IsReferenceType);
     }
 
     internal bool CanLowerVolatileFieldWrite(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
-        if (!AllowOpaqueCalls || !IsSupportedVolatileFieldWrite(field))
+        if (!CanAccessVolatileStorage(field) || field.IsReadOnly || field.IsConst)
         { return false; }
         var owner = field.ContainingType;
         return !field.IsStatic || owner.StaticConstructors.Length == 0 ||
@@ -51,67 +21,81 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Calls?.HasNoNestedFieldInitialization(owner) == true);
     }
 
-    private static bool IsSupportedVolatileFieldWrite(IFieldSymbol field)
-    {
-        return field is { IsVolatile: true, IsReadOnly: false, IsConst: false } &&
-            CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
-            CSharpOperationSemantics.IsValueDomain(field.Type) &&
-            (field.IsStatic
-                ? !CSharpOperationSemantics.HasThreadStaticAttribute(field)
-                : field.ContainingType.IsReferenceType);
-    }
-
-    private TotalBodyValue? VolatileFieldWrite(ISimpleAssignmentOperation assignment, IFieldReferenceOperation target,
-        IrBlockId block, int depth, bool captured = false)
+    private TotalBodyValue? VolatileFieldAccess(IMemberReferenceOperation access, IFieldSymbol field,
+        IrBlockId block, int depth, ISimpleAssignmentOperation? assignment = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var field = target.Field;
-        var owner = field.ContainingType;
-        if (!AllowOpaqueCalls || !IsSupportedVolatileFieldWrite(field) ||
-            Reject(assignment, depth) != FrontendAbstention.None)
+        if (!CanAccessVolatileStorage(field) || (assignment == null ? !IsValueUse(access) :
+            field.IsReadOnly || field.IsConst || Reject(assignment, depth) != FrontendAbstention.None))
         { return null; }
+
+        var owner = field.ContainingType;
         IMethodSymbol? initializer = null;
         if (field.IsStatic && owner.StaticConstructors.Length != 0 &&
-            (ShadowCallSkeleton || !FieldInitializationFree(target, owner) && !IsInitializedOwnType(owner)))
+            (ShadowCallSkeleton || !FieldInitializationFree(access, owner) && !IsInitializedOwnType(owner) &&
+                (assignment != null || !IsInitializedAtEntry(owner))))
         {
             if (ShadowCallSkeleton)
             { return null; }
-            initializer = TakeUnknownOrLeadingInitializer(owner, null, includeGuarded: false);
+            initializer = TakeUnknownOrLeadingInitializer(owner, assignment == null ? access : null, includeGuarded: false);
             if (initializer == null)
             { return null; }
         }
-        var implicitThis = IsImplicitThis(target.Instance);
-        if (!field.IsStatic && !implicitThis && target.Instance == null)
-        { return null; }
+
+        var operation = (IOperation?)assignment ?? access;
         IrTerm? receiver = null;
-        if (!field.IsStatic && !implicitThis)
+        if (!field.IsStatic && !IsImplicitThis(access.Instance))
         {
-            var lowered = LowerBodyValue(target.Instance!, block, depth + 1);
+            if (access.Instance == null)
+            { return null; }
+            var lowered = LowerBodyValue(access.Instance, block, depth + 1);
             if (!lowered.Classification.IsExact)
-            { return Approximate(assignment, lowered.Continuation, lowered.Classification.Abstention); }
-            receiver = Pin(target.Instance!, lowered.Value, lowered.Continuation);
+            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
+            receiver = assignment == null ? lowered.Value : Pin(access.Instance, lowered.Value, block);
         }
-        var right = LowerBodyValue(assignment.Value, block, depth + 1);
-        if (!right.Classification.IsExact)
-        { return right; }
-        var storeBlock = right.Continuation;
+
+        // A store evaluates its right side before the field access can fault.
+        TotalBodyValue write = default;
+        if (assignment != null)
+        {
+            write = LowerBodyValue(assignment.Value, block, depth + 1);
+            if (!write.Classification.IsExact)
+            { return write; }
+            block = write.Continuation;
+        }
         if (initializer != null)
-        { storeBlock = EmitOpaqueCall(assignment, initializer, [], storeBlock, null, IrOpaqueCallEffects.All).Continuation; }
-        var result = ApplyRule(assignment,
-            CSharpOperationSemantics.FieldWrite(_factory, right.Value, receiver), storeBlock);
-        storeBlock = result.Continuation;
+        { block = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation; }
+        if (assignment != null)
+        {
+            write = ApplyRule(assignment, CSharpOperationSemantics.FieldWrite(_factory, write.Value, receiver), block);
+            block = write.Continuation;
+        }
+        else if (receiver != null)
+        { block = CheckReceiver(access, receiver, block); }
+
         var display = CompilerIdentityBridge.CreateSymbolDisplay(field);
-        var synchronization = _context.OpaqueCallSite(assignment, IrOpaqueCallEffects.Synchronizes, display);
+        var synchronization = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Synchronizes, display);
         var member = _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, field), _context.Type(owner),
             IrOpaqueCallSite.MemberName("volatile:" + display), _factory.BooleanType, true, []);
-        _builder!.CallSnapshot(storeBlock, synchronization, null, member, null, []);
-        _builder.Havoc(storeBlock, synchronization, IrHavocKind.Memory, IrHavocOrigin.Approximation);
-        var writeSite = ReceiverWriteSite(assignment, target.Instance);
+        _builder!.CallSnapshot(block, synchronization, null, member, null, []);
+        _builder.Havoc(block, synchronization, IrHavocKind.Memory, IrHavocOrigin.Approximation);
+
+        if (assignment == null)
+        {
+            var value = _context.Temporary(_context.Type(field.Type));
+            _builder.Havoc(block, field.IsStatic ? _context.StaticReadSite(access) : _context.Site(access),
+                IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+            return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
+        }
+        var writeSite = ReceiverWriteSite(assignment, access.Instance);
         if (field.IsStatic)
-        { _builder.Write(storeBlock, writeSite, IrWriteRegion.Static); }
+        { _builder.Write(block, writeSite, IrWriteRegion.Static); }
         else
-        { WriteFieldEffect(storeBlock, writeSite, receiver ?? (captured ? null : ImplicitReceiver(target.Instance))); }
-        return result;
+        {
+            WriteFieldEffect(block, writeSite, receiver ??
+                (assignment.Target is IFieldReferenceOperation ? ImplicitReceiver(access.Instance) : null));
+        }
+        return write;
     }
 }

@@ -8,7 +8,8 @@ public sealed class ExtensionMethodGroupTests
 {
     private const string Types =
         "using System;\nusing SharpProof.Attributes;\n"
-        + "public static class Text { public static int Count; public static void Bump(this string s) { Count++; } }\n";
+        + "public static class Text { public static int Count; public static void Bump(this string s) { Count++; } }\n"
+        + "public static class Notifications { public static void Notify<T>(this T item) where T : class { throw new InvalidOperationException(); } }\n";
 
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Text.Count = 0; Action<string> a = Text.Bump; a(null); return Text.Count; }",
@@ -18,6 +19,25 @@ public sealed class ExtensionMethodGroupTests
     [TestCase("[DoesNotThrow] public static int M(string s) { Action a = s.Bump; return 1; }", "Proven")]
     [TestCase("[DoesNotThrow] public static Action M(string s) { return s.Bump; }", "Proven")]
     [TestCase("[DoesNotThrow] public static Action M(string s) { return new Action(s.Bump); }", "Proven")]
+    [TestCase("[DoesNotThrow] public static Action M<T>(T item) where T : class => item.Notify;", "Proven")]
+    [TestCase("[DoesNotThrow] public static Action M(int[][] rows) => new Action(rows.Notify);", "Proven")]
+    [TestCase(
+        "[DoesNotThrow] public static Action M(int[][] rows) => Next(rows).Notify; "
+            + "static int[][] Next(int[][] rows) => throw new InvalidOperationException();",
+        "Refuted"
+    )]
+    [TestCase(
+        "public static int M(int[][] rows) { Contract.Ensures(Contract.Result<int>() == 1); "
+            + "int count = 0; Action unused = Next(rows, ++count).Notify; return count; } "
+            + "static int[][] Next(int[][] rows, int index) => rows;",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M(int[][] rows) { Contract.Ensures(Contract.Result<int>() == 1); "
+            + "int count = 0; Action unused = Next(rows, --count).Notify; return count; } "
+            + "static int[][] Next(int[][] rows, int index) => rows;",
+        "Refuted"
+    )]
     [TestCase("[DoesNotThrow] public static Action M(object item) => (item as string).Bump;", "Proven")]
     [TestCase("[DoesNotThrow] public static Action M(string value, string next) => new Action((value = next).Bump);", "Proven")]
     [TestCase(

@@ -217,6 +217,7 @@ internal static partial class PortableIrGraphCodec
             left.InterfaceReference == right.InterfaceReference &&
             NullableArraysEqual(left.ImplementedInterfaces, right.ImplementedInterfaces) &&
             left.DelegateReference == right.DelegateReference &&
+            left.ValueStruct == right.ValueStruct &&
             NullableArraysEqual(left.ClosureFrameFields, right.ClosureFrameFields) &&
             NullableArraysEqual(left.ObjectStorageFields, right.ObjectStorageFields);
     }
@@ -715,7 +716,7 @@ internal static partial class PortableIrGraphCodec
                 var (id, kind, name) = builtIns[index];
                 var row = Required(_graph.Types[index], "type row");
                 Require(
-                    row.Kind == kind && row.Name == name && row.Element == -1 && !row.ClosedSealedReference && row.ClosedClassBase == null && !row.InterfaceReference && !row.DelegateReference && row.ClosureFrameFields is null && row.ObjectStorageFields is null && row.ImplementedInterfaces is null &&
+                    row.Kind == kind && row.Name == name && row.Element == -1 && !row.ClosedSealedReference && row.ClosedClassBase == null && !row.InterfaceReference && !row.DelegateReference && !row.ValueStruct && row.ClosureFrameFields is null && row.ObjectStorageFields is null && row.ImplementedInterfaces is null &&
                     row.Width == _factory.GetTypeInfo(id).Width && row.Signed == _factory.GetTypeInfo(id).Signed,
                     "Portable IR built-in type metadata is invalid.");
                 _types[index] = id;
@@ -747,6 +748,10 @@ internal static partial class PortableIrGraphCodec
             Require(!row.DelegateReference || row.Kind == IrTypeKind.Reference &&
                 !row.InterfaceReference && row.ClosedClassBase == null,
                 "Only Total nominal delegates may carry delegate certificates.");
+            Require(!row.ValueStruct || row.Kind == IrTypeKind.Reference && !row.InterfaceReference &&
+                !row.DelegateReference && !row.ClosedSealedReference && row.ClosedClassBase == null &&
+                row.ImplementedInterfaces is null && row.ClosureFrameFields is null && row.ObjectStorageFields is null,
+                "A value struct cannot also describe reference storage.");
             Require(row.ClosureFrameFields is null || !row.ClosureFrameFields.Value.IsDefault && row.Kind == IrTypeKind.Reference &&
                 !row.InterfaceReference && !row.DelegateReference && !row.ClosedSealedReference && row.ClosedClassBase == null &&
                 row.ImplementedInterfaces is null && row.ClosureFrameFields.Value.Length is > 0 and <= ResourceAllocationShape.MaximumFields &&
@@ -757,6 +762,10 @@ internal static partial class PortableIrGraphCodec
                 row.ClosedClassBase == -1 && row.ObjectStorageFields.Value.Length <= ResourceAllocationShape.MaximumFields &&
                 row.ObjectStorageFields.Value.All(static storage => storage != ResourceStorageKind.Unspecified && Enum.IsDefined(typeof(ResourceStorageKind), storage)),
                 "Only Total direct nominal classes may carry complete object storage.");
+            Require(!row.ValueStruct || row.Kind == IrTypeKind.Reference && !row.InterfaceReference && !row.DelegateReference &&
+                !row.ClosedSealedReference && row.ClosedClassBase == null && row.ImplementedInterfaces is null &&
+                row.ClosureFrameFields is null && row.ObjectStorageFields is null,
+                "Only modeled struct values may carry value struct certificates.");
             Require(row.Element >= -1, "Portable IR type metadata is invalid.");
             var decodedType = row.Kind switch
             {
@@ -774,8 +783,12 @@ internal static partial class PortableIrGraphCodec
             { _factory.RegisterClosedSealedReferenceType(_types[index]); }
             if (row.ClosureFrameFields is not null)
             { _factory.RegisterClosureFrameType(_types[index], row.ClosureFrameFields.Value); }
+            if (row.ValueStruct)
+            { _factory.RegisterValueStructType(_types[index]); }
             if (row.DelegateReference)
             { _factory.RegisterDelegateReferenceType(_types[index]); }
+            if (row.ValueStruct)
+            { _factory.RegisterValueStructType(_types[index]); }
             if (row.InterfaceReference)
             {
                 Require(row.Kind == IrTypeKind.Reference && !row.ClosedSealedReference && row.ClosedClassBase == null,

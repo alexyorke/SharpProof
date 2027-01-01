@@ -101,12 +101,14 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
-    [Test]
-    public async Task ArrayClearValidRangeDoesNotThrowOrAllocateButWrites()
+    [TestCase("int[]")]
+    [TestCase("int[][][]")]
+    [TestCase("dynamic[]")]
+    public async Task ArrayClearValidRangeDoesNotThrowOrAllocateButWrites(string arrayType)
     {
         await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
-            "int[] data, int start, int length",
+            arrayType + " data, int start, int length",
             "Contract.Requires(data != null && start >= 0 && length >= 0 && start <= data.Length && length <= data.Length - start); System.Array.Clear(data, start, length); return 0;",
             noThrow: true,
             noAllocation: true,
@@ -127,12 +129,14 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
-    [Test]
-    public async Task ArrayClearEmptyRangeHasNoObservableWrite()
+    [TestCase("int[]")]
+    [TestCase("int[][][]")]
+    [TestCase("dynamic[]")]
+    public async Task ArrayClearEmptyRangeHasNoObservableWrite(string arrayType)
     {
         await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
-            "int[] data",
+            arrayType + " data",
             "Contract.Requires(data != null); System.Array.Clear(data, data.Length, 0); return 0;",
             noThrow: true,
             noAllocation: true,
@@ -190,6 +194,8 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("int?")]
     [TestCase("object")]
     [TestCase("string")]
+    [TestCase("int[][]")]
+    [TestCase("dynamic")]
     public async Task ArrayClearValidValueDomainsRetainNoThrowAndNoAllocation(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -205,6 +211,8 @@ internal sealed partial class NativeSpecifiedCallTests
     }
 
     [TestCase("int[][] data", "System.Array.Clear(data, 0, 1);")]
+    [TestCase("int[][][] data", "System.Array.Clear(data, 0, 1);")]
+    [TestCase("dynamic[] data", "System.Array.Clear(data, 0, 1);")]
     [TestCase("System.Array data", "System.Array.Clear(data, 0, 1);")]
     [TestCase("int[,] data", "System.Array.Clear(data, 0, 1);")]
     public async Task ArrayClearDoesNotInventSzArrayShape(string parameters, string clear)

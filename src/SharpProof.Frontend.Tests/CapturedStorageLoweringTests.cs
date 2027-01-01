@@ -76,12 +76,66 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',', StringSplitOptions.RemoveEmptyEntries)));
     }
 
-    [TestCase("int x = n; void Bump() { x++; } System.Func<int> f = () => x; Bump(); return x;")]
+    [TestCase("() => text = \"changed\"")]
+    [TestCase("(System.Action)(() => text = \"changed\")")]
+    [TestCase("new System.Action(() => text = \"changed\")")]
+    public async Task ADelegateLocalAllowsAReadBeforeItsFirstUse(string initializer)
+    {
+        var (lowered, forgotten) = await LowerAsync(
+            "string text = \"ready\"; System.Action change = " + initializer
+                + "; int length = text.Length; change(); return length;"
+        );
+        Assert.That(lowered, Is.True);
+        Assert.That(forgotten, Is.EquivalentTo(new[] { "text" }));
+    }
+
+    [TestCase("change(); return text.Length;")]
+    [TestCase("var copy = change; int length = text.Length; copy(); return length;")]
+    [TestCase("int length = 0; for (int i = 0; i < 2; i++) { length = text.Length; change(); } return length;")]
+    [TestCase("System.Action show = () => System.GC.KeepAlive(text); show(); int length = text.Length; change(); return length;")]
+    public async Task ADelegateLocalDoesNotHideAnEarlierExposure(string body)
+    {
+        var (lowered, _) = await LowerAsync("string text = \"ready\"; System.Action change = () => text = \"changed\"; " + body);
+        Assert.That(lowered, Is.False);
+    }
+
     [TestCase("int x = n; System.Func<int> f = () => x; System.Action g = () => { void Bump() { x++; } Bump(); }; return x;")]
     [TestCase("int x = n; var f = ref int (ref int r) => { x++; return ref r; }; return x;")]
     [TestCase("int x = n; System.Func<int> f = () => { ref int r = ref x; return r; }; return x;")]
     [TestCase("int x = n; object d = 1; System.Action f = () => ((dynamic)d).Bump(ref x); return x;")]
-    [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1++; return p.Item2;")]
+    public void UnusedDelegatesLeaveTheirCapturedScalarsAlone(string body)
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int n) { " + body + " }", optimization: OptimizationLevel.Debug);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.Allocates), Is.True);
+        var entry = subject.Context.Parameters.Single().Entry;
+        var inputs = System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, subject.Value(entry, 5));
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(
+            lowered.Program, inputs, 1000, new IrProgramReplayOptions(static _ => null), TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(5)));
+        Assert.That(subject.Invoke([5]), Is.EqualTo(5));
+    }
+
+    [Test]
+    public async Task AnUnusedDelegateKeepsItsCapturedTupleUnexposed()
+    {
+        const string body = "var p = (n, n); System.Func<int> f = () => p.Item1++; return p.Item2;";
+        var (lowered, forgotten) = await LowerAsync(body);
+        Assert.That(lowered, Is.True);
+        Assert.That(forgotten, Is.Empty);
+        using var subject = TypedProgramSubject.Create("int Target(int n) { " + body + " }", optimization: OptimizationLevel.Debug);
+        Assert.That(subject.Invoke([5]), Is.EqualTo(5));
+    }
+
+    [TestCase("int x = n; void Bump() { x++; } System.Func<int> f = () => x; Bump(); return x;")]
+    [TestCase("int x = n; System.Func<int> f = () => x; System.Action g = () => { void Bump() { x++; } Bump(); }; g(); return x;")]
+    [TestCase("int x = n; var f = ref int (ref int r) => { x++; return ref r; }; int arg = 0; f(ref arg); return x;")]
+    [TestCase("int x = n; System.Func<int> f = () => { ref int r = ref x; return r; }; f(); return x;")]
+    [TestCase("int x = n; object d = 1; System.Action f = () => ((dynamic)d).Bump(ref x); f(); return x;")]
     public async Task OtherWritesAreRefused(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -112,6 +166,10 @@ public sealed class CapturedStorageLoweringTests
     )]
     [TestCase("int x = n; string s = n.ToString(); System.Func<int> f = () => x++ + s.Length; sink(f); return x + s.Length;", "s,x")]
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return s.Length;", "s")]
+    [TestCase(
+        "for (string label = n.ToString(); label != null;) { string copy = label; sink(() => label.Length); return copy == null ? 0 : copy.Length; } return 0;",
+        "label,copy"
+    )]
     [TestCase("var s = n.ToString(); int Read() => s.Length; sink(Read); return s.Length;", "s")]
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }", "s")]
     [TestCase("var s = n.ToString(); for (var i = 0; i < 2; i++) { if (s.Length > 0) { sink(() => s.Length); } } return 0;", "s")]
@@ -144,6 +202,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("Counter c = default; sink(() => c.Bump()); return c.Value;", "c")]
     [TestCase("Pair p = default; sink(() => ++p.Inner.Value); return p.Inner.Value;", "p")]
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;", "p")]
+    [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1++; sink(f); return p.Item2;", "p")]
     public async Task CapturedStructCellsAreForgottenAtCallbackBoundaries(string body, string expected)
     {
         var (lowered, forgotten) = await LowerAsync(body);
@@ -159,6 +218,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("Counter c = default; sink(() => c.Value++); int.TryParse(\"1\", out c.Value); return c.Value;")]
     [TestCase("Counter c = default; sink(() => c.Value++); ref int r = ref c.Value; return r;")]
     [TestCase("string s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); s = \"changed\"; return s.Length;")]
+    [TestCase("for (string label = n.ToString(); label != null; label = null) { sink(() => label.Length); if (label.Length == 0) return 0; } return 1;")]
     [TestCase("string s = n.ToString(); System.Func<int> f = () => (s = \"changed\").Length; sink(f); return s.Length;")]
     public async Task OtherReferenceCapturesReadAfterExposureAreRefused(string body)
     {

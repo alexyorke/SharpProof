@@ -145,6 +145,26 @@ public sealed class SourceConstructionCoverageTests
             private static int Init() { System.Console.WriteLine(); return 1; }
             public FieldsOnlyLoud(int v) { }
         }
+        public class RowBase { }
+        public sealed class Row : RowBase
+        {
+            static readonly int Signal = System.Environment.ProcessorCount;
+            public readonly int Number;
+            public Row(int number) { Number = number; }
+        }
+        public sealed class Packet
+        {
+            static readonly int Signal = System.Environment.ProcessorCount;
+            public readonly int Offset = 4 * 8;
+            public readonly int Number;
+            public Packet(int number) { Number = number; }
+        }
+        public sealed class ReadingPacket
+        {
+            static readonly int Signal = System.Environment.ProcessorCount;
+            public readonly int Offset = Signal;
+            public ReadingPacket(int number) { }
+        }
         """;
 
     [TestCase(
@@ -342,6 +362,45 @@ public sealed class SourceConstructionCoverageTests
         }
         var postcondition = results.Single(static item => item.Kind == WorkerClaimKind.Postcondition).Result;
         Assert.That(postcondition.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(expected)), postcondition.Reason.ToString());
+    }
+
+    [TestCase("var item = new Row(7); return item.Number;", 7, "Proven")]
+    [TestCase("var item = new Row(7); return item.Number;", 6, "Refuted")]
+    [TestCase("var item = new Packet(7); return item.Number + item.Offset;", 39, "Proven")]
+    [TestCase("var item = new Packet(7); return item.Number + item.Offset;", 7, "Refuted")]
+    public async Task DeclaredConstructorsWithoutStaticReadsPreserveTheirStores(string body, int expected, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var results = await ResultsAsync($$"""
+            [EnforcePure, DoesNotThrow] public static int M(int divisor)
+            {
+                Contract.Requires(divisor != 0);
+                Contract.Ensures(Contract.Result<int>() == {{expected}});
+                _ = 10 / divisor;
+                {{body}}
+            }
+            """);
+        var effects = results.Where(static item => item.Kind == WorkerClaimKind.Effect).ToArray();
+        Assert.That(effects, Has.Length.EqualTo(2));
+        Assert.That(effects.Select(static item => item.Result.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Unknown));
+        var postcondition = results.Single(static item => item.Kind == WorkerClaimKind.Postcondition).Result;
+        Assert.That(postcondition.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), postcondition.Reason.ToString());
+    }
+
+    [Test]
+    public async Task AnInitializerThatReadsItsOwnerCannotUseTheDefaultFieldValue()
+    {
+        var result = await ResultAsync("""
+            public static int M(int divisor)
+            {
+                Contract.Requires(divisor != 0);
+                Contract.Ensures(Contract.Result<int>() == 0);
+                _ = 10 / divisor;
+                return new ReadingPacket(7).Offset;
+            }
+            """);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase(
