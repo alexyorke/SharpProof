@@ -42,6 +42,7 @@ public sealed class UnknownInitializerCallTests
     [TestCase("var one = Explicit.One(); return 1;")]
     [TestCase("var v = Explicit.AutoValue; return 1;")]
     [TestCase("Explicit.AutoValue = 3; return 1;")]
+    [TestCase("Explicit.AttributedValue = 1; return 1;")]
     [TestCase("var task = Explicit.RunAsync(); return 1;")]
     [TestCase("int before = b.Value; var x = before; Explicit.Run(); return x == before ? 1 : 0;")]
     [TestCase("int before = b.Value; FieldsOnly.Read(); return 1;")]
@@ -60,6 +61,7 @@ public sealed class UnknownInitializerCallTests
     [TestCase("int before = b.Value; Explicit.Run(); return before == b.Value ? 1 : 0;")]
     [TestCase("int before = b.Value; _ = new FieldsOnly(); return before == b.Value ? 1 : 0;")]
     [TestCase("int before = b.Value; var v = Explicit.AutoValue; return before == b.Value ? 1 : 0;")]
+    [TestCase("int before = b.Value; Explicit.AttributedValue = 1; return before == b.Value ? 1 : 0;")]
     [TestCase("return Explicit.One();")]
     [TestCase("return FieldsOnly.Read();")]
     [TestCase("FieldsOnly.Read(); return b.Value;")]
@@ -113,7 +115,6 @@ public sealed class UnknownInitializerCallTests
     }
 
     [TestCase("var x = Explicit.Positive(1); return 1;")]
-    [TestCase("Explicit.AttributedValue = 1; return 1;")]
     public async Task OtherCallsIntoSuchTypesStayUnsupported(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
