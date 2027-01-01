@@ -1533,7 +1533,7 @@ public static partial class Inference
             }
             var inferred = joined is ConditionalExpressionSyntax or SwitchExpressionSyntax
                 && model.GetOperation(joined, cancellationToken) is not IConditionalOperation { IsRef: true }
-                ? JoinedExpression(joined, declared, true) : Returned(expression, declared);
+                ? JoinedExpression(joined, declared, true) : Returned(expression, declared, allowNullHole: false);
             BindFixedConversion(inferred, expected, declared, false);
             return expected;
         }
