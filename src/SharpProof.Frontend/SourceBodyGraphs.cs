@@ -265,10 +265,7 @@ internal static class SourceBodyGraphs
                 !SymbolEqualityComparer.Default.Equals(constructor.ContainingType.OriginalDefinition, target.ContainingType.OriginalDefinition) ||
                 constructor.DeclaringSyntaxReferences.Length != 1 ||
                 constructor.DeclaringSyntaxReferences[0].GetSyntax(token) is not TypeDeclarationSyntax { ParameterList: not null } ||
-                !(CSharpOperationSemantics.IsReferenceDomain(parameter.Type) || CSharpOperationSemantics.IsScalar(parameter.Type) ||
-                    CSharpOperationSemantics.IsFloatingPoint(parameter.Type) ||
-                    parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
-                    parameter.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }))
+                !IsInputType(parameter.Type))
             { return false; }
             foreach (var use in body.Descendants().OfType<IParameterReferenceOperation>())
             {
@@ -287,69 +284,56 @@ internal static class SourceBodyGraphs
         variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        if (!SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, owner))
-        { return false; }
-        if (variable is IParameterSymbol { RefKind: RefKind.None, IsThis: false } parameter &&
-            IsInputType(parameter.Type) && owner.DeclaringSyntaxReferences.Length == 1)
-        {
-            var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
-            if (declaration is ConstructorDeclarationSyntax { Initializer: { } initializer } && !Unwritten(initializer))
-            { return false; }
-            var body = OwnerBodySyntax(declaration);
-            return body != null && Unwritten(body) &&
-                (parameter.Type is not ITypeParameterSymbol { IsReferenceType: false } || UnchangedInBody(parameter, body));
-        }
-
-        // Starting in C# 5, each iteration owns its own read-only variable.
-        if (variable is ILocalSymbol { RefKind: RefKind.None, IsForEach: true } item &&
-            model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp5 })
-        {
-            if (!IsInputType(item.Type))
-            { return false; }
-            if (item.Type is not ITypeParameterSymbol { IsReferenceType: false })
-            { return true; }
-            var ownerBody = SingleOwnerBody(owner, cancellationToken);
-            return ownerBody != null && UnchangedInBody(item, ownerBody);
-        }
-
-        if (variable is not ILocalSymbol { RefKind: RefKind.None, DeclaringSyntaxReferences.Length: 1 } localVariable ||
-            !IsInputType(localVariable.Type))
+        if (!SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, owner) ||
+            owner.DeclaringSyntaxReferences.Length != 1)
         { return false; }
 
-        var declaringSyntax = localVariable.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
-        if (declaringSyntax is CatchDeclarationSyntax { Parent: CatchClauseSyntax catchClause })
+        var requireNoGoto = false;
+        switch (variable)
         {
-            if (!Unwritten(catchClause.Block) || catchClause.Filter != null && !Unwritten(catchClause.Filter))
+            case IParameterSymbol { RefKind: RefKind.None, IsThis: false } parameter when IsInputType(parameter.Type):
+                break;
+            case ILocalSymbol { RefKind: RefKind.None } local when IsInputType(local.Type):
+                if (local.IsForEach)
+                {
+                    if (model.SyntaxTree.Options is not CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp5 })
+                    { return false; }
+                }
+                else
+                {
+                    if (local.DeclaringSyntaxReferences.Length != 1)
+                    { return false; }
+                    var declaringSyntax = local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+                    if (declaringSyntax is not (CatchDeclarationSyntax or
+                        VariableDeclaratorSyntax { Initializer.Value: not null } or
+                        SingleVariableDesignationSyntax))
+                    { return false; }
+                    if (declaringSyntax is SingleVariableDesignationSyntax designation)
+                    {
+                        if (IsInLoopHeader(designation))
+                        { return false; }
+                        requireNoGoto = true;
+                    }
+                }
+                break;
+            default:
+                return false;
+        }
+
+        var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+        if (declaration is ConstructorDeclarationSyntax { Initializer: { } initializer } &&
+            !IsUnchangedInRegion(initializer, checkNoGoto: false))
+        { return false; }
+        var body = OwnerBodySyntax(declaration);
+        return body != null && IsUnchangedInRegion(body, requireNoGoto);
+
+        bool IsUnchangedInRegion(SyntaxNode region, bool checkNoGoto)
+        {
+            if (RegionDataFlow.Analyze(model, region) is not { Succeeded: true } flow ||
+                flow.UnsafeAddressTaken.Contains(variable, SymbolEqualityComparer.Default))
             { return false; }
-            return localVariable.Type is not ITypeParameterSymbol { IsReferenceType: false } ||
-                UnchangedInBody(localVariable, catchClause.Block) &&
-                (catchClause.Filter == null || UnchangedInBody(localVariable, catchClause.Filter));
-        }
-
-        // Check uses after binding across the entire owner, including nested functions.
-        if (declaringSyntax is VariableDeclaratorSyntax { Initializer.Value: not null } ||
-            declaringSyntax is SingleVariableDesignationSyntax designation && !IsInLoopHeader(designation))
-        {
-            var ownerBody = SingleOwnerBody(owner, cancellationToken);
-            return ownerBody != null &&
-                RegionDataFlow.Analyze(model, ownerBody) is { Succeeded: true } flow &&
-                !flow.UnsafeAddressTaken.Contains(localVariable, SymbolEqualityComparer.Default) &&
-                UnchangedInBody(localVariable, ownerBody, requireNoGoto: declaringSyntax is SingleVariableDesignationSyntax);
-        }
-
-        return false;
-
-        bool Unwritten(SyntaxNode region)
-        {
-            return RegionDataFlow.Analyze(model, region) is { Succeeded: true } analysis &&
-                !analysis.WrittenInside.Contains(variable, SymbolEqualityComparer.Default) &&
-                !analysis.UnsafeAddressTaken.Contains(variable, SymbolEqualityComparer.Default);
-        }
-
-        bool UnchangedInBody(ISymbol symbol, SyntaxNode region, bool requireNoGoto = false)
-        {
             var remaining = 4096;
-            if (requireNoGoto)
+            if (checkNoGoto)
             {
                 foreach (var node in region.DescendantNodes())
                 {
@@ -371,7 +355,7 @@ internal static class SourceBodyGraphs
                     IParameterReferenceOperation parameter => parameter.Parameter,
                     _ => null
                 };
-                if (referenced != null && SymbolEqualityComparer.Default.Equals(referenced, symbol) &&
+                if (referenced != null && SymbolEqualityComparer.Default.Equals(referenced, variable) &&
                     AnonymousFunctionCreation.MayChange(operation, 0))
                 { return false; }
             }
@@ -395,24 +379,17 @@ internal static class SourceBodyGraphs
             }
             return false;
         }
-
-        static bool IsInputType(ITypeSymbol type)
-        {
-            if (CompilerIdentityBridge.GetNullableUnderlyingType(type) is { } underlying)
-            { return IsInputType(underlying); }
-            return CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsReferenceDomain(type) ||
-                CSharpOperationSemantics.IsFloatingPoint(type) ||
-                type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
-                type is INamedTypeSymbol { IsRefLikeType: false, IsReadOnly: true } named && CSharpOperationSemantics.IsValueDomain(named) ||
-                type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable &&
-                    IsInputType(nullable.TypeArguments[0]);
-        }
     }
 
-    private static SyntaxNode? SingleOwnerBody(IMethodSymbol owner, CancellationToken cancellationToken) =>
-        owner.DeclaringSyntaxReferences.Length == 1
-            ? OwnerBodySyntax(owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken))
-            : null;
+    private static bool IsInputType(ITypeSymbol type)
+    {
+        if (CompilerIdentityBridge.GetNullableUnderlyingType(type) is { } underlying)
+        { return IsInputType(underlying); }
+        return CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsReferenceDomain(type) ||
+            CSharpOperationSemantics.IsFloatingPoint(type) ||
+            type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
+            type is INamedTypeSymbol { IsRefLikeType: false, IsReadOnly: true } named && CSharpOperationSemantics.IsValueDomain(named);
+    }
 
     private static SyntaxNode? OwnerBodySyntax(SyntaxNode declaration) => declaration switch
     {
