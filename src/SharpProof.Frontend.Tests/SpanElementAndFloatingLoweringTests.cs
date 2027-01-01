@@ -91,6 +91,15 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(nint x) { System.Span<int> s = stackalloc int[] { (int)(x + 1) }; }")]
     [TestCase("void Target(System.Span<int> s) { ref var r = ref s[0]; r = 1; }")]
     [TestCase("void Target(System.Span<int> s) { System.Threading.Interlocked.Increment(ref s[0]); }")]
+    [TestCase("string Target(System.Span<System.DateTime> s) => s[0].ToString();")]
+    [TestCase("int Target(System.Span<System.DateTime> s) => s[0].Year;")]
+    [TestCase("long Target(System.Span<System.TimeSpan> s) => s[0].Ticks;")]
+    [TestCase("int Target(System.Span<System.Collections.Generic.KeyValuePair<int, string>> s) => s[0].Key;")]
+    [TestCase("bool Target(System.Span<int?> s) => s[0].HasValue;")]
+    [TestCase("int Target(System.Span<(int count, long total)> s) => s[0].count;")]
+    [TestCase("int Target(System.Span<Item> s) => s[0].Value; public struct Item { public int Value; }")]
+    [TestCase("int Target(System.Span<Item> s) => s[0].Get(); public struct Item { public int Value; public readonly int Get() => Value; }")]
+    [TestCase("int Target(System.Span<Item> s) => s[0].Prop; public struct Item { public int Value; public readonly int Prop => Value; }")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -142,7 +151,13 @@ public sealed class SpanElementAndFloatingLoweringTests
     }
 
     [TestCase("void Target(System.Span<int> s) { N(ref s[0]); } private static void N(ref int x) { x = 1; }")]
-    [TestCase("string Target(System.Span<System.DateTime> s) => s[0].ToString();")]
+    [TestCase("void Target(System.Span<Item> s) { s[0].Value = 1; } public struct Item { public int Value; }")]
+    [TestCase("void Target(System.Span<Item> s) { s[0].Value++; } public struct Item { public int Value; }")]
+    [TestCase("void Target(System.Span<Item> s, bool flag) { s[0].Value += flag ? 1 : 2; } public struct Item { public int Value; }")]
+    [TestCase("int Target(System.Span<Item> s) => s[0].Get(); public struct Item { public int Value; public int Get() => ++Value; }")]
+    [TestCase("int Target(System.Span<Item> s) => s[0].Count; public struct Item { public int Value; public int Count { get { return ++Value; } } }")]
+    [TestCase("void Target(System.Span<Item> s) { Set(ref s[0].Value); } static void Set(ref int x) { x = 1; } public struct Item { public int Value; }")]
+    [TestCase("void Target(System.Span<Outer> s) { s[0].Sub.X = 1; } public struct Inner { public int X; } public struct Outer { public Inner Sub; }")]
     [TestCase("void Target(System.Span<string> s) { s[0] += \"a\"; }")]
     [TestCase("bool Target(double x) => x is double v;")]
     [TestCase("void Target(System.Span<int> s) { N(s[0]); } private static void N(in int x) { }")]
