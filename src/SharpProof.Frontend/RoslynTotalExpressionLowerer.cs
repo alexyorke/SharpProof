@@ -56,6 +56,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     internal Func<IMethodSymbol, INamedTypeSymbol, bool>? SourceCollectionBuilder { get; init; }
 
+    private bool CanWidenReference(IConversionOperation upcast)
+    {
+        return upcast is
+        {
+            IsTryCast: false, OperatorMethod: null, Conversion: { IsImplicit: true, IsUserDefined: false },
+            Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Dynamic } destination,
+            Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Array } source
+        } && (upcast.Conversion.IsReference || destination.TypeKind == TypeKind.Dynamic && upcast.Conversion.IsIdentity) &&
+            (source is not IArrayTypeSymbol || destination.SpecialType == SpecialType.System_Object ||
+                destination.TypeKind == TypeKind.Dynamic ||
+                (CSharpOperationSemantics.IsReferenceDomain(source) || CSharpOperationSemantics.IsNestedVector(source)) &&
+                    CanWidenArray(upcast));
+    }
+
     private bool CanWidenArray(IConversionOperation upcast)
     {
         var enumerator = upcast.Parent is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" };
@@ -66,72 +80,33 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return false; }
         if (upcast.Operand is IParameterReferenceOperation)
         { return AllowOpaqueCalls || !enumerator; }
-        return upcast.Operand is IArrayCreationOperation creation &&
+        return upcast.Operand is IArrayCreationOperation { Type: IArrayTypeSymbol array } creation &&
             (enumerator
                 ? upcast.Type?.SpecialType == SpecialType.System_Collections_IEnumerable &&
                     creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ForEachStatementSyntax &&
-                    creation.Type is IArrayTypeSymbol array && CSharpOperationSemantics.IsScalar(array.ElementType) &&
+                    CSharpOperationSemantics.IsScalar(array.ElementType) &&
                     CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation)
-                : upcast.Type is INamedTypeSymbol target && IsDirectArrayReturn(creation, target));
-    }
-
-    private static bool IsDirectArrayReturn(IArrayCreationOperation creation, INamedTypeSymbol target)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        target = RepositoryParameterGuard.NotNull(target, nameof(target));
-        if (creation.Syntax.Parent is not (Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
-            Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax))
-        { return false; }
-        if (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
-            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation))
-        { return true; }
-        return (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T ||
-                target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyList_T &&
-                    target.TypeArguments[0].SpecialType == SpecialType.System_String) &&
-            creation.Type is IArrayTypeSymbol { ElementType.TypeKind: TypeKind.Class or TypeKind.Interface } array &&
-            SymbolEqualityComparer.Default.Equals(array.ElementType, target.TypeArguments[0]) &&
-            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(creation);
-    }
-
-    private bool IsDirectJaggedReturn(IConversionOperation conversion)
-    {
-        return AllowOpaqueCalls && RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
-            conversion is
-            {
-                IsTryCast: false, OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true },
-                Type: INamedTypeSymbol target,
-                Operand: IArrayCreationOperation
-                {
-                    Type: IArrayTypeSymbol array, DimensionSizes.Length: 1,
-                    Initializer: { } initializer
-                } creation
-            } && CSharpOperationSemantics.IsJaggedVector(array) &&
-            SymbolEqualityComparer.Default.Equals(conversion.Type, _context.Target.ReturnType) &&
-            (AdmitsArrayWidening && target.SpecialType == SpecialType.System_Collections_IEnumerable &&
-                creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax or
-                    Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax ||
-                _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
-                target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
-                array.ElementType is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte } &&
-                SymbolEqualityComparer.Default.Equals(target.TypeArguments[0], array.ElementType) &&
-                creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
-                    Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax) &&
-            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
-            length == initializer.ElementValues.Length && initializer.ElementValues.All(element =>
-                SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
+                : upcast.Parent is null or IReturnOperation &&
+                    upcast.Type is INamedTypeSymbol { TypeKind: TypeKind.Interface, TypeArguments.Length: 1 } target &&
+                    SymbolEqualityComparer.Default.Equals(target, _context.Target.ReturnType) &&
+                    SymbolEqualityComparer.Default.Equals(array.ElementType, target.TypeArguments[0]));
     }
 
     private bool AdmitReferenceArray(IOperation array)
     {
         var sourceResult = _context.Target.IsStatic && _context.Target.MethodKind == MethodKind.Ordinary &&
             _context.IsJaggedResult(array.Type);
-        if (RootBody?.Invoke() == false && !sourceResult || InConstructionInitializer?.Invoke() == true ||
-            CSharpOperationSemantics.IsAdmittedArray(array.Type) && !_context.SupportsArray(array))
+        if (RootBody?.Invoke() == false && !sourceResult || InConstructionInitializer?.Invoke() == true)
         { return false; }
         var parent = array.Parent;
         while (parent is IConversionOperation)
         { parent = parent.Parent; }
-        return parent is not IArgumentOperation;
+        return parent is not IArgumentOperation &&
+            (!CSharpOperationSemantics.IsAdmittedArray(array.Type) || _context.SupportsArray(array) ||
+                array.Parent is IConversionOperation
+                {
+                    Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object }
+                } upcast && CanWidenReference(upcast));
     }
 
     internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
@@ -666,23 +641,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } } or IDefaultValueOperation
             })
         { return new(_factory.Null(_factory.ObjectType), block, FrontendSubsetClassification.Exact); }
-        if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation
-            {
-                IsTryCast: false, OperatorMethod: null, Conversion: { IsImplicit: true, IsUserDefined: false },
-                Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Dynamic } destination,
-                Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Array } source
-            } upcast &&
-            (upcast.Conversion.IsReference || destination.TypeKind == TypeKind.Dynamic && upcast.Conversion.IsIdentity) &&
-            (source is not IArrayTypeSymbol || destination.SpecialType == SpecialType.System_Object ||
-                destination.TypeKind == TypeKind.Dynamic || IsDirectJaggedReturn(upcast) ||
-                (CSharpOperationSemantics.IsReferenceDomain(source) || CSharpOperationSemantics.IsNestedVector(source)) &&
-                    CanWidenArray(upcast)))
+        if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation upcast &&
+            CanWidenReference(upcast))
         {
-            var operand = upcast.Operand is IArrayCreationOperation array && IsDirectJaggedReturn(upcast)
-                ? LowerReferenceArrayInitializer(array, block, depth + 1)
-                : LowerBodyValue(upcast.Operand, block, depth + 1);
+            var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
             return operand.Classification.IsExact
-                ? new(_context.BridgeValue(operand.Value, _context.Type(destination)), operand.Continuation, operand.Classification)
+                ? new(_context.BridgeValue(operand.Value, _context.Type(upcast.Type)), operand.Continuation, operand.Classification)
                 : Approximate(operation, operand.Continuation, operand.Classification.Abstention);
         }
         if (depth < 256 && operation is IConversionOperation
@@ -4394,29 +4358,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             Utf16WellFormedness.IsWellFormed(text) && _factory.GetTypeInfo(value.Type).Kind == IrTypeKind.String)
         { return _factory.Binary(IrBinaryOperator.StringEquals, value, CSharpOperationSemantics.Literal(_factory, input, text)); }
 
-        if (block is { } current && input.SpecialType == SpecialType.System_String && value.Type == _factory.StringType &&
-            pattern is IListPatternOperation
-            {
-                LengthSymbol: IPropertySymbol
-                {
-                    IsStatic: false, MetadataName: "Length", Parameters.Length: 0,
-                    ContainingType.SpecialType: SpecialType.System_String, Type.SpecialType: SpecialType.System_Int32
-                }
-            } list && (list.DeclaredSymbol == null || list is
-            {
-                Parent: IIsPatternOperation, DeclaredSymbol: ILocalSymbol { Type.SpecialType: SpecialType.System_String }
-            }))
-        { return StringListPattern(list, value, current, depth); }
-
-        if (block is { } arrayBlock && input is IArrayTypeSymbol
-            {
-                IsSZArray: true,
-                ElementType.SpecialType: SpecialType.System_Int32 or SpecialType.System_Char or SpecialType.System_Boolean
-            } array &&
-            pattern is IListPatternOperation arrayList &&
-            (arrayList.DeclaredSymbol == null || arrayList is { Parent: IIsPatternOperation, DeclaredSymbol: ILocalSymbol }) &&
-            _factory.GetTypeInfo(value.Type).ElementType == _context.Type(array.ElementType))
-        { return ScalarArrayListPattern(arrayList, array.ElementType, value, arrayBlock, depth); }
+        if (block is { } current && pattern is IListPatternOperation list &&
+            (list.DeclaredSymbol == null || list is { Parent: IIsPatternOperation, DeclaredSymbol: ILocalSymbol local } &&
+                SymbolEqualityComparer.Default.Equals(local.Type, input)))
+        {
+            return ListPattern(list, value, current, depth) is { } match
+                ? And(match.Shape, match.Elements) : null;
+        }
 
         if (pattern is IConstantPatternOperation constant &&
             CSharpOperationSemantics.IsScalar(input) &&
@@ -4452,16 +4400,35 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return null;
     }
 
-    private IrTerm? ScalarArrayListPattern(IListPatternOperation list, ITypeSymbol elementType, IrTerm value, IrBlockId block, int depth)
+    private (IrTerm Shape, IrTerm Elements)? ListPattern(IListPatternOperation list, IrTerm value, IrBlockId block, int depth,
+        (ISlicePatternOperation Slice, List<IrVarId> Characters)? suffix = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var isString = list.InputType.SpecialType == SpecialType.System_String;
+        ITypeSymbol? elementType;
+        if (list.InputType is IArrayTypeSymbol { IsSZArray: true } array &&
+            CSharpOperationSemantics.IsScalar(array.ElementType) &&
+            _factory.GetTypeInfo(value.Type).ElementType == _context.Type(array.ElementType))
+        { elementType = array.ElementType; }
+        else if (isString && value.Type == _factory.StringType && list.LengthSymbol is IPropertySymbol
+            {
+                IsStatic: false, MetadataName: "Length", Parameters.Length: 0,
+                ContainingType.SpecialType: SpecialType.System_String, Type.SpecialType: SpecialType.System_Int32
+            })
+        {
+            elementType = list.IndexerSymbol is IPropertySymbol chars && CSharpOperationSemantics.IsStringCharsIndexer(chars)
+                ? chars.Type : null;
+        }
+        else
+        { return null; }
+
         var slice = -1;
         for (var index = 0; index < list.Patterns.Length; index++)
         {
             Spend?.Invoke();
             if (list.Patterns[index] is not ISlicePatternOperation part)
             { continue; }
-            if (part.Pattern != null || slice >= 0)
+            if (slice >= 0 || part.Pattern != null && part != suffix?.Slice)
             { return null; }
             slice = index;
         }
@@ -4470,20 +4437,33 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var length = _factory.Length(value);
         var enough = _factory.Binary(slice < 0 ? IrBinaryOperator.Equal : IrBinaryOperator.GreaterThanOrEqual,
             length, _factory.Integer(count));
-        var matches = And(nonNull, enough);
+        var shape = And(nonNull, enough);
+        IrTerm tests = _factory.Boolean(true);
         List<(IOperation Item, ILocalSymbol Local, IrTerm Element)>? bindings = null;
         for (var index = 0; index < list.Patterns.Length; index++)
         {
             var item = list.Patterns[index];
             if (item is IDiscardPatternOperation or ISlicePatternOperation)
             { continue; }
-            var position = slice < 0 || index < slice
-                ? _factory.Integer(index)
-                : _factory.Binary(IrBinaryOperator.Subtract, length, _factory.Integer(list.Patterns.Length - index));
-            var element = ApproximateElementReads
-                ? Unknown(item, block, _context.Type(elementType))
-                : _factory.SequenceAccess(value, position);
-            if (list.Parent is IIsPatternOperation &&
+            if (elementType == null)
+            { return null; }
+            IrTerm element;
+            if (suffix is { } deferred)
+            {
+                var character = _context.Temporary(_context.Type(elementType));
+                deferred.Characters.Add(character);
+                element = _factory.Variable(character);
+            }
+            else if (isString || ApproximateElementReads)
+            { element = Unknown(item, block, _context.Type(elementType)); }
+            else
+            {
+                var position = slice < 0 || index < slice
+                    ? _factory.Integer(index)
+                    : _factory.Binary(IrBinaryOperator.Subtract, length, _factory.Integer(list.Patterns.Length - index));
+                element = _factory.SequenceAccess(value, position);
+            }
+            if (suffix == null && list.Parent is IIsPatternOperation &&
                 item is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol local } &&
                 SymbolEqualityComparer.Default.Equals(local.Type, elementType))
             {
@@ -4494,78 +4474,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var test = BuiltInPattern(item, elementType, element, depth + 1);
             if (test == null)
             { return null; }
-            matches = And(matches, test);
+            tests = And(tests, test);
         }
         if (bindings != null)
         {
+            var matches = And(shape, tests);
             foreach (var (item, local, element) in bindings)
-            { BindPatternLocal(item, local, _factory.Conditional(matches, element, Default(elementType)), block); }
+            { BindPatternLocal(item, local, _factory.Conditional(matches, element, Default(local.Type)), block); }
         }
-        return matches;
-    }
-
-    private IrTerm? StringListPattern(IListPatternOperation list, IrTerm value, IrBlockId block, int depth,
-        ISlicePatternOperation? boundSlice = null)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var slice = false;
-        var testsCharacters = false;
-        List<(IOperation Item, ILocalSymbol Local)>? bindings = null;
-        foreach (var item in list.Patterns)
-        {
-            Spend?.Invoke();
-            switch (item)
-            {
-                case IDiscardPatternOperation:
-                    break;
-                case ISlicePatternOperation part when !slice && (part.Pattern == null || part == boundSlice):
-                    slice = true;
-                    break;
-                case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol { Type.SpecialType: SpecialType.System_Char } local }
-                    when boundSlice == null && list.Parent is IIsPatternOperation &&
-                    list.IndexerSymbol is IPropertySymbol chars && CSharpOperationSemantics.IsStringCharsIndexer(chars):
-                    bindings ??= [];
-                    bindings.Add((item, local));
-                    break;
-                case var character when IsCharacterListTest(character, depth + 1) &&
-                    list.IndexerSymbol is IPropertySymbol indexer && CSharpOperationSemantics.IsStringCharsIndexer(indexer):
-                    testsCharacters = true;
-                    break;
-                default:
-                    return null;
-            }
-        }
-        var count = list.Patterns.Length - (slice ? 1 : 0);
-        var nonNull = _factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type));
-        var length = _factory.Binary(slice ? IrBinaryOperator.GreaterThanOrEqual : IrBinaryOperator.Equal,
-            _factory.Length(value), _factory.Integer(count));
-        var matches = And(nonNull, length);
-        if (testsCharacters && boundSlice == null)
-        { matches = And(matches, Unknown(list, block, _factory.BooleanType)); }
-        if (bindings != null)
-        {
-            foreach (var (item, local) in bindings)
-            {
-                var character = Unknown(item, block, _context.Type(local.Type));
-                BindPatternLocal(item, local, _factory.Conditional(matches, character, Default(local.Type)), block);
-            }
-        }
-        return matches;
-    }
-
-    private bool IsCharacterListTest(IPatternOperation pattern, int depth)
-    {
-        Spend?.Invoke();
-        return depth < 256 && (pattern is IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: char } } ||
-            pattern is IRelationalPatternOperation
-            {
-                OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
-                    BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual,
-                Value.ConstantValue: { HasValue: true, Value: char }
-            } ||
-            pattern is INegatedPatternOperation negated && IsCharacterListTest(negated.Pattern, depth + 1) ||
-            pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } binary &&
-            IsCharacterListTest(binary.LeftPattern, depth + 1) && IsCharacterListTest(binary.RightPattern, depth + 1));
+        return (shape, tests);
     }
 
     internal static bool? NullPatternPolarity(IPatternOperation pattern)
