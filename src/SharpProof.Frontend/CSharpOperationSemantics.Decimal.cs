@@ -2,53 +2,25 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    internal static bool IsDecimalBinary(IBinaryOperation binary)
+    internal static ImmutableArray<IrExceptionKind> DecimalFaults(BinaryOperatorKind kind, IOperation right, IOperation? left = null)
     {
-        binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
-        return binary is { IsLifted: false, OperatorMethod: null } &&
-            binary.LeftOperand.Type?.SpecialType == SpecialType.System_Decimal &&
-            binary.RightOperand.Type?.SpecialType == SpecialType.System_Decimal &&
-            binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
-                BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or
-                BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or
-                BinaryOperatorKind.GreaterThanOrEqual;
-    }
-
-    internal static bool IsDecimalUnary(IUnaryOperation unary)
-    {
-        unary = RepositoryParameterGuard.NotNull(unary, nameof(unary));
-        return unary is { IsLifted: false, OperatorMethod: null, OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus } &&
-            unary.Type?.SpecialType == SpecialType.System_Decimal && unary.Operand.Type?.SpecialType == SpecialType.System_Decimal;
-    }
-
-    internal static bool IsDecimalIncrement(IIncrementOrDecrementOperation increment)
-    {
-        increment = RepositoryParameterGuard.NotNull(increment, nameof(increment));
-        return increment is { IsLifted: false, OperatorMethod: null } && increment.Type?.SpecialType == SpecialType.System_Decimal;
-    }
-
-    internal static bool IsDecimalCompound(ICompoundAssignmentOperation compound, bool allowLifted)
-    {
-        compound = RepositoryParameterGuard.NotNull(compound, nameof(compound));
-        var lifted = compound.IsLifted && allowLifted &&
-            compound.Target is ILocalReferenceOperation or IParameterReferenceOperation or IFlowCaptureReferenceOperation;
-        var result = lifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Type) : compound.Type;
-        var target = lifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Target.Type) : compound.Target.Type;
-        return compound is { OperatorMethod: null, InConversion.IsUserDefined: false, OutConversion.IsUserDefined: false } &&
-            result?.SpecialType == SpecialType.System_Decimal && target?.SpecialType == SpecialType.System_Decimal &&
-            compound.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
-                BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
-    }
-
-    internal static ImmutableArray<IrExceptionKind> DecimalFaults(BinaryOperatorKind kind, IOperation? divisor)
-    {
-        return kind switch
+        var lhs = left?.ConstantValue is { HasValue: true, Value: decimal x } ? x : (decimal?)null;
+        var rhs = right.ConstantValue is { HasValue: true, Value: decimal y } ? y : (decimal?)null;
+        // Decimal's range is symmetric. A result bounded by either operand's magnitude fits,
+        // including a remainder, whose magnitude never exceeds that of its dividend.
+        var overflow = kind switch
         {
-            BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply => [IrExceptionKind.Overflow],
-            BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder =>
-                divisor?.ConstantValue is { HasValue: true, Value: decimal value } && value != 0
-                    ? [IrExceptionKind.Overflow]
-                    : [IrExceptionKind.DivideByZero, IrExceptionKind.Overflow],
+            BinaryOperatorKind.Add or BinaryOperatorKind.Subtract => lhs != 0m && rhs != 0m,
+            BinaryOperatorKind.Multiply => lhs is not (>= -1m and <= 1m) && rhs is not (>= -1m and <= 1m),
+            BinaryOperatorKind.Divide => lhs != 0m && rhs is not (<= -1m or >= 1m or 0m),
+            _ => false
+        };
+        var zero = kind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder && rhs is null or 0m;
+        return (zero, overflow) switch
+        {
+            (true, true) => [IrExceptionKind.DivideByZero, IrExceptionKind.Overflow],
+            (true, false) => [IrExceptionKind.DivideByZero],
+            (false, true) => [IrExceptionKind.Overflow],
             _ => []
         };
     }
