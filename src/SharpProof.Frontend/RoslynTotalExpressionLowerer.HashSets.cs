@@ -11,12 +11,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             value, false, key is { } index ? [index] : []);
     }
 
-    private bool IsAdmittedHashSetMember(IMethodSymbol method, IOperation? instance)
+    private bool IsAdmittedHashSetMember(IMethodSymbol method, IOperation instance)
     {
         var element = _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault());
         return CSharpOperationSemantics.IsHashSetStateMember(method, element) &&
-            (instance == null ? method.MethodKind == MethodKind.Constructor :
-                method.AssociatedSymbol is IPropertySymbol && method.ContainingType.TypeKind == TypeKind.Class ||
+            (method.AssociatedSymbol is IPropertySymbol && method.ContainingType.TypeKind == TypeKind.Class ||
                 _context.IsDefaultHashSetOrigin(instance));
     }
 
@@ -43,62 +42,34 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
         { return null; }
-        var creation = operation as IObjectCreationOperation;
-        var emptyCollection = CSharpOperationSemantics.EmptyCollectionConstructor(operation);
-        var created = creation != null || emptyCollection != null;
         var invocation = operation as IInvocationOperation;
         var property = operation as IPropertyReferenceOperation;
-        var method = creation?.Constructor ?? emptyCollection ?? invocation?.TargetMethod ?? property?.Property.GetMethod;
+        var method = invocation?.TargetMethod ?? property?.Property.GetMethod;
         var instance = invocation?.Instance ?? property?.Instance;
-        if (method == null || !created && instance == null || creation?.Initializer != null || !IsAdmittedHashSetMember(method, instance))
+        if (method == null || instance == null || !IsAdmittedHashSetMember(method, instance))
         { return null; }
-        TotalBodyValue? receiver = null;
-        if (!created)
-        {
-            receiver = LowerBodyValue(instance!, block, depth + 1);
-            if (!receiver.Value.Classification.IsExact)
-            { return Approximate(operation, receiver.Value.Continuation, receiver.Value.Classification.Abstention); }
-            receiver = Pin(operation, receiver.Value);
-            block = receiver.Value.Continuation;
-        }
-        var arguments = creation?.Arguments ?? (emptyCollection != null ? [] : invocation?.Arguments ?? property!.Arguments);
-        var valuesBuilder = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length);
-        valuesBuilder.Count = arguments.Length;
-        foreach (var argument in arguments.OrderBy(argument => argument.Syntax.SpanStart))
-        {
-            var value = LowerBodyValue(argument.Value, block, depth + 1);
-            if (!value.Classification.IsExact)
-            { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-            value = Pin(operation, value);
-            valuesBuilder[argument.Parameter!.Ordinal] = value.Value;
-            block = value.Continuation;
-        }
-        var values = valuesBuilder.ToImmutable();
-        var site = _context.Site(operation);
-        if (created)
-        {
-            block = ListRuntimeEffects(operation, method, values, values.Length == 0 ? _factory.Boolean(false) :
-                _factory.Binary(IrBinaryOperator.LessThan, values[0], _factory.Integer(0)), block, initialization: true);
-            var element = _context.KnownValueType(method.ContainingType.TypeArguments[0]) ?? method.ContainingType.TypeArguments[0];
-            if (!CSharpOperationSemantics.IsHashSetPrimitiveElement(element))
-            {
-                block = EmitOpaqueCall(operation, method, values, block, null, IrOpaqueCallEffects.All).Continuation;
-            }
-            var allocated = AllocateValue(operation, block);
-            _builder!.FieldStore(allocated.Continuation, site, IrWriteRegion.Field, AsObject(allocated.Value),
-                HashSetField("default-comparer", _factory.BooleanType), _factory.Boolean(true));
-            return allocated;
-        }
-        var owner = AsObject(receiver!.Value.Value);
-        block = CheckReceiver(operation, receiver.Value.Value, block);
+        var receiver = LowerBodyValue(instance, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(operation, receiver);
+        var owner = AsObject(receiver.Value);
         if (method.AssociatedSymbol is IPropertySymbol)
-        { return new(HashSetCount(owner), block, FrontendSubsetClassification.Exact); }
+        {
+            block = CheckReceiver(operation, receiver.Value, receiver.Continuation);
+            return new(HashSetCount(owner), block, FrontendSubsetClassification.Exact);
+        }
+        var key = LowerBodyValue(invocation!.Arguments[0].Value, receiver.Continuation, depth + 1);
+        if (!key.Classification.IsExact)
+        { return Approximate(operation, key.Continuation, key.Classification.Abstention); }
+        key = Pin(operation, key);
+        block = CheckReceiver(operation, receiver.Value, key.Continuation);
+        var site = _context.Site(operation);
         var primitive = _builder!.CreateBlock("hash-set:default-comparer");
         var custom = _builder.CreateBlock("hash-set:unknown-comparer");
         var done = _builder.CreateBlock("hash-set:comparer-joined");
         _builder.Branch(block, site, _factory.PureOpaque(HashSetField("default-comparer", _factory.BooleanType), owner), primitive, custom);
-        var modeled = DefaultHashSetState(operation, method, owner, values[0], primitive);
-        var opaque = EmitOpaqueCall(operation, method, [owner, .. values], custom, null, IrOpaqueCallEffects.All);
+        var modeled = DefaultHashSetState(operation, method, owner, key.Value, primitive);
+        var opaque = EmitOpaqueCall(operation, method, [owner, key.Value], custom, null, IrOpaqueCallEffects.All);
         var result = _context.Temporary(_factory.BooleanType);
         if (!method.ReturnsVoid)
         { _builder.Assign(modeled.Continuation, site, result, modeled.Value); }

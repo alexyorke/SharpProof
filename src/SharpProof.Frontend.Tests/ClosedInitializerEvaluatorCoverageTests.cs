@@ -399,7 +399,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["conversions"] = InitializationEffect.None,
         ["conversions-floating"] = InitializationEffect.None,
         ["enum-values"] = InitializationEffect.None,
-        ["fine-byte-0"] = InitializationEffect.Effectful,
+        ["fine-byte-0"] = InitializationEffect.None,
         ["fine-byte-1"] = InitializationEffect.None,
         ["fine-byte-10"] = InitializationEffect.None,
         ["fine-byte-11"] = InitializationEffect.None,
@@ -409,14 +409,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-byte-15"] = InitializationEffect.None,
         ["fine-byte-16"] = InitializationEffect.None,
         ["fine-byte-2"] = InitializationEffect.None,
-        ["fine-byte-3"] = InitializationEffect.Effectful,
-        ["fine-byte-4"] = InitializationEffect.Effectful,
-        ["fine-byte-5"] = InitializationEffect.Effectful,
-        ["fine-byte-6"] = InitializationEffect.Effectful,
-        ["fine-byte-7"] = InitializationEffect.Effectful,
+        ["fine-byte-3"] = InitializationEffect.None,
+        ["fine-byte-4"] = InitializationEffect.None,
+        ["fine-byte-5"] = InitializationEffect.None,
+        ["fine-byte-6"] = InitializationEffect.None,
+        ["fine-byte-7"] = InitializationEffect.None,
         ["fine-byte-8"] = InitializationEffect.None,
         ["fine-byte-9"] = InitializationEffect.None,
-        ["fine-char-0"] = InitializationEffect.Effectful,
+        ["fine-char-0"] = InitializationEffect.None,
         ["fine-char-1"] = InitializationEffect.None,
         ["fine-char-10"] = InitializationEffect.None,
         ["fine-char-11"] = InitializationEffect.None,
@@ -426,14 +426,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-char-15"] = InitializationEffect.None,
         ["fine-char-16"] = InitializationEffect.None,
         ["fine-char-2"] = InitializationEffect.None,
-        ["fine-char-3"] = InitializationEffect.Effectful,
-        ["fine-char-4"] = InitializationEffect.Effectful,
-        ["fine-char-5"] = InitializationEffect.Effectful,
-        ["fine-char-6"] = InitializationEffect.Effectful,
-        ["fine-char-7"] = InitializationEffect.Effectful,
+        ["fine-char-3"] = InitializationEffect.None,
+        ["fine-char-4"] = InitializationEffect.None,
+        ["fine-char-5"] = InitializationEffect.None,
+        ["fine-char-6"] = InitializationEffect.None,
+        ["fine-char-7"] = InitializationEffect.None,
         ["fine-char-8"] = InitializationEffect.None,
         ["fine-char-9"] = InitializationEffect.None,
-        ["fine-sbyte-0"] = InitializationEffect.Effectful,
+        ["fine-sbyte-0"] = InitializationEffect.None,
         ["fine-sbyte-1"] = InitializationEffect.None,
         ["fine-sbyte-10"] = InitializationEffect.None,
         ["fine-sbyte-11"] = InitializationEffect.None,
@@ -443,14 +443,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-sbyte-15"] = InitializationEffect.None,
         ["fine-sbyte-16"] = InitializationEffect.None,
         ["fine-sbyte-2"] = InitializationEffect.None,
-        ["fine-sbyte-3"] = InitializationEffect.Effectful,
-        ["fine-sbyte-4"] = InitializationEffect.Effectful,
-        ["fine-sbyte-5"] = InitializationEffect.Effectful,
-        ["fine-sbyte-6"] = InitializationEffect.Effectful,
-        ["fine-sbyte-7"] = InitializationEffect.Effectful,
+        ["fine-sbyte-3"] = InitializationEffect.None,
+        ["fine-sbyte-4"] = InitializationEffect.None,
+        ["fine-sbyte-5"] = InitializationEffect.None,
+        ["fine-sbyte-6"] = InitializationEffect.None,
+        ["fine-sbyte-7"] = InitializationEffect.None,
         ["fine-sbyte-8"] = InitializationEffect.None,
         ["fine-sbyte-9"] = InitializationEffect.None,
-        ["fine-short-0"] = InitializationEffect.Effectful,
+        ["fine-short-0"] = InitializationEffect.None,
         ["fine-short-1"] = InitializationEffect.None,
         ["fine-short-10"] = InitializationEffect.None,
         ["fine-short-11"] = InitializationEffect.None,
@@ -460,14 +460,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-short-15"] = InitializationEffect.None,
         ["fine-short-16"] = InitializationEffect.None,
         ["fine-short-2"] = InitializationEffect.None,
-        ["fine-short-3"] = InitializationEffect.Effectful,
-        ["fine-short-4"] = InitializationEffect.Effectful,
-        ["fine-short-5"] = InitializationEffect.Effectful,
-        ["fine-short-6"] = InitializationEffect.Effectful,
-        ["fine-short-7"] = InitializationEffect.Effectful,
+        ["fine-short-3"] = InitializationEffect.None,
+        ["fine-short-4"] = InitializationEffect.None,
+        ["fine-short-5"] = InitializationEffect.None,
+        ["fine-short-6"] = InitializationEffect.None,
+        ["fine-short-7"] = InitializationEffect.None,
         ["fine-short-8"] = InitializationEffect.None,
         ["fine-short-9"] = InitializationEffect.None,
-        ["fine-ushort-0"] = InitializationEffect.Effectful,
+        ["fine-ushort-0"] = InitializationEffect.None,
         ["fine-ushort-1"] = InitializationEffect.None,
         ["fine-ushort-10"] = InitializationEffect.None,
         ["fine-ushort-11"] = InitializationEffect.None,
@@ -477,16 +477,16 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-ushort-15"] = InitializationEffect.None,
         ["fine-ushort-16"] = InitializationEffect.None,
         ["fine-ushort-2"] = InitializationEffect.None,
-        ["fine-ushort-3"] = InitializationEffect.Effectful,
-        ["fine-ushort-4"] = InitializationEffect.Effectful,
-        ["fine-ushort-5"] = InitializationEffect.Effectful,
-        ["fine-ushort-6"] = InitializationEffect.Effectful,
-        ["fine-ushort-7"] = InitializationEffect.Effectful,
+        ["fine-ushort-3"] = InitializationEffect.None,
+        ["fine-ushort-4"] = InitializationEffect.None,
+        ["fine-ushort-5"] = InitializationEffect.None,
+        ["fine-ushort-6"] = InitializationEffect.None,
+        ["fine-ushort-7"] = InitializationEffect.None,
         ["fine-ushort-8"] = InitializationEffect.None,
         ["fine-ushort-9"] = InitializationEffect.None,
         ["int-shifts"] = InitializationEffect.None,
-        ["integral-byte"] = InitializationEffect.Effectful,
-        ["integral-char"] = InitializationEffect.Effectful,
+        ["integral-byte"] = InitializationEffect.None,
+        ["integral-char"] = InitializationEffect.None,
         ["integral-checked-add-byte"] = InitializationEffect.Effectful,
         ["integral-checked-add-char"] = InitializationEffect.Effectful,
         ["integral-checked-add-int"] = InitializationEffect.Effectful,
@@ -524,20 +524,20 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["integral-compare-ushort"] = InitializationEffect.None,
         ["integral-int"] = InitializationEffect.None,
         ["integral-long"] = InitializationEffect.None,
-        ["integral-overflow-byte"] = InitializationEffect.Effectful,
-        ["integral-overflow-char"] = InitializationEffect.Effectful,
+        ["integral-overflow-byte"] = InitializationEffect.None,
+        ["integral-overflow-char"] = InitializationEffect.None,
         ["integral-overflow-int"] = InitializationEffect.None,
         ["integral-overflow-long"] = InitializationEffect.None,
-        ["integral-overflow-sbyte"] = InitializationEffect.Effectful,
-        ["integral-overflow-short"] = InitializationEffect.Effectful,
+        ["integral-overflow-sbyte"] = InitializationEffect.None,
+        ["integral-overflow-short"] = InitializationEffect.None,
         ["integral-overflow-uint"] = InitializationEffect.None,
         ["integral-overflow-ulong"] = InitializationEffect.None,
-        ["integral-overflow-ushort"] = InitializationEffect.Effectful,
-        ["integral-sbyte"] = InitializationEffect.Effectful,
-        ["integral-short"] = InitializationEffect.Effectful,
+        ["integral-overflow-ushort"] = InitializationEffect.None,
+        ["integral-sbyte"] = InitializationEffect.None,
+        ["integral-short"] = InitializationEffect.None,
         ["integral-uint"] = InitializationEffect.None,
         ["integral-ulong"] = InitializationEffect.None,
-        ["integral-ushort"] = InitializationEffect.Effectful,
+        ["integral-ushort"] = InitializationEffect.None,
         ["isnull-coalesce"] = InitializationEffect.Effectful,
         ["isnull-conditional"] = InitializationEffect.Effectful,
         ["isnull-conditional-value"] = InitializationEffect.Effectful,
@@ -638,6 +638,69 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         }
     }
 
+    [TestCase("public Quota(int limit) { Limit = limit; }", "new Quota()", 0)]
+    [TestCase("public Quota(int limit) { Limit = limit; }", "new Quota(5)", 5)]
+    [TestCase("public Quota() { Limit++; }", "new Quota()", 13)]
+    [TestCase("public Quota(int limit) : this() { }", "new Quota(5)", 12)]
+    public void StructConstructionUsesTheBoundConstructor(string constructor, string creation, int expected)
+    {
+        var (compilation, type) = Compile($$"""
+            public struct Quota
+            {
+                public int Limit = 12;
+                {{constructor}}
+            }
+            static readonly int Initial = {{creation}}.Limit;
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void TargetTypedStructConstructionZeroesNestedFieldsAndBackingFields()
+    {
+        var (compilation, type) = Compile("""
+            public struct Quota
+            {
+                public Inner Group = new Inner { A = 5 };
+                public int Limit { get; } = 12;
+                public Quota(int limit) { Limit = limit; }
+            }
+            static readonly Quota Snapshot = new();
+            static readonly int Initial = Snapshot.Group.A + Snapshot.Limit;
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.Zero);
+    }
+
+    [TestCase("new Quota().Limit", InitializationEffect.None)]
+    [TestCase("new Quota(5).Limit", InitializationEffect.Effectful)]
+    [TestCase("new Quota().Read()", InitializationEffect.Effectful)]
+    public void DefaultConstructionSkipsInitializersUntilAnOperationRequiresThem(string expression, InitializationEffect expected)
+    {
+        var (compilation, type) = Compile($$"""
+            public struct Quota
+            {
+                public int Limit = Fail();
+                public Quota(int limit) { Limit = limit; }
+                static int Fail() => throw new System.InvalidOperationException();
+                static Quota() { System.Console.WriteLine("started"); }
+                public readonly int Read() => Limit;
+            }
+            static readonly int Initial = {{expression}};
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(expected));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar,
+            Is.EqualTo(expected == InitializationEffect.None ? 0 : (int?)null));
+    }
+
     [Test]
     public void ObjectWriteUsesTheReceiverEvaluatedBeforeTheRightHandSide()
     {
@@ -657,6 +720,28 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         var value = TypeInitialization.InitializedStatic(compilation, field, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(value?.Value.Scalar, Is.EqualTo(11));
+    }
+
+    [Test]
+    public void IndexerArgumentsUseSourceOrderAndParameterOrdinals()
+    {
+        var (compilation, type) = Compile("""
+            sealed class Grid
+            {
+                public int this[int row, int column] { get { return row * 10 + column; } }
+            }
+            static readonly int Position;
+            static C()
+            {
+                var grid = new Grid();
+                int next = 2;
+                Position = grid[column: next++, row: next++] + 100 * next;
+            }
+            """);
+        var field = type.GetMembers("Position").OfType<IFieldSymbol>().Single();
+        var value = TypeInitialization.InitializedStatic(compilation, field, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(value?.Value.Scalar, Is.EqualTo(432));
     }
 
     [TestCase("S", true, true)]
@@ -691,7 +776,6 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     [TestCase("var p = -System.Environment.ProcessorCount;")]
     [TestCase("var v = new Vol().V;")]
     [TestCase("var t = (1, 2); var first = t.Item1;")]
-    [TestCase("var v = new Ix()[1];")]
     [TestCase("var v = ((Holder)System.Activator.CreateInstance(typeof(Holder))).P;")]
     [TestCase("int[] a = Other.Table; a[0] += 1;")]
     [TestCase("var v = Second.One.Bump();")]
@@ -718,10 +802,81 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     }
 
     [TestCase("Num a = default; var b = a + a;")]
+    [TestCase("var v = new Ix()[1];")]
     [TestCase("var day = new System.DayOfWeek();")]
     public void TheEvaluatorFinishes(string body)
     {
         Assert.That(Finishes("static readonly int Done; static C() { " + body + " Done = 1; }"), Is.True);
+    }
+
+    [TestCase("byte n = 250; n += 10; Done = n;", 4)]
+    [TestCase("sbyte n = -128; n >>>= 1; Done = n;", -64)]
+    [TestCase("byte n = 128; n >>= 9; Done = n;", 0)]
+    [TestCase("short n = 1; n <<= 17; Done = n;", 0)]
+    [TestCase("ushort n = 255; n <<= 33; Done = n;", 510)]
+    [TestCase("char n = 'A'; n += (char)2; Done = n;", 67)]
+    [TestCase("sbyte n = sbyte.MinValue; n /= -1; Done = n;", -128)]
+    [TestCase("sbyte n = sbyte.MinValue; n %= -1; Done = n;", 0)]
+    [TestCase("byte n = 64; checked { n <<= 26; } Done = n;", 0)]
+    [TestCase("sbyte n = -1; checked { n >>>= 0; } Done = n;", -1)]
+    [TestCase("int n = int.MaxValue; checked { n <<= 1; } Done = n;", -2)]
+    [TestCase("long n = 1; n <<= 32; Done = (int)(n >> 32);", 1)]
+    [TestCase("byte n = 254; byte before = n++; n += 2; Done = before * 100 + n;", 25401)]
+    [TestCase("byte n = 250; checked { unchecked { n += 10; } } Done = n;", 4)]
+    [TestCase(
+        "byte[] data = { 250, 1 }; var alias = data; int i = 0; int stored = data[i++] += (data = new byte[] { 10 })[0]; "
+            + "Done = i * 1000 + alias[0] * 100 + data[0] * 10 + stored;",
+        1504
+    )]
+    public void ClosedIntegerUpdatesUsePromotedArithmeticAndTheOriginalSlot(string body, int expected)
+    {
+        var (compilation, type) = Compile("static readonly int Done; static C() { " + body + " }");
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [TestCase("byte n = 250; checked { n += 10; } Done = n;")]
+    [TestCase("byte n = 128; checked { n <<= 1; } Done = n;")]
+    [TestCase("sbyte n = -1; checked { n >>>= 1; } Done = n;")]
+    [TestCase("sbyte n = sbyte.MinValue; checked { n /= -1; } Done = n;")]
+    [TestCase("byte n = byte.MaxValue; checked { n++; } Done = n;")]
+    [TestCase("int n = int.MinValue; n /= -1; Done = n;")]
+    [TestCase("short n = 10, divisor = 0; n %= divisor; Done = n;")]
+    [TestCase("Num n = default; n += default(Num); Done = 1;")]
+    [TestCase("int n = 1; n += System.Environment.ProcessorCount; Done = n;")]
+    public void ClosedIntegerUpdatesRejectFaultsAndUnknownOperations(string body)
+    {
+        var (compilation, type) = Compile("static readonly int Done; static C() { " + body + " }");
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.Effectful));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token), Is.Null);
+    }
+
+    [TestCase("s = default(S)")]
+    [TestCase("reset ? (s = default(S)) : s")]
+    public void IndexerCannotReadAReassignedStructReceiver(string argument)
+    {
+        Assert.That(Finishes($$"""
+            public readonly struct S
+            {
+                public readonly int X;
+                public S(int x) { X = x; }
+                public int this[S other] { get { return X; } }
+            }
+            static readonly int Done;
+            static C()
+            {
+                S s = new S(1);
+                bool reset = true;
+                Done = 1 / s[{{argument}}];
+            }
+            """), Is.False);
     }
 
     [TestCase("static readonly int Done = 1; static extern C();")]
@@ -792,6 +947,75 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     public void ObjectInitializerCreationsInInitializersAreModelled(string members)
     {
         Assert.That(Finishes(members), Is.True);
+    }
+
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }", 2)]
+    [TestCase("new[] { new System.Guid(\"00000000-0000-0000-0000-000000000001\") }", 1)]
+    [TestCase("new System.DateTime[0]", 0)]
+    public void ClosedVectorLengthUsesTheSuppliedElements(string expression, int expected)
+    {
+        var (compilation, type) = Compile("static readonly int Done = (" + expression + ").Length;");
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.FreshValues));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [TestCase("new System.DateTime[2]")]
+    [TestCase("new System.DateTime[] { default }")]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2023, 2, 29) }")]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), Fail() }")]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), ReadClock() }")]
+    public void ClosedVectorLengthRequiresEveryElementToBeEvaluated(string expression)
+    {
+        var (compilation, type) = Compile($$"""
+            static System.DateTime Fail() => throw new System.InvalidOperationException();
+            static System.DateTime ReadClock() => System.DateTime.Now;
+            static readonly int Done = ({{expression}}).Length;
+            """);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.Effectful));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token), Is.Null);
+    }
+
+    [Test]
+    public void ClosedVectorInitializerPreservesOrderAndArrayAliases()
+    {
+        var (compilation, type) = Compile("""
+            static readonly int Done;
+            static C()
+            {
+                int count = 0;
+                var starts = new[]
+                {
+                    ++count == 1 ? new System.DateTime(2024, 1, 1) : new System.DateTime(2024, 4, 31),
+                    ++count == 2 ? new System.DateTime(2024, 4, 1) : new System.DateTime(2024, 4, 31)
+                };
+                var alias = starts;
+                starts = new[] { new System.DateTime(2024, 7, 1) };
+                Done = count * 100 + alias.Length * 10 + starts.Length;
+            }
+            """);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(221));
+    }
+
+    [TestCase("var item = new Plain(); var next = new Plain(); var values = new[] { item, item = next }; "
+        + "var alias = values; values = new[] { new Plain() }; alias[0].V = 5; next.V = 9; Done = alias[0].V * 10 + alias[1].V;", 59)]
+    [TestCase("var item = new Pair { A = 3 }; var values = new[] { item, item = default(Pair) }; "
+        + "Done = values[0].A * 10 + values[1].A;", 30)]
+    public void ClosedVectorInitializerPreservesReferenceAndValueSemantics(string body, int expected)
+    {
+        var (compilation, type) = Compile("static readonly int Done; static C() { " + body + " }");
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, TestContext.CurrentContext.CancellationToken)?.Value.Scalar,
+            Is.EqualTo(expected));
     }
 
     [TestCase(

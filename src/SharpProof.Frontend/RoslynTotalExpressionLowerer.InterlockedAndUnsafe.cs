@@ -24,7 +24,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         if (isInterlocked && returnsByRef)
         { return null; }
-        if (isUnsafe && returnsByRef && !IsUnsafeRefValueUse(invocation))
+        if (isUnsafe && returnsByRef && !IsValueUse(invocation))
         { return null; }
         var isRoot = RootBody?.Invoke() != false;
         if (!CanLowerFrameworkRefCall(invocation, compilation, isRoot, nesting: 0))
@@ -123,27 +123,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IsStatic: true, MethodKind: MethodKind.Ordinary, IsVararg: false,
             DeclaringSyntaxReferences.IsEmpty: true, ReturnsByRef: true, ReturnsByRefReadonly: false
         } && CSharpOperationSemantics.IsFrameworkUnsafe(method.ContainingType, compilation);
-    }
-
-    private bool IsUnsafeRefValueUse(IInvocationOperation invocation)
-    {
-        if (!IsValueUse(invocation, rejectAnyTupleParent: false))
-        { return false; }
-        if (invocation.Parent is ITupleOperation tuple && IsDeconstructionTarget(tuple))
-        { return false; }
-        return true;
-
-        static bool IsDeconstructionTarget(IOperation current)
-        {
-            for (var cursor = current; cursor != null; cursor = cursor.Parent)
-            {
-                if (cursor.Parent is IDeconstructionAssignmentOperation deconstruction)
-                { return deconstruction.Target == cursor; }
-                if (cursor.Parent is not ITupleOperation)
-                { break; }
-            }
-            return false;
-        }
     }
 
     private static bool IsAdmittedCallType(ITypeSymbol? type)
@@ -436,14 +415,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!guarded.Classification.IsExact)
         { return guarded; }
         block = guarded.Continuation;
-        var elementType = ((IArrayTypeSymbol)element.ArrayReference.Type!).ElementType;
-        if (checkCompatibility && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
-        {
-            var mismatch = _context.Temporary(_factory.BooleanType);
-            _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-            block = ApplyRule(element, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
-        }
+        if (checkCompatibility)
+        { block = GuardArrayCompatibility(element, ((IArrayTypeSymbol)element.ArrayReference.Type!).ElementType, block); }
         return new(guarded.Value, block, guarded.Classification);
     }
 

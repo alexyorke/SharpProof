@@ -71,6 +71,21 @@ public sealed class InterpolatedStringTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("""public static string M(dynamic value) { Contract.Ensures(Contract.Result<string>() != null); return $"[{value}]"; }""", true)]
+    [TestCase("""public static int M(object value) { Contract.Ensures(Contract.Result<int>() == 1); int count = 0; _ = $"{(dynamic)value}{++count}"; return count; }""", true)]
+    [TestCase("""public static int M(object value) { Contract.Ensures(Contract.Result<int>() == 0); int count = 0; _ = $"{(dynamic)value}{++count}"; return count; }""", false)]
+    [TestCase("""[EnforcePure] public static string M(dynamic value) => $"[{value}]";""", false)]
+    public async Task DynamicInterpolationPreservesEffectsAndTheResult(string member, bool proven)
+    {
+        using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }", cacheEnabled: false);
+        Assert.That(project.Snapshot.Callables.Single().Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
     [TestCase("[EnforcePure] public static string M(int x) { return $\"{x}\"; }")]
     [TestCase("[EnforcePure] public static string M(uint x) { return $\"n={x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(object o) { return $\"[{o}]\"; }")]

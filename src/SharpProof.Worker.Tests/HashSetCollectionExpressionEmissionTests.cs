@@ -9,7 +9,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class HashSetCollectionExpressionEmissionTests
 {
-    private static readonly string[] Expected = ["a", "b"];
     private static readonly Dictionary<short, OpCode> Codes = typeof(OpCodes)
         .GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(static field => field.FieldType == typeof(OpCode))
@@ -17,15 +16,28 @@ public sealed class HashSetCollectionExpressionEmissionTests
         .GroupBy(static code => code.Value)
         .ToDictionary(static group => group.Key, static group => group.First());
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void StringLiteralCollectionUsesOnlyReviewedOperations(bool release)
+    [TestCase(false, typeof(string), "[\"a\", \"b\", \"a\"]", "a", "b")]
+    [TestCase(true, typeof(string), "[\"a\", \"b\", \"a\"]", "a", "b")]
+    [TestCase(false, typeof(int), "[17, 23, 17]", 17, 23)]
+    [TestCase(true, typeof(int), "[17, 23, 17]", 17, 23)]
+    [TestCase(false, typeof(DayOfWeek), "[System.DayOfWeek.Monday, System.DayOfWeek.Friday, System.DayOfWeek.Monday]", DayOfWeek.Monday, DayOfWeek.Friday)]
+    [TestCase(true, typeof(DayOfWeek), "[System.DayOfWeek.Monday, System.DayOfWeek.Friday, System.DayOfWeek.Monday]", DayOfWeek.Monday, DayOfWeek.Friday)]
+    [TestCase(false, typeof(Type), "[typeof(int), typeof(string), typeof(int)]", typeof(int), typeof(string))]
+    [TestCase(true, typeof(Type), "[typeof(int), typeof(string), typeof(int)]", typeof(int), typeof(string))]
+    public void FrameworkSetExpressionsUseOnlyReviewedOperations(bool release, Type element, string expression, object first, object second)
     {
-        const string source =
-            "public static class Extensions { "
-            + "public static int EnsureCapacity(this System.Collections.Generic.HashSet<string> value, int count) => throw new System.Exception(); "
-            + "public static void Add(this System.Collections.Generic.HashSet<string> value, string item) => throw new System.Exception(); } "
-            + "public static class Subject { public static System.Collections.Generic.HashSet<string> Make() => [\"a\", \"b\", \"a\"]; }";
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(expression);
+
+        var type = typeof(HashSet<>).MakeGenericType(element);
+        var source = $$"""
+            public static class Extensions
+            {
+                public static int EnsureCapacity(this System.Collections.Generic.HashSet<{{element.FullName}}> value, int count) => throw new System.Exception();
+                public static void Add(this System.Collections.Generic.HashSet<{{element.FullName}}> value, {{element.FullName}} item) => throw new System.Exception();
+            }
+            public static class Subject { public static System.Collections.Generic.HashSet<{{element.FullName}}> Make() => {{expression}}; }
+            """;
         var compilation = TestCompilation.CreateExact("HashSetCollectionEmission", [("Subject.cs", source)]);
         compilation = compilation.WithOptions(
             compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug)
@@ -42,22 +54,25 @@ public sealed class HashSetCollectionExpressionEmissionTests
             Assert.That(calls.Count(static call => call.Name == ".ctor"), Is.EqualTo(1));
             Assert.That(calls.Count(static call => call.Name == "Add"), Is.EqualTo(3));
             Assert.That(
-                calls.All(static call =>
-                    call.DeclaringType == typeof(HashSet<string>)
+                calls.All(call =>
+                    call.DeclaringType == type
                     && (
                         call.Name == ".ctor"
                             && (
                                 call.GetParameters().Length == 0
                                 || call.GetParameters().Length == 1 && call.GetParameters()[0].ParameterType == typeof(int)
                             )
-                        || call.Name == "Add" && call.GetParameters().Length == 1 && call.GetParameters()[0].ParameterType == typeof(string)
+                        || call.Name == "Add" && call.GetParameters().Length == 1 && call.GetParameters()[0].ParameterType == element
                     )
+                    || element == typeof(Type) && call.DeclaringType == typeof(Type)
+                        && call.Name == nameof(Type.GetTypeFromHandle) && call.GetParameters().Length == 1
+                        && call.GetParameters()[0].ParameterType == typeof(RuntimeTypeHandle)
                 ),
                 Is.True,
                 string.Join("; ", calls.Select(static call => call.ToString()))
             );
-            var set = (HashSet<string>)method.Invoke(null, null)!;
-            Assert.That(set, Is.EquivalentTo(Expected));
+            var set = (System.Collections.IEnumerable)method.Invoke(null, null)!;
+            Assert.That(set, Is.EquivalentTo(new[] { first, second }));
         }
         finally
         {

@@ -4,6 +4,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
 {
     internal Func<IOperation, IMethodSymbol, IOperation?, ImmutableArray<IArgumentOperation>, IrBlockId, int, TotalBodyValue?>? SourceReferenceReturn { get; init; }
 
+    private static (IMethodSymbol Method, IOperation? Instance, ImmutableArray<IArgumentOperation> Arguments)? ReferenceMember(IOperation operation)
+    {
+        var member = operation switch
+        {
+            IInvocationOperation call => (Method: call.TargetMethod, call.Instance, call.Arguments),
+            IPropertyReferenceOperation { Property.GetMethod: { } getter } property => (Method: getter, property.Instance, property.Arguments),
+            _ => default
+        };
+        return member.Method is { } method && ReturnsByRefOrReadonly(method) &&
+            SymbolEqualityComparer.Default.Equals(method.ReturnType, operation.Type) ? member : null;
+    }
+
     internal TotalBodyValue LowerReferenceAddress(IOperation operation, IrBlockId block, bool readOnly, int depth = 0)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -45,32 +57,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case IInlineArrayAccessOperation inlineAccess:
                 return LowerInlineArrayAddress(inlineAccess, block, readOnly, depth);
-            case IPropertyReferenceOperation property:
-                if (IsAdmittedSpanElement(property))
-                { return LowerSpanElement(property, block, depth); }
-                if (IsAdmittedSpanEnumeratorCurrent(property))
-                { return LowerSpanEnumeratorCurrent(property, block, depth); }
-                if (property.Property.GetMethod is { } getter && (getter.ReturnsByRef || getter.ReturnsByRefReadonly))
+            case IPropertyReferenceOperation property when IsAdmittedSpanElement(property):
+                return LowerSpanElement(property, block, depth);
+            case IPropertyReferenceOperation property when IsAdmittedSpanEnumeratorCurrent(property):
+                return LowerSpanEnumeratorCurrent(property, block, depth);
+            case IInvocationOperation or IPropertyReferenceOperation when ReferenceMember(operation) is { } member:
+                if (operation is IInvocationOperation invocation)
                 {
-                    if (SourceReferenceReturn?.Invoke(property, getter, property.Instance, property.Arguments, block, depth) is { } source)
-                    { return source; }
-                    if (OpaqueCall(property, getter, property.Instance, property.Arguments, block, depth, allowReferenceReturn: true) is { } opaque)
-                    { return opaque; }
-                }
-                return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
-            case IInvocationOperation invocation:
-                if (invocation.TargetMethod.ReturnsByRef || invocation.TargetMethod.ReturnsByRefReadonly)
-                {
-                    if (IsUnsafeNullRef(invocation.TargetMethod) && MetadataCallee?.Invoke(invocation.TargetMethod) == null)
+                    if (IsUnsafeNullRef(member.Method) && MetadataCallee?.Invoke(member.Method) == null)
                     { return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact); }
                     if (InterlockedOrUnsafeRefReturn(invocation, block, depth) is { } frameworkRef)
                     { return frameworkRef; }
-                    if (SourceReferenceReturn?.Invoke(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth) is { } source)
-                    { return source; }
-                    if (OpaqueCall(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, allowReferenceReturn: true) is { } opaque)
-                    { return opaque; }
                 }
-                return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
+                return SourceReferenceReturn?.Invoke(operation, member.Method, member.Instance, member.Arguments, block, depth) ??
+                    OpaqueCall(operation, member.Method, member.Instance, member.Arguments, block, depth, allowReferenceReturn: true) ??
+                    Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case ILocalReferenceOperation local:
                 return local.Local.RefKind != RefKind.None && RefTarget(local) is { } target && _boundAliases?.Contains(target) == true
                     ? new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
@@ -166,13 +167,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
         block = ApplyRule(access, guard, block).Continuation;
-        if (!readOnly && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(arrayType.ElementType))
-        {
-            var mismatch = _context.Temporary(_factory.BooleanType);
-            _builder!.Havoc(block, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-            block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
-        }
+        if (!readOnly)
+        { block = GuardArrayCompatibility(access, arrayType.ElementType, block); }
         return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
     }
 
@@ -191,12 +187,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var index = LowerBodyValue(access.Argument, target.Continuation, depth + 1);
         if (!index.Classification.IsExact)
         { return Approximate(access, index.Continuation, index.Classification.Abstention); }
-        var outside = _factory.Binary(IrBinaryOperator.OrElse,
-            _factory.Binary(IrBinaryOperator.LessThan, index.Value, _factory.Integer(0)),
-            _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, index.Value, _factory.Integer(length)));
-        var guard = new TotalScalarRule(_factory.Boolean(true), [new(IrExceptionKind.IndexOutOfRange, outside)],
-            FrontendSubsetClassification.Exact);
-        return new(_factory.Boolean(true), ApplyRule(access, guard, index.Continuation).Continuation,
-            FrontendSubsetClassification.Exact);
+        var outside = Outside(index.Value, _factory.Integer(0), _factory.Integer(length - 1));
+        var normal = ApplyFaults(access, [new(IrExceptionKind.IndexOutOfRange, outside)], index.Continuation);
+        return new(_factory.Boolean(true), normal, FrontendSubsetClassification.Exact);
     }
 }

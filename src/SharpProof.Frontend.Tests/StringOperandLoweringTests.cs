@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -9,6 +10,7 @@ public sealed class StringOperandLoweringTests
         "public struct P { public override string ToString() => \"p\"; } public enum C { A } public sealed class Box { public string F; }";
 
     [TestCase("string Target(string s, int i) => s + i;")]
+    [TestCase("string Target(string s, nint m) => s + (m + 1);")]
     [TestCase("string Target(string s, int i) => i + s;")]
     [TestCase("string Target(string s, char c) => s + c;")]
     [TestCase("string Target(string s, bool b) => b + s;")]
@@ -59,7 +61,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(object o, bool b) => \"a\" + o + (b ? 1 : 2);")]
     [TestCase("string Target(P? p, Box b) => \"a\" + p + b.F;")]
     [TestCase("string Target(object o, object p) => \"a\" + o + (string)p;")]
-    [TestCase("string Target(string s, nint m) => s + (m + 1);")]
+    [TestCase("string Target(string s, nint? m) => s + (m + 1);")]
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -92,6 +94,7 @@ public sealed class StringOperandLoweringTests
     }
 
     [TestCase("System.FormattableString Target(string s, int i) => $\"a/{s}/{i,4:X}\";")]
+    [TestCase("System.FormattableString Target(string s) => $\"{(nint)s.Length + 1}\";")]
     [TestCase("System.IFormattable Target(object o) => $\"{o}\";")]
     [TestCase("System.FormattableString Target() => $\"plain\";")]
     [TestCase("object Target(Box b, bool h) { System.FormattableString f = $\"{(h ? b.F : null)}\"; return f; }")]
@@ -106,8 +109,22 @@ public sealed class StringOperandLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    [TestCase("System.FormattableString Target(string s) => $\"{(nint)s.Length + 1}\";")]
-    [TestCase("System.FormattableString Target(object o) => $\"{(dynamic)o}\";")]
+    [Test]
+    public void AFormattableStringCapturesADynamicObjectForLaterFormatting()
+    {
+        using var subject = TypedProgramSubject.Create("System.FormattableString Target(object o) => $\"{(dynamic)o}\";");
+        var value = new object();
+        var text = (FormattableString)subject.Invoke([value])!;
+        Assert.That(text.GetArgument(0), Is.SameAs(value));
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain("FormattableStringFactory"));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("System.FormattableString Target(string s) => $\"{(nint?)s.Length + 1}\";")]
     public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

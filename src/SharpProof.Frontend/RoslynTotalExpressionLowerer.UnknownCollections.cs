@@ -116,7 +116,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private bool AdmittedValueArray(IArrayCreationOperation creation)
     {
         return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
-            CSharpOperationSemantics.IsSupportedValueArrayInitializer(creation);
+            creation.Type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol { IsReferenceType: false } } &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation);
     }
 
     private TotalBodyValue UnknownValueArray(IArrayCreationOperation creation, IrBlockId block, int depth)

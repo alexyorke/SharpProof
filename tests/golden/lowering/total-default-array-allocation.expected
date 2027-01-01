@@ -15,67 +15,66 @@ block: b2 cfg:1
   i6 op1 Assign v6:int[width=32,signed=True] = v1 source=total-default-array-allocation.cs:tokens["length"]#2
   i7 op2 Branch (v6 < 0) ? b6 : b7 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b3 cfg:2
-  i31 op13 Assign v13:int[width=32,signed=True] = 1 source=total-default-array-allocation.cs:tokens["1"]#1
-  i32 op14 Assign v14:int[width=32,signed=True] = (-v13) source=total-default-array-allocation.cs:tokens["-","1"]#1
-  i33 op12 Assign v3:int[width=32,signed=True] = v14 source=total-default-array-allocation.cs:tokens["-","1"]#1
-  i34 op12 Return v3 source=total-default-array-allocation.cs:tokens["-","1"]#1
+  i30 op12 Assign v12:int[width=32,signed=True] = 1 source=total-default-array-allocation.cs:tokens["1"]#1
+  i31 op13 Assign v13:int[width=32,signed=True] = (-v12) source=total-default-array-allocation.cs:tokens["-","1"]#1
+  i32 op11 Assign v3:int[width=32,signed=True] = v13 source=total-default-array-allocation.cs:tokens["-","1"]#1
+  i33 op11 Return v3 source=total-default-array-allocation.cs:tokens["-","1"]#1
 block: b4 cfg:3
-  i35 op0 Return void source=none
+  i34 op0 Return void source=none
 block: b5 exceptional:exit
   i2 op0 ExceptionalExit source=none
 block: b6 throw
   i10 op2 Throw Overflow -> b8 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b7 normal
-  i11 op3 Assign v7:int[width=32,signed=True] = v6 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
-  i12 op4 Branch (v6 > 2146435071) ? b9 : b11 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i11 op3 Branch (v6 > 2146435071) ? b9 : b11 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b8 catch:entry
   i8 op2 Assign v4:int[width=32,signed=True] = 0 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
   i9 op2 Goto b3 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b9 array:beyond-maximum-length
-  i13 op5 Havoc Variables/Approximation [v8:bool[width=0,signed=False]] source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
-  i14 op4 Branch v8 ? b10 : b11 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i12 op4 Havoc Variables/Approximation [v7:bool[width=0,signed=False]] source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i13 op3 Branch v7 ? b10 : b11 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b10 throw
-  i21 op4 Throw Unknown -> b15 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i20 op3 Throw Unknown -> b15 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b11 normal
-  i22 op6 Allocate t4:<no-assembly>::System.Int32[] -> v10:<no-assembly>::System.Int32[][width=0,signed=False] length=v6 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
-  i23 op7 Assign v5:<no-assembly>::System.Int32[][width=0,signed=False] = v10 source=total-default-array-allocation.cs:tokens["values","=","new","int","[","length","]"]#1
-  i24 op7 Write Local source=total-default-array-allocation.cs:tokens["values","=","new","int","[","length","]"]#1
-  i25 op9 Assign v11:<no-assembly>::System.Int32[][width=0,signed=False] = v5 source=total-default-array-allocation.cs:tokens["values"]#2
-  i26 op10 Branch (v11 == (("<no-assembly>::System.Int32[]"#t4)null)) ? b16 : b17 source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
+  i21 op5 Allocate t4:<no-assembly>::System.Int32[] -> v9:<no-assembly>::System.Int32[][width=0,signed=False] length=v6 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i22 op6 Assign v5:<no-assembly>::System.Int32[][width=0,signed=False] = v9 source=total-default-array-allocation.cs:tokens["values","=","new","int","[","length","]"]#1
+  i23 op6 Write Local source=total-default-array-allocation.cs:tokens["values","=","new","int","[","length","]"]#1
+  i24 op8 Assign v10:<no-assembly>::System.Int32[][width=0,signed=False] = v5 source=total-default-array-allocation.cs:tokens["values"]#2
+  i25 op9 Branch (v10 == (("<no-assembly>::System.Int32[]"#t4)null)) ? b16 : b17 source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
 block: b12 exception:searched
-  i15 op4 Throw Unknown -> b5 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i14 op3 Throw Unknown -> b5 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b13 catch:entry
-  i16 op4 Assign v4:int[width=32,signed=True] = 1 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
-  i17 op4 Goto b3 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i15 op3 Assign v4:int[width=32,signed=True] = 1 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i16 op3 Goto b3 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b14 exception:searched
-  i18 op4 Throw Unknown -> b13 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i17 op3 Throw Unknown -> b13 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b15 catch:uncertain
-  i19 op4 Havoc Variables/Approximation [v9:bool[width=0,signed=False]] source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
-  i20 op4 Branch v9 ? b14 : b12 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i18 op3 Havoc Variables/Approximation [v8:bool[width=0,signed=False]] source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
+  i19 op3 Branch v8 ? b14 : b12 source=total-default-array-allocation.cs:tokens["new","int","[","length","]"]#1
 block: b16 throw
-  i27 op10 Throw NullReference -> b5 source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
+  i26 op9 Throw NullReference -> b5 source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
 block: b17 normal
-  i28 op11 Assign v12:int[width=32,signed=True] = len(v11) source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
-  i29 op8 Assign v3:int[width=32,signed=True] = v12 source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
-  i30 op8 Return v3 source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
+  i27 op10 Assign v11:int[width=32,signed=True] = len(v10) source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
+  i28 op7 Assign v3:int[width=32,signed=True] = v11 source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
+  i29 op7 Return v3 source=total-default-array-allocation.cs:tokens["values",".","Length"]#1
 term: ir0 Variable type=t1:int width=32 signed=True value=v0
 term: ir1 Null type=t4:<no-assembly>::System.Int32[] width=0 signed=False value=(("<no-assembly>::System.Int32[]"#t4)null)
 term: ir2 Variable type=t1:int width=32 signed=True value=v1
 term: ir3 Variable type=t1:int width=32 signed=True value=v6
 term: ir4 Integer type=t1:int width=32 signed=True bits=0 value=0
 term: ir5 Binary type=t0:bool width=0 signed=False value=(v6 < 0)
-term: ir7 Integer type=t1:int width=32 signed=True bits=2146435071 value=2146435071
-term: ir8 Binary type=t0:bool width=0 signed=False value=(v6 > 2146435071)
-term: ir9 Variable type=t0:bool width=0 signed=False value=v8
-term: ir10 Integer type=t1:int width=32 signed=True bits=1 value=1
-term: ir11 Variable type=t0:bool width=0 signed=False value=v9
-term: ir12 Variable type=t4:<no-assembly>::System.Int32[] width=0 signed=False value=v10
-term: ir13 Variable type=t4:<no-assembly>::System.Int32[] width=0 signed=False value=v5
-term: ir14 Variable type=t4:<no-assembly>::System.Int32[] width=0 signed=False value=v11
-term: ir15 Length type=t1:int width=32 signed=True value=len(v11)
-term: ir16 Binary type=t0:bool width=0 signed=False value=(v11 == (("<no-assembly>::System.Int32[]"#t4)null))
-term: ir17 Variable type=t1:int width=32 signed=True value=v12
-term: ir18 Variable type=t1:int width=32 signed=True value=v3
-term: ir19 Variable type=t1:int width=32 signed=True value=v13
-term: ir20 Unary type=t1:int width=32 signed=True value=(-v13)
-term: ir21 Variable type=t1:int width=32 signed=True value=v14
+term: ir6 Integer type=t1:int width=32 signed=True bits=2146435071 value=2146435071
+term: ir7 Binary type=t0:bool width=0 signed=False value=(v6 > 2146435071)
+term: ir8 Variable type=t0:bool width=0 signed=False value=v7
+term: ir9 Integer type=t1:int width=32 signed=True bits=1 value=1
+term: ir10 Variable type=t0:bool width=0 signed=False value=v8
+term: ir11 Variable type=t4:<no-assembly>::System.Int32[] width=0 signed=False value=v9
+term: ir12 Variable type=t4:<no-assembly>::System.Int32[] width=0 signed=False value=v5
+term: ir13 Variable type=t4:<no-assembly>::System.Int32[] width=0 signed=False value=v10
+term: ir14 Length type=t1:int width=32 signed=True value=len(v10)
+term: ir15 Binary type=t0:bool width=0 signed=False value=(v10 == (("<no-assembly>::System.Int32[]"#t4)null))
+term: ir16 Variable type=t1:int width=32 signed=True value=v11
+term: ir17 Variable type=t1:int width=32 signed=True value=v3
+term: ir18 Variable type=t1:int width=32 signed=True value=v12
+term: ir19 Unary type=t1:int width=32 signed=True value=(-v12)
+term: ir20 Variable type=t1:int width=32 signed=True value=v13

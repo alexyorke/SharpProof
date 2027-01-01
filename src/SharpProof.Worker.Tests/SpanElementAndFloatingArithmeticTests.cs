@@ -22,6 +22,11 @@ public sealed class SpanElementAndFloatingArithmeticTests
     [TestCase("[DoesNotThrow] public static void M(int x) { ReadOnlySpan<int> s = stackalloc[] { x, 2 }; }")]
     [TestCase("[DoesNotThrow] public static void M() { Span<byte> s = stackalloc byte[8]; }")]
     [TestCase("[DoesNotThrow] public static void M(int x) { ReadOnlySpan<int> s = stackalloc[] { x, 2 }; }")]
+    [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n >= 0 && n <= 64); Span<byte> s = stackalloc byte[n]; }")]
+    [TestCase("[DoesNotThrow] public static void M(bool shortForm) { ReadOnlySpan<int> s = stackalloc int[shortForm ? 4 : 8]; }")]
+    [TestCase("[DoesNotThrow] public static int M(int n) { Contract.Requires(n >= 0 && n <= 64); Span<char> s = stackalloc char[n++]; return n; }")]
+    [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n > 0); Span<byte> s = stackalloc byte[1 / n]; }")]
+    [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n >= 0 && n <= 64); Span<decimal> s = stackalloc decimal[n]; }")]
     public async Task ArithmeticAndSpanReadsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -29,6 +34,27 @@ public sealed class SpanElementAndFloatingArithmeticTests
         var result = await ResultAsync(member);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("s[^(++n)] = ++n;", 2, true)]
+    [TestCase("s[^(++n)] += ++n;", 2, true)]
+    [TestCase("s[^(++n)]++;", 1, true)]
+    [TestCase("s[^(++n)] += ++n;", 1, false)]
+    public async Task ImplicitSpanMutationEvaluatesOperandsOnce(string update, int expected, bool proven)
+    {
+        var result = await ResultAsync(
+            $"public static int M(Span<int> s) {{ Contract.Ensures(Contract.Result<int>() == {expected}); " +
+            $"int n = 0; {update} return n; }}");
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public static void M(Span<int> s) { s[^2]++; }")]
+    [TestCase("[DoesNotThrow] public static void M(Span<int> s) { s[^2] = 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); int[] a = { 1, 3 }; Span<int> s = a; s[^2] = 2; return a[0]; }")]
+    public async Task ImplicitSpanMutationCannotHideWritesOrFaults(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("[DoesNotThrow] public static void M(double x) { var y = x * 1; if (y != y) { throw new InvalidOperationException(); } }")]
@@ -95,6 +121,11 @@ public sealed class SpanElementAndFloatingArithmeticTests
     [TestCase(
         "public static int M(int[] a) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; Span<int> s = stackalloc int[] { a[0] = 2 }; return a[0]; }"
     )]
+    [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n == -1); Span<char> s = stackalloc char[n++]; }")]
+    [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n == int.MaxValue); Span<long> s = stackalloc long[n]; }")]
+    [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n == 0); Span<byte> s = stackalloc byte[1 / n]; }")]
+    [TestCase("[DoesNotThrow] public static void M<T>(int n) where T : unmanaged { Contract.Requires(n == 2); Span<T> s = stackalloc T[n]; }")]
+    [TestCase("public static int M(int n) { Contract.Requires(n >= 0 && n <= 64); Contract.Ensures(Contract.Result<int>() == n); int size = n; Span<byte> s = stackalloc byte[size++]; return size; }")]
     public async Task ClaimsThatDependOnThemAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

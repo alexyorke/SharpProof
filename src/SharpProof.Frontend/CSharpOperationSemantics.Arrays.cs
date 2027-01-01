@@ -207,13 +207,8 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsJaggedObjectCast(IConversionOperation conversion)
     {
         conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
-        return conversion is
-        {
-            Operand.Type.SpecialType: SpecialType.System_Object,
-            OperatorMethod: null,
-            Conversion: { IsReference: true, IsImplicit: false },
-            Parent: IPropertyReferenceOperation { Property.MetadataName: "Length" or "LongLength" } or IIsNullOperation or IIsPatternOperation
-        } && IsJaggedVector(conversion.Type);
+        return conversion is { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: false } } &&
+            IsNestedVector(conversion.Type);
     }
 
     internal static bool IsArrayClear(IMethodSymbol method)
@@ -233,7 +228,7 @@ internal static partial class CSharpOperationSemantics
         while (receiver is IConversionOperation { OperatorMethod: null } conversion &&
             (conversion.Conversion.IsIdentity || conversion.Conversion is { IsReference: true, IsImplicit: true }))
         { receiver = conversion.Operand; }
-        return receiver.Type is IArrayTypeSymbol { IsSZArray: true } array && IsValueDomain(array.ElementType) ? receiver : null;
+        return IsVectorValue(receiver.Type) ? receiver : null;
     }
 
     internal static TotalScalarRule ElementGuard(IrFactory factory, IrTerm receiver, IrTerm? index, IrTerm? outside)
@@ -380,12 +375,10 @@ internal static partial class CSharpOperationSemantics
         if (compilation == null || !compilation.ContainsSyntaxTree(receiver.SyntaxTree))
         { return false; }
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, receiver.SyntaxTree);
-        if (receiver is Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax or
-            Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax)
-        { return IsFreshCreation(model.GetOperation(receiver), model); }
-        if (receiver is not Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax name ||
-            model.GetSymbolInfo(name).Symbol is not ILocalSymbol { RefKind: RefKind.None } local ||
-            local.ContainingSymbol is not IMethodSymbol owner ||
+        var receiverOperation = model.GetOperation(receiver);
+        if (receiverOperation is not ILocalReferenceOperation { Local: { RefKind: RefKind.None } local })
+        { return IsFreshCreation(receiverOperation, model); }
+        if (local.ContainingSymbol is not IMethodSymbol owner ||
             !IsDeclaredByDeclarator(local) ||
             owner.DeclaringSyntaxReferences.Length != 1 ||
             model.GetOperation(owner.DeclaringSyntaxReferences[0].GetSyntax()) is not { } root)

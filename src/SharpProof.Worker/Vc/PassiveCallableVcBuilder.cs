@@ -221,8 +221,6 @@ internal sealed class PassiveCallableVcBuilder
             _candidate.Requires.Any(clause => !Term(clause.Value, entryFields: true) || !Term(clause.Safe, entryFields: true)) ||
             _candidate.Ensures.Any(clause => !Term(clause.Value) || !Term(clause.Safe)))
         { return null; }
-        if (HasStringObservationAfterWrite(program, order))
-        { return null; }
         var instructions = 0;
         for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
         {
@@ -235,22 +233,40 @@ internal sealed class PassiveCallableVcBuilder
         }
         _ancestorWordsPerBlock = (order.Length >> 6) + 1;
         _blockAncestors = new ulong[order.Length * _ancestorWordsPerBlock];
+        var writesBefore = new bool[order.Length];
+        var observesReturn = _candidate.Ensures.Any(clause => HasStringObservation(clause.Value) || HasStringObservation(clause.Safe));
         for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
         {
             Spend();
-            var blockId = order[blockIndex];
+            var block = program.GetBlock(order[blockIndex]);
+            var dirty = writesBefore[blockIndex];
+            foreach (var instruction in block.Instructions)
+            {
+                Spend();
+                if (dirty && (instruction is IrReturnInstruction && observesReturn ||
+                    IrInstructionFacts.ReadTerms(instruction).Any(HasStringObservation)))
+                { return null; }
+                dirty |= instruction is IrWriteInstruction { Region: not IrWriteRegion.Local } write && !IsFieldStoreOnKnownClass(write) ||
+                    instruction is IrHavocInstruction { Origin: IrHavocOrigin.Approximation, HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
+                    (instruction is IrCallInstruction || instruction is IrHavocInstruction && IrOpaqueCallSite.IsOpaqueCall(_factory, instruction.Operation)) &&
+                        (IrOpaqueCallSite.Effects(_factory, instruction.Operation) & IrOpaqueCallEffects.Writes) != 0;
+            }
             var rowOffset = blockIndex * _ancestorWordsPerBlock;
             _blockAncestors[rowOffset + (blockIndex >> 6)] |= 1UL << (blockIndex & 63);
-            var successors = IrInstructionFacts.TryGetSuccessors(program.GetBlock(blockId).Terminator).GetValueOrDefault();
+            var successors = IrInstructionFacts.TryGetSuccessors(block.Terminator).GetValueOrDefault();
             if (successors.First is { } first)
             {
-                var targetOffset = _blockIndices[first] * _ancestorWordsPerBlock;
+                var target = _blockIndices[first];
+                writesBefore[target] |= dirty;
+                var targetOffset = target * _ancestorWordsPerBlock;
                 for (var word = 0; word < _ancestorWordsPerBlock; word++)
                 { _blockAncestors[targetOffset + word] |= _blockAncestors[rowOffset + word]; }
             }
             if (successors.Second is { } second)
             {
-                var targetOffset = _blockIndices[second] * _ancestorWordsPerBlock;
+                var target = _blockIndices[second];
+                writesBefore[target] |= dirty;
+                var targetOffset = target * _ancestorWordsPerBlock;
                 for (var word = 0; word < _ancestorWordsPerBlock; word++)
                 { _blockAncestors[targetOffset + word] |= _blockAncestors[rowOffset + word]; }
             }
@@ -558,13 +574,12 @@ internal sealed class PassiveCallableVcBuilder
                             Spend(_facts.Count);
                             _checkpoints.Add((invariantOrdinal, reach, value, [.. _facts]));
                         }
-                        if (value is IrCastTerm { Operand: IrCastTerm { Operand: IrVariableTerm or IrEmptyArrayTerm } bridge } &&
-                            bridge.Type == _factory.ObjectType && _factory.GetTypeInfo(bridge.Operand.Type).Kind == IrTypeKind.Sequence)
-                        {
-                            SetState(assign.Target, value);
-                            break;
-                        }
-                        if (value is IrStringTerm or IrCastTerm { Operand: IrStringTerm } || HasStringConcat(value))
+                        // Preserve the original identity across an object bridge instead of introducing an unrelated model slot.
+                        if (value is IrStringTerm or IrCastTerm { Operand: IrStringTerm } ||
+                            value is IrCastTerm { Operand: IrCastTerm { Operand: IrVariableTerm or IrEmptyArrayTerm or IrStringTerm } bridge } &&
+                                bridge.Type == _factory.ObjectType &&
+                                _factory.GetTypeInfo(bridge.Operand.Type).Kind is IrTypeKind.Sequence or IrTypeKind.String ||
+                            HasStringConcat(value))
                         {
                             SetState(assign.Target, value);
                             break;
@@ -964,43 +979,6 @@ internal sealed class PassiveCallableVcBuilder
                             binary.Left is not IrNullTerm && binary.Right is not IrNullTerm);
         });
     }
-    private bool HasStringObservationAfterWrite(IrProgram program, ImmutableArray<IrBlockId> order)
-    {
-        var written = new HashSet<IrBlockId>();
-        var anyWrite = false;
-        foreach (var blockId in order)
-        {
-            Spend();
-            var dirty = written.Contains(blockId);
-            var block = program.GetBlock(blockId);
-            foreach (var instruction in block.Instructions)
-            {
-                Spend();
-                if (dirty && IrInstructionFacts.ReadTerms(instruction).Any(HasStringObservation))
-                { return true; }
-                var mayWrite = instruction is IrWriteInstruction { Region: not IrWriteRegion.Local } write &&
-                    !IsFieldStoreOnKnownClass(write) ||
-                    instruction is IrCallInstruction call &&
-                    (IrOpaqueCallSite.Effects(_factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0 ||
-                    instruction is IrHavocInstruction { Origin: IrHavocOrigin.Approximation, HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
-                    instruction is IrHavocInstruction effect &&
-                    IrOpaqueCallSite.IsOpaqueCall(_factory, effect.Operation) &&
-                    (IrOpaqueCallSite.Effects(_factory, effect.Operation) & IrOpaqueCallEffects.Writes) != 0;
-                if (mayWrite)
-                { dirty = true; anyWrite = true; }
-            }
-            if (dirty)
-            {
-                var successors = IrInstructionFacts.TryGetSuccessors(block.Terminator).GetValueOrDefault();
-                if (successors.First is { } first)
-                { written.Add(first); }
-                if (successors.Second is { } second)
-                { written.Add(second); }
-            }
-        }
-        return anyWrite && _candidate.Ensures.Any(clause => HasStringObservation(clause.Value) || HasStringObservation(clause.Safe));
-    }
-
     private IrTerm? ZeroValue(IrTypeId type)
     {
         var info = _factory.GetTypeInfo(type);

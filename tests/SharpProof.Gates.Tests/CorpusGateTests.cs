@@ -1095,7 +1095,7 @@ public sealed class CorpusGateTests
                 );
             }
             Assert.That(document.Methods, Has.Length.EqualTo(gateSources.Sum(static source => source.MethodQuota)));
-            Assert.That(document.Methods.Count(static method => method.Support == CorpusSupport.Supported), Is.EqualTo(108));
+            Assert.That(document.Methods.Count(static method => method.Support == CorpusSupport.Supported), Is.EqualTo(113));
             Assert.That(document.Methods.Select(static method => method.Support), Has.None.EqualTo(CorpusSupport.Unspecified));
             Assert.That(
                 document.Methods.Select(static method => method.DeclarationSha256).Distinct(StringComparer.Ordinal).Count(),
@@ -1161,19 +1161,19 @@ public sealed class CorpusGateTests
                 )
             );
             Assert.That(result.SupportedUnknownCount, Is.Zero);
-            Assert.That(result.UnknownCount, Is.EqualTo(428));
+            Assert.That(result.UnknownCount, Is.EqualTo(423));
             Assert.That(result.SilentUnknownCount, Is.Zero);
-            Assert.That(result.TotalUnknownCount, Is.EqualTo(428));
+            Assert.That(result.TotalUnknownCount, Is.EqualTo(423));
             Assert.That(
                 ImmutableDictionaryCapture.Create(result.UnknownReasons, static item => item.Reason, static item => item.Count),
                 Is.EquivalentTo(
                     ImmutableDictionaryCapture.Create(
                         ImmutableArray.Create(
-                            new KeyValuePair<string, int>("SP0002", 330),
+                            new KeyValuePair<string, int>("SP0002", 327),
                             new KeyValuePair<string, int>("SP0016", 18),
                             new KeyValuePair<string, int>("SP0045", 9),
                             new KeyValuePair<string, int>("SP0046", 9),
-                            new KeyValuePair<string, int>("SP0047", 62)
+                            new KeyValuePair<string, int>("SP0047", 60)
                         ),
                         static pair => pair.Key,
                         static pair => pair.Value,

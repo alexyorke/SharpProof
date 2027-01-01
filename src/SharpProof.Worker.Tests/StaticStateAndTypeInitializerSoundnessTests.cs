@@ -42,6 +42,7 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
             public static volatile int Flag;
             public static event System.Action? OnTick;
             public static int Bump(ref int x) { x += 1; return x; }
+            public static int Read(int value) => Counter + value;
             public static async Task RunAsync() { await Task.Yield(); }
             public static async Task<int> GetAsync() { await Task.Yield(); return 42; }
             public ExplicitInit() { }
@@ -152,6 +153,35 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("new Quota()", 0, true)]
+    [TestCase("new Quota()", 12, false)]
+    [TestCase("new Quota(5)", 5, true)]
+    [TestCase("new Quota(5)", 0, false)]
+    public async Task StructDefaultConstructionUsesClrFieldValues(string creation, int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public struct Quota
+            {
+                public int Limit = 12;
+                public Quota(int limit) { Limit = limit; }
+            }
+            public static class Defaults
+            {
+                public static readonly int Initial = {{creation}}.Limit;
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Initial;
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("Defaults.Limit", 7, true)]
     [TestCase("Defaults.Limit", 5, false)]
     [TestCase("Defaults.Shared.Size", 7, false)]
@@ -185,6 +215,96 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
         Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
+    [TestCase("byte n = 250; n += 10; Code = n;", 4, true)]
+    [TestCase("byte n = 250; n += 10; Code = n;", 260, false)]
+    [TestCase("sbyte n = -128; n >>>= 1; Code = n;", -64, true)]
+    [TestCase("sbyte n = -128; n >>>= 1; Code = n;", 64, false)]
+    [TestCase("short n = 1; n <<= 17; Code = n;", 0, true)]
+    [TestCase("short n = 1; n <<= 17; Code = n;", 2, false)]
+    [TestCase("byte n = 254; byte before = n++; n += 2; Code = before * 100 + n;", 25401, true)]
+    [TestCase("byte n = 254; byte before = n++; n += 2; Code = before * 100 + n;", 25501, false)]
+    [TestCase(
+        "byte[] data = { 250, 1 }; var alias = data; int i = 0; int stored = data[i++] += (data = new byte[] { 10 })[0]; "
+            + "Code = i * 1000 + alias[0] * 100 + data[0] * 10 + stored;",
+        1504,
+        true
+    )]
+    [TestCase(
+        "byte[] data = { 250, 1 }; var alias = data; int i = 0; int stored = data[i++] += (data = new byte[] { 10 })[0]; "
+            + "Code = i * 1000 + alias[0] * 100 + data[0] * 10 + stored;",
+        2604,
+        false
+    )]
+    [TestCase("byte n = 250; checked { n += 10; } Code = n;", 4, false)]
+    [TestCase("byte n = 128; checked { n <<= 1; } Code = n;", 0, false)]
+    [TestCase("short n = 10, divisor = 0; n %= divisor; Code = n;", 0, false)]
+    public async Task ClosedIntegerUpdatesProveOnlyTheStoredValue(string body, int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public static class Defaults
+            {
+                public static readonly int Code;
+                static Defaults() { {{body}} }
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Code;
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase("n", true)]
+    [TestCase("b.Value", false)]
+    public async Task ACallbackCanRunTheInitializerOfItsStaticCallee(string returned, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(returned);
+        var result = await VerifyAsync($$"""
+            public static int M(Box b, int n)
+            {
+                Contract.Requires(b != null && b.Value == n);
+                Contract.Ensures(Contract.Result<int>() == n);
+                Box.Shared = b;
+                System.Func<int, int> read = value => ExplicitInit.Read(value);
+                _ = read(n);
+                return {{returned}};
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase(12, true)]
+    [TestCase(7, false)]
+    public async Task IndexerComputesAStaticPrice(int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public sealed class Prices
+            {
+                private readonly int[] values = { 7, 12, 20 };
+                public int this[int index] { get { return values[index]; } }
+            }
+            public static class Defaults
+            {
+                public static readonly int Standard = new Prices()[1];
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Standard;
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("public int M(string text) { Contract.Ensures(Contract.Result<int>() == 1); _ = Lookup.Read(Key(text), culture); return 1; }", true)]
     [TestCase("[EnforcePure] public int M(string text) => Lookup.Read(Key(text), culture);", false)]
     [TestCase("[DoesNotThrow] public int M(string text) => Lookup.Read(Key(text), culture);", false)]
@@ -206,6 +326,66 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
             }
             """);
         Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }", 2, true)]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }", 1, false)]
+    [TestCase("new[] { new System.Guid(\"00000000-0000-0000-0000-000000000001\") }", 1, true)]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2023, 2, 29) }", 2, false)]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), Fail() }", 2, false)]
+    public async Task ClosedVectorLengthRequiresAValidInitializer(string expression, int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public static class Defaults
+            {
+                static System.DateTime Fail() => throw new System.InvalidOperationException();
+                public static readonly int Count = ({{expression}}).Length;
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Count;
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase(221, true)]
+    [TestCase(212, false)]
+    public async Task ClosedVectorInitializerRetainsThePreviousArrayAndElementEffects(int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public static class Defaults
+            {
+                public static readonly int Count;
+                static Defaults()
+                {
+                    int count = 0;
+                    var starts = new[]
+                    {
+                        ++count == 1 ? new System.DateTime(2024, 1, 1) : new System.DateTime(2024, 4, 31),
+                        ++count == 2 ? new System.DateTime(2024, 4, 1) : new System.DateTime(2024, 4, 31)
+                    };
+                    var alias = starts;
+                    starts = new[] { new System.DateTime(2024, 7, 1) };
+                    Count = count * 100 + alias.Length * 10 + starts.Length;
+                }
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Count;
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
     private static Task<WorkerClaimResult> VerifyAsync(string member)

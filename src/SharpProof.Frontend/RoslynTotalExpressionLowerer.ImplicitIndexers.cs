@@ -166,13 +166,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var writeSite = access.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ElementAccessExpressionSyntax element &&
             CSharpOperationSemantics.IsFreshReceiver(element.Expression, _context.Compilation)
             ? _context.FreshWriteSite(store) : site;
-        if (CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
-        {
-            var mismatch = _context.Temporary(_factory.BooleanType);
-            _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-            block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
-        }
+        block = GuardArrayCompatibility(access, elementType, block, stored.Value, store);
         if (outside == null && index != null &&
             (CSharpOperationSemantics.IsScalar(elementType) || _context.KnownScalarType(elementType) != null) &&
             stored.Value.Type == _context.Type(elementType) &&

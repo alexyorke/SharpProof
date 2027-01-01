@@ -9,12 +9,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !CSharpOperationSemantics.IsArrayResize(invocation.TargetMethod) || invocation.Arguments.Length != 2)
         { return null; }
         var location = invocation.Arguments.Single(argument => argument.Parameter!.Ordinal == 0);
-        if (location.Value.Type is not IArrayTypeSymbol array ||
-            !CSharpOperationSemantics.IsReferenceDomain(array) ||
-            !(CSharpOperationSemantics.IsScalar(array.ElementType) || CSharpOperationSemantics.IsReferenceDomain(array.ElementType) ||
-                array.ElementType.SpecialType is SpecialType.System_Single or SpecialType.System_Double ||
-                array.ElementType is ITypeParameterSymbol { AllowsRefLikeType: false } ||
-                array.ElementType is { TypeKind: TypeKind.Struct, IsRefLikeType: false, OriginalDefinition.SpecialType: SpecialType.None }))
+        if (location.Value.Type is not IArrayTypeSymbol array || !CSharpOperationSemantics.IsVectorValue(array))
         { return null; }
         var local = location.Value as ILocalReferenceOperation;
         var field = location.Value as IFieldReferenceOperation ?? _context.CapturedField(location.Value);
