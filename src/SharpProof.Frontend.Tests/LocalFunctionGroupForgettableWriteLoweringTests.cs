@@ -15,16 +15,16 @@ namespace SharpProof.Frontend.Test;
 // written directly classify Forgettable in the classifier's fallback
 // branch and are forgotten by the owner scan, which treats local method
 // groups like lambdas); the owner tracks the cell and forgets it at
-// callback boundaries exactly as for a lambda body write. Ref/out source
-// helpers stay refused here (the shared helper shape requires
-// anonymous-function containment), as do mutating getters (their lambda
-// twins are refused today), mutable-reference-field structs, framework
-// ref/out targets, and string cells (Unread in the classifier itself).
+// callback boundaries exactly as for a lambda body write. Source helpers
+// can update distinct whole cells by ref or out. Aliased arguments, mutable
+// reference fields, framework ref/out targets and string writes stay refused.
 [TestFixture]
 public sealed class LocalFunctionGroupForgettableWriteLoweringTests
 {
     [TestCase("Managed m = default; int Inner() => m.Bump(); System.Func<int> f = Inner; sink(f); return m.Value;", "receiver call")]
-    public async Task ReceiverCallInLocalFunctionGroupLowers(string body, string shape)
+    [TestCase("Managed m = default; int Inner() { H.Bump(ref m); return m.Value; } System.Func<int> f = Inner; sink(f); return m.Value;", "ref helper")]
+    [TestCase("Managed m = default; int Inner() { H.Reset(out m); return m.Value; } System.Func<int> f = Inner; sink(f); return m.Value;", "out helper")]
+    public async Task WholeCellWritesInLocalFunctionGroupLower(string body, string shape)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(shape);
@@ -33,6 +33,37 @@ public sealed class LocalFunctionGroupForgettableWriteLoweringTests
 
         Assert.That(lowered, Is.True, abstention);
         Assert.That(forgotten, Is.EquivalentTo(new[] { "m" }), shape);
+    }
+
+    [Test]
+    public void MixedRefAndOutCellsAreForgottenAtEveryCallback()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Action<System.Action> run) { Counter cell = default; int count = 0; "
+                + "void Tick() => Update(ref cell, out count); void Restore() => cell.Value = count; "
+                + "run(Tick); run(Restore); "
+                + "return cell.Value + count; } "
+                + "static void Update(ref Counter cell, out int count) { count = ++cell.Value; }",
+            "public struct Counter { public int Value; }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var targets = subject.Context.Variables.Where(binding => binding.Symbol.Name is "cell" or "count")
+            .Select(static binding => binding.Variable).ToArray();
+        Assert.That(targets, Has.Length.EqualTo(2));
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>()
+            .Where(call => (IrOpaqueCallSite.Effects(subject.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0)
+            .ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        foreach (var call in calls)
+        {
+            var forgotten = instructions.OfType<IrAssignInstruction>().Where(assign =>
+                assign.Operation == call.Operation && assign.Value is IrVariableTerm source &&
+                subject.Factory.GetString(subject.Factory.GetVariableInfo(source.Variable).Name)
+                    .StartsWith("reference-alias:", StringComparison.Ordinal));
+            Assert.That(forgotten.Select(static assign => assign.Target), Is.SupersetOf(targets));
+        }
     }
 
     [TestCase("Managed m = default; async System.Threading.Tasks.Task<int> Inner() { await System.Threading.Tasks.Task.Yield(); return m.Bump(); } System.Func<System.Threading.Tasks.Task<int>> f = Inner; System.GC.KeepAlive(f); return m.Value;", "async receiver call")]
@@ -65,7 +96,8 @@ public sealed class LocalFunctionGroupForgettableWriteLoweringTests
         Assert.That(forgotten, Is.EquivalentTo(shape.StartsWith("mixed", StringComparison.Ordinal) ? new[] { "x", "o" } : new[] { "o" }), shape);
     }
 
-    [TestCase("Managed m = default; int Inner() { H.Bump(ref m); return m.Value; } System.Func<int> f = Inner; sink(f); return m.Value;", "ref helper")]
+    [TestCase("Managed m = default; int Inner() { H.Copy(ref m, ref m); return m.Value; } System.Func<int> f = Inner; sink(f); return m.Value;", "aliased cells")]
+    [TestCase("Managed m = default; void Update() => H.Bump(ref m); int Inner() => m.Value; System.Func<int> f = Inner; sink(f); Update(); return m.Value;", "unconverted local")]
     [TestCase("string s = \"a\"; int Inner() { s = \"b\"; return s.Length; } System.Func<int> f = Inner; sink(f); return s.Length;", "string direct write")]
     [TestCase("GetterStruct m = default; int Inner() => m.Count; System.Func<int> f = Inner; sink(f); return m.Count;", "mutating getter")]
     [TestCase("ManagedHolder m = default; int Inner() => m.Bump(); System.Func<int> f = Inner; sink(f); return m.Value;", "mutable reference field")]
@@ -115,7 +147,9 @@ public sealed class LocalFunctionGroupForgettableWriteLoweringTests
                 + "public struct GetterStruct { private int _v; public int Count { get { return ++_v; } } } "
                 + "public interface IMutator { int Bump(); } "
                 + "public struct Impl : IMutator { public int Value; public int Bump() => ++Value; } "
-                + "public static class H { public static void Bump(ref Managed m) { m.Value++; } } "
+                + "public static class H { public static void Bump(ref Managed m) { m.Value++; } "
+                + "public static void Reset(out Managed m) { m = default; } "
+                + "public static void Copy(ref Managed left, ref Managed right) { left = right; } } "
                 + "public static class C { "
                 + method
                 + " }",

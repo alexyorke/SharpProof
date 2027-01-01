@@ -11,18 +11,6 @@ internal static partial class AnonymousFunctionCreation
         return symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
     }
 
-    private static bool IsScalarLambdaWrite(IOperation use, ISymbol variable, IOperation body)
-    {
-        return CSharpOperationSemantics.IsScalar(StorageType(variable)) && IsDirectLambdaWrite(use, body);
-    }
-
-    // Synchronous receiver uses are forgotten at callback boundaries; uses
-    // reachable only from asynchronous continuations stay unread.
-    private static LambdaCaptureWriteVerdict SynchronousOrUnread(IOperation use, IOperation body)
-    {
-        return IsSynchronousLambdaUse(use, body) ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread;
-    }
-
     // By-value parameters only, under the caller's ref-like predicate: the
     // constrained-call site admits type parameters that may be ref-like,
     // while the synchronous-getter site admits only non-ref-like types, so
@@ -34,20 +22,16 @@ internal static partial class AnonymousFunctionCreation
 
     private enum LambdaCaptureWriteVerdict { Scalar, Forgettable, Unread }
 
-    // One classifier for a changing use of a captured cell inside an
-    // anonymous function, by storage kind (scalar / type parameter /
-    // forgettable-cell struct / other reference) and write kind (receiver
-    // call or getter, direct write, ref/out source helper). The receiver
-    // branches cannot hold for a direct write (their use is an invocation
-    // instance or property instance, never an assignment target), so
-    // evaluating them before the scalar-direct branch preserves the
-    // historical caller order's verdicts exactly: Scalar cells are tracked
-    // in place, Forgettable cells must be forgotten at callback boundaries,
-    // and Unread cells must stay unread after exposure or be refused.
+    // Scalar cells are tracked in place. Forgettable cells must be forgotten
+    // at callback boundaries, and Unread cells must stay unread after exposure.
     private static LambdaCaptureWriteVerdict ClassifyLambdaCaptureWrite(IOperation use, ISymbol variable,
         IOperation body, Compilation compilation, HashSet<ISymbol> captured)
     {
         var type = StorageType(variable);
+        var structCell = IsForgettableCellStruct(type);
+        var target = structCell ? StructStorageUse(use) : use;
+        if (!IsCallbackUse(target, body))
+        { return LambdaCaptureWriteVerdict.Unread; }
         // A constrained interface call can mutate a value-type instantiation
         // in place. Track the actual closure cell across callback boundaries.
         if (type is ITypeParameterSymbol { AllowsRefLikeType: false } &&
@@ -58,7 +42,7 @@ internal static partial class AnonymousFunctionCreation
             } invocation && ReferenceEquals(invocation.Instance, use) &&
             !TotalSourceCallSession.MayBeRefLike(constrainedMethod.ReturnType) &&
             HasOnlyByValueParameters(constrainedMethod, TotalSourceCallSession.MayBeRefLike))
-        { return SynchronousOrUnread(use, body); }
+        { return LambdaCaptureWriteVerdict.Forgettable; }
         // A synchronous property read on a captured value-type receiver can
         // mutate the cell through a non-readonly getter. Forgetting the cell
         // at the callback boundary covers it, as for a constrained call.
@@ -68,29 +52,28 @@ internal static partial class AnonymousFunctionCreation
             } property && ReferenceEquals(propertyInstance, use) &&
             !getter.ReturnType.IsRefLikeType &&
             HasOnlyByValueParameters(getter, static parameterType => parameterType.IsRefLikeType) &&
-            (type is ITypeParameterSymbol { AllowsRefLikeType: false } || IsForgettableCellStruct(type)))
-        { return SynchronousOrUnread(use, body); }
-        if (IsScalarLambdaWrite(use, variable, body))
+            (type is ITypeParameterSymbol { AllowsRefLikeType: false } || structCell))
+        { return LambdaCaptureWriteVerdict.Forgettable; }
+        if (CSharpOperationSemantics.IsScalar(type) && IsDirectWrite(use))
         { return LambdaCaptureWriteVerdict.Scalar; }
-        if (IsForgettableCellStruct(type))
+        if (structCell)
         {
-            var target = StructStorageUse(use);
             if (target.Parent is IInvocationOperation { TargetMethod: { IsStatic: false, IsReadOnly: false, RefKind: RefKind.None } method } call &&
                 ReferenceEquals(call.Instance, target) && !method.ReturnType.IsRefLikeType &&
                 (SymbolEqualityComparer.Default.Equals(method.ContainingType, target.Type) ||
                     method.ContainingType.TypeKind == TypeKind.Interface))
-            { return SynchronousOrUnread(target, body); }
+            { return LambdaCaptureWriteVerdict.Forgettable; }
             // A synchronous source helper taking the cell by ref/out updates
             // the same tracked cell; invalidation at callback boundaries
             // covers it, unlike an opaque framework ref/out target.
             if (target.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out })
-            { return IsDirectRefHelperCall(target, body, compilation, (cell, type) => IsTrackedRefCell(cell, type, captured))
+            { return IsDirectRefHelperCall(target, compilation, (cell, type) => IsTrackedRefCell(cell, type, captured))
                 ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread; }
-            return IsDirectForgettableCellWrite(target, body)
+            return target.Parent is not IArgumentOperation && IsDirectWrite(target)
                 ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread;
         }
         return !CSharpOperationSemantics.IsScalar(type) && type.SpecialType != SpecialType.System_String &&
-            IsDirectLambdaWrite(use, body)
+            IsDirectWrite(use)
             ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread;
     }
 
@@ -99,10 +82,20 @@ internal static partial class AnonymousFunctionCreation
     // its cell-admission rule (tracked lambda captures, or the forgettable
     // references of the owner scan) and, where it spends a shared budget,
     // a per-argument spend check.
-    private static bool IsDirectRefHelperCall(IOperation target, IOperation body, Compilation compilation,
+    private static bool IsDirectRefHelperCall(IOperation target, Compilation compilation,
         Func<ISymbol, ITypeSymbol?, bool> admitsCell, Func<bool>? spend = null)
     {
-        if (!IsDirectRefHelperInvocation(target, body, compilation, out var call))
+        if (target.Parent is not IArgumentOperation
+            {
+                Parameter.RefKind: RefKind.Ref or RefKind.Out,
+                Parent: IInvocationOperation
+                {
+                    TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAsync: false,
+                        RefKind: RefKind.None, IsVararg: false, DeclaringSyntaxReferences.Length: 1 } method
+                } call
+            } argument || !ReferenceEquals(argument.Value, target) ||
+            !compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) ||
+            TotalSourceCallSession.MayBeRefLike(method.ReturnType) || CSharpOperationSemantics.IsPointerType(method.ReturnType))
         { return false; }
 
         var cells = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -195,37 +188,21 @@ internal static partial class AnonymousFunctionCreation
         return use;
     }
 
-    private static bool IsDirectLambdaWrite(IOperation use, IOperation body)
-    {
-        return IsDirectWrite(use) && IsSynchronousLambdaUse(use, body);
-    }
-
-    // Direct write to a forgettable struct cell through its storage path,
-    // not as an argument: the ref/out helper shape is admitted separately.
-    private static bool IsDirectForgettableCellWrite(IOperation target, IOperation body)
-    {
-        return target.Parent is not IArgumentOperation && IsDirectLambdaWrite(target, body);
-    }
-
-    // A direct write anywhere in a lambda body (async continuations included)
-    // changes the captured cell when the delegate runs; the owner forgets the
-    // cell at the same escape/call boundaries as for a synchronous lambda.
-    // requireAnonymousFunction folds the containment walk into this pass for
-    // the shared ref-helper shape, whose callers have no containment
-    // guarantee; other callers pre-check containment or must not require it.
-    private static bool IsSynchronousLambdaUse(IOperation use, IOperation body, bool requireAnonymousFunction = false)
+    // The group classifier starts inside the converted function. The owner
+    // scan must instead find its declaration in the delegate inventory.
+    private static bool IsCallbackUse(IOperation use, IOperation body, HashSet<int>? groups = null)
     {
         if (use.Syntax.Parent is RefExpressionSyntax)
         { return false; }
-        var withinAnonymousFunction = false;
+        var inCallback = body is ILocalFunctionOperation;
         for (var parent = use.Parent; parent != null && !ReferenceEquals(parent, body); parent = parent.Parent)
         {
-            if (parent is ILocalFunctionOperation ||
-                parent is IAnonymousFunctionOperation { Symbol: var function } && function.RefKind != RefKind.None)
+            if (parent is ILocalFunctionOperation local && groups?.Contains(local.Syntax.SpanStart) != true ||
+                parent is IAnonymousFunctionOperation { Symbol.RefKind: not RefKind.None })
             { return false; }
-            withinAnonymousFunction |= parent is IAnonymousFunctionOperation;
+            inCallback |= parent is IAnonymousFunctionOperation or ILocalFunctionOperation;
         }
-        return !requireAnonymousFunction || withinAnonymousFunction;
+        return inCallback;
     }
 
     private static bool IsDirectWrite(IOperation use)
