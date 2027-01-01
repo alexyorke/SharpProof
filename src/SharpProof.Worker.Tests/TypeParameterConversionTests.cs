@@ -7,6 +7,39 @@ namespace SharpProof.Worker.Test;
 public sealed class TypeParameterConversionTests
 {
     private const string Types = "using System;\nusing SharpProof.Attributes;\n";
+    private const string ReferenceCast = "static T Cast<T>(object value) where T : class => (T)value; public sealed class Widget { }";
+
+    [TestCase("object")]
+    [TestCase("string")]
+    [TestCase("Widget")]
+    public async Task BoundReferenceCastsPreserveTheInputOnNormalReturn(string type)
+    {
+        var result = await ResultAsync(
+            "public static " + type + " M(object value) { Contract.Ensures(object.ReferenceEquals(Contract.Result<" + type
+                + ">(), value)); return Cast<" + type + ">(value); } " + ReferenceCast
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase(
+        "public static object M(object value, object other) { Contract.Requires(!object.ReferenceEquals(value, other)); "
+            + "Contract.Ensures(object.ReferenceEquals(Contract.Result<object>(), value)); return Cast<object>(other); } "
+            + ReferenceCast
+    )]
+    [TestCase("[DoesNotThrow] public static Widget M(object value) => Cast<Widget>(value); " + ReferenceCast)]
+    [TestCase(
+        "[DoesNotThrow] public static object M(Second other) { object value = new Widget(); "
+            + "Cast<Widget>(value); return Cast<Second>(value); } public sealed class Second { } "
+            + ReferenceCast
+    )]
+    [TestCase("[ZeroAllocations] public static object M(int value) => Box(value); static object Box<T>(T value) => value;")]
+    public async Task BoundConversionsRetainIdentityFaultAndAllocationObligations(string member)
+    {
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
 
     [TestCase(
         "public static bool M<T>(T x) where T : class { Contract.Ensures(Contract.Result<bool>() == (x == null)); object o = x; return o == null; }"
