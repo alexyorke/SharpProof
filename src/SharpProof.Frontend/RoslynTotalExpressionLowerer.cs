@@ -3075,7 +3075,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     internal static bool IsDynamicInstanceField(IFieldSymbol field)
     {
-        return field.Type.TypeKind == TypeKind.Dynamic && HasModeledFieldStorage(field);
+        return field.Type.TypeKind == TypeKind.Dynamic && HasFieldStorage(field);
     }
 
     private IFieldSymbol? BodyGetterField(IPropertyReferenceOperation property)
@@ -3119,25 +3119,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             WriteFieldEffect(block, site, receiver);
             return true;
         }
-        if (!zeroInitialization && IsEffectOnlyInitializer(field) &&
-            (value.Type == _context.Type(field.Type) ||
-             value is IrNullTerm && field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }))
-        {
-            WriteFieldEffect(block, site, receiver);
-            return true;
-        }
-        if (FieldMember(field) is not { } member)
+        if (!HasStorageOwnerType(field.ContainingType))
         { return false; }
-        var storedType = _factory.GetMemberInfo(member).ReturnType;
-        if (storedType != value.Type && value is IrNullTerm &&
-            (CSharpOperationSemantics.IsReferenceDomain(field.Type) || field.Type.TypeKind == TypeKind.Dynamic ||
-                CSharpOperationSemantics.IsNestedVector(field.Type)))
-        { value = _factory.Null(storedType); }
-        if (storedType != value.Type && field.Type.TypeKind == TypeKind.Dynamic && _factory.CanCast(storedType, value))
-        { value = _factory.Cast(storedType, value); }
-        if (storedType != value.Type)
+        if (FieldMember(field) is { } member)
+        { return TryStoreField(block, site, IrWriteRegion.Field, field, receiver, member, value); }
+        if (zeroInitialization || !CanStoreInitializer(field) ||
+            value.Type != _context.Type(field.Type) &&
+            !(value is IrNullTerm && field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }))
         { return false; }
-        _builder!.FieldStore(block, site, IrWriteRegion.Field, AsObject(receiver), member, value);
+        WriteFieldEffect(block, site, receiver);
         return true;
     }
 
@@ -3154,52 +3144,34 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return field;
     }
 
-    private static bool IsEffectOnlyInitializer(IFieldSymbol field)
-    {
-        // The initializer still evaluates normally, including calls and
-        // faults. These values have no field slot, so record the receiver
-        // write without inventing a value for later reads.
-        return !field.IsStatic && field.ContainingType.IsReferenceType &&
-            (CSharpOperationSemantics.ModeledNullableUnderlying(field.Type) != null ||
-                !field.IsVolatile &&
-                (field.Type is { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
-                    CSharpOperationSemantics.IsOpaqueDomain(field.Type) && !CSharpOperationSemantics.IsModeledStruct(field.Type) ||
-                 field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
-            CSharpOperationSemantics.HasIndependentFieldStorage(field);
-    }
-
     internal bool CanStoreInitializer(IFieldSymbol field)
     {
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
-        return IsEffectOnlyInitializer(field) || HasModeledFieldStorage(field);
+        return HasStorageOwnerType(field.ContainingType) && (HasFieldStorage(field) ||
+            !field.IsStatic && !field.IsVolatile && field.ContainingType.IsReferenceType &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
+            (field.Type is { TypeKind: TypeKind.Struct, IsRefLikeType: false } && CSharpOperationSemantics.IsOpaqueDomain(field.Type) ||
+                field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }));
     }
 
-    private static bool HasModeledFieldStorage(IFieldSymbol field)
+    private static bool HasFieldStorage(IFieldSymbol field)
     {
-        return !field.IsStatic && HasStorageOwnerType(field.ContainingType) &&
-            CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
-            (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
-                field.Type.TypeKind == TypeKind.Dynamic && field.ContainingType.IsReferenceType && !field.IsVolatile ||
-                CSharpOperationSemantics.IsNestedVectorField(field) || CSharpOperationSemantics.IsModeledStruct(field.Type));
-    }
-
-    // Opaque member reads project one field from an opaque receiver, so
-    // they do not need the containing struct modeled whole (see
-    // CSharpOperationSemantics.IsReadableStructStorage). Stores keep
-    // HasModeledFieldStorage above.
-    private static bool HasReadableFieldStorage(IFieldSymbol field)
-    {
-        return !field.IsStatic && !field.IsVolatile && !field.IsFixedSizeBuffer &&
-            CSharpOperationSemantics.IsReadableStructStorage(field.ContainingType) &&
-            CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
-            (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
-                CSharpOperationSemantics.IsNestedVectorField(field) || CSharpOperationSemantics.IsModeledStruct(field.Type));
+        if (field.IsStatic || !CSharpOperationSemantics.HasIndependentFieldStorage(field) ||
+            !field.ContainingType.IsReferenceType && (field.IsVolatile || field.IsFixedSizeBuffer ||
+                !CSharpOperationSemantics.IsReadableStructStorage(field.ContainingType)))
+        { return false; }
+        // The payload determines whether the slot can be modeled. Its member
+        // keeps the declared type, including a nullable value's null state.
+        var payload = CompilerIdentityBridge.GetNullableUnderlyingType(field.Type) ?? field.Type;
+        return CSharpOperationSemantics.IsScalar(payload) || CSharpOperationSemantics.IsReferenceDomain(payload) ||
+            CSharpOperationSemantics.IsModeledStruct(payload) || CSharpOperationSemantics.IsNestedVectorField(field) ||
+            payload.TypeKind == TypeKind.Dynamic && field.ContainingType.IsReferenceType && !field.IsVolatile;
     }
 
     private IrMemberId? FieldMember(IFieldSymbol field)
     {
         field = BoundField(field);
-        if (!HasModeledFieldStorage(field) && !HasReadableFieldStorage(field))
+        if (!HasFieldStorage(field))
         { return null; }
         var definition = field.OriginalDefinition;
         return _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, definition), _factory.ObjectType,
@@ -3476,23 +3448,30 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        if (receiver != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter && FieldMember(field) is { } member)
-        {
-            var storedType = _factory.GetMemberInfo(member).ReturnType;
-            if (storedType != value.Type && value is IrNullTerm &&
-                (CSharpOperationSemantics.IsReferenceDomain(field.Type) || field.Type.TypeKind == TypeKind.Dynamic ||
-                    CSharpOperationSemantics.IsNestedVector(field.Type)))
-            { value = _factory.Null(storedType); }
-            if (storedType == value.Type)
-            {
-                _builder!.FieldStore(block, site, region, AsObject(receiver), member, value);
-                return;
-            }
-        }
+        if (receiver != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter &&
+            HasStorageOwnerType(field.ContainingType) && FieldMember(field) is { } member &&
+            TryStoreField(block, site, region, field, receiver, member, value))
+        { return; }
         if (field.IsStatic)
         { _builder!.Write(block, site, IrWriteRegion.Static); }
         else
         { WriteFieldEffect(block, site, receiver); }
+    }
+
+    private bool TryStoreField(IrBlockId block, OperationId site, IrWriteRegion region, IFieldSymbol field,
+        IrTerm receiver, IrMemberId member, IrTerm value)
+    {
+        var storedType = _factory.GetMemberInfo(member).ReturnType;
+        if (storedType != value.Type && value is IrNullTerm &&
+            (CSharpOperationSemantics.IsReferenceDomain(field.Type) || field.Type.TypeKind == TypeKind.Dynamic ||
+                CSharpOperationSemantics.IsNestedVector(field.Type)))
+        { value = _factory.Null(storedType); }
+        if (storedType != value.Type && field.Type.TypeKind == TypeKind.Dynamic && _factory.CanCast(storedType, value))
+        { value = _factory.Cast(storedType, value); }
+        if (storedType != value.Type)
+        { return false; }
+        _builder!.FieldStore(block, site, region, AsObject(receiver), member, value);
+        return true;
     }
 
     private void WriteFieldEffect(IrBlockId block, OperationId site, IrTerm? receiver)
