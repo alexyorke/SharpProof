@@ -164,6 +164,12 @@ internal static class TypeInitialization
         return new TypeInitializerClassifier(compilation, cancellationToken).IsLoadedType(elementType);
     }
 
+    // The runtime boxes a static struct that holds references when it first prepares the type.
+    internal static bool IsBoxedStatic(ISymbol member)
+    {
+        return member is IFieldSymbol { IsStatic: true, IsConst: false, Type: { IsReferenceType: false, IsUnmanagedType: false } };
+    }
+
     private static InitializationEffect Max(InitializationEffect left, InitializationEffect right)
     { return left >= right ? left : right; }
 
@@ -208,6 +214,8 @@ internal static class TypeInitialization
                 effect = ClassifyMembers(type);
                 if (effect == InitializationEffect.Effectful)
                 { effect = _evaluator.Classify(type); }
+                if (type.GetMembers().Any(IsBoxedStatic))
+                { effect = Max(effect, InitializationEffect.FreshValues); }
             }
             finally
             {
@@ -1032,8 +1040,9 @@ internal static class TypeInitialization
             if (creation.Constructor is not { } created)
             { return InitializationEffect.Effectful; }
             var type = created.ContainingType;
-            var effect = SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, owner) && constructor == null
-                ? InitializationEffect.FreshValues : Max(InitializationEffect.FreshValues, Classify(type));
+            var effect = type.IsReferenceType ? InitializationEffect.FreshValues : InitializationEffect.None;
+            if (!SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, owner) || constructor != null)
+            { effect = Max(effect, Classify(type)); }
             foreach (var argument in creation.Arguments)
             {
                 if (effect == InitializationEffect.Effectful)

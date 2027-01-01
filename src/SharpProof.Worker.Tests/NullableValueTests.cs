@@ -130,11 +130,11 @@ public sealed class NullableValueTests
 
     [TestCase("[ZeroAllocations] public static int M(int x) { int? n = x; return n.Value; }")]
     [TestCase("[EffectContract(SharpProofEffect.None)] public static int M(int x) { int? n = x; return n.Value; }")]
-    public async Task AllocationSensitiveClaimsStayUnknown(string member)
+    public async Task MakingAValueIsNotAnAllocation(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)

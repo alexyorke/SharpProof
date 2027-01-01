@@ -296,11 +296,11 @@ public sealed class ReadonlyStructValueTests
     [TestCase("[ZeroAllocations] public static long M(long x) { return new Span(x).Ticks; }")]
     [TestCase("[EffectContract(SharpProofEffect.None)] public static long M(long x) { return new Span(x).Ticks; }")]
     [TestCase("[ZeroAllocations] public static long M() { return Limits.Wide.High; }")]
-    public async Task AllocationSensitiveClaimsStayUnknown(string member)
+    public async Task MakingAValueIsNotAnAllocation(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [TestCase("[EnforcePure] public static long M(long x) { return new Noisy(x).Ticks; }")]

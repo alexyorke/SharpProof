@@ -402,7 +402,8 @@ internal sealed class PassiveCallableVcBuilder
                         }
                         var allocationReach = stringAllocation && arrayLength != null
                             ? And(reach, _factory.Binary(IrBinaryOperator.GreaterThan, arrayLength, _factory.Integer(0))) : reach;
-                        _allocations.Add((allocationReach, allocation.Operation));
+                        if (!_factory.IsValueStructType(allocation.AllocatedType))
+                        { _allocations.Add((allocationReach, allocation.Operation)); }
                         if (allocation.Target is { } allocatedTarget)
                         {
                             if (_inputBindings.TryGetValue(allocatedTarget, out var allocatedInput) && allocatedInput == allocatedTarget)

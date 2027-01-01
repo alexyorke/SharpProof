@@ -17,7 +17,6 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("public static System.Func<int, int> Twice { get; } = x => x * 2;")]
     [TestCase("private static readonly System.Func<int, int> Same = Identity; private static int Identity(int x) => x;")]
     [TestCase("private static readonly Era Common = new Era(\"CE\");")]
-    [TestCase("private static readonly Point Origin = new Point(0);")]
     [TestCase("private static readonly object Gate; static C() { Gate = new object(); }")]
     [TestCase("private static readonly int[] Copy = Admitted.Data;")]
     [TestCase("private static readonly object[] NoArguments = System.Array.Empty<object>();")]
@@ -99,6 +98,7 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly string Name = \"CE\";")]
     [TestCase("static C() { }")]
     [TestCase("private static readonly int Limit; static C() { Limit = 3; }")]
+    [TestCase("private static readonly Point Origin = new Point(0);")]
     [TestCase("private static readonly string Empty = string.Empty;")]
     [TestCase("private static readonly string Separator = System.Environment.NewLine;")]
     [TestCase(

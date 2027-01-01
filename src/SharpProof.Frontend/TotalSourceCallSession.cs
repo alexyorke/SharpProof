@@ -2186,6 +2186,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 { return false; }
                 if (!member.IsStatic || member is IFieldSymbol { IsConst: true })
                 { continue; }
+                if (TypeInitialization.IsBoxedStatic(member))
+                { _allocatingInitialization.Add(type); }
                 foreach (var reference in member.DeclaringSyntaxReferences)
                 {
                     if (!Spend())

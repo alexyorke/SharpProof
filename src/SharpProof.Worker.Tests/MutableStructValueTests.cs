@@ -231,7 +231,6 @@ public sealed class MutableStructValueTests
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 99); var a = new Counter(1); try { a.Fail(); } catch (System.InvalidOperationException) { } return a.Count; }"
     )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 4); Counter a; a.Count = 4; return a.Count; }")]
-    [TestCase("[ZeroAllocations] public static int M(int x) { Counter a = default; a.Count = x; return a.Count; }")]
     public async Task UnsupportedMutationsStayUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
