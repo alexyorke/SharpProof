@@ -101,7 +101,22 @@ internal static class NullJoinChecks
             ("RootValueDefault", "static int M(bool flag,int value,int tag){if(flag)return value;return default;}", "T1? M<T1, T2>(bool flag, T1 value, T2 tag)"),
             ("RootNullOnlyRetainsResult", "static object? M(int tag)=>null;", "object? M<T1>(T1 tag)"),
             ("RootNullPointer", "static unsafe int* M(bool flag,int* value,int tag){if(flag)return value;return null;}", "T1* M<T1, T2>(bool flag, T1* value, T2 tag) where T1 : unmanaged"),
-            ("RootNullFunctionPointer", "static unsafe delegate*<int,int> M(bool flag,delegate*<int,int> value,int tag){if(flag)return value;return null;}", "delegate*<T1, T2> M<T1, T2, T3>(bool flag, delegate*<T1, T2> value, T3 tag)")
+            ("RootNullFunctionPointer", "static unsafe delegate*<int,int> M(bool flag,delegate*<int,int> value,int tag){if(flag)return value;return null;}", "delegate*<T1, T2> M<T1, T2, T3>(bool flag, delegate*<T1, T2> value, T3 tag)"),
+            ("LocalNullConditionalJoin", "static string? M(bool flag,string value,int tag){var a=flag?value:null;return a;}", "T1? M<T1, T2>(bool flag, T1 value, T2 tag) where T1 : class"),
+            ("LocalDefaultReferenceJoin", "static string? M(bool flag,string value,int tag){var a=flag?value:default;return a;}", "T1? M<T1, T2>(bool flag, T1 value, T2 tag) where T1 : class"),
+            ("LocalNullConditionalIndex", "static int? M(int[] values,bool flag,int tag){var a=flag?values:null;return a?[0];}", "T1? M<T1, T2>(T1[] values, bool flag, T2 tag) where T1 : struct"),
+            ("InlineConditionalNullIndex", "static int? M(int[] values,int i,bool flag)=>(flag?values:null)?[i];", "T1? M<T1>(T1[] values, int i, bool flag) where T1 : struct"),
+            ("LocalNullAwaitJoin", "static async Task<int> M(Task<int> task,bool flag){var a=flag?task:null;return await a;}", "global::System.Threading.Tasks.Task<T1> M<T1>(global::System.Threading.Tasks.Task<T1> task, bool flag)"),
+            ("LocalSwitchNullJoin", "static int[]? M(int[] values,bool flag){var a=flag switch{true=>values,_=>null};return a;}", "T1[]? M<T1>(T1[] values, bool flag)"),
+            ("LocalNullNullableValueJoin", "static int? M(int? value,bool flag){var a=flag?value:null;return a;}", "T1? M<T1>(T1? value, bool flag) where T1 : struct"),
+            ("LocalNullRefReturnOwner", "static ref int M(int[] values,bool flag){var a=flag?values:null;return ref a![0];}", "ref T1 M<T1>(T1[] values, bool flag)"),
+            ("LocalNullFixedObjectTarget", "static object? M(int value,bool flag){object? a=flag?value:null;return a;}", "object? M<T1>(T1 value, bool flag)")
+        ];
+        (string Name, string Source)[] concreteControls =
+        [
+            ("LocalTypedNullJoinControl", "static int[]? M(int[] values,bool flag){var a=flag?values:(int[]?)null;return a;}"),
+            ("LocalExplicitTargetNullJoinControl", "static int? M(int[] values,bool flag){int[]? a=flag?values:null;return a?[0];}"),
+            ("LocalFunctionFixedNullJoinControl", "static string? M(string value,bool flag){string? Local()=>flag?value:null;return Local();}")
         ];
         var failures = new List<string>();
         foreach (var test in tests)
@@ -118,8 +133,22 @@ internal static class NullJoinChecks
             { failures.Add(test.Name + ": expected " + test.Signature + "; got " + result.Status + ": " + (result.Signature ?? result.Message)); continue; }
             Program.Log.Info("PASS " + test.Name);
         }
+        foreach (var control in concreteControls)
+        {
+            var tree = CSharpSyntaxTree.ParseText("#nullable enable\nusing System;using System.Collections.Generic;using System.Threading.Tasks;class Cases{" + control.Source + "}", cancellationToken: cancellationToken);
+            var compilation = Program.Compile([tree]).WithOptions(Program.Compile([]).Options.WithAllowUnsafe(true));
+            var errors = compilation.GetDiagnostics(cancellationToken).Where(diagnostic =>
+            { ArgumentNullException.ThrowIfNull(diagnostic); return diagnostic.Severity == DiagnosticSeverity.Error; }).ToArray();
+            if (errors.Length != 0)
+            { throw new InvalidOperationException(control.Name + " fixture: " + errors[0]); }
+            var result = Program.Results(compilation, cancellationToken).Single(candidate =>
+            { ArgumentNullException.ThrowIfNull(candidate); return candidate.Method == "M"; });
+            if (result.Status != "Concrete")
+            { failures.Add(control.Name + ": expected Concrete; got " + result.Status + ": " + (result.Signature ?? result.Message)); continue; }
+            Program.Log.Info("PASS " + control.Name);
+        }
         if (failures.Count != 0)
         { throw new InvalidOperationException(string.Join("\n", failures)); }
-        return tests.Length;
+        return tests.Length + concreteControls.Length;
     }
 }
