@@ -2908,11 +2908,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.Interlocked.Increment(ref Plain.count);", true)]
     [TestCase("System.Threading.Interlocked.Increment(ref Initialized.count);", false)]
     [TestCase("System.Threading.Interlocked.Increment(ref perThread);", false)]
-    [TestCase("System.Threading.Volatile.Write(ref flag, 1);", false)]
+    [TestCase("System.Threading.Volatile.Write(ref flag, 1);", true)]
     [TestCase("System.Threading.Interlocked.Increment(ref Holder.count);", false)]
     [TestCase("System.Threading.Interlocked.Increment(ref values[0]);", true)]
     [TestCase("System.Threading.Interlocked.Exchange(ref n, n);", true)]
-    [TestCase("System.Threading.Volatile.Write(ref v, 1);", false)]
+    [TestCase("System.Threading.Volatile.Write(ref v, 1);", true)]
     [TestCase("System.Threading.Interlocked.MemoryBarrier();", true)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref cached);", true)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, () => new object());", true)]
@@ -3200,11 +3200,11 @@ public sealed class TypedSourceCallLoweringTests
         "bool Target(string s) { var b = new Box(); return int.TryParse(s, out b.Value); } public class Box { public int Value; }",
         true
     )]
-    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public class Box { public volatile int Value; }", false)]
+    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public class Box { public volatile int Value; }", true)]
     [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public struct Box { public int Value; }", true)]
     [TestCase("bool Target(string s, int[] data, int i) => int.TryParse(s, out data[__refvalue(__makeref(i), int)]);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] a) => int.TryParse(s, out a[0]);", true)]
-    [TestCase("bool Target(string s, int[,] a) => int.TryParse(s, out a[0, 0]);", false)]
+    [TestCase("bool Target(string s, int[,] a) => int.TryParse(s, out a[0, 0]);", true)]
     [TestCase(
         "bool Target(System.ReadOnlySpan<char> s, System.IFormatProvider provider, out int i) => int.TryParse(s, System.Globalization.NumberStyles.Integer, provider, out i);",
         true
