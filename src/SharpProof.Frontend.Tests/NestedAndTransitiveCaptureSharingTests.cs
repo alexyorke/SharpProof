@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -42,6 +43,49 @@ public sealed class NestedAndTransitiveCaptureSharingTests
         Assert.That((int)replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(expected));
     }
 
+    [TestCase("int Next() => ++current; return Next() * 10 + Next();", 12)]
+    [TestCase("int Add() => current += step; return Add() * 10 + Add();", 36)]
+    [TestCase("int Add() => current += step; int Next() => Add(); return Next() * 10 + Next();", 36)]
+    [TestCase("int Next() { int Add() => current += step; return Add(); } return Next() * 10 + Next();", 36)]
+    [TestCase("int Add() => current += step; int Next() { step++; return Add(); } return Next() * 10 + Next();", 49)]
+    [TestCase("current = 7; int Read() { int Nested() => current + ++step; return Nested(); } return Read() * 10 + step;", 114)]
+    public void LocalCallsUseTheirEnclosingInstance(string body, int expected)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int input) => new Counter().Run(input);",
+            "public sealed class Counter { int current; public int Run(int step) { " + body + " } }");
+        Assert.That(subject.Invoke([3]), Is.EqualTo(expected));
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+        var replay = subject.Execute(lowered, [3]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That((int)replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void AReceiverCannotMakeAnUnsupportedCaptureWritable()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int input) => new Counter().Run(input);",
+            """
+            public sealed class Counter
+            {
+                int current;
+                public int Run(int step)
+                {
+                    int? cell = step;
+                    int Add() { current++; cell++; return cell ?? 0; }
+                    return Add();
+                }
+            }
+            """);
+        Assert.That(subject.Invoke([3]), Is.EqualTo(4));
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
+    }
+
     [TestCase("System.DateTime y = System.DateTime.UnixEpoch; int F() { int G() { y = y.AddDays(1); return y.Year; } return G(); } return F();")]
     [TestCase("int? y = value; int F() { int G() { y++; return y ?? 0; } return G(); } return F() + (y ?? 0);")]
     public void NestedWritesToNonWritableCellsDoNotShareOwnerStorage(string members)
@@ -56,7 +100,7 @@ public sealed class NestedAndTransitiveCaptureSharingTests
         // Each writes a cell the writable predicate rejects, through a
         // nested function, so the write must not become a shared write.
         Assert.That(
-            SourceBodyGraphs.SharedOwnerStorage(local, method, subject.Context.Target, model, default).IsDefault,
+            SourceBodyGraphs.SharedOwnerStorage(local, method, subject.Context.Target, model, default).Captures.IsDefault,
             Is.True);
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
@@ -75,7 +119,7 @@ public sealed class NestedAndTransitiveCaptureSharingTests
         var method = (IMethodSymbol)model.GetDeclaredSymbol(local)!;
 
         Assert.That(
-            SourceBodyGraphs.SharedOwnerStorage(local, method, subject.Context.Target, model, default).IsDefault,
+            SourceBodyGraphs.SharedOwnerStorage(local, method, subject.Context.Target, model, default).Captures.IsDefault,
             Is.True);
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
