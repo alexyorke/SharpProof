@@ -76,6 +76,11 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("State = x; return x;", true)]
     [TestCase("new object(); return x;", false)]
     [TestCase("System.Action action = new System.Action(Sink); return x;", false)]
+    [TestCase("System.Action action = new System.Action(Generic<int>); return x;", false)]
+    [TestCase("System.Action action = new(Sink); return x;", false)]
+    [TestCase("Contract.Requires(x != 0); if (x == 0) { System.Action action = new(Sink); } return x;", true)]
+    [TestCase("static void Local() {} System.Action action = new System.Action(Local); return x;", false)]
+    [TestCase("Contract.Requires(x != 0); static void Local() {} if (x == 0) { System.Action action = new System.Action(Local); } return x;", true)]
     [TestCase("if (x == 0) { System.Action action = new System.Action(Sink); } return x;", false)]
     [TestCase("Contract.Requires(x != 0); if (x == 0) { System.Action action = new System.Action(Sink); } return x;", true)]
     [TestCase("while (x > 0) { System.Action action = new System.Action(Sink); x--; } return x;", false)]
@@ -123,7 +128,7 @@ internal sealed class NativeAllocationEffectTests
         ArgumentNullException.ThrowIfNull(body);
 
         var source =
-            "using SharpProof.Attributes; public static class C { public static int State; private static void Sink() {} "
+            "using SharpProof.Attributes; public static class C { public static int State; private static void Sink() {} private static void Generic<T>() {} "
             + "[ZeroAllocations, System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining | System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)] "
             + "public static int Target(int x) { "
             + body
@@ -572,7 +577,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("System.Action action = () => {};")]
     [TestCase("System.Action action = new System.Action(() => {});")]
     [TestCase("System.Action action = new System.Action(instance.VirtualSink);")]
-    [TestCase("System.Action action = new System.Action(Generic<int>);")]
+    [TestCase("System.Action action = Generic<int>;")]
     public async Task CachedCapturingAndReceiverDependentDelegatesStayUnmodeled(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
