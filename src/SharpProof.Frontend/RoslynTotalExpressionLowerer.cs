@@ -456,24 +456,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _builder!.Allocate(block, _context.Site(collection), allocatedType, allocatedTarget, _factory.Integer(initial.Length), initial);
             return new(_factory.Variable(allocatedTarget), block, FrontendSubsetClassification.Exact);
         }
-        if (depth < 256 && operation is IArrayCreationOperation arrayCreation &&
-            (CSharpOperationSemantics.IsSupportedArrayCreation(arrayCreation) ||
-                arrayCreation is { Initializer: null, DimensionSizes.Length: 1, Type: IArrayTypeSymbol { IsSZArray: true } } &&
-                CSharpOperationSemantics.IsSupportedArrayDimensionType(arrayCreation.DimensionSizes[0].Type) &&
-                _context.SupportsArray(arrayCreation)))
-        { return LowerArrayCreation(operation, arrayCreation, block, depth); }
+        if (depth < 256 && operation is IArrayCreationOperation { Type: IArrayTypeSymbol arrayType } arrayCreation &&
+            (arrayCreation.Initializer == null
+                ? arrayCreation.DimensionSizes.Length == arrayType.Rank && (arrayType.IsSZArray || arrayType.Rank > 1) &&
+                    (CSharpOperationSemantics.IsReferenceDomain(arrayType) ||
+                        (arrayType.IsSZArray ? _context.SupportsArray(arrayCreation) : _context.AcceptsAdmittedArray(arrayType))) &&
+                    arrayCreation.DimensionSizes.All(static size => CSharpOperationSemantics.IsSupportedArrayDimensionType(size.Type))
+                : CSharpOperationSemantics.IsSupportedArrayCreation(arrayCreation)))
+        { return LowerArrayCreation(arrayCreation, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation { Type: IArrayTypeSymbol { Rank: > 1 } shape, Initializer: not null } initializedMatrix &&
             (CSharpOperationSemantics.IsReferenceDomain(shape) || _context.SupportsArray(initializedMatrix)) &&
             CSharpOperationSemantics.ArrayInitializerElements(initializedMatrix) is { IsDefault: false } elements)
         { return LowerRectangularArrayInitializer(initializedMatrix, elements, block, depth); }
-        if (depth < 256 && operation is IArrayCreationOperation
-            {
-                Type: IArrayTypeSymbol { Rank: > 1 } matrix, Initializer: null
-            } rectangular && rectangular.DimensionSizes.Length == matrix.Rank &&
-            (CSharpOperationSemantics.IsReferenceDomain(matrix) || _context.AcceptsAdmittedArray(matrix)) &&
-            CSharpOperationSemantics.TryGetRectangularArrayElementWidth(matrix.ElementType, out var bytesPerElement) &&
-            rectangular.DimensionSizes.All(static size => CSharpOperationSemantics.IsSupportedArrayDimensionType(size.Type)))
-        { return LowerRectangularArrayCreation(rectangular, block, depth, bytesPerElement); }
         if (depth < 256 && operation is IArrayCreationOperation initializedVector &&
             (CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(initializedVector) ||
                 CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(initializedVector) && AdmitReferenceArray(initializedVector)))
