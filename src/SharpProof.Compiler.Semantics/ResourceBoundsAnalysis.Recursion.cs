@@ -27,8 +27,12 @@ internal sealed partial class ResourceBoundsAnalysis
             condition.LeftOperand is not IParameterReferenceOperation rank ||
             !IsCounterInteger(rank.Parameter.Type.SpecialType) ||
             IntegerConstant(condition.RightOperand) != 0 ||
-            block.Operations[block.Operations.Length - 1] is not (IReturnOperation or IExpressionStatementOperation) ||
-            block.Operations[block.Operations.Length - 1].ChildOperations.SingleOrDefault() is not IInvocationOperation { IsVirtual: false } tail ||
+            (block.Operations[block.Operations.Length - 1] switch
+            {
+                IExpressionStatementOperation statement => statement.Operation,
+                IReturnOperation returned => returned.ReturnedValue,
+                _ => null
+            }) is not IInvocationOperation { IsVirtual: false } tail ||
             !SymbolEqualityComparer.Default.Equals(tail.TargetMethod, method))
         { return Visit(body, depth); }
         if (Visit(terminal, depth + 1).Program.Kind != ResourceProgramKind.Zero)
