@@ -176,6 +176,14 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(
         "return Compare(System.Collections.Generic.Comparer<int>.Default, left, right); static int Compare(System.Collections.Generic.Comparer<int> value, int x, int y) { var alias = value; return Next(alias, x, y); } static int Next(System.Collections.Generic.Comparer<int> value, int x, int y) => value.Compare(x, y);"
     )]
+    [TestCase(
+        "System.Collections.Generic.IComparer<int> comparer = System.Collections.Generic.Comparer<int>.Default; "
+            + "return comparer.Compare(y: right, x: left);"
+    )]
+    [TestCase(
+        "return Compare(System.Collections.Generic.Comparer<int>.Default, left, right); "
+            + "static int Compare(System.Collections.Generic.IComparer<int> value, int x, int y) => value.Compare(x, y);"
+    )]
     public async Task DefaultComparerArgumentsSpecializeImmutableSourceParameters(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -210,6 +218,17 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(
         "var comparer = System.Collections.Generic.Comparer<int>.Default; ref var reference = ref comparer; reference = System.Collections.Generic.Comparer<int>.Create((x, y) => 42); var alias = comparer; return alias.Compare(left, right);"
     )]
+    [TestCase(
+        "System.Collections.Generic.IComparer<int> comparer = System.Collections.Generic.Comparer<int>.Default; "
+            + "ref var alias = ref comparer; alias = System.Collections.Generic.Comparer<int>.Create((x, y) => 42); "
+            + "return comparer.Compare(left, right);"
+    )]
+    [TestCase(
+        "return Compare(System.Collections.Generic.Comparer<int>.Default, left, right); "
+            + "static int Compare(System.Collections.Generic.IComparer<int> comparer, int x, int y) { "
+            + "ref var alias = ref comparer; alias = System.Collections.Generic.Comparer<int>.Create((a, b) => 42); "
+            + "return comparer.Compare(x, y); }"
+    )]
     public async Task UncertainComparerBindingsDoNotGainDefaultSemantics(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -217,12 +236,13 @@ internal sealed partial class NativeSpecifiedCallTests
         await CheckComparisonContractAsync("int", body, WorkerClaimOutcome.Unknown);
     }
 
-    [Test]
-    public async Task WrongAliasComparisonClaimCannotBeProven()
+    [TestCase("var")]
+    [TestCase("System.Collections.Generic.IComparer<int>")]
+    public async Task WrongAliasComparisonClaimCannotBeProven(string declaration)
     {
         await CheckComparisonContractAsync(
             "int",
-            "var comparer = System.Collections.Generic.Comparer<int>.Default; return comparer.Compare(left, right);",
+            declaration + " comparer = System.Collections.Generic.Comparer<int>.Default; return comparer.Compare(left, right);",
             WorkerClaimOutcome.Refuted,
             "42"
         );

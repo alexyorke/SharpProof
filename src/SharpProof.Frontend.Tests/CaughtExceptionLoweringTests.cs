@@ -86,6 +86,24 @@ public sealed class CaughtExceptionLoweringTests
         Assert.That(valid.ConsumedApproximation, Is.True);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ThrowAfterAnOpaqueWriteReachesTheHandlerOrExceptionalExit(bool caught)
+    {
+        const string failure = "if (n != \"ok\") { hook(); throw new System.InvalidOperationException(\"bad\"); }";
+        var branch = caught ? "try { " + failure + " } catch (System.InvalidOperationException) { return n; }" : failure;
+        using var subject = TypedProgramSubject.Create("string Target(string n, System.Action hook) { " + branch + " return n; }");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+        Assert.That(instructions.OfType<IrCallInstruction>().Any(call =>
+            (IrOpaqueCallSite.Effects(subject.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0), Is.True);
+        var thrown = instructions.OfType<IrThrowInstruction>().Single(instruction => instruction.ExceptionKind == IrExceptionKind.Explicit);
+        var target = lowered.Program.GetBlock(thrown.Target);
+        Assert.That(target.Terminator is IrExceptionalExitInstruction, Is.EqualTo(!caught));
+    }
+
     [Test]
     public void PathThatAvoidsTheHandlerMatchesTheCompiledProgram()
     {
