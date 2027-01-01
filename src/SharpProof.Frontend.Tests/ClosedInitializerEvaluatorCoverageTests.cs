@@ -741,6 +741,15 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     [TestCase(
         "public class Gen<T> { } static readonly Gen<int> G = new(); static readonly int Done = 1;"
     )]
+    [TestCase("static readonly System.Lazy<System.Uri> L = new System.Lazy<System.Uri>(() => null); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Generic.List<int> L = new System.Collections.Generic.List<int> { 1, 2 }; static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Generic.Dictionary<string, int> D = new System.Collections.Generic.Dictionary<string, int> { [\"a\"] = 1 }; static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Generic.List<int> L = new System.Collections.Generic.List<int>(); static readonly int Done = L.Count;")]
+    [TestCase("static readonly System.Collections.Generic.List<System.Uri> Items = new(); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Generic.List<int> Items = new(-1); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Concurrent.ConcurrentDictionary<int, int> Items = new(0, 4); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Generic.Dictionary<string, int> Map = new(System.StringComparer.CurrentCulture); static readonly int Done = 1;")]
+    [TestCase("static System.Func<int> Factory() { System.Console.WriteLine(); return () => 1; } static readonly System.Lazy<int> Cache = new(Factory()); static readonly int Done = 1;")]
     public void TheEvaluatorGivesUpOnDeclarations(string members)
     {
         Assert.That(Finishes(members), Is.False);
@@ -755,6 +764,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     [TestCase(
         "static readonly System.Net.Mime.ContentType Ct = new(\"text/plain\"); public static System.Net.Mime.ContentType P => Ct; static readonly int Done = 1;"
     )]
+    [TestCase("static readonly System.Lazy<int> L = new System.Lazy<int>(() => 42); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Lazy<string> L = new System.Lazy<string>(() => \"x\"); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Threading.AsyncLocal<int> A = new(); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Threading.ThreadLocal<int> T = new System.Threading.ThreadLocal<int>(() => 42); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Generic.List<int> L = new System.Collections.Generic.List<int>(); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Generic.List<int> L = new System.Collections.Generic.List<int>(4); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Generic.Dictionary<string, int> D = new System.Collections.Generic.Dictionary<string, int>(); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Collections.Generic.Dictionary<string, int> D = new System.Collections.Generic.Dictionary<string, int>(System.StringComparer.Ordinal); static readonly int Done = 1;")]
     public void FrameworkValueCreationsInInitializersAreModelled(string members)
     {
         Assert.That(Finishes(members), Is.True);
