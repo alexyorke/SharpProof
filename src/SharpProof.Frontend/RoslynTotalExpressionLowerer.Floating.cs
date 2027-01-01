@@ -2,16 +2,6 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private static bool IsNonThrowingOpaqueOperator(IOperation operation)
-    {
-        return operation switch
-        {
-            IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary),
-            IUnaryOperation unary => CSharpOperationSemantics.IsFloatingUnary(unary),
-            _ => false
-        };
-    }
-
     private TotalBodyValue? InlineArrayRead(IInlineArrayAccessOperation access, IrBlockId block, int depth)
     {
         if (!AllowOpaqueCalls || RootBody?.Invoke() != true || InConstructionInitializer?.Invoke() == true ||
@@ -50,38 +40,34 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalScalarRule IncrementRule(IIncrementOrDecrementOperation operation, IrTerm old, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (NativeIntegerRule(operation, block, old.Type) is { } native)
-        { return native; }
-        if (CSharpOperationSemantics.IsDecimalIncrement(operation))
-        { return DecimalRule(operation, old.Type, [IrExceptionKind.Overflow], block); }
-        return CSharpOperationSemantics.IsFloatingIncrement(operation)
-            ? new(Unknown(operation, block, old.Type), [], FrontendSubsetClassification.Exact)
-            : CSharpOperationSemantics.Increment(_factory, operation, old);
+        return OpaqueNumericRule(operation, block, old.Type) ?? CSharpOperationSemantics.Increment(_factory, operation, old);
     }
 
     private TotalScalarRule CompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (NativeIntegerRule(operation, block, old.Type, right.Type) is { } native)
-        { return native; }
-        if (CSharpOperationSemantics.IsDecimalCompound(operation, AllowOpaqueCalls))
-        { return DecimalRule(operation, old.Type, CSharpOperationSemantics.DecimalFaults(operation.OperatorKind, operation.Value), block); }
-        return CSharpOperationSemantics.IsFloatingCompound(operation, AllowOpaqueCalls)
-            ? new(Unknown(operation, block, old.Type), [], FrontendSubsetClassification.Exact)
-            : CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
+        return OpaqueNumericRule(operation, block, old.Type, right.Type) ??
+            CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
     }
 
-    private TotalScalarRule? NativeIntegerRule(IOperation operation, IrBlockId block, IrTypeId? storage = null, IrTypeId? operand = null)
+    private TotalScalarRule? NativeIntegerRule(IOperation operation, IrBlockId block, IrTypeId? storage, IrTypeId? operand)
     {
         var (left, right, kind, isChecked) = operation switch
         {
             IBinaryOperation { IsLifted: false, OperatorMethod: null } binary =>
                 (binary.LeftOperand.Type, binary.RightOperand.Type, binary.OperatorKind, binary.IsChecked),
-            ICompoundAssignmentOperation { IsLifted: false, OperatorMethod: null, InConversion.IsIdentity: true, OutConversion.IsIdentity: true } compound =>
+            ICompoundAssignmentOperation
+            {
+                IsLifted: false, OperatorMethod: null, InConversion.IsIdentity: true, OutConversion.IsIdentity: true
+            } compound =>
                 (compound.Target.Type, compound.Value.Type, compound.OperatorKind, compound.IsChecked),
             IIncrementOrDecrementOperation { IsLifted: false, OperatorMethod: null } increment =>
                 (increment.Target.Type, increment.Type, BinaryOperatorKind.None, increment.IsChecked),
-            IUnaryOperation { IsLifted: false, OperatorMethod: null, OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.BitwiseNegation } unary =>
+            IUnaryOperation
+            {
+                IsLifted: false, OperatorMethod: null,
+                OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.BitwiseNegation
+            } unary =>
                 (unary.Operand.Type, unary.Type, BinaryOperatorKind.None, unary.IsChecked && unary.OperatorKind == UnaryOperatorKind.Minus),
             _ => default
         };

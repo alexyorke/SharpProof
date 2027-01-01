@@ -120,7 +120,7 @@ internal sealed class TotalContractBinder
     {
         context = RepositoryParameterGuard.NotNull(context, nameof(context));
         return BindTotalCore(context, null, requiresOnly: true, cancellationToken,
-            allowBodylessDeclaration: context.Target.IsExtern || context.BindsInterfaceDeclarationContract);
+            allowBodylessDeclaration: context.Target.IsExtern || context.BindsDeclarationContract);
     }
 
     internal TotalMetadataRequiresBindingResult BindTotalMetadataRequires(TotalLoweringContext context,
