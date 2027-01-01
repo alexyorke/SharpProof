@@ -71,7 +71,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Conversion: { Exists: true, IsUserDefined: false, IsImplicit: true },
                 Operand: IParameterReferenceOperation { Parameter.RefKind: RefKind.None, Type: { IsReferenceType: true, TypeKind: not TypeKind.Dynamic } } argument
             } || !_context.OwnsParameter(argument.Parameter) || _context.Target.ContainingType.GetMembers(member.MemberName).IsEmpty ||
-            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
+            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, _context.Core(argument), TotalParameterState.Current, out var input))
         { return null; }
         for (var owner = _context.Target.ContainingType; owner != null; owner = owner.BaseType)
         {
@@ -114,7 +114,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             } call || syntax.ArgumentList.Arguments.Count != 1 || syntax.ArgumentList.Arguments[0].RefKindKeyword.RawKind != 0 ||
             call.Arguments[0] is not ILocalReferenceOperation { Local: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } argument ||
             owner.GetMembers(member.MemberName) is not { IsEmpty: false } candidates ||
-            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
+            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, _context.Core(argument), TotalParameterState.Current, out var input))
         { return null; }
         foreach (var candidate in candidates)
         {
