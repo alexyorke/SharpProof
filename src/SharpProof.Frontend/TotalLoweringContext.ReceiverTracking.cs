@@ -343,7 +343,7 @@ internal sealed partial class TotalLoweringContext
                 { Exclude(reference); }
             }
         }
-        foreach (var operation in facts.Flow)
+        foreach (var operation in facts.Flow.Keys)
         {
             if (operation is ISimpleAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
             { AddDefinition(target, assignment.Value); }
