@@ -322,7 +322,7 @@ internal sealed class TypeInitializationCoverageTests
         yield return new TestCaseData(
             "struct-holder",
             "static readonly Holder R = new Holder();",
-            InitializationEffect.FreshValues
+            InitializationEffect.None
         ).SetName("struct-holder");
         yield return new TestCaseData(
             "interface-instance",

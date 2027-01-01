@@ -117,6 +117,7 @@ internal static partial class PortableIrGraphCodec
                 ClosedClassBase = _factory.TryGetClosedClassReferenceBase(id, out var parent) ? parent.HasValue ? TypeIndex(parent.Value) : -1 : null,
                 InterfaceReference = _factory.IsInterfaceReferenceType(id),
                 DelegateReference = _factory.IsDelegateReferenceType(id),
+                ValueStruct = _factory.IsValueStructType(id),
                 ClosureFrameFields = _factory.TryGetClosureFrameType(id, out var captures) ? captures : null,
                 ObjectStorageFields = _factory.TryGetObjectStorageType(id, out var storage) ? storage : null,
                 ImplementedInterfaces = _factory.GetImplementedReferenceInterfaces(id) is { Length: > 0 } interfaces ? interfaces.Select(TypeIndex).OrderBy(index => index).ToImmutableArray() : null

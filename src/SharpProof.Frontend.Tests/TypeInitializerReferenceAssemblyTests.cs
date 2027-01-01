@@ -8,17 +8,19 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class TypeInitializerReferenceAssemblyTests
 {
-    private static readonly Lazy<ImmutableArray<MetadataReference>> ReferencePack = new(static () =>
+    private static readonly Lazy<ImmutableArray<MetadataReference>> ReferencePack = new(static () => ReferencesFor(8));
+
+    private static ImmutableArray<MetadataReference> ReferencesFor(int major)
     {
         var packs = DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref";
-        var directory = Directory.GetDirectories(packs, "8.*").Order(StringComparer.Ordinal).Last();
+        var directory = Directory.GetDirectories(packs, $"{major}.*").Order(StringComparer.Ordinal).Last();
         return
         [
             .. Directory
-                .GetFiles(Path.Combine(directory, "ref", "net8.0"), "*.dll")
+                .GetFiles(Path.Combine(directory, "ref", $"net{major}.0"), "*.dll")
                 .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path)),
         ];
-    });
+    }
 
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(30);")]
     [TestCase("private static readonly System.Threading.AsyncLocal<int> Current = new();")]
@@ -88,20 +90,28 @@ public sealed class TypeInitializerReferenceAssemblyTests
     [TestCase("System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, new[] { \"a\" })")]
     public void ImmutableStringSetSpanOverloadIsAdmittedAgainstNet9ReferenceAssemblies(string initializer)
     {
-        var packs = DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref";
-        var directory = Directory.GetDirectories(packs, "9.*").Order(StringComparer.Ordinal).Last();
-        ImmutableArray<MetadataReference> references =
-        [
-            .. Directory
-                .GetFiles(Path.Combine(directory, "ref", "net9.0"), "*.dll")
-                .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path)),
-        ];
         var source =
             "public static class C { private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = "
             + initializer
             + "; }";
 
-        Assert.That(Classify(source, references), Is.EqualTo(InitializationEffect.FreshValues));
+        Assert.That(Classify(source, ReferencesFor(9)), Is.EqualTo(InitializationEffect.FreshValues));
+    }
+
+    [TestCase(8)]
+    [TestCase(9)]
+    [TestCase(10)]
+    public void StaticStorageReflectsTheFieldsOfTheValue(int major)
+    {
+        var references = ReferencesFor(major);
+        const string types = "public readonly struct Point { public readonly int X; public Point(int x) { X = x; } } ";
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Classify(types + "public static class C { static readonly Point Origin = new Point(1); }", references), Is.EqualTo(InitializationEffect.None));
+            Assert.That(Classify(types + "public static class C { static readonly object Box = new Point(1); }", references), Is.EqualTo(InitializationEffect.FreshValues));
+            Assert.That(Classify("public static class C { static (string, int) Entry { get; set; } }", references), Is.EqualTo(InitializationEffect.FreshValues));
+            Assert.That(Classify("public static class C { static System.Threading.Tasks.ValueTask Pending; }", references), Is.EqualTo(InitializationEffect.FreshValues));
+        }
     }
 
     private static InitializationEffect Classify(string source)

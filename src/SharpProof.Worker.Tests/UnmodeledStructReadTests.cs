@@ -186,17 +186,17 @@ public sealed class UnmodeledStructReadTests
 
     // Storing into a with-expression copy must reach the copy, not the
     // variable it was copied from: otherwise the copy keeps the old field.
-    [TestCase("Box<int> p", "Need(p);", true)]
-    [TestCase("Box<int> p", "p.Value = 9; Need(p);", false)]
-    [TestCase("Box<int> p", "p = p with { Value = 9 }; Need(p);", false)]
-    [TestCase("Box<int> p", "Need(p with { Value = 9 });", false)]
-    [TestCase("Box<int> p", "var q = p with { Value = 9 }; Need(p);", true)]
-    [TestCase("Modeled p", "Need(p);", true)]
-    [TestCase("Modeled p", "p = p with { Value = 9 }; Need(p);", false)]
-    [TestCase("Modeled p", "Need(p with { Value = 1 });", true)]
-    [TestCase("Modeled p", "Need((p with { Value = 9 }) with { Value = 1 });", true)]
-    [TestCase("Modeled p", "var q = p with { Value = 9 }; Need(p);", true)]
-    public async Task AFieldPreconditionFollowsTheCopyThatWasStored(string parameters, string body, bool proven)
+    [TestCase("Box<int> p", "Need(p);", nameof(WorkerClaimOutcome.Proven))]
+    [TestCase("Box<int> p", "p.Value = 9; Need(p);", nameof(WorkerClaimOutcome.Unknown))]
+    [TestCase("Box<int> p", "p = p with { Value = 9 }; Need(p);", nameof(WorkerClaimOutcome.Unknown))]
+    [TestCase("Box<int> p", "Need(p with { Value = 9 });", nameof(WorkerClaimOutcome.Unknown))]
+    [TestCase("Box<int> p", "var q = p with { Value = 9 }; Need(p);", nameof(WorkerClaimOutcome.Proven))]
+    [TestCase("Modeled p", "Need(p);", nameof(WorkerClaimOutcome.Proven))]
+    [TestCase("Modeled p", "p = p with { Value = 9 }; Need(p);", nameof(WorkerClaimOutcome.Refuted))]
+    [TestCase("Modeled p", "Need(p with { Value = 1 });", nameof(WorkerClaimOutcome.Proven))]
+    [TestCase("Modeled p", "Need((p with { Value = 9 }) with { Value = 1 });", nameof(WorkerClaimOutcome.Proven))]
+    [TestCase("Modeled p", "var q = p with { Value = 9 }; Need(p);", nameof(WorkerClaimOutcome.Proven))]
+    public async Task AFieldPreconditionFollowsTheCopyThatWasStored(string parameters, string body, string expected)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
@@ -208,7 +208,7 @@ public sealed class UnmodeledStructReadTests
             WorkerClaimKind.CallPrecondition
         );
 
-        Assert.That(claim.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), claim.Reason.ToString());
+        Assert.That(claim.Outcome.ToString(), Is.EqualTo(expected), claim.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> VerifyClaimAsync(string source, WorkerClaimKind kind)
