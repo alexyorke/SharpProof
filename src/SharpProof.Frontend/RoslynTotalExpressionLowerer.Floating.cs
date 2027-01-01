@@ -2,19 +2,6 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private bool IsNonThrowingOpaqueOperator(IOperation operation)
-    {
-        if (AllowOpaqueCalls && CSharpOperationSemantics.IsNativeBitwiseOperation(operation))
-        { return true; }
-        return operation switch
-        {
-            IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary) ||
-                CSharpOperationSemantics.IsNativeIntegerComparison(binary),
-            IUnaryOperation unary => CSharpOperationSemantics.IsFloatingUnary(unary),
-            _ => false
-        };
-    }
-
     private TotalBodyValue? InlineArrayRead(IInlineArrayAccessOperation access, IrBlockId block, int depth)
     {
         if (!AllowOpaqueCalls || RootBody?.Invoke() != true || InConstructionInitializer?.Invoke() == true ||
@@ -66,11 +53,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 : [];
             return new(Unknown(operation, block, old.Type), faults, FrontendSubsetClassification.Exact);
         }
-        if (CSharpOperationSemantics.IsDecimalIncrement(operation))
-        { return DecimalRule(operation, old.Type, [IrExceptionKind.Overflow], block); }
-        return CSharpOperationSemantics.IsFloatingIncrement(operation)
-            ? new(Unknown(operation, block, old.Type), [], FrontendSubsetClassification.Exact)
-            : CSharpOperationSemantics.Increment(_factory, operation, old);
+        return OpaqueNumericRule(operation, block, old.Type) ?? CSharpOperationSemantics.Increment(_factory, operation, old);
     }
 
     private TotalScalarRule CompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
@@ -78,11 +61,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (AllowOpaqueCalls && NativeCompoundRule(operation, old, right, block) is { } native)
         { return native; }
-        if (CSharpOperationSemantics.IsDecimalCompound(operation, AllowOpaqueCalls))
-        { return DecimalRule(operation, old.Type, CSharpOperationSemantics.DecimalFaults(operation.OperatorKind, operation.Value), block); }
-        return CSharpOperationSemantics.IsFloatingCompound(operation, AllowOpaqueCalls)
-            ? new(Unknown(operation, block, old.Type), [], FrontendSubsetClassification.Exact)
-            : CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
+        return OpaqueNumericRule(operation, block, old.Type) ??
+            CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
     }
 
     private TotalScalarRule? NativeCompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
