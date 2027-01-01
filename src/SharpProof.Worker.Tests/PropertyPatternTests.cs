@@ -11,7 +11,10 @@ public sealed class PropertyPatternTests
         + "public class Node { public int Count; public string Name; public Node Next; }\n"
         + "public sealed class Log { public int Reads; }\n"
         + "public sealed class Watched { public Log Sink; public int Count; public int Seen { get { Sink.Reads++; return Count; } } }\n"
-        + "public sealed class Leaf : Node { public int Extra; }\n";
+        + "public sealed class Leaf : Node { public int Extra; }\n"
+        + "public struct Cell { public int Number; }\n"
+        + "public readonly struct Extent { public readonly int Size; public Extent(int size) { Size = size; } }\n"
+        + "public struct Counter { public int Number; public int Next { get { return ++Number; } } }\n";
 
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = new Node { Count = 3 }; return n is { Count: 3 } ? 1 : 0; }"
@@ -65,6 +68,22 @@ public sealed class PropertyPatternTests
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { { Seen: 0 } => 0, { Count: 1 } => 1, _ => 2 }; return w.Sink.Reads; }"
     )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == (x > 0 ? x : 0)); Cell c = default; c.Number = x; return c is { Number: > 0 } v ? v.Number : 0; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); Cell c = default; c.Number = 3; if (c is { Number: > 0 } v) v.Number = -1; return c.Number; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 5); object o = new Extent(5); return o is Extent { Size: > 0 } e ? e.Size : 0; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); object o = 5; return o is Extent { Size: > 0 } e ? e.Size : 0; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); object o = null; return o is Extent { Size: > 0 } e ? e.Size : 0; }"
+    )]
+    [TestCase("[DoesNotThrow] public static int M(int x) { Cell c = default; c.Number = x; return c is { Number: > 0 } v ? 10 / v.Number : 0; }")]
     public async Task AnAllocatedObjectDecidesTheClaim(string member)
     {
         var result = await ResultAsync(member);
@@ -79,6 +98,16 @@ public sealed class PropertyPatternTests
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Node n = new Node { Count = 3 }; return n is { Count: 3 } ? 1 : 0; }"
     )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = null; return n is { Count: 0 } ? 1 : 0; }")]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == -1); Cell c = default; c.Number = 3; if (c is { Number: > 0 } v) v.Number = -1; return c.Number; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 5); object o = 5; return o is Extent { Size: > 0 } e ? e.Size : 0; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = null; return o is Extent { Size: > 0 } e ? e.Size : 0; }"
+    )]
+    [TestCase("[DoesNotThrow] public static int M(int x) { Cell c = default; c.Number = x; return c is { Number: >= 0 } v ? 10 / v.Number : 0; }")]
     public async Task AnAllocatedObjectRefutesTheOtherClaim(string member)
     {
         var result = await ResultAsync(member);
@@ -117,6 +146,9 @@ public sealed class PropertyPatternTests
     )]
     [TestCase(
         "public sealed class Box { public Watched W; } public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; var box = new Box { W = w }; var hit = box switch { { W: { Seen: 0 } } => 0, { W: { Seen: 1 } } => 1, _ => 2 }; return w.Sink.Reads; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Counter c = default; return c is { Next: 1 } ? 1 : 0; }"
     )]
     public async Task ANeededAnswerForAParameterIsNotProven(string member)
     {
