@@ -1989,7 +1989,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         _expressions.ConfirmConstructorObservation(invocation, program);
         var continuation = ImportProgram(expanded, program, copy, block, site, returned,
-            externalFilterSearch, BindArguments);
+            externalFilterSearch, BindArguments, (callerRegion, callerFilter));
         WriteBack(continuation);
         Resumed(continuation);
         return new(detached ? DetachedTask(continuation) : marker, continuation, FrontendSubsetClassification.Exact);
@@ -2576,10 +2576,13 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private IrBlockId ImportProgram(RoslynTotalProgramLowerer expanded, IrProgram program, IrInstructionMap copy,
         IrBlockId block, OperationId site, IrVarId? returned = null, bool externalFilterSearch = false,
-        Action? bindArguments = null)
+        Action? bindArguments = null, (ControlFlowRegion? Region, RegionFilter? Filter)? caller = null)
     {
-        var callerRegion = _regionGraph == null ? null : _regionSource.EnclosingRegion;
-        var callerFilter = callerRegion == null ? null : EnclosingRegionFilter(callerRegion);
+        // Looking up the enclosing filter is charged work, so reuse the caller's.
+        var callerRegion = caller is { } known ? known.Region
+            : _regionGraph == null ? null : _regionSource.EnclosingRegion;
+        var callerFilter = caller is { } resolved ? resolved.Filter
+            : callerRegion == null ? null : EnclosingRegionFilter(callerRegion);
         ImportExplicitThrowTypes(expanded, copy);
         var continuation = _builder.CreateCallContinuedBlock();
         var blocks = new IrBlockId[program.Blocks.Length];
