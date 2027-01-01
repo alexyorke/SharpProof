@@ -2365,6 +2365,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when use == CoreKind.Store &&
                     (_expressions.IsImplicitThis(property.Instance) || _expressions.IsUnmodeledStructThis(property.Instance)):
                 return CapturePlace(propertyCapture, block);
+            case IFlowCaptureOperation { Value: IMemberReferenceOperation { Member.IsStatic: false, Instance: not null } projected } projectionCapture
+                when use is CoreKind.Store or CoreKind.Update &&
+                    _expressions.PinStructPlace(projectionCapture, projected, block, out var projection) is { } bound:
+                return CapturePlace(projectionCapture, block, bound, projection);
             case IFlowCaptureOperation { Value: IMemberReferenceOperation { Instance: { } receiver } member } memberCapture
                 when use is CoreKind.Store or CoreKind.Update && IsPinnableStoreReceiver(receiver) &&
                     (member is IFieldReferenceOperation || use == CoreKind.Store &&
@@ -2423,7 +2427,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
-    private IrBlockId CapturePlace(IFlowCaptureOperation capture, IrBlockId block, TotalBodyValue? location = null)
+    private IrBlockId CapturePlace(IFlowCaptureOperation capture, IrBlockId block, TotalBodyValue? location = null, Place? projection = null)
     {
         if (location is { Classification.IsExact: false } failed)
         {
@@ -2436,7 +2440,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             // A compound assignment reads its target before the RHS. A simple store
             // needs only the location and performs its write checks after the RHS.
-            var read = _expressions.LowerBodyValue(capture.Value, block);
+            var read = projection != null ? location!.Value : _expressions.LowerBodyValue(capture.Value, block);
             if (!read.Classification.IsExact)
             {
                 Abstain(new(_context.Site(capture.Value), read.Classification.Abstention));
@@ -2447,7 +2451,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _builder.Assign(block, _context.Site(capture), storage, read.Value);
             original = _context.Factory.Variable(storage);
         }
-        _context.RecordCapturedPlace(capture, original);
+        _context.RecordCapturedPlace(capture, original, projection);
         return block;
     }
 

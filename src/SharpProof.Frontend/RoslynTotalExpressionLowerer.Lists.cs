@@ -210,25 +210,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (fromEnd != null && operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation)
         {
             var old = Pin(access, itemResult.Value, itemResult.Continuation);
-            var next = operation is IIncrementOrDecrementOperation increment
-                ? ApplyClassifiedRule(increment, IncrementRule(increment, old, itemResult.Continuation), itemResult.Continuation)
-                : AdmitStringAppend(operation)
-                    ? AppendString((ICompoundAssignmentOperation)operation, old, itemResult.Continuation, depth)
-                    : ApplyListCompound((ICompoundAssignmentOperation)operation, old, itemResult.Continuation, depth);
+            var next = UpdateValue(operation, old, itemResult.Continuation, depth);
             if (!next.Classification.IsExact)
             { return next; }
             var write = ListItem(item!, operation, owner, values[0], count, contents, Pin(operation, next.Value, next.Continuation), next.Continuation);
-            return operation is IIncrementOrDecrementOperation { IsPostfix: true } ? new(old, write.Continuation, write.Classification) : write;
+            return write.Classification.IsExact ? MutationResult(operation, old, write.Value, write.Continuation) : write;
         }
         return asksObject ? new(itemResult.Value, AskObject(operation, values[1], itemResult.Continuation), itemResult.Classification) : itemResult;
-    }
-
-    private TotalBodyValue ApplyListCompound(ICompoundAssignmentOperation operation, IrTerm old, IrBlockId block, int depth)
-    {
-        var right = LowerBodyValue(operation.Value, block, depth + 1);
-        return right.Classification.IsExact
-            ? ApplyClassifiedRule(operation, CompoundRule(operation, old, right.Value, right.Continuation), right.Continuation)
-            : Approximate(operation, right.Continuation, right.Classification.Abstention);
     }
 
     private TotalBodyValue ListItem(IPropertySymbol property, IOperation operation, IrTerm owner, IrTerm index,

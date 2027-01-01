@@ -165,6 +165,12 @@ public sealed class MutableStructValueTests
     [TestCase(
         "[AllowedCapabilities(SharpProofCapability.None)] public static int M(int x) { var a = new Counter(x); a.Twice(); return a.Peek(); }"
     )]
+    [TestCase(
+        "public static int M(Counter[] a) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 3); a[0].Count = 3; return a[0].Count; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var p = new Pair(); p.Left.Count = 3; return p.Left.Count; }"
+    )]
     public async Task CopySemanticsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -205,6 +211,12 @@ public sealed class MutableStructValueTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Ticker t = default; t.ToString(); return t.N; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Ticker t = default; t.Tick(); return t.N; }")]
     [TestCase("[EnforcePure] public static int M() { Loud s = default; s.P = 1; return s.P; }")]
+    [TestCase(
+        "public static int M(Counter[] a) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 3); a[0].Count = 3; a[0].Count++; return a[0].Count; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var p = new Pair(); p.Left.Count = 3; var q = p; q.Left.Count++; return q.Left.Count; }"
+    )]
     public async Task InPlaceMutationsAreNotIgnored(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -214,12 +226,6 @@ public sealed class MutableStructValueTests
 
     [TestCase(
         "public static int M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<int>() == 1); h.Field = default; h.Field.Bump(); return h.Field.Count; }"
-    )]
-    [TestCase(
-        "public static int M(Counter[] a) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 3); a[0].Count = 3; return a[0].Count; }"
-    )]
-    [TestCase(
-        "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var p = new Pair(); p.Left.Count = 3; return p.Left.Count; }"
     )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var p = new Pair(); p.Left.Bump(); return p.Left.Count; }"

@@ -214,7 +214,10 @@ public sealed class BranchingCompoundLoweringTests
         true
     )]
     [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 5; return a[0] |= h ? (byte)8 : (byte)16; }", false)]
-    public void BranchingByteArrayUpdatePreservesTheOriginalLocationAndValue(string member, bool flag)
+    [TestCase("int Target(bool h) { var a = new int[1]; a[0] = 3; a[0] += h ? (a[0] = 5) : 1; return a[0]; }", true)]
+    [TestCase("int Target(bool h) { var a = new int[2]; a[0] = 3; int i = 0; a[i++] += h ? (a[0] = 5) : 1; return a[0] * 10 + i; }", true)]
+    [TestCase("int Target(bool h) { var a = new int[1]; a[0] = 3; var saved = a; a[0] += h ? (a = new int[4]).Length : 1; return saved[0]; }", true)]
+    public void BranchingArrayUpdatePreservesTheOriginalLocationAndValue(string member, bool flag)
     {
         ArgumentNullException.ThrowIfNull(member);
 

@@ -748,6 +748,10 @@ internal static partial class PortableIrGraphCodec
             Require(!row.DelegateReference || row.Kind == IrTypeKind.Reference &&
                 !row.InterfaceReference && row.ClosedClassBase == null,
                 "Only Total nominal delegates may carry delegate certificates.");
+            Require(!row.ValueStruct || row.Kind == IrTypeKind.Reference && !row.InterfaceReference &&
+                !row.DelegateReference && !row.ClosedSealedReference && row.ClosedClassBase == null &&
+                row.ImplementedInterfaces is null && row.ClosureFrameFields is null && row.ObjectStorageFields is null,
+                "A value struct cannot also describe reference storage.");
             Require(row.ClosureFrameFields is null || !row.ClosureFrameFields.Value.IsDefault && row.Kind == IrTypeKind.Reference &&
                 !row.InterfaceReference && !row.DelegateReference && !row.ClosedSealedReference && row.ClosedClassBase == null &&
                 row.ImplementedInterfaces is null && row.ClosureFrameFields.Value.Length is > 0 and <= ResourceAllocationShape.MaximumFields &&
@@ -783,6 +787,8 @@ internal static partial class PortableIrGraphCodec
             { _factory.RegisterValueStructType(_types[index]); }
             if (row.DelegateReference)
             { _factory.RegisterDelegateReferenceType(_types[index]); }
+            if (row.ValueStruct)
+            { _factory.RegisterValueStructType(_types[index]); }
             if (row.InterfaceReference)
             {
                 Require(row.Kind == IrTypeKind.Reference && !row.ClosedSealedReference && row.ClosedClassBase == null,

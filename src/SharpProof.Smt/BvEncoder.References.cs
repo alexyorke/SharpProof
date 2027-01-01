@@ -67,6 +67,8 @@ internal sealed partial class BvEncoder
             meter.Consume();
             AddType(factory.GetMemberInfo(field.Key).ReturnType);
         }
+        foreach (var access in _arrayAccessOrder)
+        { AddType(access.Type); }
         foreach (var variable in query.ModelVariables)
         {
             meter.Consume();
@@ -103,6 +105,12 @@ internal sealed partial class BvEncoder
                         : context.MkApp(field.Value, observed.Owner, observed.Key);
                     AddMembership(group, owner.Own(application));
                 }
+            }
+            foreach (var access in _arrayAccessOrder)
+            {
+                meter.Consume();
+                if (groups.TryGetValue(access.Type, out var group))
+                { AddMembership(group, Encode(access, meter)); }
             }
             foreach (var variable in query.ModelVariables)
             {
@@ -426,8 +434,9 @@ internal sealed partial class BvEncoder
             if (text.Length == 0)
             { emptyStringToken = token; }
         }
-        var observations = DecodeArrayObservations(model, meter);
         using var nullValue = model.Evaluate(NullReference, true);
+        var observations = new Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>>();
+        DecodeArrayObservations(model, meter, observations, Decode);
         foreach (var variable in query.ModelVariables.OrderBy(variable =>
         {
             RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));

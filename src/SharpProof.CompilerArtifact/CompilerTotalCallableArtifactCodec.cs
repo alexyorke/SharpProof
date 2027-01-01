@@ -77,7 +77,8 @@ internal static class CompilerTotalCallableArtifactCodec
         return term.Kind is IrTermKind.Boolean or IrTermKind.Integer or IrTermKind.String or IrTermKind.Variable or IrTermKind.Null or IrTermKind.EmptyArray or IrTermKind.Length or IrTermKind.SequenceAccess or IrTermKind.Unary or
                 IrTermKind.Binary or IrTermKind.Conditional or IrTermKind.Cast or IrTermKind.Opaque or IrTermKind.TypeTest && SupportedType(graph, term.Type) &&
                 (term.Kind != IrTermKind.Opaque || IsFieldRead(graph, term) || IsDefaultComparerValue(graph, term)) &&
-                (term.Kind != IrTermKind.SequenceAccess || graph.Types[term.Type].Kind is IrTypeKind.Boolean or IrTypeKind.Integer) &&
+                (term.Kind != IrTermKind.SequenceAccess || graph.Types[term.Type].Kind is IrTypeKind.Boolean or IrTypeKind.Integer ||
+                    graph.Types[term.Type].ValueStruct) &&
                 (term.Kind != IrTermKind.EmptyArray || graph.Types[term.Type].Kind == IrTypeKind.Sequence) &&
                 (term.Kind != IrTermKind.Cast || graph.Types[graph.Terms[term.A].Type].Kind == IrTypeKind.Integer ||
                     graph.Types[term.Type] is { Kind: IrTypeKind.Reference, Name: "object" } &&
