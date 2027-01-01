@@ -8,6 +8,16 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 internal sealed class ScalarBoxingLoweringTests
 {
+    private const string GenericBox =
+        "int Target(int x) { int? n = x > 0 ? x : null; object value = Box(n); return value == null ? -1 : (int)value; } "
+        + "static object Box<T>(T n) => n;";
+    private const string InterfaceBox =
+        "int Target(int x) { int? n = x > 0 ? x : null; System.IComparable value = n; return value == null ? -1 : (int)value; }";
+
+    [TestCase(GenericBox, 0)]
+    [TestCase(GenericBox, 17)]
+    [TestCase(InterfaceBox, 0)]
+    [TestCase(InterfaceBox, 17)]
     [TestCase("int Target(int x) { object o = x; return o == null ? 0 : 1; }", 3)]
     [TestCase("int Target(int x) { object o = x; object p = o; return ReferenceEquals(o, p) ? 1 : 0; }", 3)]
     [TestCase("int Target(int x) { object o = x; object p = x; return o == p ? 1 : 0; }", 3)]
