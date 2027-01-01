@@ -487,13 +487,9 @@ internal static class TypeInitialization
                 case ITupleOperation tuple when !immutableValues && CSharpOperationSemantics.TupleLiteral(tuple) != null:
                     return Tuple(tuple, owner, constructor);
                 case ICollectionExpressionOperation collection when !immutableValues &&
-                    CSharpOperationSemantics.IsCallbackFreeEmptyCollectionExpression(collection):
-                    return InitializationEffect.FreshValues;
-                case ICollectionExpressionOperation collection when !immutableValues &&
-                    CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
-                    return Elements(collection.Elements, owner, constructor);
-                case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null } collection
-                    when !immutableValues && collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType, owner, constructor):
+                    (collection is { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null }
+                        ? collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType, owner, constructor)
+                        : CSharpOperationSemantics.IsCallbackFreeCollectionExpression(collection, typeOf => IsLoadedTypeOf(typeOf, owner, constructor))):
                     return Elements(collection.Elements, owner, constructor);
                 case ITypeOfOperation typeOf when !immutableValues && IsLoadedTypeOf(typeOf, owner, constructor):
                     return InitializationEffect.FreshValues;
