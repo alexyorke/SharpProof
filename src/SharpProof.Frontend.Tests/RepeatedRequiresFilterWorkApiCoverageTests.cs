@@ -17,6 +17,8 @@ namespace SharpProof.Frontend.Test;
 public sealed class RepeatedRequiresFilterWorkApiCoverageTests
 {
     [TestCase(8, 2, false)]
+    [TestCase(100, 18, false)]
+    [TestCase(100, 19, true)]
     [TestCase(100, 24, true)]
     public async Task ActualRepeatedRequiresFilterImportsRetainTheDefaultWorkBoundary(int clauses, int calls, bool limited)
     {
@@ -136,9 +138,14 @@ public sealed class RepeatedRequiresFilterWorkApiCoverageTests
             Assert.That(preparedCount, Is.GreaterThan(0));
             Assert.That(session.IsActive(context.Target), Is.False);
             Assert.That(session.IsActive(helperSymbol), Is.False);
-            Assert.That(session.ConstructionLimitExceeded, Is.EqualTo(limited));
+            Assert.That(session.ConstructionLimitExceeded, Is.False);
+            Assert.That(session.CalleeRanOut, Is.EqualTo(limited));
             Assert.That(lowered.ConstructionLimitExceeded, Is.EqualTo(limited));
             Assert.That(lowered.IsExact, Is.EqualTo(!limited));
+            if (limited)
+            {
+                Assert.That(lowered.CallPreconditions, Is.Empty);
+            }
             TestContext.Out.WriteLine(
                 $"actual work result clauses={clauses}; calls={calls}; prepared={preparedCount}; reason={lowered.Classification.Abstention}; markers={lowered.CallPreconditions.Count}"
             );

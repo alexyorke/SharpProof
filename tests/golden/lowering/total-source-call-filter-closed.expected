@@ -8,148 +8,156 @@ block: b0 entry
   i1 op0 Assign v2:int[width=32,signed=True] = v0 source=none
   i3 op0 Goto b3 source=none
 block: b1 filter:accepted
-  i93 op8 Goto b24 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i98 op8 Goto b41 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
 block: b2 filter:rejected
-  i94 op8 Goto b21 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i99 op8 Goto b38 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
 block: b3 cfg:0
   i4 op0 Goto b4 source=none
 block: b4 cfg:1
   i5 op2 Assign v11:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["Callee","(","x",")"]#1
   i6 op3 Assign v12:int[width=32,signed=True] = v1 source=total-source-call-filter-closed.cs:tokens["x"]#2
-  i75 op2 Assign v7:int[width=32,signed=True] = v12 source=total-source-call-filter-closed.cs:tokens["Callee","(","x",")"]#1
-  i76 op2 Goto b11 source=total-source-call-filter-closed.cs:tokens["Callee","(","x",")"]#1
+  i17 op8 Assign v22:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i35 op2 Assign v7:int[width=32,signed=True] = v12 source=total-source-call-filter-closed.cs:tokens["Callee","(","x",")"]#1
+  i36 op2 Goto b11 source=total-source-call-filter-closed.cs:tokens["Callee","(","x",")"]#1
 block: b5 cfg:2
-  i79 op21 Assign v22:int[width=32,signed=True] = v1 source=total-source-call-filter-closed.cs:tokens["++","x"]#1
-  i80 op22 Assign v23:int[width=32,signed=True] = (v22 + 1) source=total-source-call-filter-closed.cs:tokens["++","x"]#1
-  i81 op23 Assign v1:int[width=32,signed=True] = v23 source=total-source-call-filter-closed.cs:tokens["++","x"]#1
-  i82 op23 Write Local source=total-source-call-filter-closed.cs:tokens["++","x"]#1
-  i83 op24 Assign v24:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["0"]#1
-  i84 op25 Assign v25:bool[width=0,signed=False] = (v23 > v24) source=total-source-call-filter-closed.cs:tokens["++","x",">","0"]#1
-  i85 op20 Branch v25 ? b1 : b2 source=total-source-call-filter-closed.cs:tokens["++","x",">","0"]#1
+  i84 op21 Assign v24:int[width=32,signed=True] = v1 source=total-source-call-filter-closed.cs:tokens["++","x"]#1
+  i85 op22 Assign v25:int[width=32,signed=True] = (v24 + 1) source=total-source-call-filter-closed.cs:tokens["++","x"]#1
+  i86 op23 Assign v1:int[width=32,signed=True] = v25 source=total-source-call-filter-closed.cs:tokens["++","x"]#1
+  i87 op23 Write Local source=total-source-call-filter-closed.cs:tokens["++","x"]#1
+  i88 op24 Assign v26:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["0"]#1
+  i89 op25 Assign v27:bool[width=0,signed=False] = (v25 > v26) source=total-source-call-filter-closed.cs:tokens["++","x",">","0"]#1
+  i90 op20 Branch v27 ? b1 : b2 source=total-source-call-filter-closed.cs:tokens["++","x",">","0"]#1
 block: b6 cfg:3
-  i86 op27 Assign v26:int[width=32,signed=True] = 7 source=total-source-call-filter-closed.cs:tokens["7"]#1
-  i87 op26 Assign v3:int[width=32,signed=True] = v26 source=total-source-call-filter-closed.cs:tokens["7"]#1
-  i88 op26 Return v3 source=total-source-call-filter-closed.cs:tokens["7"]#1
+  i91 op27 Assign v28:int[width=32,signed=True] = 7 source=total-source-call-filter-closed.cs:tokens["7"]#1
+  i92 op26 Assign v3:int[width=32,signed=True] = v28 source=total-source-call-filter-closed.cs:tokens["7"]#1
+  i93 op26 Return v3 source=total-source-call-filter-closed.cs:tokens["7"]#1
 block: b7 cfg:4
-  i89 op29 Assign v27:int[width=32,signed=True] = v1 source=total-source-call-filter-closed.cs:tokens["x"]#4
-  i90 op28 Assign v3:int[width=32,signed=True] = v27 source=total-source-call-filter-closed.cs:tokens["x"]#4
-  i91 op28 Return v3 source=total-source-call-filter-closed.cs:tokens["x"]#4
+  i94 op29 Assign v29:int[width=32,signed=True] = v1 source=total-source-call-filter-closed.cs:tokens["x"]#4
+  i95 op28 Assign v3:int[width=32,signed=True] = v29 source=total-source-call-filter-closed.cs:tokens["x"]#4
+  i96 op28 Return v3 source=total-source-call-filter-closed.cs:tokens["x"]#4
 block: b8 cfg:5
-  i92 op0 Return void source=none
+  i97 op0 Return void source=none
 block: b9 exceptional:exit
   i2 op0 ExceptionalExit source=none
 block: b10 call:continued
-  i77 op1 Assign v3:int[width=32,signed=True] = v11 source=total-source-call-filter-closed.cs:tokens["Callee","(","x",")"]#1
-  i78 op1 Return v3 source=total-source-call-filter-closed.cs:tokens["Callee","(","x",")"]#1
-block: b11 entry
-  i7 op4 Assign v8:int[width=32,signed=True] = v7 source=none
-  i8 op4 Assign v9:int[width=32,signed=True] = v7 source=none
-  i10 op4 Goto b13 source=none
-block: b12 finally:dispatch
-  i68 op4 Branch (v13 == 0) ? b45 : b46 source=none
-block: b13 cfg:0
-  i11 op4 Goto b14 source=none
-block: b14 cfg:1
-  i12 op6 Assign v14:int[width=32,signed=True] = 10 source=total-source-call-filter-closed.cs:tokens["10"]#1
-  i13 op7 Assign v15:int[width=32,signed=True] = v8 source=total-source-call-filter-closed.cs:tokens["value"]#2
-  i14 op8 Branch (v15 == 0) ? b18 : b19 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b15 cfg:2
-  i43 op11 Assign v17:int[width=32,signed=True] = v8 source=total-source-call-filter-closed.cs:tokens["value"]#4
-  i44 op12 Assign v18:int[width=32,signed=True] = 256 source=total-source-call-filter-closed.cs:tokens["256"]#1
-  i45 op13 Branch ((((v17 >= 0) && (v18 >= 0)) && ((v17 + v18) < 0)) || (((v17 < 0) && (v18 < 0)) && ((v17 + v18) >= 0))) ? b33 : b34 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
-block: b16 cfg:3
-  i66 op4 Goto b10 source=none
-block: b17 exceptional:exit
-  i9 op4 ExceptionalExit source=none
-block: b18 throw
-  i27 op8 Throw DivideByZero -> b25 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b19 normal
-  i28 op9 Branch ((v14 == -2147483648) && (v15 == -1)) ? b26 : b27 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b20 finally:entry
-  i15 op8 Assign v10:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i16 op8 Assign v13:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i17 op8 Goto b15 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b21 exception:searched
-  i18 op8 Throw DivideByZero -> b20 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b22 catch:entry
-  i19 op8 Assign v5:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i20 op8 Goto b6 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b23 finally:entry
-  i21 op8 Assign v10:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i22 op8 Assign v13:int[width=32,signed=True] = 1 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i23 op8 Goto b15 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b24 exception:searched
-  i24 op8 Throw DivideByZero -> b23 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b25 filter:entry
-  i25 op8 Assign v4:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i26 op8 Goto b5 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b26 throw
-  i35 op9 Throw Overflow -> b30 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b27 normal
-  i36 op10 Assign v16:int[width=32,signed=True] = (v14 / v15) source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i37 op5 Assign v10:int[width=32,signed=True] = v16 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i42 op5 Goto b32 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b28 catch:entry
-  i29 op9 Assign v6:int[width=32,signed=True] = 1 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i30 op9 Goto b7 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b29 finally:entry
-  i31 op9 Assign v10:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i32 op9 Assign v13:int[width=32,signed=True] = 2 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i33 op9 Goto b15 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b30 exception:searched
-  i34 op9 Throw Overflow -> b29 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b31 return:captured
-  i38 op5 Assign v11:int[width=32,signed=True] = v10 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i39 op5 Goto b10 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b32 finally:entry
-  i40 op5 Assign v13:int[width=32,signed=True] = 3 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-  i41 op5 Goto b15 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b33 throw
-  i49 op13 Throw Overflow -> b36 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
-block: b34 normal
-  i50 op14 Assign v19:int[width=32,signed=True] = (v17 + v18) source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
-  i51 op15 Branch (v19 < 0) ? b37 : b38 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-block: b35 catch:entry
-  i46 op13 Assign v6:int[width=32,signed=True] = 2 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
-  i47 op13 Goto b7 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
-block: b36 exception:searched
-  i48 op13 Throw Overflow -> b35 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
-block: b37 throw
-  i55 op15 Throw Overflow -> b40 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-block: b38 normal
-  i56 op16 Branch (v19 > 255) ? b41 : b42 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+  i82 op1 Assign v3:int[width=32,signed=True] = v11 source=total-source-call-filter-closed.cs:tokens["Callee","(","x",")"]#1
+  i83 op1 Return v3 source=total-source-call-filter-closed.cs:tokens["Callee","(","x",")"]#1
+block: b11 call:body
+  i37 op4 Assign v8:int[width=32,signed=True] = v7 source=none
+  i38 op4 Assign v9:int[width=32,signed=True] = v7 source=none
+  i39 op4 Goto b13 source=none
+block: b12 call:body
+  i40 op4 Branch (v13 == 0) ? b32 : b33 source=none
+block: b13 call:body
+  i41 op4 Goto b14 source=none
+block: b14 call:body
+  i42 op6 Assign v14:int[width=32,signed=True] = 10 source=total-source-call-filter-closed.cs:tokens["10"]#1
+  i43 op7 Assign v15:int[width=32,signed=True] = v8 source=total-source-call-filter-closed.cs:tokens["value"]#2
+  i44 op8 Branch (v15 == 0) ? b18 : b19 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b15 call:body
+  i45 op11 Assign v17:int[width=32,signed=True] = v8 source=total-source-call-filter-closed.cs:tokens["value"]#4
+  i46 op12 Assign v18:int[width=32,signed=True] = 256 source=total-source-call-filter-closed.cs:tokens["256"]#1
+  i47 op13 Branch ((((v17 >= 0) && (v18 >= 0)) && ((v17 + v18) < 0)) || (((v17 < 0) && (v18 < 0)) && ((v17 + v18) >= 0))) ? b26 : b27 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
+block: b16 call:body
+  i48 op4 Goto b10 source=none
+block: b17 call:body
+  i49 op4 ExceptionalExit source=none
+block: b18 call:body
+  i50 op8 Throw DivideByZero -> b42 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b19 call:body
+  i51 op9 Branch ((v14 == -2147483648) && (v15 == -1)) ? b21 : b22 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b20 call:body
+  i52 op8 Assign v10:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i53 op8 Assign v13:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i54 op8 Goto b15 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b21 call:body
+  i55 op9 Throw Overflow -> b47 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b22 call:body
+  i56 op10 Assign v16:int[width=32,signed=True] = (v14 / v15) source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i57 op5 Assign v10:int[width=32,signed=True] = v16 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i58 op5 Goto b25 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b23 call:body
+  i59 op9 Assign v10:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i60 op9 Assign v13:int[width=32,signed=True] = 1 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i61 op9 Goto b15 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b24 call:body
+  i62 op5 Assign v11:int[width=32,signed=True] = v10 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i63 op5 Goto b10 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b25 call:body
+  i64 op5 Assign v13:int[width=32,signed=True] = 2 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i65 op5 Goto b15 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b26 call:body
+  i66 op13 Throw Overflow -> b50 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
+block: b27 call:body
+  i67 op14 Assign v19:int[width=32,signed=True] = (v17 + v18) source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
+  i68 op15 Branch (v19 < 0) ? b28 : b29 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+block: b28 call:body
+  i69 op15 Throw Overflow -> b52 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+block: b29 call:body
+  i70 op16 Branch (v19 > 255) ? b30 : b31 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+block: b30 call:body
+  i71 op16 Throw Overflow -> b54 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+block: b31 call:body
+  i72 op17 Assign v20:byte[width=8,signed=False] = (("byte"#t5)v19) source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+  i73 op18 Assign v21:int[width=32,signed=True] = (("int"#t1)v20) source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+  i74 op19 Assign v8:int[width=32,signed=True] = v21 source=total-source-call-filter-closed.cs:tokens["value","=","checked","(","(","byte",")","(","value","+","256",")",")"]#1
+  i75 op19 Write Local source=total-source-call-filter-closed.cs:tokens["value","=","checked","(","(","byte",")","(","value","+","256",")",")"]#1
+  i76 op4 Goto b12 source=none
+block: b32 call:body
+  i77 op8 Throw DivideByZero -> b43 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b33 call:body
+  i78 op4 Branch (v13 == 1) ? b34 : b35 source=none
+block: b34 call:body
+  i79 op9 Throw Overflow -> b48 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b35 call:body
+  i80 op4 Goto b36 source=none
+block: b36 call:body
+  i81 op5 Goto b24 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b37 exception:unwind
+  i7 op8 Assign v22:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i8 op8 Goto b20 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b38 exception:searched
+  i9 op8 Throw DivideByZero -> b37 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
 block: b39 catch:entry
-  i52 op15 Assign v6:int[width=32,signed=True] = 3 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-  i53 op15 Goto b7 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-block: b40 exception:searched
-  i54 op15 Throw Overflow -> b39 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-block: b41 throw
-  i60 op16 Throw Overflow -> b44 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-block: b42 normal
-  i61 op17 Assign v20:byte[width=8,signed=False] = (("byte"#t5)v19) source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-  i62 op18 Assign v21:int[width=32,signed=True] = (("int"#t1)v20) source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-  i63 op19 Assign v8:int[width=32,signed=True] = v21 source=total-source-call-filter-closed.cs:tokens["value","=","checked","(","(","byte",")","(","value","+","256",")",")"]#1
-  i64 op19 Write Local source=total-source-call-filter-closed.cs:tokens["value","=","checked","(","(","byte",")","(","value","+","256",")",")"]#1
-  i65 op4 Goto b12 source=none
-block: b43 catch:entry
-  i57 op16 Assign v6:int[width=32,signed=True] = 4 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-  i58 op16 Goto b7 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-block: b44 exception:searched
-  i59 op16 Throw Overflow -> b43 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
-block: b45 finally:continue
-  i67 op8 Throw DivideByZero -> b9 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b46 finally:dispatch
-  i70 op4 Branch (v13 == 1) ? b47 : b48 source=none
-block: b47 finally:continue
-  i69 op8 Throw DivideByZero -> b22 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b48 finally:dispatch
-  i72 op4 Branch (v13 == 2) ? b49 : b50 source=none
-block: b49 finally:continue
-  i71 op9 Throw Overflow -> b28 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
-block: b50 finally:dispatch
-  i74 op4 Goto b51 source=none
-block: b51 finally:continue
-  i73 op5 Goto b31 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i10 op8 Assign v5:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i11 op8 Goto b6 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b40 exception:unwind
+  i12 op8 Assign v22:int[width=32,signed=True] = 1 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i13 op8 Goto b20 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b41 exception:searched
+  i14 op8 Throw DivideByZero -> b40 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b42 filter:entry
+  i15 op8 Assign v4:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i16 op8 Goto b5 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b43 exception:resume
+  i18 op8 Branch (v22 == 0) ? b9 : b44 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b44 exception:dispatch
+  i19 op8 Goto b39 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b45 catch:entry
+  i20 op9 Assign v6:int[width=32,signed=True] = 1 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i21 op9 Goto b7 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b46 exception:unwind
+  i22 op9 Assign v23:int[width=32,signed=True] = 0 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+  i23 op9 Goto b23 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b47 exception:searched
+  i24 op9 Throw Overflow -> b46 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b48 exception:resume
+  i25 op9 Goto b45 source=total-source-call-filter-closed.cs:tokens["10","/","value"]#1
+block: b49 catch:entry
+  i26 op13 Assign v6:int[width=32,signed=True] = 2 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
+  i27 op13 Goto b7 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
+block: b50 exception:searched
+  i28 op13 Throw Overflow -> b49 source=total-source-call-filter-closed.cs:tokens["value","+","256"]#1
+block: b51 catch:entry
+  i29 op15 Assign v6:int[width=32,signed=True] = 3 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+  i30 op15 Goto b7 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+block: b52 exception:searched
+  i31 op15 Throw Overflow -> b51 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+block: b53 catch:entry
+  i32 op16 Assign v6:int[width=32,signed=True] = 4 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+  i33 op16 Goto b7 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
+block: b54 exception:searched
+  i34 op16 Throw Overflow -> b53 source=total-source-call-filter-closed.cs:tokens["(","byte",")","(","value","+","256",")"]#1
 term: ir0 Variable type=t1:int width=32 signed=True value=v0
 term: ir1 Variable type=t1:int width=32 signed=True value=v11
 term: ir2 Integer type=t1:int width=32 signed=True bits=0 value=0
@@ -168,45 +176,46 @@ term: ir14 Binary type=t0:bool width=0 signed=False value=(v15 == -1)
 term: ir15 Binary type=t0:bool width=0 signed=False value=((v14 == -2147483648) && (v15 == -1))
 term: ir16 Binary type=t1:int width=32 signed=True value=(v14 / v15)
 term: ir17 Integer type=t1:int width=32 signed=True bits=1 value=1
-term: ir18 Integer type=t1:int width=32 signed=True bits=2 value=2
-term: ir19 Variable type=t1:int width=32 signed=True value=v16
-term: ir20 Variable type=t1:int width=32 signed=True value=v10
-term: ir21 Integer type=t1:int width=32 signed=True bits=3 value=3
-term: ir22 Variable type=t1:int width=32 signed=True value=v17
-term: ir23 Integer type=t1:int width=32 signed=True bits=256 value=256
-term: ir24 Variable type=t1:int width=32 signed=True value=v18
-term: ir25 Binary type=t1:int width=32 signed=True value=(v17 + v18)
-term: ir26 Binary type=t0:bool width=0 signed=False value=(v17 >= 0)
-term: ir27 Binary type=t0:bool width=0 signed=False value=(v18 >= 0)
-term: ir28 Binary type=t0:bool width=0 signed=False value=((v17 >= 0) && (v18 >= 0))
-term: ir29 Binary type=t0:bool width=0 signed=False value=((v17 + v18) < 0)
-term: ir30 Binary type=t0:bool width=0 signed=False value=(((v17 >= 0) && (v18 >= 0)) && ((v17 + v18) < 0))
-term: ir31 Binary type=t0:bool width=0 signed=False value=(v17 < 0)
-term: ir32 Binary type=t0:bool width=0 signed=False value=(v18 < 0)
-term: ir33 Binary type=t0:bool width=0 signed=False value=((v17 < 0) && (v18 < 0))
-term: ir34 Binary type=t0:bool width=0 signed=False value=((v17 + v18) >= 0)
-term: ir35 Binary type=t0:bool width=0 signed=False value=(((v17 < 0) && (v18 < 0)) && ((v17 + v18) >= 0))
-term: ir36 Binary type=t0:bool width=0 signed=False value=((((v17 >= 0) && (v18 >= 0)) && ((v17 + v18) < 0)) || (((v17 < 0) && (v18 < 0)) && ((v17 + v18) >= 0)))
-term: ir37 Variable type=t1:int width=32 signed=True value=v19
-term: ir38 Binary type=t0:bool width=0 signed=False value=(v19 < 0)
-term: ir39 Integer type=t1:int width=32 signed=True bits=255 value=255
-term: ir40 Binary type=t0:bool width=0 signed=False value=(v19 > 255)
-term: ir41 Cast type=t5:byte width=8 signed=False value=(("byte"#t5)v19)
-term: ir42 Integer type=t1:int width=32 signed=True bits=4 value=4
-term: ir43 Variable type=t5:byte width=8 signed=False value=v20
-term: ir44 Cast type=t1:int width=32 signed=True value=(("int"#t1)v20)
-term: ir45 Variable type=t1:int width=32 signed=True value=v21
-term: ir46 Variable type=t1:int width=32 signed=True value=v13
-term: ir47 Binary type=t0:bool width=0 signed=False value=(v13 == 0)
-term: ir48 Binary type=t0:bool width=0 signed=False value=(v13 == 1)
-term: ir49 Binary type=t0:bool width=0 signed=False value=(v13 == 2)
-term: ir50 Variable type=t1:int width=32 signed=True value=v3
-term: ir51 Variable type=t1:int width=32 signed=True value=v22
-term: ir52 Binary type=t1:int width=32 signed=True value=(v22 + 1)
-term: ir53 Variable type=t1:int width=32 signed=True value=v23
-term: ir54 Variable type=t1:int width=32 signed=True value=v24
-term: ir55 Binary type=t0:bool width=0 signed=False value=(v23 > v24)
-term: ir56 Variable type=t0:bool width=0 signed=False value=v25
-term: ir57 Integer type=t1:int width=32 signed=True bits=7 value=7
-term: ir58 Variable type=t1:int width=32 signed=True value=v26
-term: ir59 Variable type=t1:int width=32 signed=True value=v27
+term: ir18 Variable type=t1:int width=32 signed=True value=v16
+term: ir19 Variable type=t1:int width=32 signed=True value=v10
+term: ir20 Integer type=t1:int width=32 signed=True bits=2 value=2
+term: ir21 Variable type=t1:int width=32 signed=True value=v17
+term: ir22 Integer type=t1:int width=32 signed=True bits=256 value=256
+term: ir23 Variable type=t1:int width=32 signed=True value=v18
+term: ir24 Binary type=t1:int width=32 signed=True value=(v17 + v18)
+term: ir25 Binary type=t0:bool width=0 signed=False value=(v17 >= 0)
+term: ir26 Binary type=t0:bool width=0 signed=False value=(v18 >= 0)
+term: ir27 Binary type=t0:bool width=0 signed=False value=((v17 >= 0) && (v18 >= 0))
+term: ir28 Binary type=t0:bool width=0 signed=False value=((v17 + v18) < 0)
+term: ir29 Binary type=t0:bool width=0 signed=False value=(((v17 >= 0) && (v18 >= 0)) && ((v17 + v18) < 0))
+term: ir30 Binary type=t0:bool width=0 signed=False value=(v17 < 0)
+term: ir31 Binary type=t0:bool width=0 signed=False value=(v18 < 0)
+term: ir32 Binary type=t0:bool width=0 signed=False value=((v17 < 0) && (v18 < 0))
+term: ir33 Binary type=t0:bool width=0 signed=False value=((v17 + v18) >= 0)
+term: ir34 Binary type=t0:bool width=0 signed=False value=(((v17 < 0) && (v18 < 0)) && ((v17 + v18) >= 0))
+term: ir35 Binary type=t0:bool width=0 signed=False value=((((v17 >= 0) && (v18 >= 0)) && ((v17 + v18) < 0)) || (((v17 < 0) && (v18 < 0)) && ((v17 + v18) >= 0)))
+term: ir36 Variable type=t1:int width=32 signed=True value=v19
+term: ir37 Binary type=t0:bool width=0 signed=False value=(v19 < 0)
+term: ir38 Integer type=t1:int width=32 signed=True bits=255 value=255
+term: ir39 Binary type=t0:bool width=0 signed=False value=(v19 > 255)
+term: ir40 Cast type=t5:byte width=8 signed=False value=(("byte"#t5)v19)
+term: ir41 Variable type=t5:byte width=8 signed=False value=v20
+term: ir42 Cast type=t1:int width=32 signed=True value=(("int"#t1)v20)
+term: ir43 Variable type=t1:int width=32 signed=True value=v21
+term: ir44 Variable type=t1:int width=32 signed=True value=v13
+term: ir45 Binary type=t0:bool width=0 signed=False value=(v13 == 0)
+term: ir46 Binary type=t0:bool width=0 signed=False value=(v13 == 1)
+term: ir47 Variable type=t1:int width=32 signed=True value=v22
+term: ir48 Binary type=t0:bool width=0 signed=False value=(v22 == 0)
+term: ir49 Integer type=t1:int width=32 signed=True bits=3 value=3
+term: ir50 Integer type=t1:int width=32 signed=True bits=4 value=4
+term: ir51 Variable type=t1:int width=32 signed=True value=v3
+term: ir52 Variable type=t1:int width=32 signed=True value=v24
+term: ir53 Binary type=t1:int width=32 signed=True value=(v24 + 1)
+term: ir54 Variable type=t1:int width=32 signed=True value=v25
+term: ir55 Variable type=t1:int width=32 signed=True value=v26
+term: ir56 Binary type=t0:bool width=0 signed=False value=(v25 > v26)
+term: ir57 Variable type=t0:bool width=0 signed=False value=v27
+term: ir58 Integer type=t1:int width=32 signed=True bits=7 value=7
+term: ir59 Variable type=t1:int width=32 signed=True value=v28
+term: ir60 Variable type=t1:int width=32 signed=True value=v29

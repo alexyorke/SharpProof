@@ -14,6 +14,22 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private Dictionary<ControlFlowRegion, RegionFilter>? _regionFilters;
+    private List<(IrExceptionKind Kind, OperationId Site, IrBlockId Entry, IrBlockId Cleanup, IrBlockId Resume)>? _deferredSearches;
+    private Dictionary<IrBlockId, OperationId>? _deferredInvalidations;
+
+    // The caller must evaluate its filters before the callee unwinds. Keep
+    // the entry and resumption points distinct only when cleanup is needed.
+    private IrBlockId DeferSearch(IrExceptionKind kind, OperationId site, Func<IrBlockId, IrBlockId>? unwind = null)
+    {
+        var resume = RegionBlock("exception:resume");
+        var cleanup = unwind?.Invoke(resume) ?? resume;
+        var entry = cleanup == resume ? resume : RegionBlock("exception:search");
+        _builder.ExceptionalExit(resume, site);
+        if (entry != resume)
+        { _builder.Goto(entry, site, cleanup); }
+        (_deferredSearches ??= []).Add((kind, site, entry, cleanup, resume));
+        return entry;
+    }
 
     private RegionFilter? EnclosingRegionFilter(ControlFlowRegion source)
     {
@@ -95,8 +111,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         foreach (var _ in unwind)
         { SpendRegion(); }
         var escapingUnwind = unwind.ToImmutable();
-        var next = complete ? default : _frame != null
-            ? _frame.Search(token.Kind, token.Site, target => target.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(target)) : (Unwind(escapingUnwind, target)))
+        var next = complete ? default : _externalFilterSearch
+            ? DeferSearch(token.Kind, token.Site, target => Unwind(escapingUnwind, target))
             : Resume(Unwind(escapingUnwind, _regionExceptionalExit));
         for (var ordinal = candidates.Count - 1; ordinal >= 0; ordinal--)
         {
@@ -138,9 +154,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    private void ForgetAfterSearch(IrBlockId block, OperationId structural)
+    private void ForgetAfterSearch(IrBlockId block, OperationId structural, bool calleeHasCall = false)
     {
-        if (!_builder.HasCall)
+        // Invalidation depends on the containing frame's calls and exposed cells.
+        if (_externalFilterSearch)
+        { (_deferredInvalidations ??= [])[block] = structural; return; }
+        if (!_builder.HasCall && !calleeHasCall)
         { return; }
         _builder.Havoc(block, structural, IrHavocKind.Memory, IrHavocOrigin.Approximation);
         foreach (var target in _builder.CallWritten.OrderBy(static variable => variable.Value))
@@ -163,24 +182,29 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
             ForgetAfterSearch(block, structural);
-            for (var ordinal = 0; ordinal < filter.Transfers.Count; ordinal++)
+            DispatchTransfers(block, filter.Selector, filter.Transfers.Count, structural, "filter:dispatch", ordinal =>
             {
-                SpendRegion();
                 var transfer = filter.Transfers[ordinal];
-                var target = accepted ? transfer.Accepted : transfer.Rejected;
-                if (ordinal == filter.Transfers.Count - 1)
-                { _builder.Goto(block, transfer.Site, target); }
-                else
-                {
-                    var next = RegionBlock("filter:dispatch");
-                    var match = _context.Factory.Binary(IrBinaryOperator.Equal, _context.Factory.Variable(filter.Selector),
-                        _context.Factory.Integer(RegionInteger, ordinal));
-                    _builder.Branch(block, transfer.Site, match, target, next);
-                    block = next;
-                }
-            }
-            if (filter.Transfers.Count == 0)
-            { Return(block, structural); }
+                return (accepted ? transfer.Accepted : transfer.Rejected, transfer.Site);
+            });
         }
+    }
+
+    private void DispatchTransfers(IrBlockId block, IrVarId selector, int count, OperationId structural, string name,
+        Func<int, (IrBlockId Target, OperationId Site)> transfer)
+    {
+        for (var ordinal = 0; ordinal < count; ordinal++)
+        {
+            SpendRegion();
+            var (target, site) = transfer(ordinal);
+            if (ordinal == count - 1)
+            { _builder.Goto(block, site, target); return; }
+            var next = RegionBlock(name);
+            var match = _context.Factory.Binary(IrBinaryOperator.Equal, _context.Factory.Variable(selector),
+                _context.Factory.Integer(RegionInteger, ordinal));
+            _builder.Branch(block, site, match, target, next);
+            block = next;
+        }
+        Return(block, structural);
     }
 }
