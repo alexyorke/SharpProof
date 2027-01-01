@@ -134,7 +134,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return null; }
             var ownOld = Pin(operation, new TotalBodyValue(StructField(operation, ownOwner, ownField, _context.ReceiverValue()!, block), block,
                 FrontendSubsetClassification.Exact));
-            var ownNext = StructMutationNextValue(operation, ownOld.Value, ownOld.Continuation, depth, AdmitStringAppend(operation));
+            var ownNext = MemberUpdate(operation, ownOld.Value, ownOld.Continuation, depth);
             if (!ownNext.Classification.IsExact)
             { return ownNext; }
             if (_context.Target.MethodKind == MethodKind.Constructor)
@@ -149,7 +149,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return StructMutationResultValue(operation, ownOld.Value, ownNext);
         }
         if (field == null || instance == null || field.ContainingType is not { } owner ||
-            !CSharpOperationSemantics.IsMutableModeledStruct(owner) || !SymbolEqualityComparer.Default.Equals(instance.Type, owner) ||
+            !CSharpOperationSemantics.IsModeledStruct(owner) || !SymbolEqualityComparer.Default.Equals(instance.Type, owner) ||
+            field.IsReadOnly && !IsStructWithClone(instance) ||
             _context.Target.MethodKind == MethodKind.Constructor && IsImplicitThis(instance) ||
             Reject(operation, depth) != FrontendAbstention.None || !CanReplaceStructField(owner) ||
             !TryStructStorage(instance, out var storage))
@@ -164,26 +165,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var old = Pin(operation, new TotalBodyValue(StructField(operation, owner, field, _factory.Variable(storage), block), block,
             FrontendSubsetClassification.Exact));
-        var next = StructMutationNextValue(operation, old.Value, old.Continuation, depth, AdmitStringAppend(operation));
+        var next = MemberUpdate(operation, old.Value, old.Continuation, depth);
         if (!next.Classification.IsExact)
         { return next; }
         ReplaceStructField(operation, storage, owner, field, next.Value, next.Continuation);
         return StructMutationResultValue(operation, old.Value, next);
-    }
-
-    private TotalBodyValue StructMutationNextValue(IOperation operation, IrTerm oldValue, IrBlockId block, int depth,
-        bool admitStringAppend)
-    {
-        if (operation is IIncrementOrDecrementOperation increment)
-        { return ApplyClassifiedRule(operation, IncrementRule(increment, oldValue, block), block); }
-        if (admitStringAppend)
-        { return AppendString((ICompoundAssignmentOperation)operation, oldValue, block, depth); }
-        var compound = (ICompoundAssignmentOperation)operation;
-        var right = LowerBodyValue(compound.Value, block, depth + 1);
-        if (!right.Classification.IsExact)
-        { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-        var rule = CompoundRule(compound, oldValue, right.Value, right.Continuation);
-        return ApplyClassifiedRule(operation, rule, right.Continuation);
     }
 
     private static TotalBodyValue StructMutationResultValue(IOperation operation, IrTerm oldValue, TotalBodyValue next)
@@ -261,7 +247,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (target == null || !TryUnmodeledConstructorTarget(target, out var field))
         { return null; }
         var old = HavocTemporary(target, block, _context.Type(field!.Type));
-        var next = StructMutationNextValue(operation, old, block, depth, AdmitStringAppend(operation));
+        var next = MemberUpdate(operation, old, block, depth);
         if (!next.Classification.IsExact)
         { return next; }
         _builder!.Write(next.Continuation, writeSite, IrWriteRegion.Field);
@@ -323,38 +309,51 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         if (!CSharpOperationSemantics.IsUnmodeledStruct(target.Field.ContainingType))
         { return ModeledStructPlaceStore(assignment, target.Field, target.Instance, block, depth); }
-        var holder = target.Instance;
+        if (!TryUnmodeledStructPlace(target.Instance, out var storage, out var held))
+        { return null; }
+        IrTerm? receiver = null;
+        if (held != null && !TryLowerStructPlaceOwner(operation, held.Instance, block, depth, out receiver, out block, out var failure))
+        { return failure; }
+        var right = LowerBodyValue(assignment.Value, block, depth + 1);
+        if (!right.Classification.IsExact)
+        { return right; }
+        StoreUnmodeledStructPlace(assignment, storage, held, receiver, right.Continuation);
+        return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
+    }
+
+    private bool TryUnmodeledStructPlace(IOperation? holder, out IrVarId storage, out IFieldReferenceOperation? held)
+    {
         while (holder is IFieldReferenceOperation nested && IsFieldOfUnmodeledStruct(nested))
         {
             Spend?.Invoke();
             holder = nested.Instance;
         }
-        var local = TryStructStorage(holder, out var storage);
-        var held = holder as IFieldReferenceOperation;
-        if (!local && held is not
+        held = null;
+        if (TryStructStorage(holder, out storage))
+        { return true; }
+        if (holder is not IFieldReferenceOperation
             {
                 Instance: not null,
                 Field: { IsStatic: false, IsVolatile: false, ContainingType.IsReferenceType: true }
-            } || held != null && !CSharpOperationSemantics.HasIndependentFieldStorage(held.Field))
-        { return null; }
-        IrTerm? receiver = null;
-        if (!local && !TryLowerStructPlaceOwner(operation, held!.Instance, block, depth, out receiver, out block, out var failure))
-        { return failure; }
-        var right = LowerBodyValue(assignment.Value, block, depth + 1);
-        if (!right.Classification.IsExact)
-        { return right; }
-        var changed = HavocTemporary(operation, right.Continuation, local ? _factory.GetVariableInfo(storage).Type : _context.Type(held!.Type));
-        if (local)
+            } field || !CSharpOperationSemantics.HasIndependentFieldStorage(field.Field))
+        { return false; }
+        held = field;
+        return true;
+    }
+
+    private void StoreUnmodeledStructPlace(ISimpleAssignmentOperation assignment, IrVarId storage,
+        IFieldReferenceOperation? held, IrTerm? receiver, IrBlockId block)
+    {
+        var changed = HavocTemporary(assignment, block, held == null ? _factory.GetVariableInfo(storage).Type : _context.Type(held.Type));
+        if (held == null)
         {
-            var assigned = _builder!.Assign(right.Continuation, _context.Site(operation), storage, changed);
-            _builder.Write(right.Continuation, assigned.Operation, IrWriteRegion.Local);
+            var assigned = _builder!.Assign(block, _context.Site(assignment), storage, changed);
+            _builder.Write(block, assigned.Operation, IrWriteRegion.Local);
         }
         else
         {
-            Store(right.Continuation, ReceiverWriteSite(assignment, held!.Instance), StructPlaceWriteRegion(held!.Instance), held.Field,
-                receiver, changed);
+            Store(block, ReceiverWriteSite(assignment, held.Instance), StructPlaceWriteRegion(held.Instance), held.Field, receiver, changed);
         }
-        return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
     }
 
     // A modeled struct field place on a heap owner (holder.P.X, including the
@@ -377,11 +376,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var capturedRight = LowerBodyValue(assignment.Value, block, depth + 1);
             if (!capturedRight.Classification.IsExact)
             { return capturedRight; }
-            var capturedCurrent = _context.BridgeValue(_factory.Variable(storage), _context.Type(containing));
-            var capturedReplaced = CreateStructWithReplacedField(assignment, containing, field, capturedRight.Value, capturedCurrent, capturedRight.Continuation);
-            var assigned = _builder!.Assign(capturedRight.Continuation, _context.Site(assignment), storage,
-                _context.BridgeValue(capturedReplaced, _factory.GetVariableInfo(storage).Type));
-            _builder.Write(capturedRight.Continuation, assigned.Operation, IrWriteRegion.Local);
+            ReplaceStructField(assignment, storage, containing, field, capturedRight.Value, capturedRight.Continuation);
             return new(capturedRight.Value, capturedRight.Continuation, FrontendSubsetClassification.Exact);
         }
         if (!TryParseStructFieldPlace(leafField, leafInstance, out var chain))
@@ -403,14 +398,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var captured = operation switch
-        {
-            IIncrementOrDecrementOperation increment => increment.Target != target,
-            ICompoundAssignmentOperation compound => compound.Target != target,
-            _ => true
-        };
-        if (operation is ICompoundAssignmentOperation delegateCompound && IsDelegateUpdate(delegateCompound))
-        { return null; }
         if (Reject(operation, depth) != FrontendAbstention.None ||
             !TryParseStructFieldPlace(target.Field, target.Instance, out var chain))
         { return null; }
@@ -420,16 +407,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var outermost = StructPlaceRead(outermostLink.Field, owner!);
         var old = Pin(operation, new TotalBodyValue(ReadStructPlaceLeaf(operation, chain, outermost, current), current,
             FrontendSubsetClassification.Exact)).Value;
-        TotalBodyValue next;
-        if (operation is IIncrementOrDecrementOperation { IsLifted: true } lifted)
-        { next = LiftedMemberIncrement(lifted, old, current); }
-        else if (operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation)
-        {
-            next = StructMutationNextValue(operation, old, current, depth,
-                (!captured || IsImplicitThis(outermostLink.Instance)) && AdmitStringAppend(operation));
-        }
-        else
-        { return null; }
+        var next = MemberUpdate(operation, old, current, depth);
         if (!next.Classification.IsExact)
         { return next; }
         current = next.Continuation;
@@ -545,19 +523,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var field = chain[i].Field;
             levels.Add(StructField(operation, (INamedTypeSymbol)field.ContainingType, field, levels[levels.Count - 1], block));
         }
-        var replaced = CreateStructWithReplacedField(operation, (INamedTypeSymbol)chain[0].Field.ContainingType,
-            chain[0].Field, leafValue, levels[levels.Count - 1], block);
+        var replaced = CopyStructValue(operation, (INamedTypeSymbol)chain[0].Field.ContainingType,
+            levels[levels.Count - 1], block, (chain[0].Field, leafValue));
         for (var i = 1; i < chain.Count - 1; i++)
         {
             var field = chain[i].Field;
-            replaced = CreateStructWithReplacedField(operation, (INamedTypeSymbol)field.ContainingType, field,
-                replaced, levels[levels.Count - 1 - i], block);
+            replaced = CopyStructValue(operation, (INamedTypeSymbol)field.ContainingType,
+                levels[levels.Count - 1 - i], block, (field, replaced));
         }
         return replaced;
     }
 
-    private IrTerm CreateStructWithReplacedField(IOperation operation, INamedTypeSymbol type, IFieldSymbol changed,
-        IrTerm value, IrTerm current, IrBlockId block)
+    private IrTerm CopyStructValue(IOperation operation, INamedTypeSymbol type, IrTerm current, IrBlockId block,
+        (IFieldSymbol Field, IrTerm Value)? replacement = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var allocated = _context.Type(type);
@@ -573,15 +551,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             Spend?.Invoke();
             var slot = FieldMember(field) ?? throw new InvalidOperationException("A modeled struct field has no slot.");
             IrTerm stored;
-            if (SymbolEqualityComparer.Default.Equals(field, changed))
-            { stored = _context.BridgeValue(value, _factory.GetMemberInfo(slot).ReturnType); }
+            if (replacement is { } update && SymbolEqualityComparer.Default.Equals(field, update.Field))
+            { stored = _context.BridgeValue(update.Value, _factory.GetMemberInfo(slot).ReturnType); }
             else
             {
                 var copied = _context.Temporary(_factory.GetMemberInfo(slot).ReturnType);
                 _builder!.Assign(block, _context.Site(operation), copied, StructField(operation, type, field, bridged, block));
                 stored = _factory.Variable(copied);
             }
-            RepositoryParameterGuard.ThrowIfInvalid(!StoreInitializer(field, created, operation, stored, block, fresh: true), nameof(changed));
+            RepositoryParameterGuard.ThrowIfInvalid(!StoreInitializer(field, created, operation, stored, block, fresh: true), nameof(type));
         }
         return created;
     }
@@ -685,31 +663,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         changed = RepositoryParameterGuard.NotNull(changed, nameof(changed));
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var created = CreateStructWithReplacedField(operation, type, changed, value, _factory.Variable(storage), block);
+        var created = CopyStructValue(operation, type, _factory.Variable(storage), block, (changed, value));
         var assigned = _builder!.Assign(block, _context.Site(operation), storage, _context.BridgeValue(created, _factory.GetVariableInfo(storage).Type));
         _builder.Write(block, assigned.Operation, IrWriteRegion.Local);
-    }
-
-    private TotalBodyValue? SnapshotStructReceiver(IOperation operation, INamedTypeSymbol type, IrBlockId block)
-    {
-        if (_context.ReceiverValue() is not { } self || !CanReplaceStructField(type))
-        { return null; }
-        var allocated = _context.Type(type);
-        _factory.RegisterValueStructType(allocated);
-        var current = _context.BridgeValue(self, allocated);
-        var target = _context.Temporary(allocated);
-        _builder!.Allocate(block, _context.StructUpdateSite(operation), allocated, target);
-        var created = _factory.Variable(target);
-        foreach (var member in type.GetMembers())
-        {
-            if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
-            { continue; }
-            Spend?.Invoke();
-            var slot = FieldMember(field) ?? throw new InvalidOperationException("A modeled struct field has no slot.");
-            var copied = _context.Temporary(_factory.GetMemberInfo(slot).ReturnType);
-            _builder.Assign(block, _context.Site(operation), copied, StructField(operation, type, field, current, block));
-            RepositoryParameterGuard.ThrowIfInvalid(!StoreInitializer(field, created, operation, _factory.Variable(copied), block, fresh: true), nameof(type));
-        }
-        return new(created, block, FrontendSubsetClassification.Exact);
     }
 }

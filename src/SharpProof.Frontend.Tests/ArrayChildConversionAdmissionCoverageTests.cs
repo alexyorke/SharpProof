@@ -7,8 +7,8 @@ namespace SharpProof.Frontend.Test;
 internal sealed class ArrayChildConversionAdmissionCoverageTests
 {
     [TestCase("receiver", FrontendAbstention.UnsupportedOperationKind)]
-    [TestCase("index", FrontendAbstention.UnsupportedOperationKind)]
-    [TestCase("compound", FrontendAbstention.UnsupportedOperationKind)]
+    [TestCase("index", FrontendAbstention.None)]
+    [TestCase("compound", FrontendAbstention.None)]
     public void ActualArrayChildConversionsPreserveClosureAndTypedParameterControls(string route, FrontendAbstention expected)
     {
         ArgumentNullException.ThrowIfNull(route);
@@ -16,23 +16,23 @@ internal sealed class ArrayChildConversionAdmissionCoverageTests
         var source = route switch
         {
             "receiver" => "bool Target(object values) => (values is dynamic ? new float[] { 1f } : null)[0] == 1f;",
-            "index" => "bool Target(float[] values, object index) => values[(int)((nint)index + 1)] == 1f;",
-            _ => "bool Target(int[] values, object next) { values[0] += (int)((nint)next + 1); return values[0] == 3; }",
+            "index" => "bool Target(float[] values, object index) => values[((int[][])index)[0][0]] == 1f;",
+            _ => "bool Target(int[] values, object next) { values[0] += ((int[][])next)[0][0]; return values[0] == 3; }",
         };
-        using var rejected = TypedProgramSubject.Create(source);
+        using var subject = TypedProgramSubject.Create(source);
         ImmutableArray<object> arguments =
-            route == "compound" ? [new[] { 1 }, (nint)1]
-            : route == "index" ? [new[] { 1f }, (nint)(-1)]
+            route == "compound" ? [new[] { 1 }, new[] { new[] { 2 } }]
+            : route == "index" ? [new[] { 1f }, new[] { new[] { 0 } }]
             : [new[] { 1f }];
 
-        Assert.That(rejected.Invoke(arguments), Is.True);
+        Assert.That(subject.Invoke(arguments), Is.True);
         if (route == "compound")
         {
             Assert.That(((int[])arguments[0])[0], Is.EqualTo(3));
         }
-        var lowering = rejected.LowerSourceCalls(false, opaqueCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowering.IsExact, Is.False);
+        Assert.That(lowering.IsExact, Is.EqualTo(expected == FrontendAbstention.None));
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(expected));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
 

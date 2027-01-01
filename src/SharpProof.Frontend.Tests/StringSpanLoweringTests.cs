@@ -27,6 +27,7 @@ public sealed class StringSpanLoweringTests
     [TestCase("void Target(Sink k, string s) { k.Send(s); }")]
     [TestCase("void Target(Sink k) { k.Two(1, \"a\"); }")]
     [TestCase("void Target(Sink k) { k.Virt(\"a\"); }")]
+    [TestCase("void Target(Sink k, int x) { k.Send(((nint)x + 1).ToString()); }")]
     [TestCase("void Target() { Sink.Stat(\"a\"); }")]
     [TestCase("int Target(Sink k) { return k.Count(\"a\"); }")]
     [TestCase("void Target(Sink k, string s) { k.Both(s, s, \"c\"); }")]
@@ -59,7 +60,7 @@ public sealed class StringSpanLoweringTests
     [TestCase("void Target(System.IO.TextWriter w, string s) { System.ReadOnlySpan<char> x = s; w.Write(x); }")]
     [TestCase("void Target(Sink k, string s) { k.Read(s); }")]
     [TestCase("void Target(Sink k, string s) { k.Send((System.ReadOnlySpan<char>)s); }")]
-    [TestCase("void Target(Sink k, int x) { k.Send(((nint)x + 1).ToString()); }")]
+    [TestCase("void Target(Sink k, int x) { k.Send(((nint?)x + 1).ToString()); }")]
     public void AnotherUseKeepsItsRefusal(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);

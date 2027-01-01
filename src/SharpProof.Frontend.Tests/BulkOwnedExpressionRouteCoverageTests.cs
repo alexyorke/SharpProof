@@ -10,14 +10,14 @@ namespace SharpProof.Frontend.Test;
 public sealed class BulkOwnedExpressionRouteCoverageTests
 {
     [Test]
-    public async Task RealOpaqueArgumentBoxingRetainsUnsupportedStructUnboxingChild()
+    public async Task RealOpaqueArgumentBoxingPreservesArrayCastFaults()
     {
         using var subject = TypedProgramSubject.Create(
-            "object Target(object value) => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(new System.DateTime((long)((nint)value + 1)));"
+            "object Target(object value) => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(new System.DateTime(((long[][])value)[0][0]));"
         );
         var input = new DateTime(2020, 1, 2);
 
-        Assert.That(subject.Invoke([(nint)(input.Ticks - 1)]), Is.EqualTo(input));
+        Assert.That(subject.Invoke([new[] { new[] { input.Ticks } }]), Is.EqualTo(input));
         Assert.That(subject.Invoke(["word"]), Is.InstanceOf<InvalidCastException>());
 
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -34,9 +34,14 @@ public sealed class BulkOwnedExpressionRouteCoverageTests
 
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowering.IsExact, Is.False);
-        Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>()
+            .Select(instruction => instruction.ExceptionKind), Does.Contain(IrExceptionKind.InvalidCast));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
+
+        using var rejected = TypedProgramSubject.Create(
+            "object Target(long ticks) => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(new System.DateTime(__refvalue(__makeref(ticks), long)));");
+        Assert.That(rejected.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
 
         using var supported = TypedProgramSubject.Create("int Target(int value) => value;");
 

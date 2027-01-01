@@ -38,22 +38,27 @@ public sealed class BulkEffectBoundaryRouteCoverageTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void SourceAndDispatchedSettersRetainRejectedAssignedUnboxing(bool dispatched)
+    public void SourceAndDispatchedSettersPreserveArrayCastFaults(bool dispatched)
     {
         var declaration = "public class Box { public " + (dispatched ? "virtual " : "") + "int Value { set { } } }";
         using var subject = TypedProgramSubject.Create(
-            "int Target(object value) { var box = new Box(); box.Value = (int)((nint)value + 1); return 17; }",
+            "int Target(object value) { var box = new Box(); box.Value = ((int[][])value)[0][0]; return 17; }",
             declaration
         );
 
-        Assert.That(subject.Invoke([(nint)22]), Is.EqualTo(17));
+        Assert.That(subject.Invoke([new[] { new[] { 23 } }]), Is.EqualTo(17));
         Assert.That(subject.Invoke(["word"]), Is.InstanceOf<InvalidCastException>());
 
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowering.IsExact, Is.False);
-        Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>()
+            .Select(instruction => instruction.ExceptionKind), Does.Contain(IrExceptionKind.InvalidCast));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
+
+        using var rejected = TypedProgramSubject.Create(
+            "int Target(int value) { var box = new Box(); box.Value = __refvalue(__makeref(value), int); return 17; }", declaration);
+        Assert.That(rejected.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
 
         using var supported = TypedProgramSubject.Create(
             "int Target(int value) { var box = new Box(); box.Value = value; return 17; }",

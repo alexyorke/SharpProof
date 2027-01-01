@@ -150,14 +150,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsValueDomain(varInput.Type):
                 return VarPattern(operation, varDeclaration, varInput, block, depth);
             case IIsPatternOperation { Value: var input } pattern when
-                PatternInputType(input.Type) is { IsReferenceType: true } inputType && TypePatternCore(pattern.Pattern).Core != null:
-                return TypePattern(operation, pattern, input, inputType, block, depth);
-            case IIsPatternOperation { Value: { Type: ITypeParameterSymbol { IsReferenceType: false, AllowsRefLikeType: false } tp } tpInput } tpPattern
-                when AllowOpaqueCalls && !IsSpecialized(tp) &&
-                    (TypePatternCore(tpPattern.Pattern).Core != null || tpPattern.Pattern is IBinaryPatternOperation { LeftPattern: IDeclarationPatternOperation }):
-                return TypeParameterTypePattern(operation, tpPattern, tpInput, tp, block, depth);
-            case IIsPatternOperation { Value: var tested } combined when IsCombinedTypePattern(tested.Type, combined.Pattern):
-                return CombinedTypePattern(operation, combined, tested, block, depth);
+                PatternInputType(input.Type) is { } inputType && NullPatternPolarity(pattern.Pattern) == null &&
+                (input.Type?.TypeKind != TypeKind.Dynamic || TryExtractTypePattern(pattern.Pattern, out _, out _, out _)) &&
+                (inputType.IsReferenceType || CSharpOperationSemantics.IsScalar(inputType) ||
+                    IsOpenPatternParameter(inputType) && CSharpOperationSemantics.OpaqueTypeTestOperand(operation) == null) &&
+                IsTypeTestPattern(inputType, pattern.Pattern, 0):
+                return TypePattern(pattern, inputType, block, depth);
             case IIsPatternOperation { Value: var propertyInput } property when
                 PatternInputType(propertyInput.Type) is { } propertyType && IsRecursivePatternCandidate(propertyType, property.Pattern):
                 return RecursivePattern(operation, property, propertyInput, propertyType, block, depth);
@@ -271,25 +269,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var fits = !RuntimeTypeRelationsIsOpen(target)
             ? RuntimeTest(operand.Value, target, RuntimeTypeRelations.TestKind.Reference)
             : Unknown(downcast, current);
-        var isNull = _factory.Binary(IrBinaryOperator.Equal, operand.Value, _factory.Null(operand.Value.Type));
+        var nonNull = _factory.Binary(IrBinaryOperator.NotEqual, operand.Value, _factory.Null(operand.Value.Type));
         current = ApplyRule(downcast, new TotalScalarRule(_factory.Boolean(true),
-            [new(IrExceptionKind.InvalidCast, And(Not(isNull), Not(fits)))],
+            [new(IrExceptionKind.InvalidCast, And(nonNull, Not(fits)))],
             FrontendSubsetClassification.Exact), current).Continuation;
         var type = _context.Type(target);
         if (_factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence && operand.Value.Type != type)
-        {
-            var site = _context.Site(downcast);
-            var result = _context.Temporary(type);
-            var nullBlock = _builder!.CreateBlock("downcast:null");
-            var nonNullBlock = _builder.CreateBlock("downcast:array");
-            var joinBlock = _builder.CreateBlock("downcast:join");
-            _builder.Branch(current, site, isNull, nullBlock, nonNullBlock);
-            _builder.Assign(nullBlock, site, result, _factory.Null(type));
-            _builder.Goto(nullBlock, site, joinBlock);
-            _builder.Assign(nonNullBlock, site, result, NonNullSequence(downcast, type, nonNullBlock));
-            _builder.Goto(nonNullBlock, site, joinBlock);
-            return new(_factory.Variable(result), joinBlock, FrontendSubsetClassification.Exact);
-        }
+        { return ProjectSequence(downcast, type, nonNull, current); }
         return Capture(downcast, new(_context.BridgeValue(operand.Value, type), current, FrontendSubsetClassification.Exact));
     }
 
@@ -315,21 +301,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var test = asks ? AskedTest(operation, source.Value, ref current)
             : RuntimeTest(source.Value, tryCast.Type!, RuntimeTypeRelations.TestKind.Reference);
         if (_factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence && source.Value.Type != type)
-        {
-            var site = _context.Site(operation);
-            var result = _context.Temporary(type);
-            var matchedBlock = _builder!.CreateBlock("as:matched");
-            var missedBlock = _builder.CreateBlock("as:missed");
-            var joinBlock = _builder.CreateBlock("as:join");
-            _builder.Branch(current, site, test, matchedBlock, missedBlock);
-            _builder.Assign(matchedBlock, site, result, NonNullSequence(operation, type, matchedBlock));
-            _builder.Goto(matchedBlock, site, joinBlock);
-            _builder.Assign(missedBlock, site, result, _factory.Null(type));
-            _builder.Goto(missedBlock, site, joinBlock);
-            return new(_factory.Variable(result), joinBlock, FrontendSubsetClassification.Exact);
-        }
+        { return ProjectSequence(operation, type, test, current); }
         return Capture(operation, new(_factory.Conditional(test, _context.BridgeValue(source.Value, type), _factory.Null(type)),
             current, FrontendSubsetClassification.Exact));
+    }
+
+    private TotalBodyValue ProjectSequence(IOperation operation, IrTypeId type, IrTerm present, IrBlockId block)
+    {
+        var site = _context.Site(operation);
+        var result = _context.Temporary(type);
+        var matched = _builder!.CreateBlock("sequence:present");
+        var absent = _builder.CreateBlock("sequence:null");
+        var join = _builder.CreateBlock("sequence:join");
+        _builder.Branch(block, site, present, matched, absent);
+        _builder.Assign(matched, site, result, NonNullSequence(operation, type, matched));
+        _builder.Goto(matched, site, join);
+        _builder.Assign(absent, site, result, _factory.Null(type));
+        _builder.Goto(absent, site, join);
+        return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue VarPattern(IOperation operation, IDeclarationPatternOperation declaration, IOperation input,
@@ -351,105 +340,43 @@ internal sealed partial class RoslynTotalExpressionLowerer
         _builder.Write(block, mutation.Operation, IrWriteRegion.Local);
     }
 
-    private static (IPatternOperation? Core, bool Negated) TypePatternCore(IPatternOperation pattern)
-    {
-        var negated = pattern is INegatedPatternOperation;
-        var core = pattern is INegatedPatternOperation not ? not.Pattern : pattern;
-        return core is IDeclarationPatternOperation { MatchesNull: false } or ITypePatternOperation or
-            IRecursivePatternOperation { DeconstructSymbol: null, DeconstructionSubpatterns.IsEmpty: true, PropertySubpatterns.IsEmpty: true }
-            ? (core, negated) : (null, false);
-    }
-
     private static bool TryExtractTypePattern(IPatternOperation pattern, out ITypeSymbol matched, out ILocalSymbol? declared, out bool negated)
     {
-        (var core, negated) = TypePatternCore(pattern);
-        matched = core switch
+        var core = pattern is INegatedPatternOperation not ? not.Pattern : pattern;
+        negated = core != pattern;
+        (matched, declared) = core switch
         {
-            IDeclarationPatternOperation declaration => declaration.MatchedType!,
-            ITypePatternOperation type => type.MatchedType,
-            IRecursivePatternOperation recursive => recursive.MatchedType,
-            _ => null!
-        };
-        declared = core switch
-        {
-            IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol local } => local,
-            IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol local } => local,
-            _ => null
+            IDeclarationPatternOperation { MatchesNull: false } declaration =>
+                (declaration.MatchedType!, declaration.DeclaredSymbol as ILocalSymbol),
+            ITypePatternOperation type => (type.MatchedType, null),
+            IRecursivePatternOperation { DeconstructSymbol: null, DeconstructionSubpatterns.IsEmpty: true, PropertySubpatterns.IsEmpty: true } recursive =>
+                (recursive.MatchedType, recursive.DeclaredSymbol as ILocalSymbol),
+            _ => (null!, null)
         };
         return matched != null;
     }
 
-    private TotalBodyValue? TypePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, ITypeSymbol inputType, IrBlockId block, int depth)
+    private TotalBodyValue TypePattern(IIsPatternOperation operation, ITypeSymbol inputType, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!TryExtractTypePattern(pattern.Pattern, out var matched, out var declared, out var negated) ||
-            !CanMatchPatternType(inputType, matched, declared))
-        { return null; }
-        var value = LowerBodyValue(input, block, depth + 1);
+        var value = LowerBodyValue(operation.Value, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+        value = Capture(operation.Value, value);
         var current = value.Continuation;
-        var test = EvaluatePatternTypeTest(operation, input, inputType, matched, value.Value, ref current);
-        if (test == null)
-        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
-        if (declared != null)
-        { BindNarrowedPatternLocal(operation, inputType, matched, declared, value.Value, test, ref current); }
-        return Capture(operation, new(negated ? Not(test) : test, current, FrontendSubsetClassification.Exact));
-    }
-
-    private TotalBodyValue? TypeParameterTypePattern(IOperation operation, IIsPatternOperation pattern, IOperation input,
-        ITypeParameterSymbol inputType, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var declaration = pattern.Pattern is IBinaryPatternOperation
-        {
-            OperatorKind: BinaryOperatorKind.And,
-            LeftPattern: IDeclarationPatternOperation { MatchesNull: false, DeclaredSymbol: ILocalSymbol } left,
-            RightPattern: INegatedPatternOperation { Pattern: ITypePatternOperation { MatchedType.SpecialType: SpecialType.System_String } }
-        } ? left : null;
-        var tested = declaration ?? pattern.Pattern;
-        var (core, _) = TypePatternCore(tested);
-        if (!TryExtractTypePattern(tested, out var matched, out var declared, out var negated) ||
-            declared == null && !negated && core is not IRecursivePatternOperation ||
-            !CanMatchPatternType(inputType, matched, declared))
-        { return null; }
-        var value = LowerBodyValue(input, block, depth + 1);
-        if (!value.Classification.IsExact)
-        { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        var current = value.Continuation;
-        AllocationMayHappen(operation, current, "type-test-boxing");
-        if (AsksObject(input, inputType, matched))
-        { current = AskObject(operation, value.Value, current); }
-        IrTerm test = Unknown(operation, current);
-        if (declaration != null)
-        { test = And(test, Not(Unknown(operation, current))); }
-        if (declared != null)
-        {
-            var type = _context.Type(matched);
-            var site = _context.Site(operation);
-            var matchedBlock = _builder!.CreateBlock("pattern:matched");
-            var missedBlock = _builder.CreateBlock("pattern:missed");
-            var joinBlock = _builder.CreateBlock("pattern:join");
-            _builder.Branch(current, site, test, matchedBlock, missedBlock);
-            IrTerm bound = _factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence
-                ? NonNullSequence(operation, type, matchedBlock)
-                : matched.SpecialType == SpecialType.System_String
-                    ? NonNullString(operation, matchedBlock)
-                    : Fresh(operation, type, matchedBlock);
-            BindPatternLocal(operation, declared, bound, matchedBlock);
-            _builder.Goto(matchedBlock, site, joinBlock);
-            BindPatternLocal(operation, declared, CSharpOperationSemantics.DefaultValue(_factory, type), missedBlock);
-            _builder.Goto(missedBlock, site, joinBlock);
-            current = joinBlock;
-        }
-        return Capture(operation, new(negated ? Not(test) : test, current, FrontendSubsetClassification.Exact));
+        if (inputType is ITypeParameterSymbol { IsReferenceType: false })
+        { AllocationMayHappen(operation, current, "type-test-boxing"); }
+        var test = TypeTestPattern(operation, operation.Pattern, inputType, value.Value, ref current, depth + 1);
+        return test == null
+            ? Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind)
+            : Capture(operation, new(test, current, FrontendSubsetClassification.Exact));
     }
 
     private void BindNarrowedPatternLocal(IOperation operation, ITypeSymbol? inputType, ITypeSymbol matched, ILocalSymbol declared,
         IrTerm value, IrTerm test, ref IrBlockId current)
     {
         var type = _context.Type(matched);
-        if (matched is ITypeParameterSymbol || IsOpaqueStructPatternTarget(matched) ||
+        if (inputType is ITypeParameterSymbol { IsReferenceType: false } || matched is ITypeParameterSymbol || IsOpaqueStructPatternTarget(matched) ||
             _factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence && value.Type != type)
         {
             var site = _context.Site(operation);
@@ -459,7 +386,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder.Branch(current, site, test, matchedBlock, missedBlock);
             var bound = _factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence
                 ? NonNullSequence(operation, type, matchedBlock)
-                : Fresh(operation, type, matchedBlock);
+                : matched.SpecialType == SpecialType.System_String
+                    ? NonNullString(operation, matchedBlock)
+                    : Fresh(operation, type, matchedBlock);
             BindPatternLocal(operation, declared, bound, matchedBlock);
             _builder.Goto(matchedBlock, site, joinBlock);
             BindPatternLocal(operation, declared, CSharpOperationSemantics.DefaultValue(_factory, type), missedBlock);
@@ -488,6 +417,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var asks = AsksObject(input, inputType, matched);
         if (asks && !AllowOpaqueCalls)
         { return null; }
+        if (inputType is ITypeParameterSymbol { IsReferenceType: false })
+        {
+            if (asks)
+            { block = AskObject(operation, value, block); }
+            var match = Unknown(operation, block);
+            return inputType.IsValueType ? match
+                : And(_factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type)), match);
+        }
         if (asks)
         { return AskedTest(operation, value, ref block); }
         if (matched is ITypeParameterSymbol)
@@ -505,17 +442,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, opaque);
             return _factory.Variable(opaque);
         }
-        if (matched.IsReferenceType)
-        {
-            var bridged = value.Type == type && SymbolEqualityComparer.Default.Equals(inputType, matched)
-                ? value : _context.BridgeValue(value, type);
-            return _factory.Conditional(test, bridged, _factory.Null(type));
-        }
-        return BoxRead(value, matched, test);
+        if (value.Type == type && SymbolEqualityComparer.Default.Equals(inputType, matched))
+        { return value; }
+        return matched.IsReferenceType
+            ? _factory.Conditional(test, _context.BridgeValue(value, type), _factory.Null(type))
+            : BoxRead(value, matched, test);
     }
 
     private IrTerm TypeTest(IrTerm value, ITypeSymbol? inputType, ITypeSymbol matched)
     {
+        if (inputType is { IsValueType: true } && SymbolEqualityComparer.Default.Equals(inputType, matched))
+        { return _factory.Boolean(true); }
         return inputType != null && _context.Compilation is Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp &&
             csharp.ClassifyConversion(inputType, matched) is { IsImplicit: true } conversion && (conversion.IsIdentity || conversion.IsReference)
             ? _factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type))
@@ -535,42 +472,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return AllowOpaqueCalls && type is ITypeParameterSymbol { AllowsRefLikeType: false } && !IsSpecialized(type);
     }
 
-    private bool IsCombinedTypePattern(ITypeSymbol? inputType, IPatternOperation pattern)
-    {
-        var reference = IsReferenceInput(inputType);
-        if (!reference && !IsOpenPatternParameter(inputType))
-        { return false; }
-        var allowConstants = reference && AllowOpaqueCalls && inputType?.SpecialType != SpecialType.System_String;
-        var hasSpecial = false;
-        var shapeOk = pattern is IBinaryPatternOperation or INegatedPatternOperation { Pattern: IBinaryPatternOperation } ||
-            allowConstants && pattern is IConstantPatternOperation or INegatedPatternOperation { Pattern: IConstantPatternOperation };
-        return shapeOk && IsTypeTestPattern(pattern, 0, allowConstants, ref hasSpecial) && hasSpecial;
-    }
-
-    private bool IsTypeTestPattern(IPatternOperation pattern, int depth, bool allowConstants, ref bool hasSpecial)
+    private bool IsTypeTestPattern(ITypeSymbol inputType, IPatternOperation pattern, int depth)
     {
         if (depth >= 256)
         { return false; }
-        switch (pattern)
+        if (pattern is INegatedPatternOperation negated)
+        { return IsTypeTestPattern(inputType, negated.Pattern, depth + 1); }
+        if (pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } binary)
         {
-            case INegatedPatternOperation negated:
-                return IsTypeTestPattern(negated.Pattern, depth + 1, allowConstants, ref hasSpecial);
-            case IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } binary:
-                return IsTypeTestPattern(binary.LeftPattern, depth + 1, allowConstants, ref hasSpecial) &&
-                    IsTypeTestPattern(binary.RightPattern, depth + 1, allowConstants, ref hasSpecial);
-            case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }:
-                return true;
-            case IConstantPatternOperation constant when allowConstants && IsReferenceConstantPattern(constant):
-                hasSpecial = true;
-                return true;
-            case ITypePatternOperation { MatchedType: { } matched } when matched is ITypeParameterSymbol
-                ? IsOpenPatternParameter(matched)
-                : matched.TypeKind != TypeKind.Dynamic && (matched.IsReferenceType || IsBoxableValue(matched) || IsOpaqueStructPatternTarget(matched)):
-                hasSpecial = true;
-                return true;
-            default:
-                return false;
+            return IsTypeTestPattern(inputType, binary.LeftPattern, depth + 1) &&
+                IsTypeTestPattern(inputType, binary.RightPattern, depth + 1);
         }
+        if (TryExtractTypePattern(pattern, out var matched, out var declared, out _))
+        {
+            return (matched is not ITypeParameterSymbol || IsOpenPatternParameter(matched)) &&
+                (!CSharpOperationSemantics.IsScalar(inputType) || SymbolEqualityComparer.Default.Equals(inputType, matched)) &&
+                CanMatchPatternType(inputType, matched, declared);
+        }
+        if (CSharpOperationSemantics.IsScalar(pattern.InputType))
+        {
+            return pattern is IConstantPatternOperation or IRelationalPatternOperation &&
+                (inputType.IsReferenceType || SymbolEqualityComparer.Default.Equals(inputType, pattern.InputType));
+        }
+        return pattern is IConstantPatternOperation constant &&
+            (constant.Value.ConstantValue is { HasValue: true, Value: null } ||
+                inputType.IsReferenceType && inputType.SpecialType != SpecialType.System_String && AllowOpaqueCalls &&
+                IsReferenceConstantPattern(constant));
     }
 
     private bool IsReferenceConstantPattern(IConstantPatternOperation constant)
@@ -583,80 +510,54 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsFloatingPoint(constantType) && constant.Value.ConstantValue.HasValue);
     }
 
-    private TotalBodyValue CombinedTypePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, IrBlockId block, int depth)
+    private IrTerm? TypeTestPattern(IIsPatternOperation operation, IPatternOperation pattern, ITypeSymbol inputType, IrTerm value,
+        ref IrBlockId block, int depth)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var value = LowerBodyValue(input, block, depth + 1);
-        if (!value.Classification.IsExact)
-        { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        if (PatternAsksObject(pattern.Pattern, input.Type))
+        if (pattern is INegatedPatternOperation negated)
         {
-            if (!AllowOpaqueCalls)
-            { return Approximate(operation, value.Continuation, FrontendAbstention.UnsupportedOperationKind); }
-            value = Capture(input, value);
+            return TypeTestPattern(operation, negated.Pattern, inputType, value, ref block, depth + 1) is { } inner
+                ? Not(inner) : null;
         }
-        var current = value.Continuation;
-        if (input.Type is ITypeParameterSymbol { IsReferenceType: false })
-        { AllocationMayHappen(operation, current, "type-test-boxing"); }
-        var test = TypeTestPattern(operation, pattern.Pattern, input.Type, value.Value, ref current);
-        return Capture(operation, new(test, current, FrontendSubsetClassification.Exact));
-    }
-
-    private bool PatternAsksObject(IPatternOperation pattern, ITypeSymbol? inputType)
-    {
-        return pattern switch
+        if (pattern is IBinaryPatternOperation binary)
         {
-            INegatedPatternOperation negated => PatternAsksObject(negated.Pattern, inputType),
-            IBinaryPatternOperation binary => PatternAsksObject(binary.LeftPattern, inputType) || PatternAsksObject(binary.RightPattern, inputType),
-            ITypePatternOperation type => AsksObject(null, inputType, type.MatchedType),
-            _ => false
-        };
-    }
-
-    private IrTerm TypeTestPattern(IOperation operation, IPatternOperation pattern, ITypeSymbol? inputType, IrTerm value, ref IrBlockId block)
-    {
-        switch (pattern)
-        {
-            case INegatedPatternOperation negated:
-                return Not(TypeTestPattern(operation, negated.Pattern, inputType, value, ref block));
-            case IBinaryPatternOperation binary:
-                var left = TypeTestPattern(operation, binary.LeftPattern, inputType, value, ref block);
-                var right = TypeTestPattern(operation, binary.RightPattern, inputType, value, ref block);
-                return binary.OperatorKind == BinaryOperatorKind.And ? And(left, right) : Or(left, right);
-            case ITypePatternOperation type:
-                if (inputType is ITypeParameterSymbol { IsReferenceType: false })
-                {
-                    if (AsksObject(null, inputType, type.MatchedType))
-                    { block = AskObject(operation, value, block); }
-                    var match = Unknown(operation, block);
-                    return inputType.IsValueType ? match
-                        : And(_factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type)), match);
-                }
-                return EvaluatePatternTypeTest(operation, null, inputType, type.MatchedType, value, ref block)!;
-            case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: string text }, Value.Type: { } stringType }:
-                {
-                    var isString = RuntimeTest(value, stringType, RuntimeTypeRelations.TestKind.Reference);
-                    return _factory.Conditional(isString,
-                        _factory.Binary(IrBinaryOperator.StringEquals, _factory.Cast(_factory.StringType, value), _factory.String(text)),
-                        _factory.Boolean(false));
-                }
-            case IConstantPatternOperation { Value.ConstantValue.Value: not null } constant:
-                {
-                    var constantType = constant.Value.Type!;
-                    var isBox = RuntimeTest(value, constantType, RuntimeTypeRelations.TestKind.Box);
-                    if (IsBoxableValue(constantType))
-                    {
-                        var literal = CSharpOperationSemantics.ScalarPatternConstant(_factory, constant.Value, constantType, _context.Type(constantType))!;
-                        return _factory.Conditional(isBox,
-                            _factory.Binary(IrBinaryOperator.Equal, BoxRead(value, constantType, _factory.Boolean(true)), literal),
-                            _factory.Boolean(false));
-                    }
-                    return And(isBox, Unknown(operation, block));
-                }
-            default:
-                return inputType is ITypeParameterSymbol { IsValueType: true }
-                    ? _factory.Boolean(false)
-                    : _factory.Binary(IrBinaryOperator.Equal, value, _factory.Null(value.Type));
+            if (TypeTestPattern(operation, binary.LeftPattern, inputType, value, ref block, depth + 1) is not { } left ||
+                TypeTestPattern(operation, binary.RightPattern, inputType, value, ref block, depth + 1) is not { } right)
+            { return null; }
+            return binary.OperatorKind == BinaryOperatorKind.And ? And(left, right) : Or(left, right);
         }
+        if (pattern is IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } })
+        {
+            return inputType.IsValueType ? _factory.Boolean(false)
+                : _factory.Binary(IrBinaryOperator.Equal, value, _factory.Null(value.Type));
+        }
+        if (pattern is IConstantPatternOperation constant && !CSharpOperationSemantics.IsScalar(pattern.InputType))
+        {
+            var constantType = constant.Value.Type!;
+            if (constant.Value.ConstantValue.Value is string text)
+            {
+                var isString = RuntimeTest(value, constantType, RuntimeTypeRelations.TestKind.Reference);
+                return _factory.Conditional(isString,
+                    _factory.Binary(IrBinaryOperator.StringEquals, _factory.Cast(_factory.StringType, value), _factory.String(text)),
+                    _factory.Boolean(false));
+            }
+            var isBox = RuntimeTest(value, constantType, RuntimeTypeRelations.TestKind.Box);
+            if (!IsBoxableValue(constantType))
+            { return And(isBox, Unknown(operation, block)); }
+            var literal = CSharpOperationSemantics.ScalarPatternConstant(_factory, constant.Value, constantType, _context.Type(constantType))!;
+            return _factory.Conditional(isBox,
+                _factory.Binary(IrBinaryOperator.Equal, BoxRead(value, constantType, _factory.Boolean(true)), literal),
+                _factory.Boolean(false));
+        }
+        var typed = TryExtractTypePattern(pattern, out var matched, out var declared, out _);
+        var target = typed ? matched : pattern.InputType;
+        var test = EvaluatePatternTypeTest(operation, operation.Value, inputType, target, value, ref block);
+        if (test == null)
+        { return null; }
+        if (declared != null)
+        { BindNarrowedPatternLocal(operation, inputType, target, declared, value, test, ref block); }
+        if (typed)
+        { return test; }
+        var narrowed = NarrowPatternValue(operation, inputType, target, value, test, block);
+        return BuiltInPattern(pattern, target, narrowed, depth + 1) is { } predicate ? And(test, predicate) : null;
     }
 }

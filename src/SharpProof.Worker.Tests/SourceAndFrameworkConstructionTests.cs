@@ -6,6 +6,66 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class SourceAndFrameworkConstructionTests
 {
+    [TestCase("null", "default", true)]
+    [TestCase("\"user\"", "user", true)]
+    [TestCase("null", "user", false)]
+    [TestCase("\"user\"", "default", false)]
+    public async Task AConstructedFieldUsesItsSelectedValue(string primary, string expected, bool proven)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Box
+            {
+                static string Primary() => {{primary}};
+                public string Name = Primary() ?? "default";
+                public Box() { }
+            }
+            public static class Subject
+            {
+                public static string Target()
+                {
+                    Contract.Ensures(Contract.Result<string>() == "{{expected}}");
+                    return new Box().Name;
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        Assert.That(project.Snapshot.Callables.Single().Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
+    [TestCase("null", false)]
+    [TestCase("\"user\"", true)]
+    public async Task AConstructedFieldUsesItsSelectedValueForEffects(string primary, bool proven)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Box
+            {
+                static int calls;
+                static string Primary() => {{primary}};
+                static string Fallback() { calls++; return "default"; }
+                public string Name = Primary() ?? Fallback();
+                public Box() { }
+            }
+            public static class Subject
+            {
+                [EnforcePure] public static string Target() => new Box().Name;
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        Assert.That(project.Snapshot.Callables.Single().Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
     private const string Types = """
         using SharpProof.Attributes;
 
@@ -144,10 +204,6 @@ public sealed class SourceAndFrameworkConstructionTests
         "public static bool M(double d) { Contract.Ensures(Contract.Result<bool>()); double before = d; var s = new StructWithIn(in d); return d == before; }",
         "Unknown"
     )]
-    [TestCase(
-        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); var r = new GuardedRecord(x); return 1; }",
-        "Unknown"
-    )]
     public async Task OpaqueConstructionsRemainConservativeAndNeverContradictRuntime(string member, string expectedOutcome)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -159,16 +215,34 @@ public sealed class SourceAndFrameworkConstructionTests
         Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
     }
 
+    [TestCase("", "Unknown")]
+    [TestCase("Contract.Requires(x == 0); ", "Unknown")]
+    [TestCase("Contract.Requires(x > 0); ", "Proven")]
+    public async Task GuardedRecordChecksItsArgumentSeparatelyFromTheCallerPostcondition(string requires, string outcome)
+    {
+        var response = await VerifyAsync(
+            "public static int M(int x) { " + requires
+                + "Contract.Ensures(Contract.Result<int>() == 1); var r = new GuardedRecord(x); return 1; }"
+        );
+        var claims = response.Manifest.Claims.Where(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal));
+        var precondition = claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition);
+        var postcondition = claims.Single(static claim => claim.Kind == WorkerClaimKind.Postcondition);
+        var call = response.ClaimResults.Single(item => item.ClaimId == precondition.ClaimId);
+        Assert.That(call.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), call.Reason.ToString());
+        if (call.Outcome == WorkerClaimOutcome.Unknown)
+        {
+            Assert.That(call.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+        }
+        Assert.That(response.ClaimResults.Single(item => item.ClaimId == postcondition.ClaimId).Outcome,
+            Is.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
     [Test]
     public async Task StructConstructorRequiresClauseIsCheckedAndRefutedWhenViolated()
     {
         const string member =
             "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); var r = new StructWithRequires(x, 1.0); return 1; }";
-        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
-        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
-        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-
-        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var response = await VerifyAsync(member);
 
         var precondition = response.Manifest.Claims.Single(static claim =>
             claim.Kind == WorkerClaimKind.CallPrecondition && claim.CallableId.Contains("C.M", StringComparison.Ordinal)
@@ -254,13 +328,19 @@ public sealed class SourceAndFrameworkConstructionTests
         Assert.That(ClaimFor("EmptyParamsStruct").Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    private static async Task<WorkerVerifyResponse> VerifyAsync(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        return response;
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    {
+        var response = await VerifyAsync(member);
         var claim = response.Manifest.Claims.Single(static claim =>
             claim.CallableId.Contains("C.M", StringComparison.Ordinal)
             && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect

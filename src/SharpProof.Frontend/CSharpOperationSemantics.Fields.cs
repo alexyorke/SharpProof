@@ -93,14 +93,14 @@ internal static partial class CSharpOperationSemantics
                     HasSynchronizedEntry(method.PartialImplementationPart ?? method)))).Value;
     }
 
-    internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false, bool initializing = false)
+    internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool initializing = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return HasIndependentStorageInAssembly(field, sourceAssembly) &&
             (field.IsStatic ? HasClassOrStructOwner(field) : field.ContainingType.IsReferenceType) &&
             !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
-            IsSupportedFieldWriteType(field.Type, simpleAssignment) &&
+            IsSupportedFieldWriteType(field.Type) &&
             (!field.IsStatic || HasNoStaticConstructors(field));
     }
 
@@ -131,11 +131,11 @@ internal static partial class CSharpOperationSemantics
         return HasIndependentFieldStorage(field) && IsInSourceAssembly(field, sourceAssembly);
     }
 
-    private static bool IsSupportedFieldWriteType(ITypeSymbol type, bool simpleAssignment)
+    private static bool IsSupportedFieldWriteType(ITypeSymbol type)
     {
         return IsScalar(type) || IsReferenceDomain(type) || IsFloatingPoint(type) ||
-            simpleAssignment && (type.TypeKind == TypeKind.Dynamic || IsAdmittedArray(type) ||
-                IsPointerType(type) || IsStructFieldType(type) || type is ITypeParameterSymbol { AllowsRefLikeType: false });
+            type.TypeKind == TypeKind.Dynamic || IsAdmittedArray(type) ||
+            IsPointerType(type) || IsStructFieldType(type) || type is ITypeParameterSymbol { AllowsRefLikeType: false };
     }
 
     private static bool IsStructFieldType(ITypeSymbol type)
@@ -238,7 +238,7 @@ internal static partial class CSharpOperationSemantics
     { return AutoPropertyBackingField(property, static p => !p.IsStatic && IsPlainProperty(p), IsBodyFreeAccessor, static setter => setter == null); }
 
     internal static IFieldSymbol? StructAutoPropertyField(IPropertySymbol property)
-    { return AutoPropertyBackingField(property, static p => !p.IsStatic && !IsIndexerAbstractOrExtern(p) && IsMutableModeledStruct(p.ContainingType), IsAutoAccessor, static setter => setter is { } method && IsAutoAccessor(method)); }
+    { return AutoPropertyBackingField(property, static p => !p.IsStatic && !IsIndexerAbstractOrExtern(p) && IsModeledStruct(p.ContainingType), IsAutoAccessor, static setter => setter is { } method && IsAutoAccessor(method)); }
 
     internal static IFieldSymbol? UnmodeledStructAutoPropertyField(IPropertySymbol property)
     { return AutoPropertyBackingField(property, static p => !p.IsStatic && !IsIndexerAbstractOrExtern(p) && p.ContainingType.TypeKind == TypeKind.Struct && !IsModeledStruct(p.ContainingType), IsAutoAccessor, static setter => setter == null || IsAutoAccessor(setter)); }
@@ -290,13 +290,13 @@ internal static partial class CSharpOperationSemantics
     private static bool IsStaticDynamicFieldValue(IFieldSymbol field)
     { return IsStoredStaticField(field) && field.Type.TypeKind == TypeKind.Dynamic; }
 
-    internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false)
+    internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return field is { IsStatic: true, IsVolatile: false, IsReadOnly: false, IsConst: false } &&
             IsInSourceAssembly(field, sourceAssembly) &&
-            IsSupportedFieldWriteType(field.Type, simpleAssignment) &&
+            IsSupportedFieldWriteType(field.Type) &&
             HasClassOrStructOwner(field) &&
             !HasThreadStaticAttribute(field);
     }
@@ -313,20 +313,16 @@ internal static partial class CSharpOperationSemantics
         return instance is IInstanceReferenceOperation && instance.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax;
     }
 
-    private static bool HasNoAccessorBody(SyntaxNode syntax)
-    {
-        return syntax is Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null };
-    }
-
     private static bool IsBodyFreeAccessor(IMethodSymbol accessor)
     {
         return accessor.DeclaringSyntaxReferences.Length == 1 &&
-            HasNoAccessorBody(accessor.DeclaringSyntaxReferences[0].GetSyntax());
+            IsBodyFreeAccessorSyntax(accessor.DeclaringSyntaxReferences[0].GetSyntax());
     }
 
     private static bool IsBodyFreeAccessorSyntax(SyntaxNode syntax)
     {
-        return HasNoAccessorBody(syntax) || syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax;
+        return syntax is Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null }
+            or Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax;
     }
 
     private static bool IsAutoAccessor(IMethodSymbol accessor)
@@ -362,11 +358,8 @@ internal static partial class CSharpOperationSemantics
     internal static IFieldSymbol? InitSetterField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        // Record positional properties declare accessors on the parameter, which may be body-free there.
-        if (!IsPlainProperty(property) || property.IsStatic ||
-            property.SetMethod is not { IsInitOnly: true } setter || HasSynchronizedEntry(setter) ||
-            !property.ContainingType.IsReferenceType ||
-            !(setter.DeclaringSyntaxReferences.Length == 1 && IsBodyFreeAccessorSyntax(setter.DeclaringSyntaxReferences[0].GetSyntax())))
+        if (!IsPlainProperty(property) || property.IsStatic || !property.ContainingType.IsReferenceType ||
+            property.SetMethod is not { IsInitOnly: true } setter || !IsAutoAccessor(setter))
         { return null; }
         return BackingField(property);
     }
