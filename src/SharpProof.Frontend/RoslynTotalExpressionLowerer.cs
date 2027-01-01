@@ -4113,7 +4113,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
         return new(_factory.Variable(target), block, FrontendSubsetClassification.Abstain(reason));
     }
-    private IrTerm? BuiltInPattern(IPatternOperation pattern, ITypeSymbol input, IrTerm value, int depth, IrBlockId? block = null)
+    private IrTerm? BuiltInPattern(IPatternOperation pattern, ITypeSymbol input, IrTerm value, int depth,
+        IrBlockId? block = null, List<(IOperation Item, ILocalSymbol Local, IrTerm Value)>? bindings = null)
     {
         Spend?.Invoke();
         if (depth >= 256 || !SymbolEqualityComparer.Default.Equals(pattern.InputType, input) ||
@@ -4122,6 +4123,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
         if (pattern is IDiscardPatternOperation)
         { return _factory.Boolean(true); }
+        if (bindings != null && pattern is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol declared } &&
+            SymbolEqualityComparer.Default.Equals(declared.Type, input) && CanMatchPatternType(input, input, declared))
+        {
+            bindings.Add((pattern, declared, value));
+            return _factory.Boolean(true);
+        }
 
         if ((CSharpOperationSemantics.IsReferenceDomain(input) || CSharpOperationSemantics.IsAdmittedArray(input) ||
                 CSharpOperationSemantics.IsMixedArrayType(input) || input.TypeKind == TypeKind.Dynamic ||
@@ -4158,17 +4165,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
         if (pattern is INegatedPatternOperation negated)
         {
-            var inner = BuiltInPattern(negated.Pattern, input, value, depth + 1, block);
+            var inner = BuiltInPattern(negated.Pattern, input, value, depth + 1, block, bindings);
             return inner is null ? null : Not(inner);
         }
 
         if (pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } binary)
         {
-            var left = BuiltInPattern(binary.LeftPattern, input, value, depth + 1, block);
-            if (left is null)
-            { return null; }
-            var right = BuiltInPattern(binary.RightPattern, input, value, depth + 1, block);
-            if (right is null)
+            if (BuiltInPattern(binary.LeftPattern, input, value, depth + 1, block, bindings) is not { } left ||
+                BuiltInPattern(binary.RightPattern, input, value, depth + 1, block, bindings) is not { } right)
             { return null; }
             return binary.OperatorKind == BinaryOperatorKind.And ? And(left, right) : Or(left, right);
         }
@@ -4215,7 +4219,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             length, _factory.Integer(count));
         var shape = And(nonNull, enough);
         IrTerm tests = _factory.Boolean(true);
-        List<(IOperation Item, ILocalSymbol Local, IrTerm Element)>? bindings = null;
+        var bindings = suffix == null ? new List<(IOperation Item, ILocalSymbol Local, IrTerm Value)>() : null;
         for (var index = 0; index < list.Patterns.Length; index++)
         {
             var item = list.Patterns[index];
@@ -4239,20 +4243,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     : _factory.Binary(IrBinaryOperator.Subtract, length, _factory.Integer(list.Patterns.Length - index));
                 element = _factory.SequenceAccess(value, position);
             }
-            if (suffix == null && list.Parent is IIsPatternOperation &&
-                item is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol local } &&
-                SymbolEqualityComparer.Default.Equals(local.Type, elementType))
-            {
-                bindings ??= [];
-                bindings.Add((item, local, element));
-                continue;
-            }
-            var test = BuiltInPattern(item, elementType, element, depth + 1);
+            var test = BuiltInPattern(item, elementType, element, depth + 1, bindings: bindings);
             if (test == null)
             { return null; }
             tests = And(tests, test);
         }
-        if (bindings != null)
+        if (bindings is { Count: > 0 })
         {
             var matches = And(shape, tests);
             foreach (var (item, local, element) in bindings)
