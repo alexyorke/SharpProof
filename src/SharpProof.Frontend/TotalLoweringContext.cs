@@ -595,11 +595,6 @@ internal sealed partial class TotalLoweringContext
         return SupportsNestedVector(operation) || AcceptsAdmittedArray(operation.Type);
     }
 
-    internal bool AdmitsDynamicCommand => Target is
-    {
-        IsAsync: true, MethodKind: MethodKind.Ordinary, ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
-    } && IsTaskType(task);
-
     internal bool AdmitsOutParameters { get; set; }
 
     internal bool AdmitsReferenceParameters { get; set; }
