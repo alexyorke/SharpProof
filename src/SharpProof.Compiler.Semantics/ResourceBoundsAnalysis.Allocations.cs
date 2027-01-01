@@ -47,18 +47,7 @@ internal sealed partial class ResourceBoundsAnalysis
         { return Unknown("ConstructorTypeInitializationUnknown"); }
         if (_activeMethods.Contains(constructor))
         { return Unknown("RecursiveConstructorCostUnknown"); }
-        if (type.GetAttributes().Any(static attribute => attribute.AttributeClass is
-            {
-                MetadataName: "StructLayoutAttribute", ContainingType: null,
-                ContainingNamespace:
-                {
-                    Name: "InteropServices", ContainingNamespace:
-                    {
-                        Name: "Runtime",
-                        ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                    }
-                }
-            }))
+        if (type.GetAttributes().Any(CSharpOperationSemantics.IsStructLayoutAttribute))
         { return Unknown("UnsupportedManagedLayout"); }
         var compilation = ArgumentNullGuard.NotNull(_compilation, nameof(_compilation));
         var members = type.GetMembers();
@@ -72,45 +61,32 @@ internal sealed partial class ResourceBoundsAnalysis
             _cancellation.ThrowIfCancellationRequested();
             if (member is IEventSymbol or IMethodSymbol { MethodKind: MethodKind.Destructor })
             { return Unknown("UnsupportedManagedLayout"); }
-            if (member is IFieldSymbol { IsStatic: false, IsConst: false } field)
+            // Physical slots come from fields, including compiler backing fields.
+            // Preserve the conservative declared slot for unbacked extern properties.
+            var slot = member switch
             {
-                if (field.IsFixedSizeBuffer || !TryAddDeclaredStorage(field.Type, fields))
-                { return Unknown("UnsupportedManagedFieldStorage"); }
-                foreach (var reference in field.DeclaringSyntaxReferences)
-                {
-                    if (Frontend.InstanceInitializerClauses.MemberInitializerClause(reference.GetSyntax(_cancellation)) is { Value: { } value })
-                    { AddFieldInitializer(compilation, value, initializers); }
-                }
-            }
-            if (member is IPropertySymbol { IsStatic: false } property)
+                IFieldSymbol { IsStatic: false, IsConst: false } field => field.Type,
+                IPropertySymbol { IsStatic: false, IsExtern: true } property when
+                    !members.OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)) => property.Type,
+                _ => null
+            };
+            if (slot is not null && (member is IFieldSymbol { IsFixedSizeBuffer: true } || !TryAddDeclaredStorage(slot, fields)))
+            { return Unknown("UnsupportedManagedFieldStorage"); }
+
+            // Visit each source initializer once, through the property for a
+            // backing field. Accessor bodies run only when the member is used.
+            if (member is not (IFieldSymbol { IsStatic: false, IsConst: false, AssociatedSymbol: null } or IPropertySymbol { IsStatic: false }))
+            { continue; }
+            foreach (var reference in member.DeclaringSyntaxReferences)
             {
-                if (property.IsIndexer || property.DeclaringSyntaxReferences.Length != 1 ||
-                    property.DeclaringSyntaxReferences[0].GetSyntax(_cancellation) is not PropertyDeclarationSyntax declaration ||
-                    declaration.ExpressionBody is not null || declaration.Modifiers.Any(SyntaxKind.PartialKeyword) ||
-                    declaration.AccessorList is not { } accessors || accessors.Accessors.Any(static accessor => accessor.Body is not null || accessor.ExpressionBody is not null))
+                var declaration = reference.GetSyntax(_cancellation);
+                if (Frontend.InstanceInitializerClauses.IsPartialPropertyDeclaration(declaration))
                 { return Unknown("UnsupportedManagedLayout"); }
-                if (!members.OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)))
-                {
-                    if (!TryAddDeclaredStorage(property.Type, fields))
-                    { return Unknown("UnsupportedManagedFieldStorage"); }
-                }
-                if (declaration.Initializer?.Value is { } value)
+                if (Frontend.InstanceInitializerClauses.MemberInitializerClause(declaration)?.Value is { } value)
                 { AddFieldInitializer(compilation, value, initializers); }
             }
         }
-        var arguments = Cost.Zero;
-        foreach (var argument in creation.Arguments)
-        {
-            arguments = arguments.Add(Visit(argument.Value, depth + 1));
-        }
-        foreach (var argument in creation.Arguments)
-        {
-            if (argument.Parameter is not { } parameter)
-            { return Unknown("UnboundConstructorArgument"); }
-            BindArgumentBounds(parameter, argument.Value);
-        }
-        _activeMethods.Add(constructor);
-        try
+        return WithSourceActivation(constructor, null, creation.Arguments, depth, arguments =>
         {
             var allocation = Cost.ProgramOnly(ResourceProgram.Managed(ResourceAllocationShape.Object(fields.ToImmutable())));
             var effects = Sequence(initializers, depth + 1);
@@ -134,16 +110,7 @@ internal sealed partial class ResourceBoundsAnalysis
             if (creation.Initializer is { } objectInitializer)
             { effects = effects.Add(Sequence(objectInitializer.Initializers, depth + 1)); }
             return arguments.Add(allocation).Add(effects);
-        }
-        finally
-        {
-            _activeMethods.Remove(constructor);
-            foreach (var parameter in constructor.Parameters)
-            {
-                RemoveArgumentBounds(parameter);
-            }
-        }
-
+        });
     }
 
     private void AddFieldInitializer(Compilation compilation, ExpressionSyntax value, List<IOperation> initializers)
@@ -158,20 +125,12 @@ internal sealed partial class ResourceBoundsAnalysis
         { _unknown ??= "MissingFieldInitializer"; }
     }
 
-    private static ResourceStorageKind FieldStorage(ITypeSymbol type)
-    {
-        type = ArgumentNullGuard.NotNull(type, nameof(type));
-        return Primitive(type) ? Storage(type) : type.IsReferenceType ? ResourceStorageKind.Reference : ResourceStorageKind.Unspecified;
-    }
-
     private static bool TryAddDeclaredStorage(ITypeSymbol type, ImmutableArray<ResourceStorageKind>.Builder kinds)
     {
-        type = ArgumentNullGuard.NotNull(type, nameof(type));
         kinds = ArgumentNullGuard.NotNull(kinds, nameof(kinds));
-        var storage = FieldStorage(type);
-        if (storage == ResourceStorageKind.Unspecified)
+        if (!SupportedType(type))
         { return false; }
-        kinds.Add(storage);
+        kinds.Add(type.IsReferenceType ? ResourceStorageKind.Reference : Storage(type));
         return true;
     }
 }

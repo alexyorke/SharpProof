@@ -89,7 +89,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         internal IMethodSymbol? Method { get; } = method;
         internal object? Instance { get; } = instance;
         internal Dictionary<ISymbol, object?> Variables { get; } = new(SymbolEqualityComparer.Default);
-        internal Dictionary<CaptureId, object?> Captures { get; } = [];
+        internal Dictionary<CaptureId, (object? Value, int StructWrites)> Captures { get; } = [];
         internal Dictionary<CaptureId, IOperation> CaptureTargets { get; } = [];
     }
 
@@ -307,12 +307,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 {
                     frame.CaptureTargets[capture.Id] = capture.Value;
                     if (Evaluate(capture.Value, frame, out var targetValue))
-                    { frame.Captures[capture.Id] = targetValue; }
+                    { frame.Captures[capture.Id] = (targetValue, _structWrites); }
                     return true;
                 }
                 if (_emission.IsElided(capture.Value) || !Evaluate(capture.Value, frame, out var captured))
                 { return false; }
-                frame.Captures[capture.Id] = captured;
+                frame.Captures[capture.Id] = (captured, _structWrites);
                 return true;
             case IExpressionStatementOperation statement:
                 return _emission.IsElided(statement) || Evaluate(statement.Operation, frame, out _);
@@ -339,7 +339,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         switch (operation)
         {
             case IFlowCaptureReferenceOperation reference:
-                return frame.Captures.TryGetValue(reference.Id, out value);
+                if (!frame.Captures.TryGetValue(reference.Id, out var capture))
+                { return false; }
+                value = capture.Value;
+                return true;
             case IIsNullOperation test:
                 var known = Evaluate(test.Operand, frame, out var tested);
                 value = tested == null;
@@ -352,9 +355,11 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 value = frame.Instance;
                 return value != null;
             case IFieldReferenceOperation field:
-                return ReadField(field, frame, out value);
+                return ReadField(field.Field.OriginalDefinition, field.Instance, frame, out value);
             case IPropertyReferenceOperation property:
-                return ReadProperty(property, frame, out value);
+                return BackingField(property.Property) is { } backing
+                    ? ReadField(backing, property.Instance, frame, out value)
+                    : Invoke(property.Property.GetMethod, property.Instance, property.Arguments, frame, out value);
             case IDefaultValueOperation defaultValue:
                 value = DefaultOf(defaultValue.Type, out var ok);
                 return ok;
@@ -365,7 +370,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             case IUnaryOperation unary:
                 return Unary(unary, frame, out value);
             case IInvocationOperation invocation:
-                return Invoke(invocation, frame, out value);
+                return Invoke(invocation.TargetMethod, invocation.Instance, invocation.Arguments, frame, out value);
             case IObjectCreationOperation creation:
                 return Create(creation, frame, out value);
             case IArrayCreationOperation array:
@@ -914,27 +919,21 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return true;
     }
 
-    private bool TryReadInstanceField(IFieldSymbol field, object? instance, bool requireInitializedStruct, out object? value)
+    private bool TryReadInstanceField(IFieldSymbol field, object? instance, out object? value)
     {
         value = null;
-        switch (instance)
+        var fields = instance switch
         {
-            case StructValue structure when (!requireInitializedStruct || Initialized(structure.Type)) &&
-                TryReadFieldValue(structure.Fields, field, out value):
-                return true;
-            case ObjectValue target when (field.IsReadOnly || target.Run == Current.Id) &&
-                TryReadFieldValue(target.Fields, field, out value):
-                return true;
-            default:
-                value = null;
-                return false;
-        }
+            StructValue structure when field.AssociatedSymbol is not IPropertySymbol || Initialized(structure.Type) => structure.Fields,
+            ObjectValue target when field.IsReadOnly || target.Run == Current.Id => target.Fields,
+            _ => null
+        };
+        return fields != null && TryReadFieldValue(fields, field, out value);
     }
 
-    private bool ReadField(IFieldReferenceOperation reference, Frame frame, out object? value)
+    private bool ReadField(IFieldSymbol field, IOperation? instance, Frame frame, out object? value)
     {
         value = null;
-        var field = reference.Field.OriginalDefinition;
         if (field is { IsStatic: true, Name: "Empty" } &&
             CSharpOperationSemantics.IsBoundFrameworkType(field.ContainingType, "System.String", _compilation))
         {
@@ -945,67 +944,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return false; }
         if (field.IsStatic)
         { return ReadStatic(field, out value); }
-        if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var instance))
-        { return false; }
-        return TryReadInstanceField(field, instance, requireInitializedStruct: false, out value);
-    }
-
-    private bool ReadProperty(IPropertyReferenceOperation reference, Frame frame, out object? value)
-    {
-        value = null;
-        var property = reference.Property;
-        if (property is { IsStatic: false, IsIndexer: true, ContainingType.SpecialType: SpecialType.System_String } &&
-            reference.Arguments.Length == 1 && reference.Instance != null && IsLibrary(property.ContainingType))
-        {
-            if (!Evaluate(reference.Instance, frame, out var target) || target is not string indexed ||
-                reference.Arguments[0] is not { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } arg ||
-                !Evaluate(arg.Value, frame, out var rawIndex) || rawIndex == null || !IsIntegralValue(rawIndex))
-            { return false; }
-            if (!TryIndex(ToBig(rawIndex), indexed.Length, out var index))
-            { return false; }
-            value = indexed[index];
-            return true;
-        }
-        if (!reference.Arguments.IsEmpty)
-        { return false; }
-        if (IsLibrary(property.ContainingType))
-        {
-            if (property is { IsStatic: false, Name: "Length", ContainingType.SpecialType: SpecialType.System_String })
-            {
-                if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var text) || text is not string str)
-                { return false; }
-                value = str.Length;
-                return true;
-            }
-            if (property is { IsStatic: false, Name: "Length", ContainingType.SpecialType: SpecialType.System_Array })
-            {
-                if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var array) || array is not ArrayValue items)
-                { return false; }
-                value = items.Items.Length;
-                return true;
-            }
-            if (!property.IsStatic || !IsBigInteger(property.ContainingType))
-            { return false; }
-            value = property.Name == "Zero" ? BigInteger.Zero
-                : property.Name == "One" ? BigInteger.One
-                : property.Name == "MinusOne" ? BigInteger.MinusOne
-                : (object?)null;
-            return value != null;
-        }
-        if (BackingField(property) is { } backing)
-        {
-            if (property.IsStatic)
-            { return ReadStatic(backing, out value); }
-            if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var instance))
-            { return false; }
-            return TryReadInstanceField(backing, instance, requireInitializedStruct: true, out value);
-        }
-        var getter = property.GetMethod;
-        object? receiver = null;
-        if (getter == null ||
-            !property.IsStatic && (reference.Instance == null || !Evaluate(reference.Instance, frame, out receiver)))
-        { return false; }
-        return Call(getter, receiver, [], out value);
+        return instance != null && Evaluate(instance, frame, out var receiver) &&
+            TryReadInstanceField(field, receiver, out value);
     }
 
     private IFieldSymbol? BackingField(IPropertySymbol property)
@@ -1088,7 +1028,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         }
         if (target is not IFlowCaptureReferenceOperation && place.Owner is ObjectValue or StructValue &&
             place.Symbol is IFieldSymbol field)
-        { return TryReadInstanceField(field, place.Owner, target is IPropertyReferenceOperation, out value); }
+        { return TryReadInstanceField(field, place.Owner, out value); }
         return Evaluate(target, frame, out value);
     }
 
@@ -1149,31 +1089,51 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     }
 
 
-    private bool Invoke(IInvocationOperation invocation, Frame frame, out object? value)
+    private bool Invoke(IMethodSymbol? method, IOperation? instance, ImmutableArray<IArgumentOperation> operands,
+        Frame frame, out object? value)
     {
         value = null;
-        var method = invocation.TargetMethod;
+        if (method == null)
+        { return false; }
         object? receiver = null;
-        if (invocation.Instance != null)
+        if (instance != null)
         {
             if (method.MethodKind == MethodKind.Constructor &&
-                invocation.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+                instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             {
                 if (method.ContainingType.SpecialType == SpecialType.System_Object)
-                { return invocation.Arguments.IsEmpty; }
+                { return operands.IsEmpty; }
                 var sameOwner = frame.Method is { MethodKind: MethodKind.Constructor } current &&
                     SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, current.ContainingType.OriginalDefinition);
                 if (!sameOwner && !IsCurrentOrInitialize(method.ContainingType))
                 { return false; }
-                return Arguments(invocation.Arguments, frame, out var chained) && Construct(method, frame.Instance, chained);
+                return Arguments(operands, frame, out var chained) && Construct(method, frame.Instance, chained);
             }
-            if (!Evaluate(invocation.Instance, frame, out receiver))
+            if (!Evaluate(instance, frame, out receiver))
             { return false; }
         }
-        var writes = _structWrites;
-        if (!Arguments(invocation.Arguments, frame, out var arguments) ||
+        // A branching argument can reassign a struct receiver after its capture but before the call.
+        var writes = receiver is StructValue && instance is IFlowCaptureReferenceOperation captured
+            ? frame.Captures[captured.Id].StructWrites : _structWrites;
+        if (!Arguments(operands, frame, out var arguments) ||
             receiver is StructValue && _structWrites != writes)
         { return false; }
+        if (method.AssociatedSymbol is IPropertySymbol property && IsLibrary(property.ContainingType))
+        {
+            var staticInteger = property.IsStatic && IsBigInteger(property.ContainingType);
+            value = (property.ContainingType.SpecialType, property.Name, receiver, arguments.Length) switch
+            {
+                (SpecialType.System_String, "Length", string text, 0) => text.Length,
+                (SpecialType.System_Array, "Length", ArrayValue array, 0) => array.Items.Length,
+                (SpecialType.System_String, _, string text, 1) when property.IsIndexer && arguments[0] is int index &&
+                    TryIndex(index, text.Length, out var position) => text[position],
+                (_, "Zero", null, 0) when staticInteger => BigInteger.Zero,
+                (_, "One", null, 0) when staticInteger => BigInteger.One,
+                (_, "MinusOne", null, 0) when staticInteger => BigInteger.MinusOne,
+                _ => null
+            };
+            return value != null;
+        }
         if (IsFloatingMath(method) &&
             (arguments.Length == 1 && arguments[0] is Opaque ||
                 arguments.Length == 2 && arguments[0] is Opaque && arguments[1] is int))
@@ -1269,23 +1229,17 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private bool Create(IObjectCreationOperation creation, Frame frame, out object? value)
     {
         value = null;
-        if (creation.Initializer != null || creation.Constructor is not { } constructor || creation.Type is not INamedTypeSymbol type ||
-            !Arguments(creation.Arguments, frame, out var arguments))
+        if (creation.Initializer != null || creation.Constructor is not { } constructor || creation.Type is not INamedTypeSymbol type)
         { return false; }
-        if (CSharpOperationSemantics.IsCoreObjectCreation(creation))
+        if (CSharpOperationSemantics.IsCoreObjectCreation(creation) ||
+            TypeInitialization.CanEvaluateFrameworkCreation(_compilation, creation, cancellationToken))
         {
             Current.Allocates = true;
-            value = new ObjectValue(type, Current.Id);
+            value = type.IsReferenceType ? new ObjectValue(type, Current.Id) : new Opaque(type);
             return true;
         }
-        if (CSharpOperationSemantics.IsFrameworkValueCreation(creation, _compilation, out var frameworkType, out _) &&
-            frameworkType is { TypeArguments.IsEmpty: true } framework)
-        {
-            Current.Allocates = true;
-            value = framework.IsReferenceType ? new ObjectValue(framework, Current.Id) : new Opaque(framework);
-            return true;
-        }
-        if (type.TypeKind is not (TypeKind.Struct or TypeKind.Class) ||
+        if (!Arguments(creation.Arguments, frame, out var arguments) ||
+            type.TypeKind is not (TypeKind.Struct or TypeKind.Class) ||
             type.IsGenericType || !IsSource(type) || type.IsAbstract || type.IsRecord ||
             type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object &&
                 !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken) ||
