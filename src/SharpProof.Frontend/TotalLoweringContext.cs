@@ -787,8 +787,7 @@ internal sealed partial class TotalLoweringContext
             if (!_ownerCapturedStorage.IsDefault)
             {
                 _hasCapturedString |= _ownerCapturedStorage.Any(IsStringStorage);
-                _capturedValueStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(SourceBodyGraphs.IsScalarCapture),
-                    SymbolEqualityComparer.Default);
+                ForgetAtUnknownCalls(_ownerCapturedStorage.Where(SourceBodyGraphs.IsScalarCapture));
             }
             _ownerCapturedStorageComputed = true;
         }
@@ -832,17 +831,8 @@ internal sealed partial class TotalLoweringContext
             StorageType(symbol)));
     }
 
-    internal bool TryTrackOpaqueLocalCaptures(ImmutableArray<ISymbol> captures)
-    {
-        if (_capturedValueStorage == null || !captures.All(symbol => Contains(_capturedValueStorage, symbol) ||
-            AnonymousFunctionCreation.IsForgettableStruct(StorageType(symbol))))
-        { return false; }
-
-        // An opaque local can replace a captured struct or pass a callback that writes it later.
-        // Invalidate the whole cell at calls, preserving independent value copies.
-        _capturedValueStorage.UnionWith(captures);
-        return true;
-    }
+    internal void ForgetAtUnknownCalls(IEnumerable<ISymbol> cells)
+    { (_capturedValueStorage ??= new(SymbolEqualityComparer.Default)).UnionWith(cells); }
 
     private bool HasCapturedValueStorage(ISymbol symbol)
     {
