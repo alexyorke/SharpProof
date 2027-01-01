@@ -57,8 +57,24 @@ public sealed class EventLoweringTests
         Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
     }
 
+    [TestCase("int Target(int n) { System.Action h; (h, n) = (S, n + 1); h?.Invoke(); return n; } public static event System.Action S;")]
+    [TestCase("(System.Action, int) Target(int n) => (S, n); public static event System.Action S;")]
+    [TestCase("(int, (System.Action, int)) Target(int n) => (n, (S, n)); public static event System.Action S;")]
+    public void EventTupleValuesKeepTheStorageRead(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var reads = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrHavocInstruction>()
+            .Where(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation));
+        Assert.That(reads.Count(), Is.EqualTo(1));
+    }
+
     [TestCase("void Target() { S = null; } public static event System.Action S;")]
     [TestCase("void Target(System.Action h) { S = h; } public static event System.Action S;")]
+    [TestCase("void Target(System.Action h) { ((S, _), _) = ((h, 0), 1); } public static event System.Action S;")]
     [TestCase("void Target(System.Action h) { S ??= h; } public static event System.Action S;")]
     [TestCase("void Target() { System.Threading.Interlocked.Exchange(ref S, null); } public static event System.Action S;")]
     [TestCase("void Target() { ref System.Action r = ref S; r = null; } public static event System.Action S;")]

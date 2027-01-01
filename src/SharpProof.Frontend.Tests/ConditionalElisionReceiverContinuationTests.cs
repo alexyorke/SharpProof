@@ -11,6 +11,48 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ConditionalElisionReceiverContinuationTests
 {
+    [TestCase("value != null && value.Length > 0")]
+    [TestCase("value == null ? throw new System.ArgumentException() : throw new System.InvalidOperationException()")]
+    public void ConditionalReceiverBypassesOnlyItsOwnCall(string nextArgument)
+    {
+        using var subject = TypedProgramSubject.Create(
+            $$"""
+            int Target(string value)
+            {
+                int result = 7;
+                (value == null ? throw new System.NullReferenceException() : new Sink())?.Log(value.Length > 0);
+                Log({{nextArgument}});
+                result++;
+                return result;
+            }
+            [System.Diagnostics.Conditional("ABSENT")] static void Log(bool value) { }
+            """,
+            additionalSource: """
+            public sealed class Sink
+            {
+                [System.Diagnostics.Conditional("ABSENT")] public void Log(bool value) { }
+            }
+            """
+        );
+
+        var lowered = subject.Lower();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var parameter = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(parameter).Type;
+        foreach (var input in ImmutableArray.Create<string?>(null, "", "word"))
+        {
+            Assert.That(subject.Invoke([input!]), Is.EqualTo(8));
+            var value = input == null ? subject.Factory.CreateNullValue(type) : subject.Factory.CreateStringValue(input);
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowered.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter, value)
+            );
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(8)));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+        }
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public async Task ConditionalAccessReceiverThrowPreservesOmittedAndOrdinaryEvaluation(bool elided)

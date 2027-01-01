@@ -68,7 +68,7 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("return a.Equals((object)(int?)d) ? 1 : 0;", false)]
     [TestCase("return a.Equals((object)System.Environment.ProcessorCount) ? 1 : 0;", false)]
     [TestCase("object o; return a.Equals(o = S.Field = b) ? 1 : 0;", true)]
-    [TestCase("object o; return a.Equals(o = S.Field++) ? 1 : 0;", false)]
+    [TestCase("object o; return a.Equals(o = S.Field++) ? 1 : 0;", true)]
     [TestCase("var text = e.ToString(); return text.Length;", true)]
     [TestCase("return (d + d) > 1 ? 1 : 0;", false)]
     [TestCase("return ((int?)d + a) ?? 0;", false)]
@@ -93,7 +93,7 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("B? m = (B)x, n = B.One; return (m - n) ?? 0;", true)]
     [TestCase("B? m = (B)x; m++; return (int)(m ?? B.One);", true)]
     [TestCase("B? m = (B)x; return (int)((m - 1) ?? B.One);", true)]
-    [TestCase("return a.Equals((object)(long)x) ? 1 : 0;", false)]
+    [TestCase("return a.Equals((object)(long)x) ? 1 : 0;", true)]
     [TestCase("return a.Equals(d) ? 1 : 0;", false)]
     [TestCase("return a.Equals((object)(int?)e) ? 1 : 0;", false)]
     public void BodiesOverNullables(string body, bool exact)

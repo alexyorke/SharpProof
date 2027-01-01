@@ -163,7 +163,7 @@ internal sealed partial class TotalLoweringContext
         }
         Result = ReturnedType(target) is { } returned
             ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ||
-                target.IsAsync && CSharpOperationSemantics.IsAdmittedArray(returned) ? factory.ObjectType : _types.GetTypeId(returned))
+                callerTypes == null && target.IsAsync && CSharpOperationSemantics.IsAdmittedArray(returned) ? factory.ObjectType : _types.GetTypeId(returned))
             : null;
     }
 
@@ -171,7 +171,7 @@ internal sealed partial class TotalLoweringContext
     internal bool AdmitsAnonymousFunction { get; init; }
     internal bool AdmitsDestructor { get; init; }
     internal bool BindsEventAccessorContract { get; set; }
-    internal bool BindsInterfaceDeclarationContract { get; set; }
+    internal bool BindsDeclarationContract { get; set; }
     internal bool AwaitsAsync { get; set; }
     internal bool DetachesAsync { get; set; }
 
@@ -261,11 +261,6 @@ internal sealed partial class TotalLoweringContext
         return coreBuilder != null &&
             !method.ContainingModule.ReferencedAssemblySymbols.Any(assembly =>
                 assembly.GetTypeByMetadataName(builderName) is { } builder && !SymbolEqualityComparer.Default.Equals(builder, coreBuilder));
-    }
-
-    internal static bool IsStaticLocalAsyncIterator(IMethodSymbol method)
-    {
-        return method is { MethodKind: MethodKind.LocalFunction, IsStatic: true } && IsAsyncIterator(method);
     }
 
     internal static bool IsAsyncIterator(IMethodSymbol method)
@@ -469,11 +464,16 @@ internal sealed partial class TotalLoweringContext
             { return []; }
             var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(count);
             for (var index = 0; index < Parameters.Length; index++)
-            { inputs.Add(Parameters[index].Input); }
+            {
+                var binding = Parameters[index];
+                // An out slot can be unassigned and must retain its value if the call throws before writing it.
+                if (binding.Parameter.RefKind != RefKind.Out || !IsSharedReference(binding.Parameter))
+                { inputs.Add(binding.Input); }
+            }
             if (Receiver != null)
             { inputs.Add(Receiver); }
             inputs.AddRange(CaptureInputs);
-            return inputs.MoveToImmutable();
+            return inputs.Count == count ? inputs.MoveToImmutable() : inputs.ToImmutable();
         }
     }
     internal ImmutableArray<TotalMetadataPrecondition> MetadataCallPreconditions { get; set; } = [];
@@ -488,7 +488,7 @@ internal sealed partial class TotalLoweringContext
         (Target.IsStatic || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction ||
         AdmitsDestructor && Target.MethodKind == MethodKind.Destructor ||
         BindsEventAccessorContract && Target.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove ||
-        BindsInterfaceDeclarationContract ||
+        BindsDeclarationContract ||
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
@@ -515,8 +515,9 @@ internal sealed partial class TotalLoweringContext
                 // that need the runtime binder still require their own lowering.
                 binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
-        (ProjectsReferenceReturn || ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
-            IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasJaggedReturn(Target));
+        (ProjectsReferenceReturn || ReturnedType() is not { } returned || (Target.RefKind == RefKind.None
+            ? CSharpOperationSemantics.IsAdmittedReferenceReturnType(returned)
+            : CSharpOperationSemantics.IsValueDomain(returned)));
 
     internal bool SupportsNestedVector(IOperation operation)
     {
@@ -543,16 +544,15 @@ internal sealed partial class TotalLoweringContext
             parent is IArgumentOperation { Parameter.RefKind: RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter } ||
             parent is IPropertyReferenceOperation property && CSharpOperationSemantics.IsLength(property) ||
             parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
-            parent is IIsNullOperation ||
+            parent is IIsNullOperation or IIsTypeOperation or IIsPatternOperation ||
             parent is IConditionalOperation { IsRef: false } ||
             parent is ICoalesceOperation { ValueConversion.MethodSymbol: null } ||
             parent is IExpressionStatementOperation)
         { return true; }
-        if (Target.IsAsync && CSharpOperationSemantics.IsNestedVector(ReturnedType()))
-        { return IsAsyncJaggedResult(type); }
-        if (!CSharpOperationSemantics.HasJaggedReturn(Target))
+        var result = ReturnedType();
+        if (!IsJaggedResult(result))
         { return false; }
-        for (var current = Target.ReturnType; current is IArrayTypeSymbol array; current = array.ElementType)
+        for (var current = result; current is IArrayTypeSymbol array; current = array.ElementType)
         {
             if (SymbolEqualityComparer.Default.Equals(type, current))
             { return true; }
@@ -562,17 +562,8 @@ internal sealed partial class TotalLoweringContext
 
     internal bool IsJaggedResult(ITypeSymbol? type)
     {
-        return IsAsyncJaggedResult(type) || CSharpOperationSemantics.HasJaggedReturn(Target) &&
-            SymbolEqualityComparer.Default.Equals(type, Target.ReturnType);
-    }
-
-    internal bool IsAsyncJaggedResult(ITypeSymbol? type)
-    {
-        return AdmitsAsync && Target is
-        {
-            IsAsync: true,
-            MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction
-        } && CSharpOperationSemantics.IsAdmittedArray(type) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
+        return Target.RefKind == RefKind.None && CSharpOperationSemantics.IsAdmittedArray(type) &&
+            SymbolEqualityComparer.Default.Equals(type, ReturnedType());
     }
 
     internal bool IsWritableArrayReference(IParameterSymbol parameter)
@@ -603,11 +594,6 @@ internal sealed partial class TotalLoweringContext
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return SupportsNestedVector(operation) || AcceptsAdmittedArray(operation.Type);
     }
-
-    internal bool ReturnsDynamicReference => Target is
-    {
-        ReturnsByRef: false, ReturnsByRefReadonly: false
-    } && (!Target.IsAsync || AdmitsAsync) && ReturnedType()?.TypeKind == TypeKind.Dynamic;
 
     internal bool AdmitsDynamicCommand => Target is
     {
@@ -990,10 +976,8 @@ internal sealed partial class TotalLoweringContext
     internal bool IsThisCapture(CaptureId capture)
     { return Contains(_thisCaptures, capture); }
 
-    internal void RecordFieldCapture(CaptureId capture, IFieldReferenceOperation field)
-    { field = RepositoryParameterGuard.NotNull(field, nameof(field)); RecordCaptureStore(capture, field); }
     internal IFieldReferenceOperation? CapturedField(IOperation operation)
-    { return CapturedStore<IFieldReferenceOperation>(operation); }
+    { return CapturedPlace(operation).Place as IFieldReferenceOperation; }
 
     // Symbol-valued capture store, deliberately separate from _capturedStores:
     // values are storage symbols resolved through Variable(), not operations.
@@ -1036,7 +1020,7 @@ internal sealed partial class TotalLoweringContext
     internal void TrackStringSliceCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        var flow = FactsOf(graph).Flow;
+        var flow = FactsOf(graph).Flow.Keys;
         Dictionary<CaptureId, IFlowCaptureOperation?>? definitions = null;
         foreach (var operation in flow)
         {
@@ -1120,10 +1104,10 @@ internal sealed partial class TotalLoweringContext
     private OperationId CreateSite(string description, SyntaxNode syntax)
     { return CreateSite(new IrOperationLabel(description), syntax); }
 
-    internal OperationId Site(IOperation operation)
+    internal OperationId Site(IOperation operation, SyntaxNode? source = null)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        var syntax = operation.Syntax;
+        var syntax = source ?? operation.Syntax;
         return CreateSite(IrOperationSites.At(operation.Kind.ToString(), syntax.SpanStart), syntax);
     }
 

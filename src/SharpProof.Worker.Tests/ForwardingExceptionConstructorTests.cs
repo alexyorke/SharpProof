@@ -35,6 +35,70 @@ internal sealed class ForwardingExceptionConstructorTests
     }
 
     [Test]
+    public async Task AGenericNestedForwarderPreservesTheBaseConstructor()
+    {
+        const string types =
+            "public static class Validation { public sealed class Failure<T> : System.Exception { "
+            + "public Failure(string detail = \"invalid\") : base(message: detail) { } } } ";
+        const string body = "try { throw new Validation.Failure<int>(); } catch (Validation.Failure<int>) { return x; }";
+
+        var purity = await VerifyAsync(types, "[EnforcePure]", body);
+        var noThrow = await VerifyAsync(types, "[DoesNotThrow]", body);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(purity.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), purity.Reason.ToString());
+            Assert.That(noThrow.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), noThrow.Reason.ToString());
+        }
+    }
+
+    [TestCase("\"bad\"", "null!", true)]
+    [TestCase("null!", "\"bad\"", false)]
+    public async Task NamedArgumentsPreserveTheEvaluatedMessageAcrossProtectedExits(string initial, string replacement, bool pure)
+    {
+        ArgumentNullException.ThrowIfNull(initial);
+        ArgumentNullException.ThrowIfNull(replacement);
+        const string types =
+            "public sealed class Failure : System.ArgumentNullException { "
+            + "public Failure(string key, string detail) : base(message: detail, paramName: key) { } } ";
+        var body = "string message = " + initial + "; try { try { throw new Failure(detail: message, key: message = "
+            + replacement + "); } finally { message = \"done\"; } } catch (Failure) { return x; }";
+        var claim = await VerifyAsync(types, "[EnforcePure]", body);
+
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(pure), claim.Reason.ToString());
+    }
+
+    [TestCase(
+        "public static class Audit { public static int Count; } "
+            + "public static class Group { public sealed class Failure : System.Exception { "
+            + "static Failure() { Audit.Count++; } public Failure(string text) : base(message: text) { } } } ",
+        "Group.Failure",
+        "[EnforcePure]"
+    )]
+    [TestCase(
+        "public class Parent<T> : System.Exception { public Parent(string text) : base(text) { throw new System.InvalidOperationException(); } } "
+            + "public sealed class Failure<T> : Parent<T> { public Failure(string text) : base(text) { } } ",
+        "Failure<int>",
+        "[DoesNotThrow]"
+    )]
+    [TestCase(
+        "public static class Audit { public static int Count; } "
+            + "public sealed class Failure<T> : System.Exception { public Failure(string text) : base(message: text) { Audit.Count++; } } ",
+        "Failure<int>",
+        "[EnforcePure]"
+    )]
+    public async Task ConstructionCannotHideEffectsOfAnInitializerOrPredecessor(string types, string exceptionType, string attribute)
+    {
+        ArgumentNullException.ThrowIfNull(types);
+        ArgumentNullException.ThrowIfNull(exceptionType);
+        ArgumentNullException.ThrowIfNull(attribute);
+        var body = "try { throw new " + exceptionType + "(\"bad\"); } catch (" + exceptionType + ") { return x; }";
+        var claim = await VerifyAsync(types, attribute, body);
+
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    [Test]
     public async Task TheBaseConstructorsResourceLookupCarriesOver()
     {
         var claim = await VerifyAsync(

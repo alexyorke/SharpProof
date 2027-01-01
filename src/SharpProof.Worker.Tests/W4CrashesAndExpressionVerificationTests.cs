@@ -100,6 +100,7 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[DoesNotThrow] public static int M<T>(T value) => value is string s ? s.Length : 0;")]
     [TestCase("[DoesNotThrow] public static int M<T>(T value) => value is int[] a ? a.Length : 0;")]
     [TestCase("[DoesNotThrow] public static object M<T>(T value) => value is object o and not string ? o : null;")]
+    [TestCase("[DoesNotThrow] public static object M<T>(T value) => value is object o and not System.Array ? o : null;")]
     [TestCase(
         "[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static int M() { Contract.Ensures(Contract.Result<int>() == 4); return sizeof(int); }"
     )]
@@ -112,6 +113,7 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static Range M(Index a, Index b) => a..b;")]
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static Index M(int n) { Contract.Requires(n >= 0); return ^n; }")]
     [TestCase("[DoesNotThrow] public static int M(int[] a) { Contract.Requires(a != null && a.Length >= 4); return a[0..4].Length; }")]
+    [TestCase("[DoesNotThrow] public static int M() { Thickness t = 5; return t.V; }")]
     public async Task ValidClaimsAreProven(string member, bool justComplete = false)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -128,9 +130,11 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return \"é\"u8.Length; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); object o = false; return o is true; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); object o = (byte)0; return o is 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) => ((int[])o).Length;")]
     [TestCase("[DoesNotThrow] public static int M() { object o = new object(); return ((int[])o).Length; }")]
     [TestCase("[DoesNotThrow] public static int M() { object o = new object(); var a = (Action)o; return a != null ? 1 : 0; }")]
     [TestCase("[DoesNotThrow] public static Index M(int n) => ^n;")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() != 5); Thickness t = 5; return t.V; }")]
     [TestCase("[DoesNotThrow] public static int M(int[] a) { Contract.Requires(a != null && a.Length == 2); return a[0..5].Length; }")]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); DayOfWeek? d = DayOfWeek.Monday; return (int?)d ?? 0; }"
@@ -154,6 +158,8 @@ public sealed class W4CrashesAndExpressionVerificationTests
         "[DoesNotThrow] public static System.Collections.IEnumerable M<T>(T value) => value is System.Collections.IEnumerable e and not string ? e : null;"
     )]
     [TestCase("[ZeroAllocations] public static object M<T>(T value) => value is object o and not string ? o : null;")]
+    [TestCase("[ZeroAllocations] public static object M<T>(T value) => value is object o and not System.Array ? o : null;")]
+    [TestCase("[DoesNotThrow] public static int M<T>(T value) => value is IDisposable d and not null ? 1 : 0;")]
     [TestCase("[ZeroAllocations] public static bool M<T>(T value) => value is int or string;")]
     [TestCase("[DoesNotThrow] public static bool M<T>(T value) => value is IDisposable or int;")]
     [TestCase("[DoesNotThrow] public static bool M<T>(object value) => value is T or string;")]
@@ -162,7 +168,6 @@ public sealed class W4CrashesAndExpressionVerificationTests
     )]
     [TestCase("[DoesNotThrow] public static decimal? M(decimal? a, decimal? b) => a + b;")]
     [TestCase("[DoesNotThrow] public static DateTime M(DateTime? d) => (DateTime)d;")]
-    [TestCase("[DoesNotThrow] public static int M(object o) => ((int[])o).Length;")]
     [TestCase("[DoesNotThrow] public static Action M(object o) => (Action)o;")]
     [TestCase("[ZeroAllocations] public static int[] M(int[] a) { Contract.Requires(a != null && a.Length >= 4); return a[0..4]; }")]
     [TestCase("[ZeroAllocations] public static SealedRec M(SealedRec r) { Contract.Requires(r != null); return r with { A = 1 }; }")]
@@ -172,7 +177,6 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase(
         "public static bool M(object o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<bool>()); return o is true; }"
     )]
-    [TestCase("[DoesNotThrow] public static int M() { Thickness t = 5; return t.V; }")]
     public async Task UnmodeledOrAmbiguousClaimsStayUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

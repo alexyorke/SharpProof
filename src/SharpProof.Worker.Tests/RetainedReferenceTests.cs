@@ -132,6 +132,10 @@ public sealed class RetainedReferenceTests
     )]
     [TestCase("bool ok = int.TryParse(\"1\", out x); x = 0; a[0] = 1; return x;")]
     [TestCase("Cell cell = default; ref int alias = ref cell.Slot(out x); int before = x; alias = before + 1; return x - before;")]
+    [TestCase(
+        "int before = y; try { var alias = View(out x); alias[0] = 1; } catch { } return y - before; "
+            + "static Span<int> View([UnscopedRef] out int n) => Library.View(out n);"
+    )]
     public async Task AnUnrelatedLocalStaysProven(string body)
     {
         var result = await ResultAsync(body);

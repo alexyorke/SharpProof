@@ -343,7 +343,7 @@ internal sealed partial class TotalLoweringContext
                 { Exclude(reference); }
             }
         }
-        foreach (var operation in facts.Flow)
+        foreach (var operation in facts.Flow.Keys)
         {
             if (operation is ISimpleAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
             { AddDefinition(target, assignment.Value); }
@@ -475,8 +475,8 @@ internal sealed partial class TotalLoweringContext
 
     private bool MatchesInterface(ITypeSymbol? type, IArrayTypeSymbol? array)
     {
-        return type is INamedTypeSymbol named && array != null &&
-            Type(named.TypeArguments[0]) == Type(array.ElementType);
+        return array != null && SpecializeSourceType(type) is INamedTypeSymbol target &&
+            array.AllInterfaces.Contains(target, SymbolEqualityComparer.Default);
     }
 
     private static INamedTypeSymbol SameMember(INamedTypeSymbol owner, INamedTypeSymbol member)
@@ -599,36 +599,28 @@ internal sealed partial class TotalLoweringContext
 
     internal ITypeSymbol? KnownSourceSpecialization(ITypeSymbol? type)
     {
-        return (type == null ? null : SpecializeReceiverElement(type)) switch
-        {
-            { } known when CSharpOperationSemantics.IsScalar(known) => known,
-            { SpecialType: SpecialType.System_String or SpecialType.System_Object } known => known,
-            IArrayTypeSymbol { IsSZArray: true } known when CSharpOperationSemantics.IsReferenceDomain(known) => known,
-            INamedTypeSymbol { IsValueType: true, IsRefLikeType: false } known when
-                known.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T && CSharpOperationSemantics.IsOpaqueDomain(known) => known,
-            _ => null
-        };
+        var known = SpecializeSourceType(type);
+        return known is { IsRefLikeType: false } and not ITypeParameterSymbol { AllowsRefLikeType: true } &&
+            (CSharpOperationSemantics.IsValueDomain(known) || CSharpOperationSemantics.IsAdmittedArray(known)) ? known : null;
     }
 
     internal bool SpecializesToNullDefault(ITypeSymbol? type)
     {
-        if (type is ITypeParameterSymbol && CSharpOperationSemantics.IsMixedArrayType(SpecializeReceiverElement(type)))
-        { return true; }
         return type is ITypeParameterSymbol && SpecializeReceiverElement(type) is { } known &&
             !SymbolEqualityComparer.Default.Equals(known, type) &&
-            (CSharpOperationSemantics.IsReferenceDomain(known) || CSharpOperationSemantics.IsNestedVector(known) ||
+            (known.IsReferenceType || CompilerIdentityBridge.GetNullableUnderlyingType(known) != null ||
                 CSharpOperationSemantics.IsModeledStruct(known));
     }
 
-    internal void SpecializeTypeParameter(ITypeParameterSymbol parameter, ITypeSymbol scalar)
+    internal void SpecializeTypeParameter(ITypeParameterSymbol parameter, ITypeSymbol value)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        scalar = RepositoryParameterGuard.NotNull(scalar, nameof(scalar));
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         HasCallerSpecialization = true;
         var elements = _receiverElements ??= new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
         if (!TryGetStoredValue(elements, parameter, out _))
         { (_receiverElementOrder ??= []).Add(parameter); }
-        elements[parameter] = scalar;
+        elements[parameter] = value;
         _types.TypeSpecializer = SpecializeReceiverElement;
         if (ReturnedType() is ITypeParameterSymbol returned && Result is { } result &&
             Factory.GetVariableInfo(result).Type != Type(returned))
@@ -669,14 +661,6 @@ internal sealed partial class TotalLoweringContext
         { Result = Factory.CreateVariable("result", Type(returned)); }
     }
 
-    internal void SpecializeScalarParameter(IParameterSymbol parameter, ITypeSymbol scalar)
-    {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        scalar = RepositoryParameterGuard.NotNull(scalar, nameof(scalar));
-        SpecializeTypeParameter((ITypeParameterSymbol)parameter.Type, scalar);
-        ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
-                ? FreshParameterBinding(parameter, parameter.Ordinal, Type(scalar)) : binding);
-    }
     internal void SpecializeArrayParameter(IParameterSymbol parameter, IArrayTypeSymbol array)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
@@ -697,12 +681,12 @@ internal sealed partial class TotalLoweringContext
     internal IOperation? ArrayCollectionReceiver(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (CSharpOperationSemantics.ArrayCollectionReceiver(property) is { } direct)
-        { return direct; }
-        return CSharpOperationSemantics.IsArrayCollectionDeclaration(property.Property) && property.Instance is { } receiver &&
-            ConcreteArray(receiver) is { } array &&
-            Type(array.ElementType) == Type(property.Property.ContainingType.TypeArguments[0])
-            ? receiver : null;
+        if (!CSharpOperationSemantics.IsArrayCollectionDeclaration(property.Property) || property.Instance is not { } receiver ||
+            !MatchesInterface(property.Property.ContainingType, ConcreteArray(receiver)))
+        { return null; }
+        while (receiver is IConversionOperation conversion && IsArrayInterface(conversion.Type))
+        { receiver = conversion.Operand; }
+        return receiver;
     }
 
     internal void CertifySequenceUpcast(IrTypeId source, IrTypeId target)
@@ -754,9 +738,7 @@ internal sealed partial class TotalLoweringContext
 
     internal static bool IsArrayInterface(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol named &&
-            (CSharpOperationSemantics.IsFrameworkGenericInterface(named, "IList`1", 1) ||
-                CSharpOperationSemantics.IsFrameworkGenericInterface(named, "ICollection`1", 1)) &&
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Interface, TypeArguments.Length: 1 } named &&
             named.GetMembers().OfType<IPropertySymbol>().Any(CSharpOperationSemantics.IsArrayCollectionDeclaration);
     }
 
