@@ -376,8 +376,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 value = Copy(items.Items[index]);
                 return true;
             case ISimpleAssignmentOperation { IsRef: false } assignment:
-                return Target(assignment.Target, frame, out var assigned, out var position) &&
-                    Evaluate(assignment.Value, frame, out value) && StoreAt(assignment.Target, assigned, position, Copy(value), frame);
+                return Target(assignment.Target, frame, out var assigned) &&
+                    Evaluate(assignment.Value, frame, out value) && StoreAt(assigned, Copy(value));
             case ICompoundAssignmentOperation compound:
                 return Compound(compound, frame, out value);
             case IIncrementOrDecrementOperation increment:
@@ -862,25 +862,25 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         value = null;
         if (compound.OperatorMethod != null || compound.InConversion.Exists && !compound.InConversion.IsIdentity ||
             compound.OutConversion.Exists && !compound.OutConversion.IsIdentity || compound.Target.Type is not { } type ||
-            !IsIntegral(type) || !Target(compound.Target, frame, out var array, out var position) ||
-            !ReadAt(compound.Target, array, position, frame, out var current) || !Evaluate(compound.Value, frame, out var operand) ||
+            !IsIntegral(type) || !Target(compound.Target, frame, out var place) ||
+            !ReadAt(compound.Target, place, frame, out var current) || !Evaluate(compound.Value, frame, out var operand) ||
             current == null || operand == null || !IsIntegralValue(current) || !IsIntegralValue(operand) ||
             !Arithmetic(compound.OperatorKind, ToBig(current), ToBig(operand), type, out var exact) ||
             !FromBig(exact, type, compound.IsChecked && CanOverflow(compound.OperatorKind), out value))
         { return false; }
-        return StoreAt(compound.Target, array, position, value, frame);
+        return StoreAt(place, value);
     }
 
     private bool Increment(IIncrementOrDecrementOperation increment, Frame frame, out object? value)
     {
         value = null;
         if (increment.OperatorMethod != null || increment.Target.Type is not { } type || !IsIntegral(type) ||
-            !Target(increment.Target, frame, out var array, out var position) ||
-            !ReadAt(increment.Target, array, position, frame, out var current) || current == null || !IsIntegralValue(current))
+            !Target(increment.Target, frame, out var place) ||
+            !ReadAt(increment.Target, place, frame, out var current) || current == null || !IsIntegralValue(current))
         { return false; }
         var delta = increment.Kind == OperationKind.Increment ? BigInteger.One : BigInteger.MinusOne;
         if (!FromBig(ToBig(current) + delta, type, increment.IsChecked, out var next) ||
-            !StoreAt(increment.Target, array, position, next, frame))
+            !StoreAt(place, next))
         { return false; }
         value = increment.IsPostfix ? current : next;
         return true;
@@ -1030,101 +1030,93 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             !CSharpOperationSemantics.HasThreadStaticAttribute(field);
     }
 
-    private bool Store(IOperation target, object? value, Frame frame)
+    private bool Target(IOperation target, Frame frame, out (object? Owner, ISymbol? Symbol, int Index) place)
     {
-        switch (target)
+        place = default;
+        if (target is IFlowCaptureReferenceOperation capture)
         {
-            case IFlowCaptureReferenceOperation captured:
-                return frame.CaptureTargets.TryGetValue(captured.Id, out var storedTarget) &&
-                    Store(storedTarget, value, frame);
-            case ILocalReferenceOperation { Local.RefKind: RefKind.None } local:
-                frame.Variables[local.Local] = value;
-                return true;
-            case IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter:
-                frame.Variables[parameter.Parameter] = value;
-                return true;
-            case IFieldReferenceOperation field:
-                return StoreField(field.Field.OriginalDefinition, field.Instance, value, frame);
-            case IPropertyReferenceOperation { Arguments.IsEmpty: true } property when BackingField(property.Property) is { } backing:
-                return StoreField(backing, property.Instance, value, frame);
-            default:
-                return false;
+            if (!frame.CaptureTargets.TryGetValue(capture.Id, out var original))
+            { return false; }
+            target = original;
         }
-    }
+        if (target is IArrayElementReferenceOperation element)
+        {
+            if (!Element(element, frame, out var array, out var index))
+            { return false; }
+            place = (array, null, index);
+            return array.Run == Current.Id;
+        }
 
-    private bool Target(IOperation target, Frame frame, out ArrayValue? array, out int index)
-    {
-        array = null;
-        index = 0;
-        if (target is not IArrayElementReferenceOperation element)
-        { return true; }
-        if (!Element(element, frame, out var items, out index))
-        { return false; }
-        array = items;
-        return true;
-    }
-
-    private bool ReadAt(IOperation target, ArrayValue? array, int index, Frame frame, out object? value)
-    {
-        value = null;
-        if (array == null)
-        { return Evaluate(target, frame, out value); }
-        if (array.Run != Current.Id)
-        { return false; }
-        value = Copy(array.Items[index]);
-        return true;
-    }
-
-    private bool StoreAt(IOperation target, ArrayValue? array, int index, object? value, Frame frame)
-    {
-        if (value is StructValue)
-        { _structWrites++; }
-        if (array == null)
-        { return Store(target, value, frame); }
-        if (array.Run != Current.Id ||
-            array.ElementType.IsReferenceType &&
-            !(array.ElementType is INamedTypeSymbol { IsSealed: true } sealedType && (value is null ||
-                value is string && sealedType.SpecialType == SpecialType.System_String ||
-                value is ObjectValue stored && SymbolEqualityComparer.Default.Equals(stored.Type.OriginalDefinition, sealedType.OriginalDefinition))))
-        { return false; }
-        array.Items[index] = value;
-        return true;
-    }
-
-    private bool StoreField(IFieldSymbol field, IOperation? instance, object? value, Frame frame)
-    {
+        (ISymbol? Symbol, IOperation? Instance) binding = target switch
+        {
+            ILocalReferenceOperation { Local.RefKind: RefKind.None } local => (local.Local, null),
+            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => (parameter.Parameter, null),
+            IFieldReferenceOperation reference => (reference.Field.OriginalDefinition, reference.Instance),
+            IPropertyReferenceOperation { Arguments.IsEmpty: true } property => (BackingField(property.Property), property.Instance),
+            _ => default
+        };
+        var (symbol, instance) = binding;
+        if (symbol is not IFieldSymbol field)
+        {
+            place = (frame, symbol, 0);
+            return symbol != null;
+        }
         if (field.IsVolatile || field.IsConst || field.IsFixedSizeBuffer)
         { return false; }
         if (field.IsStatic)
         {
-            if (!SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, Current.Type) ||
-                !(IsInitializedOnly(field) || field.AssociatedSymbol is IPropertySymbol { SetMethod: null }))
-            { return false; }
-            Current.Statics[field] = value;
+            place = (Current, field, 0);
+            return SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, Current.Type) &&
+                (IsInitializedOnly(field) || field.AssociatedSymbol is IPropertySymbol { SetMethod: null });
+        }
+
+        if (instance == null || !Evaluate(instance, frame, out var receiver))
+        { return false; }
+        place = (receiver, field, 0);
+        return receiver is ObjectValue obj && obj.Run == Current.Id && obj.Fields.ContainsKey(field) ||
+            receiver is StructValue structure && (instance is IFlowCaptureReferenceOperation && structure.Fields.ContainsKey(field) ||
+                instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
+                    frame.Method is { MethodKind: MethodKind.Constructor });
+    }
+
+    private bool ReadAt(IOperation target, (object? Owner, ISymbol? Symbol, int Index) place, Frame frame, out object? value)
+    {
+        if (place.Owner is ArrayValue array)
+        {
+            value = Copy(array.Items[place.Index]);
             return true;
         }
-        if (instance is IFlowCaptureReferenceOperation capture &&
-            frame.Captures.TryGetValue(capture.Id, out var captured))
+        if (target is not IFlowCaptureReferenceOperation && place.Owner is ObjectValue or StructValue &&
+            place.Symbol is IFieldSymbol field)
+        { return TryReadInstanceField(field, place.Owner, target is IPropertyReferenceOperation, out value); }
+        return Evaluate(target, frame, out value);
+    }
+
+    private bool StoreAt((object? Owner, ISymbol? Symbol, int Index) place, object? value)
+    {
+        if (value is StructValue)
+        { _structWrites++; }
+        switch (place)
         {
-            switch (captured)
-            {
-                case ObjectValue capturedTarget when capturedTarget.Run == Current.Id:
-                    capturedTarget.Fields[field] = value;
-                    return true;
-                case StructValue capturedStruct when capturedStruct.Fields.ContainsKey(field):
-                    capturedStruct.Fields[field] = value;
-                    return true;
-            }
-        }
-        if (instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
-        { return false; }
-        switch (frame.Instance)
-        {
-            case StructValue structure when frame.Method is { MethodKind: MethodKind.Constructor }:
+            case (Frame frame, { } variable, _):
+                frame.Variables[variable] = value;
+                return true;
+            case (Run run, IFieldSymbol field, _):
+                run.Statics[field] = value;
+                return true;
+            case (ObjectValue obj, IFieldSymbol field, _):
+                obj.Fields[field] = value;
+                return true;
+            case (StructValue structure, IFieldSymbol field, _):
                 structure.Fields[field] = value;
                 return true;
-            case ObjectValue target when target.Run == Current.Id:
-                target.Fields[field] = value;
+            case (ArrayValue array, _, var index):
+                if (array.ElementType.IsReferenceType &&
+                    !(array.ElementType is INamedTypeSymbol { IsSealed: true } sealedType && (value is null ||
+                        value is string && sealedType.SpecialType == SpecialType.System_String ||
+                        value is ObjectValue stored && SymbolEqualityComparer.Default.Equals(stored.Type.OriginalDefinition, sealedType.OriginalDefinition))))
+                { return false; }
+                array.Items[index] = value;
                 return true;
             default:
                 return false;

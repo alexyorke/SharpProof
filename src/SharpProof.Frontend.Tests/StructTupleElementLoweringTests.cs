@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -61,5 +63,18 @@ public sealed class StructTupleElementLoweringTests
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("void Target((int, (Color, int)) row) { (int id, (int _, int code)) = row; }")]
+    [TestCase("void Target(Color color) { (int id, (int _, int code)) = (1, (color, 2)); }")]
+    public void ADiscardCannotSkipAnImplicitConversion(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, Types, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        var assignment = subject.Graph.Blocks.SelectMany(static block => block.Operations)
+            .SelectMany(static root => root.DescendantsAndSelf()).OfType<IDeconstructionAssignmentOperation>().Single();
+        var components = assignment.Value.DescendantsAndSelf().Select(static part =>
+            $"{part.Kind} {part.Type} {part.IsImplicit} {(part as IConversionOperation)?.OperatorMethod}");
+        Assert.That(lowered.IsExact, Is.False, string.Join("\n", components));
     }
 }

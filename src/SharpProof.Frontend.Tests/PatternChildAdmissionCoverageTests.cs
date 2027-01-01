@@ -45,6 +45,39 @@ public sealed class PatternChildAdmissionCoverageTests
         }
     }
 
+    [TestCase("byte", "[0xCA, 0xFE, ..]", new byte[] { 0xCA, 0xFE, 2 })]
+    [TestCase("long", "[> 0L, .., -1L]", new long[] { long.MaxValue, 5, -1 })]
+    [TestCase("ushort", "[var first, .., 0] && first != 0", new ushort[] { ushort.MaxValue, 3, 0 })]
+    [TestCase("uint", "[uint.MaxValue, .., 0]", new uint[] { uint.MaxValue, 0 })]
+    public void ScalarVectorListPatternsReplayTheDeclaredElementType(string elementType, string pattern, Array sample)
+    {
+        using var subject = TypedProgramSubject.Create($"bool Target({elementType}[] a) => a is {pattern};");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var element = subject.Factory.GetTypeInfo(type).ElementType!.Value;
+        var reversed = (Array)sample.Clone();
+        Array.Reverse(reversed);
+        var inputs = new Array?[] { null, Array.CreateInstance(sample.GetType().GetElementType()!, 0), sample, reversed };
+        foreach (var input in inputs)
+        {
+            var value = input == null
+                ? subject.Factory.CreateNullValue(type)
+                : subject.Factory.CreateSequenceValue(type,
+                    input.Cast<object>().Select(item => subject.Factory.CreateIntegerValue(element, Convert.ToInt64(item))));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowered.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value)
+            );
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([input!])));
+        }
+    }
+
     [TestCase("bool Target(int[] a) => a is [1 and var first, ..] && first == 1;")]
     [TestCase("bool Target(int[] a) => a is [var first, ..] and [1, ..] && first == 1;")]
     [TestCase("bool Target(int[] a) => a is [1, .. var rest] && rest.Length == 1;")]
@@ -248,7 +281,7 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("[var first, ..]", 1)]
     [TestCase("[.., char last]", 1)]
     [TestCase("[var first, .., var last]", 2)]
-    [TestCase("[var first, 'z']", 1)]
+    [TestCase("[var first, 'z']", 2)]
     public void StringListElementDeclarationsUseTypedCharacterReads(string pattern, int expectedReads)
     {
         ArgumentNullException.ThrowIfNull(pattern);

@@ -300,9 +300,8 @@ internal static partial class AnonymousFunctionCreation
         writesCaptures = false;
         unreadWrites = ImmutableArray<ISymbol>.Empty;
         referenceWrites = ImmutableArray<ISymbol>.Empty;
-        var (symbol, syntax, original) = AnonymousFunctionTarget(creation.Target);
         return creation.Type is { TypeKind: TypeKind.Delegate } delegateType
-            ? Captures(symbol, syntax, original, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures,
+            ? Captures(creation.Target, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures,
                 ref unreadWrites, ref referenceWrites)
             : null;
     }
@@ -310,67 +309,54 @@ internal static partial class AnonymousFunctionCreation
     internal static bool? Captures(IConversionOperation tree, Compilation? compilation, CancellationToken cancellationToken)
     {
         tree = RepositoryParameterGuard.NotNull(tree, nameof(tree));
-        var (symbol, syntax, original) = AnonymousFunctionTarget(tree.Operand);
         if (tree.OperatorMethod != null || !SourceBodyGraphs.IsExpressionType(tree.Type))
         { return null; }
         var newShape = false;
         var writesCaptures = false;
         var unreadWrites = ImmutableArray<ISymbol>.Empty;
         var referenceWrites = ImmutableArray<ISymbol>.Empty;
-        var captures = Captures(symbol, syntax, original, delegateType: null, compilation, cancellationToken, ref newShape, ref writesCaptures,
+        var captures = Captures(tree.Operand, delegateType: null, compilation, cancellationToken, ref newShape, ref writesCaptures,
             ref unreadWrites, ref referenceWrites);
         return writesCaptures ? null : captures;
     }
 
-    private static bool? Captures(IMethodSymbol? symbol, SyntaxNode? syntax, IAnonymousFunctionOperation? original,
-        ITypeSymbol? delegateType, Compilation? compilation,
+    private static bool? Captures(IOperation target, ITypeSymbol? delegateType, Compilation? compilation,
         CancellationToken cancellationToken, ref bool newShape, ref bool writesCaptures, ref ImmutableArray<ISymbol> unreadWrites,
         ref ImmutableArray<ISymbol> referenceWrites)
     {
-        ExpressionSyntax? expression = syntax is AnonymousFunctionExpressionSyntax anonymousSyntax
-            ? anonymousSyntax
-            : syntax == null ? null : OutermostQuery(syntax);
-        if (symbol == null || expression == null || compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
+        var function = target as IAnonymousFunctionOperation;
+        var symbol = function?.Symbol ?? (target as IFlowAnonymousFunctionOperation)?.Symbol;
+        if (symbol == null || compilation == null)
+        { return null; }
+        ExpressionSyntax? expression = target.Syntax is AnonymousFunctionExpressionSyntax lambda ? lambda : OutermostQuery(target.Syntax);
+        if (expression == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
         { return null; }
         var owner = symbol.ContainingSymbol as IMethodSymbol;
-        var initializer = original != null && delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
-            symbol.ContainingSymbol is IFieldSymbol or IPropertySymbol or IEventSymbol;
-        var nestedDelegate = delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
-            owner is { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: IMethodSymbol };
-        // Static constructors have no receiver or parameters. Only reuse the
-        // delegate creation path when their lambdas need no closure storage.
-        var requireNoClosure = nestedDelegate || owner?.MethodKind == MethodKind.StaticConstructor;
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         var nestedQuote = delegateType == null && owner is { MethodKind: MethodKind.AnonymousFunction, DeclaringSyntaxReferences.Length: 1 } &&
             owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is AnonymousFunctionExpressionSyntax enclosing &&
             enclosing.SyntaxTree == expression.SyntaxTree && QuotedLambdaBody.Conversion(model, enclosing, cancellationToken) != null;
-        if (!initializer && (owner == null || owner.DeclaringSyntaxReferences.Length != 1 ||
-            !requireNoClosure && !nestedQuote && !IsAdmittedOwner(owner)))
+        if (owner is { DeclaringSyntaxReferences.Length: not 1 } ||
+            !nestedQuote && owner is { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: not IMethodSymbol } ||
+            owner == null && symbol.ContainingSymbol is not (IFieldSymbol or IPropertySymbol or IEventSymbol))
         { return null; }
         var remaining = MaximumWork;
         var usesThis = false;
         var isQuery = expression is QueryExpressionSyntax;
-        IOperation function;
-        if (!isQuery)
+        if (function == null)
         {
-            function = model.GetOperation(expression, cancellationToken)!;
-        }
-        else if (original != null)
-        {
-            function = original;
-        }
-        else
-        {
-            IAnonymousFunctionOperation? found = null;
-            foreach (var operation in model.GetOperation(expression, cancellationToken)!.Descendants())
+            if (model.GetOperation(expression, cancellationToken) is not { } root)
+            { return null; }
+            foreach (var operation in root.DescendantsAndSelf())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (--remaining < 0)
                 { return null; }
                 if (operation is IAnonymousFunctionOperation anonymous && SymbolEqualityComparer.Default.Equals(anonymous.Symbol, symbol))
-                { found = anonymous; break; }
+                { function = anonymous; break; }
             }
-            function = found!;
+            if (function == null)
+            { return null; }
         }
         HashSet<ISymbol>? queryReferenced = null;
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -402,10 +388,6 @@ internal static partial class AnonymousFunctionCreation
         }
         if (RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow)
         { return null; }
-        // Field and property initializers have no enclosing method frame.
-        // Without captures there is no storage to bind to that frame.
-        if (owner == null)
-        { return !usesThis && flow.CapturedInside.IsEmpty ? false : null; }
         bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)
         {
@@ -416,6 +398,8 @@ internal static partial class AnonymousFunctionCreation
             { continue; }
             if (capture is IParameterSymbol { IsThis: true })
             { usesThis = true; continue; }
+            if (owner == null)
+            { return null; }
             if (capture is IParameterSymbol parameter && IsPrimaryConstructorCapture(parameter, owner, symbol, cancellationToken))
             {
                 primaryDelegateSafe ??= delegateType == null ||
@@ -434,8 +418,11 @@ internal static partial class AnonymousFunctionCreation
             { return null; }
             captured.Add(capture);
         }
-        if (!flow.Succeeded || usesThis && owner.MethodKind == MethodKind.Constructor ||
-            requireNoClosure && (usesThis || captured.Count != 0))
+        // A clause with no external storage or receiver needs no owner frame.
+        if (!usesThis && captured.Count == 0)
+        { return false; }
+        if (owner == null || usesThis && owner.MethodKind == MethodKind.Constructor ||
+            !nestedQuote && !IsAdmittedOwner(owner))
         { return null; }
         if (captured.Count != 0)
         {
@@ -732,17 +719,6 @@ internal static partial class AnonymousFunctionCreation
         IParameterReferenceOperation parameter => parameter.Parameter,
         _ => null
     };
-
-    private static (IMethodSymbol? Symbol, SyntaxNode? Syntax, IAnonymousFunctionOperation? Original) AnonymousFunctionTarget(
-        IOperation? operation)
-    {
-        return operation switch
-        {
-            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, anonymous),
-            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, (IAnonymousFunctionOperation?)null),
-            _ => default
-        };
-    }
 
     private static bool IsOwnerStorageCapture(ISymbol capture, IMethodSymbol owner)
     {

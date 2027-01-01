@@ -555,49 +555,6 @@ internal static partial class CSharpOperationSemantics
         }
     }
 
-    private static bool IsAdmissibleDeconstructionElement(IOperation element, ITypeSymbol? expectedType)
-    {
-        return element switch
-        {
-            IDiscardOperation => true,
-            ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } or
-            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-            IFieldReferenceOperation { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } or
-            IPropertyReferenceOperation { Property.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } }
-                => SymbolEqualityComparer.Default.Equals(element.Type, expectedType) && IsValueDomain(element.Type),
-            IArrayElementReferenceOperation
-            {
-                ArrayReference: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                    ILocalReferenceOperation { Local.RefKind: RefKind.None },
-                ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true },
-                Indices.Length: 1
-            } access when SymbolEqualityComparer.Default.Equals(access.Type, expectedType) &&
-                (IsScalar(access.Type) || access.Type is ITypeParameterSymbol { AllowsRefLikeType: false } or
-                { TypeKind: TypeKind.Class or TypeKind.Delegate, SpecialType: not SpecialType.System_Object }) &&
-                IsModeledElementAccess(access) => true,
-            _ => false
-        };
-    }
-
-    internal static ImmutableArray<IOperation> FrameworkDeconstruction(IDeconstructionAssignmentOperation operation)
-    {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        var target = operation.Target is IDeclarationExpressionOperation declaration ? declaration.Expression : operation.Target;
-        if (operation.Value.Type is not INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 and <= 7 } elements } type ||
-            !IsFrameworkSymbol(type.OriginalDefinition) || !IsUnmodeledStruct(type) ||
-            target is not ITupleOperation { Elements.Length: var count } tuple || count != elements.Length)
-        { return default; }
-        var targets = ImmutableArray.CreateBuilder<IOperation>(count);
-        for (var index = 0; index < count; index++)
-        {
-            var element = tuple.Elements[index] is IDeclarationExpressionOperation declared ? declared.Expression : tuple.Elements[index];
-            if (!IsAdmissibleDeconstructionElement(element, elements[index].Type))
-            { return default; }
-            targets.Add(element);
-        }
-        return targets.MoveToImmutable();
-    }
-
     internal static bool IsUnmodeledStruct(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -617,26 +574,6 @@ internal static partial class CSharpOperationSemantics
         return IsUnmodeledStruct(type) ||
             type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: true, SpecialType: SpecialType.None };
     }
-
-    // Pinned runtime intrinsics: System.String.Length is a get-only Int32
-    // property, and System.Array.Length (Int32) / LongLength (Int64) are
-    // get-only. CompilerIdentityBridge.IsIntrinsicSequenceLength encodes
-    // exactly those definitions (original definition, metadata name and
-    // result type); the receiver-type guard keeps the other intrinsic kind
-    // out. Selector classifications reuse this instead of re-hardcoding
-    // the member names.
-    internal static bool IsIntrinsicStringLength(IPropertyReferenceOperation property)
-    {
-        return property.Instance?.Type?.SpecialType == SpecialType.System_String &&
-            CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
-    }
-
-    internal static bool IsIntrinsicArrayLength(IPropertyReferenceOperation property)
-    {
-        return property.Instance?.Type is IArrayTypeSymbol &&
-            CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
-    }
-
 
     private static bool ReturnsItsBackingField(IMethodSymbol getter)
     {

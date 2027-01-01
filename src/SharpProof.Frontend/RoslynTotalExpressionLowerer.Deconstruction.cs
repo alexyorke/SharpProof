@@ -7,22 +7,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? Deconstruction(IDeconstructionAssignmentOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var targets = CSharpOperationSemantics.FrameworkDeconstruction(operation);
-        if (targets.IsDefault)
-        {
-            if (operation.Value.Type is not { IsTupleType: true } tupleType)
-            { return DeconstructCall(operation, block, depth); }
-            // A foreach deconstruction declares fresh locals. General assignments can
-            // have aliasing, conversion and write-order effects that need separate handling.
-            if (operation.Syntax.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.ForEachVariableStatementSyntax)
-            { return null; }
-            var locals = ImmutableArray.CreateBuilder<IOperation>();
-            if (!TryCollectLocalTupleTargets(operation.Target, tupleType, locals, depth))
-            { return null; }
-            targets = locals.ToImmutable();
-        }
-        if (targets.Any(target => target is not (IDiscardOperation or IArrayElementReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation) && !TryStorage(target, out _)))
+        if (operation.Value.Type is not { IsTupleType: true } tupleType)
+        { return DeconstructCall(operation, block, depth); }
+        var leaves = ImmutableArray.CreateBuilder<IOperation>();
+        var literal = CSharpOperationSemantics.TupleLiteral(operation.Value);
+        if (!TryCollectTupleTargets(operation.Target, tupleType, leaves, depth, literal))
         { return null; }
+        var targets = leaves.ToImmutable();
         var hasParameters = targets.Any(static target => target is IParameterReferenceOperation);
         if (hasParameters)
         {
@@ -31,67 +22,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 captures.Contains(parameter.Parameter, SymbolEqualityComparer.Default)))
             { return null; }
         }
-        if (targets.Any(static target => target is IFieldReferenceOperation or IPropertyReferenceOperation))
-        {
-            if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
-                targets.Any(target => target is IArrayElementReferenceOperation ||
-                    target is IFieldReferenceOperation or IPropertyReferenceOperation && !CanStoreTupleField(target)))
-            { return null; }
-            if (CSharpOperationSemantics.TupleLiteral(operation.Value) is { } literal)
-            { return LowerTupleLiteral(literal, block, depth + 1, targets, discardResult: true); }
-            var source = LowerBodyValue(operation.Value, block, depth + 1);
-            if (source.Classification.IsExact)
-            { StoreUnknownElements(targets, source.Continuation, byCall: false); }
-            return source;
-        }
-        if (targets.Any(static target => target is IArrayElementReferenceOperation))
-        {
-            if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
-                hasParameters ||
+        var hasFields = targets.Any(static target => target is IFieldReferenceOperation or IPropertyReferenceOperation);
+        var hasArrays = targets.Any(static target => target is IArrayElementReferenceOperation);
+        if ((hasFields || hasArrays) && (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation) ||
+            hasArrays && (hasParameters || hasFields ||
                 targets.All(static target => target is IArrayElementReferenceOperation) &&
-                    targets.Any(static target => target is IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation }))
-            { return null; }
-            return ArrayDeconstruction(operation, targets, block, depth);
-        }
-        if (hasParameters && CSharpOperationSemantics.TupleLiteral(operation.Value) is { } tuple)
-        { return LowerTupleLiteral(tuple, block, depth + 1, targets, operation.Parent is IExpressionStatementOperation); }
-        var lowered = LowerBodyValue(operation.Value, block, depth + 1);
-        if (!lowered.Classification.IsExact)
-        { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-        block = lowered.Continuation;
-        StoreUnknownElements(targets, block, byCall: false);
-        return new(lowered.Value, block, FrontendSubsetClassification.Exact);
-    }
-
-    private TotalBodyValue ArrayDeconstruction(IDeconstructionAssignmentOperation operation,
-        ImmutableArray<IOperation> targets, IrBlockId block, int depth)
-    {
-        foreach (var target in targets)
+                targets.Any(static target => target is IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation })))
+        { return null; }
+        foreach (var element in targets.OfType<IArrayElementReferenceOperation>())
         {
-            if (target is not IArrayElementReferenceOperation element)
-            { continue; }
             var location = PinArrayElementTarget(element, block);
             if (!location.Classification.IsExact)
             { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
             block = location.Continuation;
         }
-        if (CSharpOperationSemantics.TupleLiteral(operation.Value) is { } tuple)
-        { return LowerTupleLiteral(tuple, block, depth + 1, targets, discardResult: true); }
-
-        var result = LowerBodyValue(operation.Value, block, depth + 1);
-        for (var index = 0; index < targets.Length && result.Classification.IsExact; index++)
-        {
-            var target = targets[index];
-            block = result.Continuation;
-            if (target is IArrayElementReferenceOperation element)
-            {
-                var value = UnknownTupleElement(element, block);
-                result = ElementAccess(element, element, block, depth + 1, tupleElement: (element, value));
-            }
-            else if (TryStorage(target, out var storage))
-            { StoreLocal(target, target, storage, new(UnknownTupleElement(target, block), block, FrontendSubsetClassification.Exact)); }
-        }
-        return result;
+        // Each nested target contributes at least two leaves, including discards.
+        // Only a one-to-one literal can supply the values for direct stores.
+        if ((hasParameters || hasFields || hasArrays) && literal?.Elements.Length == targets.Length)
+        { return LowerTupleLiteral(literal, block, depth + 1, targets, operation.Parent is IExpressionStatementOperation); }
+        var source = LowerBodyValue(operation.Value, block, depth + 1);
+        if (!source.Classification.IsExact)
+        { return Approximate(operation, source.Continuation, source.Classification.Abstention); }
+        return StoreUnknownElements(targets, source, depth);
     }
 
     private TotalBodyValue LowerTupleLiteral(ITupleOperation tuple, IrBlockId block, int depth,
@@ -128,9 +80,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (discardResult)
         { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
-        var value = _context.Temporary(_context.Type(tuple.Type));
-        _builder!.Havoc(block, _context.Site(tuple), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
+        return new(Unknown(tuple, block, _context.Type(tuple.Type)), block, FrontendSubsetClassification.Exact);
     }
 
     private bool CanStoreTupleField(IOperation target)
@@ -164,55 +114,86 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
-    private bool TryCollectLocalTupleTargets(IOperation target, ITypeSymbol type, ImmutableArray<IOperation>.Builder targets, int depth)
+    private bool TryCollectTupleTargets(IOperation target, ITypeSymbol type, ImmutableArray<IOperation>.Builder targets, int depth,
+        ITupleOperation? literal = null)
     {
         if (depth >= 256 || !CSharpOperationSemantics.IsValueDomain(type))
         { return false; }
         Spend?.Invoke();
         if (target is IDeclarationExpressionOperation declaration)
         { target = declaration.Expression; }
-        if (target is IDiscardOperation discard)
-        { return discard.Type == null || SymbolEqualityComparer.Default.Equals(discard.Type, type); }
-        if (target is ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } local &&
-            SymbolEqualityComparer.Default.Equals(local.Type, type) && TryStorage(local, out _))
+        if (target is ITupleOperation tuple)
         {
-            targets.Add(local);
+            if (type is not INamedTypeSymbol { TupleElements: { } elements } ||
+                !CSharpOperationSemantics.IsFrameworkTupleType(type) || !CSharpOperationSemantics.IsUnmodeledStruct(type) ||
+                tuple.Elements.Length != elements.Length || literal != null && literal.Elements.Length != elements.Length)
+            { return false; }
+            for (var i = 0; i < elements.Length; i++)
+            {
+                // Deconstruction conversions run after all RHS expressions. An implicit
+                // operator or dynamic binding could run too early as a literal element.
+                var component = literal?.Elements[i];
+                var nested = component == null ? null : CSharpOperationSemantics.TupleLiteral(component);
+                if (component is IConversionOperation { IsImplicit: true } conversion &&
+                    (conversion.OperatorMethod != null || conversion.Operand.Type?.TypeKind == TypeKind.Dynamic ||
+                        conversion.Type?.IsTupleType == true && conversion.Operand.Type?.IsTupleType == true &&
+                        !SymbolEqualityComparer.Default.Equals(conversion.Type, conversion.Operand.Type)) ||
+                    !TryCollectTupleTargets(tuple.Elements[i], elements[i].Type, targets, depth + 1, nested))
+                { return false; }
+            }
             return true;
         }
-        if (target is not ITupleOperation tuple ||
-            type is not INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 and <= 7 } elements } ||
-            !CSharpOperationSemantics.IsFrameworkTupleType(type) || tuple.Elements.Length != elements.Length)
+        if (target is not IDiscardOperation { Type: null } && !SymbolEqualityComparer.Default.Equals(target.Type, type))
         { return false; }
-        for (var i = 0; i < elements.Length; i++)
+        var supported = target switch
         {
-            if (!TryCollectLocalTupleTargets(tuple.Elements[i], elements[i].Type, targets, depth + 1))
-            { return false; }
-        }
+            IDiscardOperation => true,
+            ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } or
+            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } => TryStorage(target, out _),
+            IFieldReferenceOperation { Field.IsStatic: false, Instance: IInstanceReferenceOperation } or
+            IPropertyReferenceOperation { Property.IsStatic: false, Instance: IInstanceReferenceOperation } => CanStoreTupleField(target),
+            IArrayElementReferenceOperation
+            {
+                ArrayReference: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                    ILocalReferenceOperation { Local.RefKind: RefKind.None }
+            } access => CSharpOperationSemantics.IsModeledVectorElementAccess(access) &&
+                (CSharpOperationSemantics.IsScalar(type) || type is ITypeParameterSymbol { AllowsRefLikeType: false } or
+                    { TypeKind: TypeKind.Class or TypeKind.Delegate, SpecialType: not SpecialType.System_Object }),
+            _ => false
+        };
+        if (!supported)
+        { return false; }
+        targets.Add(target);
         return true;
     }
 
-    private void StoreUnknownElements(ImmutableArray<IOperation> targets, IrBlockId block, bool byCall)
+    private TotalBodyValue StoreUnknownElements(ImmutableArray<IOperation> targets, TotalBodyValue source, int depth, bool byCall = false)
     {
         foreach (var target in targets)
         {
+            if (target is IDiscardOperation)
+            { continue; }
+            var block = source.Continuation;
+            var value = Unknown(target, block, _context.Type(target.Type));
+            if (target is IArrayElementReferenceOperation element)
+            {
+                source = ElementAccess(element, element, block, depth + 1, tupleElement: (element, value));
+                if (!source.Classification.IsExact)
+                { return source; }
+                continue;
+            }
             if (TupleTargetField(target) is { } field)
             {
-                Store(block, ReceiverWriteSite(target, TupleTargetInstance(target)), IrWriteRegion.Field, field, _context.ReceiverValue(), UnknownTupleElement(target, block));
+                Store(block, ReceiverWriteSite(target, TupleTargetInstance(target)), IrWriteRegion.Field, field, _context.ReceiverValue(), value);
                 continue;
             }
             if (!TryStorage(target, out var storage))
             { continue; }
-            StoreLocal(target, target, storage, new(UnknownTupleElement(target, block), block, FrontendSubsetClassification.Exact));
+            StoreLocal(target, target, storage, new(value, block, FrontendSubsetClassification.Exact));
             if (byCall)
             { _builder!.CallWritten.Add(storage); }
         }
-    }
-
-    private IrVariableTerm UnknownTupleElement(IOperation target, IrBlockId block)
-    {
-        var element = _context.Temporary(_context.Type(target.Type));
-        _builder!.Havoc(block, _context.Site(target), IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
-        return _factory.Variable(element);
+        return source;
     }
 
     private void StoreLocal(IOperation site, IOperation targetOperation, IrVarId target, TotalBodyValue right)

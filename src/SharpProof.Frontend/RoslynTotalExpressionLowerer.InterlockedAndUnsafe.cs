@@ -322,6 +322,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var value = UnwrapFrameworkRefArgument(rawValue);
+        if (!MayRetainReference(parameter))
+        { escapedSymbols = null; }
         var defaultTerm = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(parameter.Type));
         if (value is IFlowCaptureReferenceOperation capture)
         {

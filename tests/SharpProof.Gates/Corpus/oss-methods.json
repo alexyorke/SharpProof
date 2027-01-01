@@ -9471,8 +9471,8 @@
       "declarationSha256": "90ce18fc4e1748eb777a3335a62391e6d252ba872a315222560e8331b7d412df",
       "methodName": "GetTens",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Proven",
+      "support": "Supported"
     },
     {
       "id": "OSS0477",
