@@ -226,4 +226,24 @@ internal sealed partial class NativeSpecifiedCallTests
             false
         );
     }
+
+    [Test]
+    public async Task QueueAdmitsJaggedArrayElementsWithoutSnappingContents()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "int[][] row",
+            "Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.Queue<int[][]>(); data.Enqueue(row); return data.Count == 1 && object.ReferenceEquals(data.Dequeue(), row) && data.Count == 0 ? 1 : 0;",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "int[][] row",
+            "Contract.Requires(row != null && row.Length > 0 && row[0] != null && row[0].Length > 0); Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Queue<int[][]>(); row[0][0] = 17; data.Enqueue(row); row[0][0] = 99; return data.Dequeue()[0][0];",
+            WorkerClaimOutcome.Unknown
+        );
+        await CheckInterfaceArrayContractAsync(
+            "int[][] row, System.Action<System.Collections.Generic.Queue<int[][]>> mutate",
+            "Contract.Requires(mutate != null); Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.Queue<int[][]>(); data.Enqueue(row); mutate(data); return object.ReferenceEquals(data.Dequeue(), row) ? 1 : 0;",
+            WorkerClaimOutcome.Unknown
+        );
+    }
 }
