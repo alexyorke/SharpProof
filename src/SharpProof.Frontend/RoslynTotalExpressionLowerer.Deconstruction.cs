@@ -71,6 +71,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (target is not IArrayElementReferenceOperation element)
             { continue; }
             var location = PinArrayElementTarget(element, block);
+            if (location.Classification.IsExact && ChecksTargetFirst(element))
+            { location = ElementAccess(element, mutation: null, location.Continuation, depth + 1, addressOnly: true); }
             if (!location.Classification.IsExact)
             { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
             block = location.Continuation;
@@ -86,12 +88,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (target is IArrayElementReferenceOperation element)
             {
                 var value = UnknownTupleElement(element, block);
-                result = ElementAccess(element, element, block, depth + 1, tupleElement: (element, value));
+                result = ElementAccess(element, element, block, depth + 1, tupleElement: (element, value), alreadyChecked: ChecksTargetFirst(element));
             }
             else if (TryStorage(target, out var storage))
             { StoreLocal(target, target, storage, new(UnknownTupleElement(target, block), block, FrontendSubsetClassification.Exact)); }
         }
         return result;
+    }
+
+    // The compiler takes the address of an invariant element before it evaluates the right side.
+    private static bool ChecksTargetFirst(IArrayElementReferenceOperation element)
+    {
+        return element.ArrayReference.Type is IArrayTypeSymbol { ElementType.IsSealed: true };
     }
 
     private TotalBodyValue LowerTupleLiteral(ITupleOperation tuple, IrBlockId block, int depth,
@@ -115,7 +123,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 if (targets[i] is IArrayElementReferenceOperation element)
                 {
-                    var store = ElementAccess(element, element, block, depth + 1, tupleElement: (tuple.Elements[i], values[i]));
+                    var store = ElementAccess(element, element, block, depth + 1, tupleElement: (tuple.Elements[i], values[i]),
+                        alreadyChecked: ChecksTargetFirst(element));
                     if (!store.Classification.IsExact || i == targets.Length - 1)
                     { return store; }
                     block = store.Continuation;

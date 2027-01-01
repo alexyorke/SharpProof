@@ -10,7 +10,8 @@ public sealed class DeconstructionAssignmentTests
         "using SharpProof.Attributes;\n"
         + "public static class Globals { public static int Count; public static (int, int) Counted() { Count++; return (1, 2); } "
         + "public static (int, int) Fails() { throw new System.InvalidOperationException(); } "
-        + "public static (int, string) Pair(int x) => (x, \"s\"); }\n";
+        + "public static (int, int) Divide(int i) => (1 / i, 2); "
+        + "public static (int, string) Pair(int x) => (x, \"s\"); } public sealed class Box { public int V; } public class Open { }\n";
 
     [TestCase(
         "public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); var (a, b) = Globals.Pair(x); return x + 1; }"
@@ -32,9 +33,6 @@ public sealed class DeconstructionAssignmentTests
     )]
     [TestCase(
         "[DoesNotThrow] public static void M(int[] a) { Contract.Requires(a != null && a.Length > 1); int i = 0; (a[i], a[1]) = (i = -1, 2); }"
-    )]
-    [TestCase(
-        "[AllowedExceptions(typeof(System.DivideByZeroException))] public static void M(int[] a, int i) { Contract.Requires(a == null && i == 0); (a[0], a[1]) = (1 / i, 2); }"
     )]
     [TestCase(
         "[DoesNotThrow] public static void M(int[] a) { Contract.Requires(a != null && a.Length > 1); int i = 0; (a[i], i) = (2, -1); }"
@@ -89,6 +87,100 @@ public sealed class DeconstructionAssignmentTests
     [TestCase("int x; [EnforcePure] public void M() { (x, _) = Globals.Counted(); }")]
     [TestCase("int X { get; set; } int Y { get; set; } [EnforcePure] public void M() { (X, Y) = (1, 2); }")]
     public async Task TheDeconstructionProvesNothingAboutWhatItWritesOrRuns(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // .NET checks an element of a sealed type before it evaluates the right side, and any other element at the store.
+    [TestCase(
+        "[AllowedExceptions(typeof(System.NullReferenceException))] public static void M(int[] a, int i) { Contract.Requires(a == null && i == 0); int k; (a[0], a[1]) = (1 / i, 2); }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.DivideByZeroException))] public static void M(Open[] a, Open v, int i) { Contract.Requires(a == null && i == 0); int k; (a[0], k) = (v, 1 / i); }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 2); int k; try { (a[0], a[1]) = (1 / i, 2); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int i) { Contract.Requires(a != null && a.Length == 0 && i == 0); Contract.Ensures(Contract.Result<int>() == 3); int k; try { (a[0], a[1]) = (1 / i, 2); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 2); int k; try { (k, a[1]) = (1 / i, 2); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(string[] a, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 2); int k; try { (a[0], k) = (\"x\", 1 / i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 2); int k; try { (a[0], k) = Globals.Divide(i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int[] b, int i) { Contract.Requires(a == null && b != null && i == 0); Contract.Ensures(Contract.Result<int>() == 2); int k; try { (a[0], b[1 / i]) = (1, 2); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(Open[] a, Open v, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 1); int k; try { (a[0], k) = (v, 1 / i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(Open[] a, Open v, int i) { Contract.Requires(a != null && a.Length == 0 && i == 0); Contract.Ensures(Contract.Result<int>() == 1); int k; try { (a[0], k) = (v, 1 / i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M<T>(T[] a, T v, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 1); int k; try { (a[0], k) = (v, 1 / i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, Box b) { Contract.Requires(a == null && b != null); Contract.Ensures(Contract.Result<int>() == 0); b.V = 0; int k; try { (a[0], k) = (b.V = 1, 2); } catch (System.NullReferenceException) { } return b.V; }"
+    )]
+    public async Task AnElementIsCheckedWhenTheRuntimeChecksIt(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase(
+        "[AllowedExceptions(typeof(System.DivideByZeroException))] public static void M(int[] a, int i) { Contract.Requires(a == null && i == 0); int k; (a[0], a[1]) = (1 / i, 2); }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.DivideByZeroException))] public static void M(int[] a, int i) { Contract.Requires(a != null && a.Length == 0 && i == 0); int k; (a[0], a[1]) = (1 / i, 2); }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.NullReferenceException))] public static void M(Open[] a, Open v, int i) { Contract.Requires(a == null && i == 0); int k; (a[0], k) = (v, 1 / i); }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 1); int k; try { (a[0], a[1]) = (1 / i, 2); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int i) { Contract.Requires(a != null && a.Length == 0 && i == 0); Contract.Ensures(Contract.Result<int>() == 1); int k; try { (a[0], a[1]) = (1 / i, 2); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 1); int k; try { (k, a[1]) = (1 / i, 2); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(string[] a, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 1); int k; try { (a[0], k) = (\"x\", 1 / i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 1); int k; try { (a[0], k) = Globals.Divide(i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int[] b, int i) { Contract.Requires(a == null && b != null && i == 0); Contract.Ensures(Contract.Result<int>() == 1); int k; try { (a[0], b[1 / i]) = (1, 2); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(Open[] a, Open v, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 2); int k; try { (a[0], k) = (v, 1 / i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(Open[] a, Open v, int i) { Contract.Requires(a != null && a.Length == 0 && i == 0); Contract.Ensures(Contract.Result<int>() == 2); int k; try { (a[0], k) = (v, 1 / i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M<T>(T[] a, T v, int i) { Contract.Requires(a == null && i == 0); Contract.Ensures(Contract.Result<int>() == 2); int k; try { (a[0], k) = (v, 1 / i); return 0; } catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } catch (System.IndexOutOfRangeException) { return 3; } }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, Box b) { Contract.Requires(a == null && b != null); Contract.Ensures(Contract.Result<int>() == 1); b.V = 0; int k; try { (a[0], k) = (b.V = 1, 2); } catch (System.NullReferenceException) { } return b.V; }"
+    )]
+    public async Task TheOtherCheckOrderIsNeverProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
