@@ -100,6 +100,7 @@ public sealed class ReferenceReturnAndByRefTests
     [TestCase("ref dynamic Target(dynamic[] a) => ref a[^1];")]
     [TestCase("ref int[][] Target(int[][][] a) => ref a[^1];")]
     [TestCase("ref int[][] Target(int[][][] a, int i) { ref int[][] r = ref a[i]; return ref r; }")]
+    [TestCase("ref int Target(int[] a) { ref int r = ref a[0]; ref int saved = ref r; r = ref a[1]; return ref saved; }")]
     [TestCase("ref dynamic Target(dynamic[] a, int i) { ref dynamic r = ref a[i]; return ref r; }")]
     [TestCase("ref readonly dynamic Target(in dynamic x) { ref readonly dynamic r = ref x; return ref r; }")]
     [TestCase("ref int[][] Target(ref int[][] x, ref int[][] y) { ref int[][] r = ref x; r = ref y; return ref r; }")]
