@@ -628,6 +628,14 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("System.Span<int> data", "int i = 0; Write(data.Slice(i++), out var n); return i == 1;", "Proven")]
     [TestCase("System.Span<int> data", "Write(data.Slice(1), out var n); return n == 1;", "Unknown")]
     [TestCase("System.Span<int> data, int[] a", "int old = a[0]; Write(data.Slice(1, 2), out var n); return a[0] == old;", "Unknown")]
+    [TestCase("System.Span<int> data", "int i = 0; Write(data.Slice(i++).Slice(i++), out var n); return i == 2;", "Proven")]
+    [TestCase("System.Span<int> data", "int i = 0; Write(data[i++..].Slice(i++), out var n); return i == 2;", "Proven")]
+    [TestCase("System.Span<int> data, int[] a", "int old = a[0]; Write(data.Slice(0).Slice(0), out var n); return a[0] == old;", "Unknown")]
+    [TestCase(
+        "System.Span<int> data",
+        "int i = 0; try { Write(data.Slice(1).Slice(i++), out var n); } catch { return i == 1; } return true;",
+        "Unknown"
+    )]
     [TestCase(
         "System.Span<int> data",
         "int i = 0; try { Write(data.Slice(1), out var n, i++); } catch { return i == 1; } return true;",
@@ -1541,6 +1549,23 @@ public sealed class UnexpandedSourceCalleeTests
         );
 
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("return i == 1 && snapshot.Length == 1;", "Proven")]
+    [TestCase("return x == 0;", "Unknown")]
+    public async Task AReadOnlyReferenceSnapshotPreservesArgumentAndCallEffects(string claim, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var result = await VerifyAsync(Subject(
+            "",
+            "static ref readonly int Read(ref int value, int offset) { value++; return ref value; }",
+            "int x = 0; int i = 0; var snapshot = new[] { Read(ref x, i++) }; " + claim
+        ));
+
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
     }
 
     [TestCase("", "N = 0; Write(ref a); return N == 0;", "Unknown")]

@@ -89,7 +89,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitOpaqueCall(store, setter, [receiver.Value, index, value.Value], value.Continuation, value.Value, IrOpaqueCallEffects.All);
     }
 
-    internal bool IsAdmittedArrayIndexAccess(IArrayElementReferenceOperation access)
+    internal bool CanMutateElement(IArrayElementReferenceOperation access, CoreKind use)
+    {
+        return AllowOpaqueCalls &&
+            (use == CoreKind.Store || use == CoreKind.Update &&
+                (access.Type?.IsValueType == true || access.Type?.SpecialType == SpecialType.System_String)) &&
+            (CSharpOperationSemantics.IsModeledElementAccess(access) || IsAdmittedArrayIndexAccess(access));
+    }
+
+    private bool IsAdmittedArrayIndexAccess(IArrayElementReferenceOperation access)
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
@@ -106,124 +114,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.IsValueDomain(arrayType.ElementType);
     }
 
-    private TotalBodyValue? ArrayIndexStore(ISimpleAssignmentOperation store, IArrayElementReferenceOperation access,
-        IrBlockId block, int depth)
+    private TotalBodyValue LowerElementIndex(IArrayElementReferenceOperation access, IOperation index,
+        IrTerm receiver, IrBlockId block, int depth)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!IsAdmittedArrayIndexAccess(access))
-        { return null; }
+        if (_context.PinnedOperand(index) is { } held)
+        { return new(held, block, FrontendSubsetClassification.Exact); }
+        if (SliceBound(index) is not { } bound || !IsAdmittedArrayIndexAccess(access))
+        { return LowerBodyValue(index, block, depth + 1); }
 
-        var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
-        if (!receiver.Classification.IsExact)
-        { return Approximate(store, receiver.Continuation, receiver.Classification.Abstention); }
-        receiver = Pin(access.ArrayReference, receiver);
-        block = receiver.Continuation;
-
-        IrTerm? index = null;
-        IrTerm? outside = null;
-        var argument = access.Indices[0];
-        if (_context.PinnedOperand(argument) != null)
-        {
-            outside = Unknown(access, block);
-        }
-        else if (SliceBound(argument) is { } bound)
-        {
-            var lowered = LowerBodyValue(bound.Value, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(store, lowered.Continuation, lowered.Classification.Abstention); }
-            lowered = Pin(bound.Value, lowered);
-            block = lowered.Continuation;
-            if (bound.FromEnd)
-            { outside = Outside(lowered.Value, _factory.Integer(1), _factory.Length(receiver.Value)); }
-            else
-            { index = lowered.Value; }
-        }
-        else
-        {
-            var lowered = LowerBodyValue(argument, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(store, lowered.Continuation, lowered.Classification.Abstention); }
-            block = lowered.Continuation;
-            outside = Unknown(access, block);
-        }
-
-        var stored = LowerBodyValue(store.Value, block, depth + 1);
-        if (!stored.Classification.IsExact)
-        { return Approximate(store, stored.Continuation, stored.Classification.Abstention); }
-        block = stored.Continuation;
-
-        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
-        var guarded = ApplyClassifiedRule(access, guard, block, store);
-        if (!guarded.Classification.IsExact)
-        { return guarded; }
-        block = guarded.Continuation;
-
-        var elementType = ((IArrayTypeSymbol)access.ArrayReference.Type!).ElementType;
-        if (StoreAsksObject(_context.ConcreteArray(access.ArrayReference)?.ElementType ?? elementType, store.Value,
-            exactArray: _context.ConcreteArray(access.ArrayReference) != null))
-        { block = AskObject(store, stored.Value, block); }
-        var site = _context.Site(store);
-        var writeSite = access.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ElementAccessExpressionSyntax element &&
-            CSharpOperationSemantics.IsFreshReceiver(element.Expression, _context.Compilation)
-            ? _context.FreshWriteSite(store) : site;
-        if (CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
-        {
-            var mismatch = _context.Temporary(_factory.BooleanType);
-            _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-            block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
-        }
-        if (outside == null && index != null &&
-            (CSharpOperationSemantics.IsScalar(elementType) || _context.KnownScalarType(elementType) != null) &&
-            stored.Value.Type == _context.Type(elementType) &&
-            _factory.GetTypeInfo(receiver.Value.Type).ElementType == stored.Value.Type)
-        {
-            var exactIndex = index.Type == _factory.IntegerType ? index : _factory.Cast(_factory.IntegerType, index);
-            _builder!.ElementStore(block, writeSite, receiver.Value, exactIndex, stored.Value);
-        }
-        else
-        { ElementWrite(block, writeSite, receiver.Value); }
-        return new(stored.Value, block, FrontendSubsetClassification.Exact);
-    }
-
-    private TotalBodyValue? ArrayIndexRead(IArrayElementReferenceOperation access, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!IsAdmittedArrayIndexAccess(access) || !IsElementValueUse(access))
-        { return null; }
-
-        var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
-        if (!receiver.Classification.IsExact)
-        { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
-        receiver = Pin(access.ArrayReference, receiver);
-        block = receiver.Continuation;
-
-        IrTerm? index = null;
-        IrTerm? outside = null;
-        var argument = access.Indices[0];
-        if (SliceBound(argument) is { } bound)
-        {
-            var lowered = LowerBodyValue(bound.Value, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
-            block = lowered.Continuation;
-            if (bound.FromEnd)
-            { outside = Outside(lowered.Value, _factory.Integer(1), _factory.Length(receiver.Value)); }
-            else
-            { index = lowered.Value; }
-        }
-        else
-        {
-            var lowered = LowerBodyValue(argument, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
-            block = lowered.Continuation;
-            outside = Unknown(access, block);
-        }
-
-        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
-        block = ApplyGuard(access, guard, block);
-        return new(Unknown(access, block, _context.Type(access.Type)), block, FrontendSubsetClassification.Exact);
+        // A relative coordinate reads Length before evaluating its operand.
+        if (bound.FromEnd)
+        { block = CheckReceiver(access, receiver, block); }
+        var offset = LowerBodyValue(bound.Value, block, depth + 1);
+        if (!offset.Classification.IsExact || !bound.FromEnd)
+        { return offset; }
+        return new(Offset(offset.Value, bound.FromEnd, _factory.Length(receiver)), offset.Continuation, offset.Classification);
     }
 
     private IrTerm WideIndexOutside(IArrayElementReferenceOperation access, IrTerm receiver, IrTerm position, ref IrBlockId block)

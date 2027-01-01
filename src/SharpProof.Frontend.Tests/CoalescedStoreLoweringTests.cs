@@ -217,6 +217,14 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase(
         "int i = 0; K? a = null; try { a!.NextF ??= (i++ == 0 ? new K() : null); } catch (System.NullReferenceException) { } return i;"
     )]
+    [TestCase(
+        "var s = new Sv(); var previous = s; int i = 0; s.Next ??= (i++ == 0 ? new K() : null); "
+            + "return (s.Next != null ? 10 : 0) + (previous.Next == null ? 1 : 0) + i * 100;"
+    )]
+    [TestCase(
+        "var s = new Sv(); var kept = new K(); s.Next = kept; int i = 0; s.Next ??= (i++ == 0 ? new K() : null); "
+            + "return (s.Next == kept ? 1 : 0) + i * 10;"
+    )]
     public void ACoalescedStoreThroughAReceiverRunsLikeTheCompiledCode(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -246,8 +254,8 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("void Target(K k, K l, K j) { (k ?? l).Next ??= j; }", true)]
     [TestCase("void Target(System.Func<K> f, K j) { f().Next ??= j; }", true)]
     [TestCase("void Target(K k, K j) { k.Next.Next ??= j; }", true)]
-    [TestCase("void Target(Sv s, K j) { s.Next ??= j; }", false)]
-    public void ACoalescedStoreLowersOnlyThroughAReferenceReceiver(string member, bool admitted)
+    [TestCase("void Target(Sv s, K j) { s.Next ??= j; }", true)]
+    public void ACoalescedStoreRequiresAnAddressableReceiver(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
 

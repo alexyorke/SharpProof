@@ -157,6 +157,7 @@ internal static class EffectSummaryFixpoint
         var neutral = default(SourceEffectSummary);
         return instruction switch
         {
+            IrAllocationInstruction allocation when factory.IsValueStructType(allocation.AllocatedType) => neutral,
             IrAllocationInstruction => neutral with { MayEffects = SourceMayEffect.Allocation },
             IrWriteInstruction write when IrWriteSites.IsObservable(factory, write) =>
                 neutral with { MayEffects = SourceMayEffect.NonlocalWrite },

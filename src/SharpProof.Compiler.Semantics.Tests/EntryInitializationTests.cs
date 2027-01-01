@@ -77,6 +77,10 @@ public sealed class EntryInitializationTests
     [TestCase("public static class Subject { private static readonly int Limit; static Subject() { Limit = 3; } }")]
     [TestCase("public static class Subject { private static readonly int Limit = Other; private const int Other = 4; }")]
     [TestCase("public static class Subject { private static readonly string Empty = string.Empty; }")]
+    [TestCase(
+        "public struct Point { private readonly int x; public Point(int x) { this.x = x; } } "
+            + "public static class Subject { private static readonly Point Origin = new Point(0); }"
+    )]
     public void ConstantsAreNoInitializationEffect(string source)
     {
         AssertClassified(source, (int)InitializationEffect.None);
@@ -95,10 +99,6 @@ public sealed class EntryInitializationTests
     [TestCase("public static class Subject { public static System.Func<int, int> Twice { get; } = x => x * 2; }")]
     [TestCase(
         "public static class Subject { private static readonly System.Func<int, int> Same = Identity; private static int Identity(int x) => x; }"
-    )]
-    [TestCase(
-        "public struct Point { private readonly int x; public Point(int x) { this.x = x; } } "
-            + "public static class Subject { private static readonly Point Origin = new Point(0); }"
     )]
     [TestCase(
         "public sealed class Box { private readonly int[] items = new int[1]; private long size = 2; } "

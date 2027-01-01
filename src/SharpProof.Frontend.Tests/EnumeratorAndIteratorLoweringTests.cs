@@ -275,7 +275,7 @@ public sealed class EnumeratorAndIteratorLoweringTests
     [TestCase("Func<int> read = () => { xs = null; return 1; }; yield return read();")]
     [TestCase("int Read() { xs = null; return 1; } await Task.Yield(); yield return Read();", true)]
     [TestCase("Func<int> read = () => { xs = null; return 1; }; await Task.Yield(); yield return read();", true)]
-    public void LocalIteratorWithADeferredWriteToAnEnclosingCellStaysUnsupported(string body, bool asynchronous = false)
+    public void LocalIteratorMayDeferAWriteToAnEnclosingCell(string body, bool asynchronous = false)
     {
         ArgumentNullException.ThrowIfNull(body);
 
@@ -285,7 +285,7 @@ public sealed class EnumeratorAndIteratorLoweringTests
             + (asynchronous ? "async " : "") + type + " Items() { " + body + " } } }"
         );
 
-        Assert.That(result.IsExact, Is.False);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
     [Test]

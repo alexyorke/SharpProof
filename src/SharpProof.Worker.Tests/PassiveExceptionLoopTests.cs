@@ -143,7 +143,26 @@ public sealed class PassiveExceptionLoopTests
         Assert.That(search!.PendingThrows, Is.Empty);
     }
 
-    internal static PassiveCallableCandidate ChangingPendingExceptionCandidate(bool explicitThrows = false)
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task NormalBackedgeCanCarryAReplacementExceptionToTheExit(bool allowDivision)
+    {
+        var candidate = ChangingPendingExceptionCandidate(viaJoin: true);
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        Assert.That(PassiveLoopCutter.Loops(candidate, cancellation), Is.Empty);
+        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: cancellation),
+            Is.True, reason.ToString());
+        using var solver = new PassiveCallableSolver(plan!);
+        var allowed = ImmutableHashSet.Create(IrExceptionKind.Overflow);
+        if (allowDivision)
+        { allowed = allowed.Add(IrExceptionKind.DivideByZero); }
+        var result = await solver.VerifyExceptionsAsync(allowed, cancellationToken: cancellation);
+        Assert.That(result.Outcome, allowDivision ? Is.TypeOf<ProvenOutcome>() : Is.TypeOf<RefutedOutcome>());
+        if (!allowDivision)
+        { Assert.That(result.ExceptionWitness!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero)); }
+    }
+
+    internal static PassiveCallableCandidate ChangingPendingExceptionCandidate(bool explicitThrows = false, bool viaJoin = false)
     {
         var subject = new PassiveCallableVcTests.ScalarSubject();
         var factory = subject.Factory;
@@ -153,12 +172,14 @@ public sealed class PassiveExceptionLoopTests
         var header = builder.CreateBlock();
         var body = builder.CreateBlock();
         var exit = builder.CreateBlock();
+        var incoming = viaJoin ? builder.CreateBlock() : header;
+        var replacement = viaJoin ? builder.CreateBlock() : header;
         builder.Assign(entry, subject.Site, count, factory.Integer(0));
         builder.Throw(
             entry,
             factory.CreateOperation("incoming-overflow"),
             explicitThrows ? IrExceptionKind.Explicit : IrExceptionKind.Overflow,
-            header
+            incoming
         );
         builder.Branch(
             header,
@@ -172,8 +193,13 @@ public sealed class PassiveExceptionLoopTests
             body,
             factory.CreateOperation("replacement-division"),
             explicitThrows ? IrExceptionKind.Explicit : IrExceptionKind.DivideByZero,
-            header
+            replacement
         );
+        if (viaJoin)
+        {
+            builder.Goto(incoming, subject.Site, header);
+            builder.Goto(replacement, subject.Site, header);
+        }
         builder.ExceptionalExit(exit, subject.Site);
         return subject.Candidate(factory.Boolean(true));
     }
