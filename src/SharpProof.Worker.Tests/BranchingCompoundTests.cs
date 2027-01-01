@@ -166,6 +166,29 @@ public sealed class BranchingCompoundTests
         Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
+    [TestCase("/=", "Contract.Result<int>() == -1 || Contract.Result<int>() == 0", true)]
+    [TestCase("/=", "Contract.Result<int>() == -1 || Contract.Result<int>() == (flag ? 2 : 0)", false)]
+    [TestCase("=", "Contract.Result<int>() == -1 || Contract.Result<int>() == (flag ? 2 : 0)", true)]
+    [TestCase("=", "Contract.Result<int>() == -1 || Contract.Result<int>() == 0", false)]
+    public async Task CaughtCallerArrayFaultsKeepTheRightOperandEffects(string assignment, string postcondition, bool proven)
+    {
+        var result = await ResultAsync(
+            "public static int M(int[] a, int i, bool flag) { Contract.Ensures(" + postcondition + "); int n = 0; " +
+            "try { a[i] " + assignment + " flag ? (n = 2) : 1; } catch (System.NullReferenceException) { return n; } " +
+            "catch (System.IndexOutOfRangeException) { return n; } return -1; }");
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase("5", "4", true)]
+    [TestCase("2", "1", false)]
+    public async Task NestedContractConditionKeepsTheFinallyWrite(string whenTrue, string whenFalse, bool proven)
+    {
+        var result = await ResultAsync(
+            "public static int M(bool flag) { Contract.Ensures(Contract.Result<int>() == -1 || Contract.Result<int>() == " +
+            "(flag ? " + whenTrue + " : " + whenFalse + ")); int n = 0; try { n = flag ? 2 : 1; } finally { n += 3; } return n; }");
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase(
         "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 8 : 4)); var a = new[] { 3 }; ref int slot = ref a[0]; slot += flag ? (a[0] = 5) : 1; return slot; }",
         true
