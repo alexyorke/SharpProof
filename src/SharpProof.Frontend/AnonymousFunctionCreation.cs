@@ -417,7 +417,7 @@ internal static partial class AnonymousFunctionCreation
         if (!usesThis && captured.Count == 0)
         { return false; }
         if (owner == null || usesThis && owner.MethodKind == MethodKind.Constructor ||
-            !nestedQuote && !IsAdmittedOwner(owner))
+            !nestedQuote && !IsAdmittedOwner(owner) && (usesThis || owner.ContainingSymbol is not IMethodSymbol))
         { return null; }
         if (captured.Count != 0)
         {
