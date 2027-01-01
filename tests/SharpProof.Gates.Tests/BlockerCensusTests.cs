@@ -369,7 +369,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public sealed class H { public H? Next; } public struct S { public H? Next; public double Weight; } public static void M(S s, H v) { s.Next ??= v; }",
-        "UnsupportedOperationKind: CoalesceAssignment of class to field of a struct value"
+        "(lowers exactly)"
     )]
     [TestCase("public sealed class H { public static H? Shared; } public static void M(H v) { H.Shared ??= v; }", "(lowers exactly)")]
     [TestCase(
