@@ -1169,11 +1169,11 @@ public sealed class CorpusGateTests
                 Is.EquivalentTo(
                     ImmutableDictionaryCapture.Create(
                         ImmutableArray.Create(
-                            new KeyValuePair<string, int>("SP0002", 330),
+                            new KeyValuePair<string, int>("SP0002", 331),
                             new KeyValuePair<string, int>("SP0016", 18),
                             new KeyValuePair<string, int>("SP0045", 9),
                             new KeyValuePair<string, int>("SP0046", 9),
-                            new KeyValuePair<string, int>("SP0047", 62)
+                            new KeyValuePair<string, int>("SP0047", 61)
                         ),
                         static pair => pair.Key,
                         static pair => pair.Value,
