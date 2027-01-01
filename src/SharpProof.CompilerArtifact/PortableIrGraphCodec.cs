@@ -759,7 +759,8 @@ internal static partial class PortableIrGraphCodec
                 row.ObjectStorageFields.Value.All(static storage => storage != ResourceStorageKind.Unspecified && Enum.IsDefined(typeof(ResourceStorageKind), storage)),
                 "Only Total direct nominal classes may carry complete object storage.");
             Require(!row.ValueStruct || row.Kind == IrTypeKind.Reference && !row.InterfaceReference && !row.DelegateReference &&
-                row.ClosedClassBase == null && row.ClosureFrameFields is null && row.ObjectStorageFields is null,
+                !row.ClosedSealedReference && row.ClosedClassBase == null && row.ImplementedInterfaces is null &&
+                row.ClosureFrameFields is null && row.ObjectStorageFields is null,
                 "Only modeled struct values may carry value struct certificates.");
             Require(row.Element >= -1, "Portable IR type metadata is invalid.");
             var decodedType = row.Kind switch

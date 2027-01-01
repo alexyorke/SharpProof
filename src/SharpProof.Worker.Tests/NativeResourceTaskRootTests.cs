@@ -129,6 +129,48 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.ProofCore, Has.Some.StartsWith("resource-task-projection:"));
     }
 
+    [TestCase("static readonly Point Origin = new Point(1);", true)]
+    [TestCase("static readonly Point Origin; static Outer() { Origin = new Point(1); }", true)]
+    [TestCase("static readonly object Origin = new Point(1);", false)]
+    [TestCase("static readonly (string, int) Origin;", false)]
+    public void TaskChildrenUseTheContainingTypesStorageEffect(string storage, bool proven)
+    {
+        var target = Read(CreateArtifact(
+            $$"""
+            using SharpProof.Attributes;
+            using System.Threading.Tasks;
+            public readonly struct Point
+            {
+                public readonly int X;
+                public Point(int x) { X = x; }
+            }
+            public static class Outer
+            {
+                {{storage}}
+                public static class Child
+                {
+                    public static void Run(int count) { for (int i = 0; i < count; i++) {} }
+                }
+            }
+            public static class C
+            {
+                [ResourceUpperBound(ResourceMetric.LoopBodyEntries, 3, nameof(n), 1)]
+                public static Task Target(int n) => Task.WhenAll(
+                    Task.Run(() => Outer.Child.Run(n)), Task.Run(() => Outer.Child.Run(3)));
+            }
+            """,
+            reviewedRuntime: true
+        ));
+        var result = NativeResourceContractVerifier.Verify(target, target.EffectClaims.Single(), TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(target.ForkJoinProjection != null, Is.EqualTo(proven));
+        Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), result.ResourceBound?.UnknownReason);
+        if (proven)
+        {
+            Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo("(max(0, n) + 3)"));
+        }
+    }
+
     [TestCase("throw new System.InvalidOperationException();", "")]
     [TestCase("Shared++;", "static int Shared;")]
     [TestCase("lock(Gate) { Shared++; }", "static readonly object Gate = new(); static int Shared;")]

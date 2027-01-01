@@ -199,6 +199,7 @@ public sealed class PortableIrGraphCodecTests
     [TestCase(3, true)]
     [TestCase(4, true)]
     [TestCase(5, true)]
+    [TestCase(6, true)]
     public void ValueStructCertificatesRoundTripOnlyOnNominalRows(int kind, bool rejected)
     {
         var factory = new IrFactory();
@@ -223,6 +224,7 @@ public sealed class PortableIrGraphCodecTests
             3 => row with { ClosedClassBase = -1 },
             4 => row with { ClosureFrameFields = [ResourceStorageKind.Word32] },
             5 => row with { ValueStruct = true },
+            6 => row with { ClosedSealedReference = true },
             _ => row,
         };
         graph = graph with { Types = graph.Types.SetItem(changed, row) };

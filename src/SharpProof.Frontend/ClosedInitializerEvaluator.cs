@@ -217,7 +217,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 case IMethodSymbol { MethodKind: MethodKind.StaticConstructor, IsImplicitlyDeclared: false } constructor:
                     staticConstructor = constructor;
                     continue;
-                case IFieldSymbol { IsStatic: true, IsConst: false }:
+                case IFieldSymbol { IsStatic: true, IsConst: false } field:
+                    run.Allocates |= TypeInitialization.IsBoxedStatic(field);
                     break;
                 case IEventSymbol { IsStatic: true }:
                     return false;
