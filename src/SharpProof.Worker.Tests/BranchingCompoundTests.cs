@@ -171,6 +171,14 @@ public sealed class BranchingCompoundTests
         "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 10 : 4)); int n = 3; ref int slot = ref n; slot += flag ? (n = 5) : 1; return n; }",
         false
     )]
+    [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 61 : 21)); var a = new[] { 3, 5 }; int i = 0; ref int slot = ref a[i++]; slot ^= flag ? (a[0] = 5) : 1; return a[0] * 10 + i; }",
+        true
+    )]
+    [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 1 : 21)); var a = new[] { 3, 5 }; int i = 0; ref int slot = ref a[i++]; slot ^= flag ? (a[0] = 5) : 1; return a[0] * 10 + i; }",
+        false
+    )]
     public async Task CapturedReferenceUsesTheValueBeforeAnAliasedWrite(string member, bool proven)
     {
         var result = await ResultAsync(member);
