@@ -8,6 +8,13 @@ public sealed class EventInitializerConstructorAdmissionCoverageTests
     [TestCase("public event System.Action Changed;", true)]
     [TestCase("public event System.Action Changed = () => { };", false)]
     [TestCase("public static event System.Action Changed = () => { };", true)]
+    [TestCase("public static event System.Action Changed = () => { }; public int Value = 5;", true)]
+    [TestCase("public static event System.Action Changed = () => { }; public int Value = 5; public int Copy = 0;", true)]
+    [TestCase("public static event System.Action Changed = () => { }; public int Value = 5; public int Copy => Value;", true)]
+    [TestCase("public static event System.Action Changed = () => { }; public int Value = 5; public int Copy = Get(); static int Get() => 1;", false)]
+    [TestCase("public static event System.Action Changed = () => { }; public event System.Action InstanceChanged = () => { };", false)]
+    [TestCase("static Box() { } public int Value = 5;", false)]
+    [TestCase("public int Value = 5;", false)]
     public void ConstructorAdmissionDistinguishesInstanceAndStaticEventInitializers(string declaration, bool expected)
     {
         ArgumentNullException.ThrowIfNull(declaration);
