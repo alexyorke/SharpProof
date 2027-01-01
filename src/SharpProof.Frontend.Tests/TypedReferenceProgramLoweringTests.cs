@@ -12,6 +12,23 @@ public sealed class TypedReferenceProgramLoweringTests
     {
         yield return Case("bool Target(object x) => x == null;", [null!], true);
         yield return Case("bool Target(object x) => x != null;", [new object()], true);
+        yield return Case(
+            "bool Target(System.Func<string> read) { int n = 0; System.Func<object> view = (++n == 1 ? read : null); "
+                + "return n == 1 && object.ReferenceEquals(view, read); }",
+            [new Func<string>(() => "value")],
+            true
+        );
+        yield return Case(
+            "bool Target(System.Action<object> write) { System.Action<string> view = write; write = null; "
+                + "return object.ReferenceEquals(view, write); }",
+            [new Action<object>(_ => { })],
+            false
+        );
+        yield return Case(
+            "bool Target(System.Func<string> read) { System.Func<object> view = read; return object.ReferenceEquals(read, view); }",
+            [null!],
+            true
+        );
         var shared = new[] { 1, 2 };
         yield return Case("bool Target(int[] x) => x == null;", [shared], false);
         yield return Case("bool Target(int[] x) => x == null;", [null!], true);
@@ -114,6 +131,19 @@ public sealed class TypedReferenceProgramLoweringTests
                 Is.EqualTo(expected)
             );
         }
+    }
+
+    [Test]
+    public void NarrowerDelegateViewKeepsTheInvalidCastEdge()
+    {
+        using var subject = TypedProgramSubject.Create("bool Target(System.Func<object> read) => (System.Func<string>)read != null;");
+        Assert.That(subject.Invoke([new Func<object>(() => new object())]), Is.TypeOf<InvalidCastException>());
+        Assert.That(subject.Invoke([null!]), Is.False);
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var throws = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>();
+        Assert.That(throws.Any(static instruction => instruction.ExceptionKind == IrExceptionKind.InvalidCast), Is.True);
     }
 
     [TestCase(null)]
