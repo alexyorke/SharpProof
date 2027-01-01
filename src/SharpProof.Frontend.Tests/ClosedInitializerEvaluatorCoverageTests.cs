@@ -659,6 +659,28 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         Assert.That(value?.Value.Scalar, Is.EqualTo(11));
     }
 
+    [Test]
+    public void IndexerArgumentsUseSourceOrderAndParameterOrdinals()
+    {
+        var (compilation, type) = Compile("""
+            sealed class Grid
+            {
+                public int this[int row, int column] { get { return row * 10 + column; } }
+            }
+            static readonly int Position;
+            static C()
+            {
+                var grid = new Grid();
+                int next = 2;
+                Position = grid[column: next++, row: next++] + 100 * next;
+            }
+            """);
+        var field = type.GetMembers("Position").OfType<IFieldSymbol>().Single();
+        var value = TypeInitialization.InitializedStatic(compilation, field, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(value?.Value.Scalar, Is.EqualTo(432));
+    }
+
     [TestCase("S", true, true)]
     [TestCase("Z", true, false)]
     [TestCase("D", false, false)]
@@ -691,7 +713,6 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     [TestCase("var p = -System.Environment.ProcessorCount;")]
     [TestCase("var v = new Vol().V;")]
     [TestCase("var t = (1, 2); var first = t.Item1;")]
-    [TestCase("var v = new Ix()[1];")]
     [TestCase("var v = ((Holder)System.Activator.CreateInstance(typeof(Holder))).P;")]
     [TestCase("int[] a = Other.Table; a[0] += 1;")]
     [TestCase("var v = Second.One.Bump();")]
@@ -718,10 +739,32 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     }
 
     [TestCase("Num a = default; var b = a + a;")]
+    [TestCase("var v = new Ix()[1];")]
     [TestCase("var day = new System.DayOfWeek();")]
     public void TheEvaluatorFinishes(string body)
     {
         Assert.That(Finishes("static readonly int Done; static C() { " + body + " Done = 1; }"), Is.True);
+    }
+
+    [TestCase("s = default(S)")]
+    [TestCase("reset ? (s = default(S)) : s")]
+    public void IndexerCannotReadAReassignedStructReceiver(string argument)
+    {
+        Assert.That(Finishes($$"""
+            public readonly struct S
+            {
+                public readonly int X;
+                public S(int x) { X = x; }
+                public int this[S other] { get { return X; } }
+            }
+            static readonly int Done;
+            static C()
+            {
+                S s = new S(1);
+                bool reset = true;
+                Done = 1 / s[{{argument}}];
+            }
+            """), Is.False);
     }
 
     [TestCase("static readonly int Done = 1; static extern C();")]
