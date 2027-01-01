@@ -16,32 +16,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IsPointerReadRefOrWriteTarget(operation))
         { return null; }
 
-        if (operation.Syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments.Count: 1 })
-        {
-            var children = operation.ChildOperations.ToArray();
-            if (children.Length != 2)
-            { return null; }
-            if (UnwrapFixedBufferField(children[0]) is { } fixedBuffer)
-            { return LowerFixedBufferRead(operation, fixedBuffer, children[1], block, depth); }
-            if (CSharpOperationSemantics.IsDataPointerType(children[0].Type))
-            { return LowerGeneralPointerElementRead(operation, children[0], children[1], block, depth); }
-            return null;
-        }
-
-        if (operation.Syntax is PrefixUnaryExpressionSyntax prefix && prefix.IsKind(SyntaxKind.PointerIndirectionExpression) ||
-            IsPointerMemberAccessReceiver(operation))
-        {
-            var children = operation.ChildOperations.ToArray();
-            if (children.Length != 1 || !CSharpOperationSemantics.IsDataPointerType(children[0].Type))
-            { return null; }
-            if (LowerPointerExpression(children[0], block, depth + 1) is not { } lowered)
-            { return null; }
-            if (!lowered.Classification.IsExact)
-            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            return EmitUnknownPointerRead(operation, lowered.Continuation);
-        }
-
-        return null;
+        if (PointerAccessOperands(operation) is not { } children)
+        { return null; }
+        if (children.Length == 2 && UnwrapFixedBufferField(children[0]) is { } fixedBuffer)
+        { return LowerFixedBufferRead(operation, fixedBuffer, children[1], block, depth); }
+        if (!CSharpOperationSemantics.IsDataPointerType(children[0].Type))
+        { return null; }
+        var address = LowerPointerOperands(operation, block, depth);
+        return address.Classification.IsExact ? EmitUnknownPointerRead(operation, address.Continuation) : address;
     }
 
     private TotalBodyValue? FixedBufferStore(IOperation operation, IrBlockId block, int depth)
@@ -127,106 +109,48 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var target = rawTarget;
         while (target is IParenthesizedOperation parenthesized)
         { target = parenthesized.Operand; }
-        IOperation? pointerOp = null;
-        IOperation? indexOp = null;
-        IFieldReferenceOperation? fixedBuffer = null;
-        if (target.Syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments.Count: 1 })
+        if (target is IFieldReferenceOperation { Field.IsFixedSizeBuffer: false, Instance: { } owner })
         {
-            var children = target.ChildOperations.ToArray();
-            if (children.Length != 2)
-            { return null; }
-            if (UnwrapFixedBufferField(children[0]) is { } bufferField)
-            {
-                // Constant in-bounds dynamic-index-free writes are handled
-                // by FixedBufferStore above; a constant index here is either
-                // already handled or out of bounds, and stays refused.
-                if (children[1].ConstantValue.HasValue ||
-                    bufferField.Instance is { } bufferInstance && CSharpOperationSemantics.IsDataPointerType(bufferInstance.Type))
-                { return null; }
-                fixedBuffer = bufferField;
-                indexOp = children[1];
-            }
-            else if (CSharpOperationSemantics.IsDataPointerType(children[0].Type))
-            {
-                pointerOp = children[0];
-                indexOp = children[1];
-            }
-            else
-            { return null; }
+            target = owner;
+            while (target is IParenthesizedOperation parent)
+            { target = parent.Operand; }
         }
-        else if (target.Syntax is PrefixUnaryExpressionSyntax prefix &&
-            prefix.IsKind(SyntaxKind.PointerIndirectionExpression))
-        {
-            var children = target.ChildOperations.ToArray();
-            if (children.Length != 1 || !CSharpOperationSemantics.IsDataPointerType(children[0].Type))
-            { return null; }
-            pointerOp = children[0];
-        }
-        else if (target is IFieldReferenceOperation { Instance: { } instance } fieldTarget &&
-            !fieldTarget.Field.IsFixedSizeBuffer)
-        {
-            var owner = instance;
-            while (owner is IParenthesizedOperation ownerParen)
-            { owner = ownerParen.Operand; }
-            if (owner.Syntax is PrefixUnaryExpressionSyntax deref &&
-                deref.IsKind(SyntaxKind.PointerIndirectionExpression))
-            {
-                var children = owner.ChildOperations.ToArray();
-                if (children.Length != 1 || !CSharpOperationSemantics.IsDataPointerType(children[0].Type))
-                { return null; }
-                pointerOp = children[0];
-            }
-            else if (IsPointerMemberAccessReceiver(instance))
-            {
-                // The receiver is an implicit NoneOperation typed as the
-                // pointee whose sole child is the pointer operation.
-                var instanceChildren = instance.ChildOperations.ToArray();
-                pointerOp = instanceChildren.Length == 1 &&
-                    CSharpOperationSemantics.IsDataPointerType(instanceChildren[0].Type)
-                    ? instanceChildren[0] : instance;
-            }
-            else
-            { return null; }
-        }
-        else
+        if (PointerAccessOperands(target) is not { } children)
         { return null; }
-
-        var current = block;
-        if (fixedBuffer is not null)
+        if (children.Length == 2 && UnwrapFixedBufferField(children[0]) is { } fixedBuffer)
         {
-            if (fixedBuffer.Instance is not { } bufferOwner)
+            // FixedBufferStore handles constant in-bounds writes. A constant
+            // index must never fall through to the dynamic opaque store.
+            if (children[1].ConstantValue.HasValue || fixedBuffer.Instance is not { } bufferOwner ||
+                CSharpOperationSemantics.IsDataPointerType(bufferOwner.Type))
             { return null; }
             if (!IsImplicitThis(bufferOwner) &&
                 bufferOwner is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             {
-                var loweredOwner = LowerBodyValue(bufferOwner, current, depth + 1);
+                var loweredOwner = LowerBodyValue(bufferOwner, block, depth + 1);
                 if (!loweredOwner.Classification.IsExact)
                 { return Approximate(operation, loweredOwner.Continuation, loweredOwner.Classification.Abstention); }
-                current = loweredOwner.Continuation;
+                block = loweredOwner.Continuation;
             }
+            var index = LowerBodyValue(children[1], block, depth + 1);
+            if (!index.Classification.IsExact)
+            { return Approximate(operation, index.Continuation, index.Classification.Abstention); }
+            block = index.Continuation;
         }
         else
         {
-            if (LowerPointerExpression(pointerOp!, current, depth + 1) is not { } loweredPointer)
+            if (!CSharpOperationSemantics.IsDataPointerType(children[0].Type))
             { return null; }
-            if (!loweredPointer.Classification.IsExact)
-            { return Approximate(operation, loweredPointer.Continuation, loweredPointer.Classification.Abstention); }
-            current = loweredPointer.Continuation;
+            var address = LowerPointerOperands(target, block, depth);
+            if (!address.Classification.IsExact)
+            { return Approximate(operation, address.Continuation, address.Classification.Abstention); }
+            block = address.Continuation;
         }
-        if (indexOp is not null)
-        {
-            var loweredIndex = LowerBodyValue(indexOp, current, depth + 1);
-            if (!loweredIndex.Classification.IsExact)
-            { return Approximate(operation, loweredIndex.Continuation, loweredIndex.Classification.Abstention); }
-            current = loweredIndex.Continuation;
-        }
-        var right = LowerBodyValue(assignment.Value, current, depth + 1);
+        var right = LowerBodyValue(assignment.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return right; }
-        current = EmitPointerWriteEffects(operation, right.Continuation);
-        return new(right.Value, current, FrontendSubsetClassification.Exact);
+        return new(right.Value, EmitPointerWriteEffects(operation, right.Continuation), FrontendSubsetClassification.Exact);
     }
-
 
     // Pointer-valued operations (arithmetic, conversions between pointers and
     // integers, relational comparisons): the resulting address/value is not
@@ -254,19 +178,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 arithmetic && leftPointer && rightPointer && binary.OperatorKind == BinaryOperatorKind.Add ||
                 relational && resultType.SpecialType != SpecialType.System_Boolean)
             { return null; }
-            var current = block;
-            foreach (var operand in new[] { binary.LeftOperand, binary.RightOperand })
-            {
-                if (EvaluatePointerOperand(operand, current, depth + 1) is not { } evaluated)
-                { return null; }
-                if (!evaluated.Classification.IsExact)
-                { return Approximate(operation, evaluated.Continuation, evaluated.Classification.Abstention); }
-                current = evaluated.Continuation;
-            }
-            return EmitUnknownPointerValue(operation, current);
         }
-
-        if (operation is IConversionOperation conversion && conversion.OperatorMethod == null && !conversion.IsTryCast &&
+        else if (operation is IConversionOperation conversion && conversion.OperatorMethod == null && !conversion.IsTryCast &&
             !conversion.Conversion.IsUserDefined &&
             conversion.Operand.Type is { } operandType &&
             conversion.Operand is not (ILiteralOperation { ConstantValue: { HasValue: true, Value: null } } or IDefaultValueOperation))
@@ -277,26 +190,55 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var resultInteger = IsPointerConversionInteger(resultType);
             if (!(operandPointer && resultInteger) && !(operandInteger && resultPointer))
             { return null; }
-            if (EvaluatePointerOperand(conversion.Operand, block, depth + 1) is not { } evaluated)
-            { return null; }
-            if (!evaluated.Classification.IsExact)
-            { return Approximate(operation, evaluated.Continuation, evaluated.Classification.Abstention); }
-            return EmitUnknownPointerValue(operation, evaluated.Continuation);
         }
+        else
+        { return null; }
 
-        return null;
+        var operands = LowerPointerOperands(operation, block, depth);
+        return operands.Classification.IsExact ? EmitUnknownPointerValue(operation, operands.Continuation) : operands;
     }
 
-    // Evaluates a pointer operand's effects exactly, discarding the pointer
-    // value itself (which is not modeled). Falls back to ordinary lowering for
-    // pointer-producing calls and similar shapes LowerPointerExpression
-    // does not consume.
-    private TotalBodyValue? EvaluatePointerOperand(IOperation operand, IrBlockId block, int depth)
+    // Only the effects of a discarded address matter. Walk built-in address
+    // operations in evaluation order and let ordinary lowering handle every
+    // producer, including its call, storage and initialization checks.
+    private TotalBodyValue LowerPointerOperands(IOperation operation, IrBlockId block, int depth)
     {
-        if (CSharpOperationSemantics.IsDataPointerType(operand.Type) &&
-            LowerPointerExpression(operand, block, depth) is { } lowered)
-        { return lowered; }
-        return LowerBodyValue(operand, block, depth);
+        Spend?.Invoke();
+        if (depth >= 256)
+        { return Approximate(operation, block, FrontendAbstention.ExpressionDepthLimit); }
+        if (operation is IAddressOfOperation addressOf)
+        {
+            if (!CSharpOperationSemantics.IsValueDomain(addressOf.Reference.Type))
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            var owner = addressOf.Reference;
+            while (owner is IFieldReferenceOperation { Instance: { } instance, Field.ContainingType.IsValueType: true })
+            { owner = instance; }
+            if (owner is ILocalReferenceOperation local)
+            { _context.MarkEscapedAddress(local.Local); }
+            else if (owner is IParameterReferenceOperation parameter)
+            { _context.MarkEscapedAddress(parameter.Parameter); }
+            return LowerBodyValue(addressOf.Reference, block, depth + 1);
+        }
+        if (operation is IConversionOperation
+            { Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } } or IDefaultValueOperation })
+        { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
+        foreach (var operand in operation.ChildOperations)
+        {
+            var address = CSharpOperationSemantics.IsDataPointerType(operand.Type) && operand is
+                IParenthesizedOperation or IAddressOfOperation or
+                IConversionOperation { OperatorMethod: null, Conversion.IsUserDefined: false, IsTryCast: false } or
+                IBinaryOperation { OperatorMethod: null, IsLifted: false, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract };
+            var evaluated = address
+                ? LowerPointerOperands(operand, block, depth + 1)
+                : LowerBodyValue(operand, block, depth + 1);
+            if (!evaluated.Classification.IsExact)
+            { return Approximate(operation, evaluated.Continuation, evaluated.Classification.Abstention); }
+            block = evaluated.Continuation;
+        }
+        if (operation is IBinaryOperation { IsChecked: true } or
+            IConversionOperation { IsChecked: true, Operand.Type.TypeKind: not TypeKind.Pointer })
+        { block = ApplyFaults(operation, [new(IrExceptionKind.Overflow, Unknown(operation, block))], block); }
+        return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
     }
 
     // nint/nuint are integral for pointer conversions even though they are
@@ -366,137 +308,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitUnknownPointerRead(operation, current);
     }
 
-    private TotalBodyValue? LowerGeneralPointerElementRead(IOperation operation, IOperation pointerOp, IOperation indexOp,
-        IrBlockId block, int depth)
-    {
-        if (LowerPointerExpression(pointerOp, block, depth + 1) is not { } loweredPointer)
-        { return null; }
-        if (!loweredPointer.Classification.IsExact)
-        { return Approximate(operation, loweredPointer.Continuation, loweredPointer.Classification.Abstention); }
-        var loweredIndex = LowerBodyValue(indexOp, loweredPointer.Continuation, depth + 1);
-        if (!loweredIndex.Classification.IsExact)
-        { return Approximate(operation, loweredIndex.Continuation, loweredIndex.Classification.Abstention); }
-        return EmitUnknownPointerRead(operation, loweredIndex.Continuation);
-    }
-
-    private TotalBodyValue? LowerPointerExpression(IOperation pointer, IrBlockId block, int depth)
-    {
-        Spend?.Invoke();
-        if (depth >= 256)
-        { return null; }
-        switch (pointer)
-        {
-            case IParenthesizedOperation parenthesized:
-                return LowerPointerExpression(parenthesized.Operand, block, depth + 1);
-            case ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }:
-            case IDefaultValueOperation:
-                return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
-            case IConversionOperation { OperatorMethod: null } conversion:
-                if (conversion.Operand is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } } or IDefaultValueOperation)
-                { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
-                if (CSharpOperationSemantics.IsDataPointerType(conversion.Operand.Type))
-                { return LowerPointerExpression(conversion.Operand, block, depth + 1); }
-                if (!CSharpOperationSemantics.IsValueDomain(conversion.Operand.Type))
-                { return null; }
-                {
-                    var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
-                    if (!operand.Classification.IsExact)
-                    { return operand; }
-                    var continuation = operand.Continuation;
-                    if (conversion.IsChecked)
-                    {
-                        continuation = ApplyFaults(conversion,
-                            [new(IrExceptionKind.Overflow, Unknown(conversion, continuation))], continuation);
-                    }
-                    return new(_factory.Boolean(false), continuation, FrontendSubsetClassification.Exact);
-                }
-            case IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } binary:
-                {
-                    var leftIsPointer = CSharpOperationSemantics.IsDataPointerType(binary.LeftOperand.Type);
-                    var rightIsPointer = CSharpOperationSemantics.IsDataPointerType(binary.RightOperand.Type);
-                    if (leftIsPointer == rightIsPointer)
-                    { return null; }
-                    var left = leftIsPointer
-                        ? LowerPointerExpression(binary.LeftOperand, block, depth + 1)
-                        : LowerBodyValue(binary.LeftOperand, block, depth + 1);
-                    if (left is not { } loweredLeft)
-                    { return null; }
-                    if (!loweredLeft.Classification.IsExact)
-                    { return loweredLeft; }
-                    var right = rightIsPointer
-                        ? LowerPointerExpression(binary.RightOperand, loweredLeft.Continuation, depth + 1)
-                        : LowerBodyValue(binary.RightOperand, loweredLeft.Continuation, depth + 1);
-                    if (right is not { } loweredRight)
-                    { return null; }
-                    if (!loweredRight.Classification.IsExact)
-                    { return loweredRight; }
-                    var continuation = loweredRight.Continuation;
-                    if (binary.IsChecked)
-                    {
-                        continuation = ApplyFaults(binary,
-                            [new(IrExceptionKind.Overflow, Unknown(binary, continuation))], continuation);
-                    }
-                    return new(_factory.Boolean(false), continuation, FrontendSubsetClassification.Exact);
-                }
-            case IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None } field, Instance: { } owner } fieldRef:
-                {
-                    var current = block;
-                    if (!IsImplicitThis(owner) &&
-                        owner is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
-                    {
-                        var loweredOwner = LowerBodyValue(owner, current, depth + 1);
-                        if (!loweredOwner.Classification.IsExact)
-                        { return loweredOwner; }
-                        current = loweredOwner.Continuation;
-                        if (owner.Type?.IsReferenceType == true)
-                        { current = CheckReceiver(fieldRef, loweredOwner.Value, current); }
-                    }
-                    return new(_factory.Boolean(false), current, FrontendSubsetClassification.Exact);
-                }
-            case IFieldReferenceOperation { Field: { IsStatic: true, RefKind: RefKind.None } staticField, Instance: null } staticRef:
-                {
-                    var ownerType = staticField.ContainingType;
-                    if (FieldInitializationFree(staticRef, ownerType) || IsInitializedOwnType(ownerType))
-                    { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
-                    if (TakeUnknownOrLeadingInitializer(ownerType, null, includeGuarded: false) is { } initializer)
-                    {
-                        var initialized = EmitOpaqueCall(staticRef, initializer, [], block, null, IrOpaqueCallEffects.All);
-                        return new(_factory.Boolean(false), initialized.Continuation, FrontendSubsetClassification.Exact);
-                    }
-                    return null;
-                }
-            case ILocalReferenceOperation { Local.RefKind: RefKind.None }:
-            case IParameterReferenceOperation { Parameter.RefKind: RefKind.None }:
-            case IFlowCaptureReferenceOperation:
-                {
-                    // The pointer value itself is not modeled (the caller emits
-                    // an unknown read); evaluating the reference has no effects
-                    // beyond the read that LowerBodyValue already models.
-                    var operand = LowerBodyValue(pointer, block, depth + 1);
-                    if (!operand.Classification.IsExact)
-                    { return operand; }
-                    return new(_factory.Boolean(false), operand.Continuation, FrontendSubsetClassification.Exact);
-                }
-            case IAddressOfOperation addressOf:
-                {
-                    // Address-of evaluates its operand location; modeling that
-                    // evaluation (receiver/index effects included) and discarding
-                    // the resulting address is exact for the unknown read that
-                    // follows. Non-value-domain operands stay refused.
-                    var children = addressOf.ChildOperations.ToArray();
-                    if (children.Length != 1 ||
-                        !CSharpOperationSemantics.IsValueDomain(children[0].Type))
-                    { return null; }
-                    var operand = LowerBodyValue(children[0], block, depth + 1);
-                    if (!operand.Classification.IsExact)
-                    { return operand; }
-                    return new(_factory.Boolean(false), operand.Continuation, FrontendSubsetClassification.Exact);
-                }
-            default:
-                return null;
-        }
-    }
-
     private IrBlockId EmitPointerReadEffects(IOperation operation, IrBlockId block)
     {
         const string boundary = "pointer-read";
@@ -531,16 +342,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(target), normal, FrontendSubsetClassification.Exact);
     }
 
-    private static bool IsPointerMemberAccessReceiver(IOperation operation)
+    private static IOperation[]? PointerAccessOperands(IOperation operation)
     {
-        if (!operation.IsImplicit)
-        { return false; }
         var syntax = operation.Syntax;
-        while (syntax.Parent is ParenthesizedExpressionSyntax parenthesized)
-        { syntax = parenthesized; }
-        return syntax.Parent is MemberAccessExpressionSyntax memberAccess &&
-            memberAccess.IsKind(SyntaxKind.PointerMemberAccessExpression) &&
-            memberAccess.Expression == syntax;
+        var indexed = syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments.Count: 1 };
+        if (!indexed && (syntax is not PrefixUnaryExpressionSyntax prefix || !prefix.IsKind(SyntaxKind.PointerIndirectionExpression)))
+        {
+            if (!operation.IsImplicit)
+            { return null; }
+            while (syntax.Parent is ParenthesizedExpressionSyntax parenthesized)
+            { syntax = parenthesized; }
+            if (syntax.Parent is not MemberAccessExpressionSyntax memberAccess ||
+                !memberAccess.IsKind(SyntaxKind.PointerMemberAccessExpression) || memberAccess.Expression != syntax)
+            { return null; }
+        }
+        var children = operation.ChildOperations.ToArray();
+        return children.Length == (indexed ? 2 : 1) ? children : null;
     }
 
     private static IFieldReferenceOperation? UnwrapFixedBufferField(IOperation operation)

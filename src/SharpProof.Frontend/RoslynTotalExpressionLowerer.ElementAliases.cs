@@ -18,12 +18,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
         ImmutableDictionary<ILocalSymbol, RefLocalBinding>.Empty.WithComparers(SymbolEqualityComparer.Default);
     private HashSet<IOperation>? _boundAliases;
 
+    // A copy uses the source's binding at the copy, even if the source is rebound later.
+    private IOperation? RefTarget(ILocalReferenceOperation use)
+    {
+        HashSet<ILocalReferenceOperation>? seen = null;
+        while (ElementAliasLocals.TryGetValue(use.Local, out var binding))
+        {
+            var target = binding.TargetOf(use);
+            if (target is not ILocalReferenceOperation { Local.RefKind: not RefKind.None } source)
+            { return target; }
+            Spend?.Invoke();
+            if (!(seen ??= []).Add(use))
+            { return null; }
+            use = source;
+        }
+        return null;
+    }
+
     private ISymbol? AliasedLocalStorage(ILocalReferenceOperation local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        if (local.Local.RefKind != RefKind.Ref || !ElementAliasLocals.TryGetValue(local.Local, out var binding))
+        if (local.Local.RefKind != RefKind.Ref)
         { return null; }
-        return binding.TargetOf(local) switch
+        return RefTarget(local) switch
         {
             ILocalReferenceOperation localTarget => localTarget.Local,
             IParameterReferenceOperation parameterTarget => parameterTarget.Parameter,
@@ -250,23 +267,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         Compilation? compilation, HashSet<ISymbol> capturedSymbols, bool hasUnknownCaptures)
     {
         var type = local.Type;
-        var validType = CSharpOperationSemantics.IsValueDomainOrDynamic(type) ||
-            CSharpOperationSemantics.IsNestedVector(type) ||
-            CSharpOperationSemantics.IsMixedArrayType(type);
-        if (!validType)
+        if (!(CSharpOperationSemantics.IsValueDomainOrDynamic(type) || CSharpOperationSemantics.IsMixedArrayType(type)) ||
+            !SymbolEqualityComparer.Default.Equals(value.Type, type))
         { return false; }
 
         switch (value)
         {
             case IArrayElementReferenceOperation access:
-                return access.ArrayReference.Type is IArrayTypeSymbol array &&
-                    CSharpOperationSemantics.IsModeledElementAccess(access) &&
-                    SymbolEqualityComparer.Default.Equals(array.ElementType, type);
+                return CSharpOperationSemantics.IsModeledElementAccess(access);
 
             case IFieldReferenceOperation field:
                 if (field.Field.RefKind != RefKind.None || field.Field.IsConst || field.Field.IsVolatile ||
-                    field.Field.IsFixedSizeBuffer || !CSharpOperationSemantics.HasIndependentFieldStorage(field.Field) ||
-                    !SymbolEqualityComparer.Default.Equals(field.Field.Type, type))
+                    field.Field.IsFixedSizeBuffer || !CSharpOperationSemantics.HasIndependentFieldStorage(field.Field))
                 { return false; }
                 if (field.Field.IsStatic)
                 { return CSharpOperationSemantics.IsSupportedFieldRead(field.Field); }
@@ -274,12 +286,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     StructArrayElement(field, writable: local.RefKind == RefKind.Ref) != null;
 
             case IPropertyReferenceOperation span when IsSpanIndexerRef(span, compilation):
-                return SymbolEqualityComparer.Default.Equals(span.Type, type) &&
-                    CSharpOperationSemantics.IsValueDomain(type);
+                return CSharpOperationSemantics.IsValueDomain(type);
 
             case IPropertyReferenceOperation current when IsSpanEnumeratorCurrent(current, compilation):
-                return SymbolEqualityComparer.Default.Equals(current.Type, type) &&
-                    (current.Property.ReturnsByRef || local.RefKind == RefKind.RefReadOnly);
+                return current.Property.ReturnsByRef || local.RefKind == RefKind.RefReadOnly;
 
             case IInvocationOperation call when IsRefReturnMethod(call.TargetMethod, type):
                 return true;
@@ -288,15 +298,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 IsRefReturnMethod(getter, type):
                 return true;
 
-            case ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsConst: false, IsFixed: false, IsForEach: false, IsUsing: false } targetLocal }:
+            case ILocalReferenceOperation { Local: { IsConst: false, IsFixed: false, IsForEach: false, IsUsing: false } targetLocal }:
                 return !hasUnknownCaptures &&
                     SymbolEqualityComparer.Default.Equals(targetLocal.ContainingSymbol, context.Target) &&
-                    SymbolEqualityComparer.Default.Equals(targetLocal.Type, type) &&
                     !capturedSymbols.Contains(targetLocal);
 
             case IParameterReferenceOperation { Parameter: { IsThis: false } targetParam }:
                 if (hasUnknownCaptures || !context.OwnsParameter(targetParam) ||
-                    !SymbolEqualityComparer.Default.Equals(targetParam.Type, type) ||
                     capturedSymbols.Contains(targetParam))
                 { return false; }
                 return targetParam.RefKind == RefKind.None ||
@@ -347,82 +355,54 @@ internal sealed partial class RoslynTotalExpressionLowerer
         Dictionary<CaptureId, int> captureCounts, out bool writes)
     {
         writes = false;
-        var parent = use.Parent;
-        if (parent is IParenthesizedOperation parenthesized)
-        { parent = parenthesized.Parent; }
+        IOperation current = use;
+        while (current.Parent is IParenthesizedOperation parenthesized)
+        { current = parenthesized; }
 
-        switch (parent)
+        switch (current.Parent)
         {
             case null:
             case IReturnOperation:
-            case IThrowOperation:
-            case IAwaitOperation:
-            case IBinaryOperation:
-            case IUnaryOperation:
-            case IConversionOperation:
-            case IArrayElementReferenceOperation:
-            case ICoalesceOperation:
-            case IIsNullOperation:
-            case IIsTypeOperation:
-            case IIsPatternOperation:
-            case ISwitchExpressionOperation:
-            case ISwitchExpressionArmOperation:
-            case IInterpolationOperation:
-            case IInterpolatedStringOperation:
-            case ITupleOperation:
-            case IArrayInitializerOperation:
-            case ICollectionExpressionOperation:
-            case IAnonymousObjectCreationOperation:
-            case IObjectCreationOperation:
+            case IConditionalOperation conditional when conditional.Condition == current:
                 return true;
 
-            case IConditionalOperation conditional:
-                return !conditional.IsRef || conditional.Condition == use;
+            case ISimpleAssignmentOperation { IsRef: true, Target: ILocalReferenceOperation copy }:
+                writes = copy.Local.RefKind == RefKind.Ref;
+                return copy.Local.RefKind != RefKind.None && (!writes || use.Local.RefKind == RefKind.Ref);
 
-            case IArgumentOperation argument:
-                return argument.Parameter?.RefKind == RefKind.None;
+            case ISimpleAssignmentOperation { IsRef: false } assignment when assignment.Target == current:
+            case ICompoundAssignmentOperation compound when compound.Target == current:
+            case IIncrementOrDecrementOperation increment when increment.Target == current:
+                writes = true;
+                return use.Local.RefKind == RefKind.Ref;
 
-            case ISimpleAssignmentOperation assignment:
-                if (assignment.IsRef)
-                { return false; }
-                writes = assignment.Target == use;
-                return !writes || use.Local.RefKind == RefKind.Ref;
-
-            case ICompoundAssignmentOperation compound:
-                writes = compound.Target == use;
-                return !writes || use.Local.RefKind == RefKind.Ref;
-
-            case IIncrementOrDecrementOperation increment:
-                writes = increment.Target == use;
-                return !writes || use.Local.RefKind == RefKind.Ref;
-
-            case IFlowCaptureOperation capture when capture.Value == use:
+            case IFlowCaptureOperation capture when capture.Value == current:
                 if (!context.IsStoreTargetCapture(capture.Id))
                 { return true; }
                 writes = true;
                 return use.Local.RefKind == RefKind.Ref &&
                     captureCounts.TryGetValue(capture.Id, out var count) && count == 1;
 
-            case IFieldReferenceOperation field when field.Instance == use:
+            case IFieldReferenceOperation field when field.Instance == current:
                 if (use.Local.Type.IsReferenceType)
                 { return true; }
                 return IsSupportedStructFieldRefUse(use, field, out writes);
 
-            case IPropertyReferenceOperation property when property.Instance == use:
+            case IPropertyReferenceOperation property when property.Instance == current:
                 if (use.Local.Type.IsReferenceType)
                 { return true; }
                 return (property.Property.GetMethod?.IsReadOnly == true || use.Local.Type.IsReadOnly ||
                         CSharpOperationSemantics.IsScalar(use.Local.Type)) &&
                     !IsMutatingParent(property);
 
-            case IInvocationOperation invocation when invocation.Instance == use:
+            case IInvocationOperation invocation when invocation.Instance == current:
                 if (use.Local.Type.IsReferenceType)
                 { return true; }
                 return invocation.TargetMethod.IsReadOnly || use.Local.Type.IsReadOnly ||
                     CSharpOperationSemantics.IsScalar(use.Local.Type);
 
             default:
-                return false;
+                return IsValueUse(current, context.Target);
         }
     }
 
@@ -525,10 +505,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 refLocal = RefLocalOf(increment.Target);
                 break;
         }
-        if (refLocal == null || !ElementAliasLocals.TryGetValue(refLocal.Local, out var alias))
+        if (refLocal == null || !ElementAliasLocals.ContainsKey(refLocal.Local))
         { return null; }
 
-        var target = alias.TargetOf(refLocal);
+        var target = RefTarget(refLocal);
         if (target == null || target is not (ILocalReferenceOperation or IParameterReferenceOperation) && _boundAliases?.Contains(target) != true)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
 
@@ -588,7 +568,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IPropertyReferenceOperation current when IsAdmittedSpanEnumeratorCurrent(current):
                 return LowerSpanEnumeratorCurrent(current, block, depth, retain: true);
 
-            case IInvocationOperation or IPropertyReferenceOperation:
+            case IInvocationOperation or IPropertyReferenceOperation or ILocalReferenceOperation { Local.RefKind: not RefKind.None }:
                 return LowerReferenceAddress(target, block, readOnly: declared.RefKind == RefKind.RefReadOnly, depth + 1);
 
             case ILocalReferenceOperation or IParameterReferenceOperation:
@@ -765,10 +745,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (holder is not ILocalReferenceOperation { Local.RefKind: RefKind.Ref } refRoot ||
             refRoot.Local.Type.IsReferenceType ||
-            !ElementAliasLocals.TryGetValue(refRoot.Local, out var alias))
+            !ElementAliasLocals.ContainsKey(refRoot.Local))
         { return null; }
 
-        var boundTarget = alias.TargetOf(refRoot);
+        var boundTarget = RefTarget(refRoot);
         if (boundTarget is ILocalReferenceOperation or IParameterReferenceOperation)
         { return null; }
 

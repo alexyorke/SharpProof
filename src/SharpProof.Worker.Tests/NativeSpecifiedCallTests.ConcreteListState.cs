@@ -63,6 +63,23 @@ internal sealed partial class NativeSpecifiedCallTests
     }
 
     [Test]
+    public async Task FromEndListUpdatesPreserveTheSelectedSlot()
+    {
+        const string parameters = "System.Collections.Generic.List<int> data, int n";
+        const string requires = "Contract.Requires(data != null && data.Count == 2 && n == 2 && data[0] == 17); ";
+        await CheckInterfaceArrayContractAsync(
+            parameters,
+            requires + "Contract.Ensures(Contract.Result<int>() == 18); data[^n]++; return data[^n];",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            parameters,
+            requires + "Contract.Ensures(Contract.Result<int>() == 17); data[^n]++; return data[0];",
+            WorkerClaimOutcome.Refuted
+        );
+    }
+
+    [Test]
     public async Task ConcreteListSourceHelpersShareCallerState()
     {
         await CheckInterfaceArrayContractAsync(

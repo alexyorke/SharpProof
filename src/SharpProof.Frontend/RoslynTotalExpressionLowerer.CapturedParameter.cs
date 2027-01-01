@@ -40,6 +40,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // A tuple component inherits the use of the whole tuple. In particular,
     // a deconstruction target consumes locations while its source reads values.
     private bool IsValueUse(IOperation read)
+    { return IsValueUse(read, _context.Target); }
+
+    private static bool IsValueUse(IOperation read, IMethodSymbol owner)
     {
         while (read.Parent is ITupleOperation or IParenthesizedOperation)
         { read = read.Parent; }
@@ -48,6 +51,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             parent is not (IIncrementOrDecrementOperation or IAddressOfOperation or IConditionalOperation { IsRef: true }) &&
             !(parent is IArgumentOperation argument && argument.Parameter is not { RefKind: RefKind.None }) &&
             !(parent is IVariableInitializerOperation initializer && initializer.Parent is not IVariableDeclaratorOperation { Symbol.RefKind: RefKind.None }) &&
-            (parent is not (null or IReturnOperation) || !ReturnsByRefOrReadonly(_context.Target));
+            (parent is not (null or IReturnOperation) || !ReturnsByRefOrReadonly(owner));
     }
 }
