@@ -168,6 +168,41 @@ public sealed class ReferenceArrayInitializerTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("string", 2, "Proven")]
+    [TestCase("string", 1, "Refuted")]
+    [TestCase("Box", 2, "Proven")]
+    [TestCase("Box", 1, "Refuted")]
+    public async Task ExpandedReferenceArgumentsReachTheSourceBody(string type, int expected, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var result = await ResultAsync($$"""
+            static int Count(params {{type}}[] values) => values.Length;
+            public static int M({{type}} value)
+            {
+                Contract.Ensures(Contract.Result<int>() == {{expected}});
+                return Count(value, value);
+            }
+            """);
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ASourceCallCannotHideAWriteThroughItsExpandedArray()
+    {
+        var result = await ResultAsync("""
+            static void Update(params Box[] values) { values[0].F = 5; }
+            public static int M()
+            {
+                Contract.Ensures(Contract.Result<int>() == 0);
+                var item = new Box();
+                Update(item);
+                return item.F;
+            }
+            """);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -226,11 +226,8 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsLength(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        var receiver = property.Instance;
-        return (IsReferenceDomain(receiver?.Type) || IsJaggedReference(receiver) ||
-                receiver is IFieldReferenceOperation field && IsStaticFieldValue(field.Field) ||
-                receiver is IArrayCreationOperation creation && IsVectorValue(creation.Type)) &&
-            receiver?.Type is not IArrayTypeSymbol { IsSZArray: false } &&
+        var type = property.Instance?.Type;
+        return (type is IArrayTypeSymbol ? IsVectorValue(type) : IsReferenceDomain(type)) &&
             CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
     }
 

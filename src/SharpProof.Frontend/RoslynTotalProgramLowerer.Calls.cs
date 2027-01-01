@@ -1834,7 +1834,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 argumentBuffer[parameter.Ordinal] = empty.Value;
                 continue;
             }
-            if (argument.ArgumentKind == ArgumentKind.ParamArray && callee.SourceCallPreconditions.IsEmpty &&
+            var arrayArgument = callee.SourceCallPreconditions.IsEmpty
+                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1, graph != null ? parameter : null)
+                : null;
+            if (arrayArgument == null && argument.ArgumentKind == ArgumentKind.ParamArray && callee.SourceCallPreconditions.IsEmpty &&
                 (!callee.UncheckedTypeInitialization || _calls.HasNoBeforeFieldInitStaticAccess(callee.Target, callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))) &&
                 argument.Value is IArrayCreationOperation { IsImplicit: true, Type: IArrayTypeSymbol { IsSZArray: true }, Initializer.ElementValues.IsEmpty: false } array &&
                 _calls.RunsWithOpaqueParams(method, array))
@@ -1847,13 +1850,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 opaqueParams = true;
                 continue;
             }
-            var explicitReferenceArray = method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor &&
-                parameter.Type is IArrayTypeSymbol { IsSZArray: true } &&
-                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation or ICollectionExpressionOperation };
-            var explicitNestedVectorArray = graph != null &&
-                (CSharpOperationSemantics.IsJaggedArrayInput(parameter) ||
-                    parameter.RefKind.IsReadOnlyParameter() && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
-                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
             var argumentValue = callee.UsesCallSiteArguments && parameter.Type.TypeKind == TypeKind.Dynamic &&
                 argument.Value is IConversionOperation
                 {
@@ -1862,10 +1858,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     Operand.Type.IsReferenceType: true
                 } dynamicRef
                 ? dynamicRef.Operand : argument.Value;
-            var value = (callee.SourceCallPreconditions.IsEmpty &&
-                (graph == null && (!parameter.IsParams || argument.ArgumentKind == ArgumentKind.Explicit) || explicitReferenceArray || explicitNestedVectorArray)
-                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1, allowNestedVector: explicitNestedVectorArray)
-                : null) ?? _expressions.LowerReceiverValue(argumentValue, block, depth + 1);
+            var value = arrayArgument ?? _expressions.LowerReceiverValue(argumentValue, block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }
