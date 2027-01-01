@@ -34,6 +34,12 @@ public sealed class EnumeratorAndIteratorSoundnessTests
         "public struct Item { public int V; } public static int M(int[] a, ReadOnlySpan<Item> s) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var read = s[0].V; return a[0]; }"
     )]
     [TestCase(
+        "public struct Item { public int V; } public static int M(int[] a, Span<Item> s) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var read = s[0].V; return a[0]; }"
+    )]
+    [TestCase(
+        "public struct Item { public int V; public readonly int Get() => V; } public static int M(int[] a, Span<Item> s) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var read = s[0].Get(); return a[0]; }"
+    )]
+    [TestCase(
         "public struct S { public async IAsyncEnumerable<int> Items(int n) { await Task.Yield(); yield return n; } } public static bool M(S s) { Contract.Ensures(Contract.Result<bool>()); int i = 0; _ = s.Items(i++); return i == 1; }"
     )]
     [TestCase(
@@ -79,6 +85,24 @@ public sealed class EnumeratorAndIteratorSoundnessTests
     )]
     [TestCase(
         "[DoesNotThrow] public static int M(ReadOnlySpan<int> s) { var e = s.GetEnumerator(); ref readonly int r = ref e.Current; return r; }"
+    )]
+    [TestCase(
+        "public struct Item { public int V; } public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var a = new Item[1]; Span<Item> s = a; s[0].V = 1; return a[0].V; }"
+    )]
+    [TestCase(
+        "public struct Item { public int V; public int Bump() => ++V; } public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var a = new Item[1]; Span<Item> s = a; _ = s[0].Bump(); return a[0].V; }"
+    )]
+    [TestCase(
+        "public struct Inner { public int X; } public struct Outer { public Inner Sub; } public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var a = new Outer[1]; Span<Outer> s = a; s[0].Sub.X = 1; return a[0].Sub.X; }"
+    )]
+    [TestCase(
+        "public struct Item { public int V; } public static int M(int[] a, Span<Item> s) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 0); a[0] = 0; var read = s[0].V; return read; }"
+    )]
+    [TestCase(
+        "public struct Item { public int V; } [DoesNotThrow] public static int M(Span<Item> s) => s[0].V;"
+    )]
+    [TestCase(
+        "public struct Item { public int V; } [EnforcePure] public static void M(Span<Item> s) { s[0].V = 1; }"
     )]
     [TestCase(
         "[DoesNotThrow] public static int M(FrozenDictionary<string, int> d, string k) { return d[k]; }"

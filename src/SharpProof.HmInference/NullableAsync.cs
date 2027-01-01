@@ -1308,7 +1308,7 @@ public static partial class Inference
             return new("void");
         }
 
-        private HmType Returned(ExpressionSyntax expression, ITypeSymbol? target = null)
+        private HmType Returned(ExpressionSyntax expression, ITypeSymbol? target = null, bool allowNullHole = true)
         {
             if (expression is null)
             { throw new ArgumentNullException(nameof(expression)); }
@@ -1341,8 +1341,8 @@ public static partial class Inference
                     }
                 }
             }
-            if (converted is not null && NullReturnHole(expression, converted) is { } hole)
-            { return hole; }
+            if (allowNullHole && converted is not null && IsNullLiteralConversion(expression, converted) && !IsFixedDeclaredReturn(expression))
+            { return NullLiteralShape(converted); }
             if (converted is not null && ScalarDefaultValue(expression, converted) is { } defaultValue)
             { return BindDeclaredReturn(expression, defaultValue, converted); }
             var joined = expression;
@@ -1359,7 +1359,7 @@ public static partial class Inference
                 var items = new List<HmType>();
                 for (var i = 0; i < tupleExpression.Arguments.Count; i++)
                 {
-                    items.Add(Returned(tupleExpression.Arguments[i].Expression, targetTuple.TupleElements[i].Type));
+                    items.Add(Returned(tupleExpression.Arguments[i].Expression, targetTuple.TupleElements[i].Type, allowNullHole));
                 }
                 return new("Tuple", items.ToArray());
             }
@@ -2198,56 +2198,6 @@ public static partial class Inference
             defaultValueAnnotations.Add(result);
             return result;
         }
-        private HmType? NullReturnHole(ExpressionSyntax expression, ITypeSymbol converted)
-        {
-            if (expression is null)
-            { throw new ArgumentNullException(nameof(expression)); }
-            if (converted is null)
-            { throw new ArgumentNullException(nameof(converted)); }
-            if (!IsNullLiteralConversion(expression, converted))
-            { return null; }
-            ExpressionSyntax site = expression;
-            while (true)
-            {
-                if (site.Parent is ParenthesizedExpressionSyntax parentheses)
-                { site = parentheses; }
-                else if (site.Parent is PostfixUnaryExpressionSyntax suppressed && suppressed.IsKind(SyntaxKind.SuppressNullableWarningExpression))
-                { site = suppressed; }
-                else if (site.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple })
-                { site = tuple; }
-                else if (site.Parent is ConditionalExpressionSyntax conditional && (conditional.WhenTrue == site || conditional.WhenFalse == site))
-                { site = conditional; }
-                else if (site.Parent is SwitchExpressionArmSyntax { Parent: SwitchExpressionSyntax switched })
-                { site = switched; }
-                else
-                { break; }
-            }
-            if (IsFixedDeclaredReturn(site))
-            { return null; }
-            SyntaxNode? owner = site.Parent switch
-            {
-                ArrowExpressionClauseSyntax arrow => arrow.Parent,
-                AnonymousFunctionExpressionSyntax anonymous => anonymous,
-                ReturnStatementSyntax or YieldStatementSyntax => site.Ancestors().FirstOrDefault(node =>
-                {
-                    if (node is null)
-                    { throw new ArgumentNullException(nameof(node)); }
-                    return node is MethodDeclarationSyntax or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax;
-                }),
-                _ => null
-            };
-            var referenceKind = owner switch
-            {
-                MethodDeclarationSyntax method => model.GetDeclaredSymbol(method, cancellationToken)?.RefKind,
-                AnonymousFunctionExpressionSyntax anonymous when model.GetOperation(anonymous, cancellationToken) is IAnonymousFunctionOperation operation => operation.Symbol.RefKind,
-                null when site.Parent is SelectOrGroupClauseSyntax or QueryClauseSyntax or OrderingSyntax => querySelectorReturn?.RefKind,
-                _ => null
-            };
-            if (referenceKind != RefKind.None)
-            { return null; }
-            return NullLiteralShape(converted);
-        }
-
         private static bool IsNullLiteralConversion(ExpressionSyntax expression, ITypeSymbol converted)
         {
             if (expression is null)
@@ -2368,7 +2318,7 @@ public static partial class Inference
                 while (unwrapped is ParenthesizedExpressionSyntax parentheses)
                 { unwrapped = parentheses.Expression; }
                 var inferred = fixedResult && unwrapped is ConditionalExpressionSyntax or SwitchExpressionSyntax
-                    ? JoinedExpression(unwrapped, target, true) : Returned(value, target);
+                    ? JoinedExpression(unwrapped, target, true) : Returned(value, target, allowNullHole: !fixedResult);
                 if (fixedResult)
                 { BindFixedConversion(inferred, result, target, false); }
                 else
