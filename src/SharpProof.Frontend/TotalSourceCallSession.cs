@@ -1099,8 +1099,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var opaqueCallable = opaqueMethod || opaqueLocalCall || opaqueConstructor || opaqueOperator ||
             contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
-        var vectorCall = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction or
-            MethodKind.PropertyGet or MethodKind.PropertySet && !method.IsAsync && !method.IsExtern;
         var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
         if (extension && (!UnknownInitializerCalls || method.IsAsync && !opaqueAwait || method.IsExtern ||
             method.ReturnType.IsRefLikeType || method.ReturnsByRef || method.ReturnsByRefReadonly ||
@@ -1164,12 +1162,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !(projectedReferenceReturn && parameter.RefKind != RefKind.None &&
                         SymbolEqualityComparer.Default.Equals(parameter.Type, method.ReturnType) &&
                         !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(reference => reference.Ordinal == parameter.Ordinal)) &&
-                    !(vectorCall && method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
+                    !(method is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsAsync: false, IsExtern: false } &&
                         parameter.RefKind != RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
                     !(opaqueCallable &&
                         IsOmittedNullReference(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal)))) ||
             !method.ReturnsVoid && !projectedReferenceReturn && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
-                !(vectorCall && CSharpOperationSemantics.HasJaggedReturn(method)) &&
+                (method.IsExtern || !CSharpOperationSemantics.HasJaggedReturn(method)) &&
                 !(method.ReturnType.TypeKind == TypeKind.Dynamic &&
                     (opaqueCallable || method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction or MethodKind.PropertyGet)) ||
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
