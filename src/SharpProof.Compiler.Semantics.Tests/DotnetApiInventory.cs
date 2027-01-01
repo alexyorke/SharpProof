@@ -236,14 +236,9 @@ internal static class DotnetApiInventory
                 evidence.Add("intrinsic=constrained-integer-comparable");
             }
 
-            if (CSharpOperationSemantics.IsStringEqualsCall(method))
+            if (CSharpOperationSemantics.IsStringEqualityMethod(method) && method.Parameters.Length == (method.IsStatic ? 2 : 1))
             {
-                evidence.Add("intrinsic=string-static-equality");
-            }
-
-            if (CSharpOperationSemantics.IsStringInstanceEqualsCall(method))
-            {
-                evidence.Add("intrinsic=string-instance-equality");
+                evidence.Add(method.IsStatic ? "intrinsic=string-static-equality" : "intrinsic=string-instance-equality");
             }
         }
 
