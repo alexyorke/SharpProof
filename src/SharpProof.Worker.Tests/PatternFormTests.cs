@@ -13,6 +13,13 @@ public sealed class PatternFormTests
         """;
 
     [TestCase("[EnforcePure] public static bool M<T>(T x) { return x is null; }")]
+    [TestCase(
+        "public static bool M(byte[] data) { Contract.Ensures(Contract.Result<bool>() == (data != null && data.Length >= 2 && data[0] == 0xCA && data[1] == 0xFE)); return data is [0xCA, 0xFE, ..]; }"
+    )]
+    [TestCase("[DoesNotThrow] public static bool M(long[] values) { return values is [> 0L, .., -1L]; }")]
+    [TestCase(
+        "public static bool M(ushort[] data) { Contract.Ensures(Contract.Result<bool>() == (data != null && data.Length >= 2 && data[0] != 0 && data[data.Length - 1] == 0)); return data is [var first, .., 0] && first != 0; }"
+    )]
     [TestCase("[DoesNotThrow] public static bool M(int[] a) { return a is [1, .., 3]; }")]
     [TestCase("[DoesNotThrow] public static bool M(char[] a) { return a is ['a', .., 'z']; }")]
     [TestCase("[DoesNotThrow] public static bool M(bool[] a) { return a is [true, .., false]; }")]
@@ -98,6 +105,9 @@ public sealed class PatternFormTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase(
+        "public static bool M(byte[] data) { Contract.Ensures(Contract.Result<bool>() == (data != null && data.Length >= 2 && data[0] == 0xCA && data[1] == 0xFF)); return data is [0xCA, 0xFE, ..]; }"
+    )]
     [TestCase("public static bool M<T>(T x) where T : class { Contract.Ensures(Contract.Result<bool>()); return x is null; }")]
     [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>()); return s is \".\"; }")]
     [TestCase("[DoesNotThrow] public static int M(Block b) { if (b is not { } x) { return b.Parent == null ? 0 : 1; } return 2; }")]
