@@ -281,7 +281,7 @@ public sealed class UnexpandedSourceCalleeTests
                 "static int N; static void Change(ref System.Guid g) { g = default; N++; } "
                     + "static void Reset(ref int? x) { x = null; } "
                     + "public readonly struct Cell { public readonly int Value; public Cell(int n) { Value = n; } } "
-                    + "static void Clear<T>(ref T x) { x = default; } static void Get<T>(out T y) { y = default; }",
+                    + "static void Clear<T>(ref T x) { var a = __makeref(x); x = default; } static void Get<T>(out T y) { y = default; var a = __makeref(y); }",
                 body
             )
         );
@@ -590,7 +590,7 @@ public sealed class UnexpandedSourceCalleeTests
 
         var source =
             "using SharpProof.Attributes; public class Node { } public static class E { "
-            + "extension(Node node) { public void Read(out int x, int i) { x = 1; } public void Fetch<T>(out T x) { x = default; } } } "
+            + "extension(Node node) { public void Read(out int x, int i) { x = 1; } public void Fetch<T>(out T x) { x = default; var a = __makeref(x); } } } "
             + "public static class Subject { public static bool Target(Node n, Node[] nodes) { "
             + "Contract.Ensures(Contract.Result<bool>()); "
             + body
