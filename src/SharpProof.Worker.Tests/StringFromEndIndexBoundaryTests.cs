@@ -70,4 +70,29 @@ internal sealed class StringFromEndIndexBoundaryTests
         ArgumentNullException.ThrowIfNull(value);
         return value[^1];
     }
+
+    [TestCase("offset > 0 && offset <= value.Length", WorkerClaimOutcome.Proven)]
+    [TestCase("offset == 0", WorkerClaimOutcome.Refuted)]
+    [TestCase("offset == -1", WorkerClaimOutcome.Refuted)]
+    [TestCase("offset == int.MinValue", WorkerClaimOutcome.Refuted)]
+    [TestCase("offset == value.Length + 1", WorkerClaimOutcome.Refuted)]
+    public async Task FromEndCharacterReadInHelperRespectsBounds(string condition, WorkerClaimOutcome expected)
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                [DoesNotThrow] public static char Target(string value, int offset) {
+                    Contract.Requires(value != null && {{condition}});
+                    return Read(value, offset);
+                }
+                private static char Read(string value, int offset) => value[^offset];
+            }
+            """, cacheEnabled: false);
+        using var worker = SharpProofWorker.Create(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
+    }
 }

@@ -14,19 +14,21 @@ public sealed class StructArrayFieldRefLocalTests
         public struct Cell { public Leaf Nested; public int Value; }
         """;
 
-    [TestCase("int Target(Cell[] items, int i) { ref int n = ref items[i].Value; n = 3; return n; }")]
-    [TestCase("int Target(Cell[] items, int i) { ref int n = ref items[i].Nested.Count; return n++; }")]
-    [TestCase("int Target(Cell[,] items, int i, int j) { ref int n = ref items[i,j].Nested.Count; n += 2; return n; }")]
-    [TestCase("int Target(Cell[,] items, int i, int j) { ref readonly int n = ref items[i,j].Nested.Count; return n; }")]
-    [TestCase("void Target(Cell[,] items, int i, int j) { ref Leaf leaf = ref items[i,j].Nested; leaf.Count++; }")]
-    [TestCase("int Target(Cell[] a, Cell[] b) { ref int n = ref a[0].Value; n = ref b[0].Nested.Count; n++; return n; }")]
-    public void StructElementFieldsCanBindRefLocals(string member)
+    [TestCase("int Target(Cell[] items, int i) { ref int n = ref items[i].Value; n = 3; return n; }", 1)]
+    [TestCase("int Target(Cell[] items, int i) { ref int n = ref items[i].Nested.Count; return n++; }", 1)]
+    [TestCase("int Target(Cell[,] items, int i, int j) { ref int n = ref items[i,j].Nested.Count; n += 2; return n; }", 1)]
+    [TestCase("int Target(Cell[,] items, int i, int j) { ref readonly int n = ref items[i,j].Nested.Count; return n; }", 0)]
+    [TestCase("void Target(Cell[,] items, int i, int j) { ref Leaf leaf = ref items[i,j].Nested; leaf.Count++; }", 1)]
+    [TestCase("int Target(Cell[] a, Cell[] b) { ref int n = ref a[0].Value; n = ref b[0].Nested.Count; n++; return n; }", 1)]
+    [TestCase("int Target(Cell[] cells, int i) { ref int n = ref cells[i].Value; ref int other = ref n; return other; }", 0)]
+    [TestCase("int Target(Cell[] cells, int i) { ref int n = ref cells[i].Value; ref int other = ref n; return other++; }", 1)]
+    public void StructElementFieldsCanBindRefLocals(string member, int expectedWrites)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>().ToArray();
-        Assert.That(writes.Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(member.Contains("readonly", StringComparison.Ordinal) ? 0 : 1));
+        Assert.That(writes.Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(expectedWrites));
         Assert.That(writes.Any(static write => write.Region == IrWriteRegion.Field), Is.False);
     }
 
@@ -124,7 +126,7 @@ public sealed class StructArrayFieldRefLocalTests
         Assert.That(((IrVariableTerm)writes[0].Target!).Variable, Is.Not.EqualTo(subject.Context.Parameters[0].Current));
     }
 
-    [TestCase("int Target(Cell[] cells, int i) { ref int n = ref cells[i].Value; ref int other = ref n; return other; }")]
+    [TestCase("int Target(Cell[] cells, int i) { ref int n = ref cells[i].Value; ref int other = ref n; Set(ref other); return n; } static void Set(ref int n) => n = 1;")]
     [TestCase("int Target(Cell[] cells, int i) { ref int n = ref cells[i].Value; Set(ref n); return n; } static void Set(ref int n) => n = 1;")]
     [TestCase("int Target(Cell[] cells, bool flag) { ref int n = ref cells[0].Value; if (flag) n = ref cells[1].Value; return n; }")]
     public void UntrackedAliasesStayUnsupported(string member)

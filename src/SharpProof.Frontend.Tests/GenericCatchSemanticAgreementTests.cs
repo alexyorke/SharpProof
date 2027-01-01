@@ -61,7 +61,8 @@ public sealed class GenericCatchSemanticAgreementTests
             TestContext.Out.WriteLine(
                 $"Compiler SDK={typeof(Compilation).Assembly.FullName}; CSharp SDK={typeof(Microsoft.CodeAnalysis.CSharp.CSharpCompilation).Assembly.FullName}; compilation={subject.Compilation.Assembly.Identity}"
             );
-            var projectedAdmission = CSharpOperationSemantics.TryCatchKinds(subject.Compilation, parameter, out var projectedKinds);
+            var projectedAdmission = CSharpOperationSemantics.TryCatchKinds(subject.Compilation, parameter, out var projectedKinds, out var bound);
+            Assert.That(SymbolEqualityComparer.Default.Equals(bound, exception), Is.True);
             TestContext.Out.WriteLine(
                 $"SDK catch parameter BaseType={parameter.BaseType?.ToDisplayString() ?? "<null>"}; BaseKind={parameter.BaseType?.TypeKind}; constraints={string.Join("|", parameter.ConstraintTypes.Select(type => type.ToDisplayString()))}; catchAdmitted={projectedAdmission}; kindCount={(projectedKinds.IsDefault ? -1 : projectedKinds.Length)}"
             );
@@ -94,7 +95,7 @@ public sealed class GenericCatchSemanticAgreementTests
         Assert.That(catches, Has.Length.EqualTo(1));
         Assert.That(SymbolEqualityComparer.Default.Equals(catches[0].ExceptionType, catchType), Is.True);
 
-        var catchAdmitted = CSharpOperationSemantics.TryCatchKinds(subject.Compilation, catchType, out var kinds);
+        var catchAdmitted = CSharpOperationSemantics.TryCatchKinds(subject.Compilation, catchType, out var kinds, out _);
         TestContext.Out.WriteLine(
             $"actual catch generic={generic}; type={catchType.TypeKind}; admitted={catchAdmitted}; kinds={(kinds.IsDefault ? -1 : kinds.Length)}"
         );

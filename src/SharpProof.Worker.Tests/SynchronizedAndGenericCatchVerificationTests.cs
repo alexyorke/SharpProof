@@ -33,6 +33,12 @@ public sealed class SynchronizedAndGenericCatchVerificationTests
     [TestCase(
         "public static class C { [DoesNotThrow] public static int M(int x) { return Helper<DivideByZeroException>(x); } static int Helper<T>(int x) where T : Exception { try { return 10 / x; } catch (T) { return 0; } } }"
     )]
+    [TestCase(
+        "public static class C { [DoesNotThrow] public static void M<T>(T error) where T : IOException { try { throw error; } catch (IOException) { } catch (NullReferenceException) { } } }"
+    )]
+    [TestCase(
+        "public static class C { [DoesNotThrow] public static void M<TBase, T>(T error) where TBase : IOException where T : TBase { try { throw error; } catch (IOException) { } catch (NullReferenceException) { } } }"
+    )]
     public async Task SoundClaimsOnSynchronizedMethodsAndGenericCatchesAreProven(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -86,6 +92,18 @@ public sealed class SynchronizedAndGenericCatchVerificationTests
     )]
     [TestCase(
         "public static class C { [DoesNotThrow] public static int M(int x) { return Helper<InvalidOperationException>(x); } static int Helper<T>(int x) where T : Exception { try { return 10 / x; } catch (T) { return 0; } } }"
+    )]
+    [TestCase(
+        "public static class C { [DoesNotThrow] public static void M<T>(T error) where T : IOException { try { throw error; } catch (IOException) { } } }"
+    )]
+    [TestCase(
+        "public static class C { [DoesNotThrow] public static void M<T>(T error) where T : IOException { try { throw error; } catch (FileNotFoundException) { } catch (NullReferenceException) { } } }"
+    )]
+    [TestCase(
+        "public static class C { [DoesNotThrow] public static void M<T>(T error) where T : IOException { try { throw error; } catch (FileNotFoundException) { throw null!; } catch (Exception) { } } }"
+    )]
+    [TestCase(
+        "public static class C { [DoesNotThrow] public static void M<T>(IOException error) where T : IOException { try { throw error; } catch (T) { } catch (NullReferenceException) { } } }"
     )]
     public async Task UnsoundClaimsOnGenericCatchesAreNotProven(string body)
     {

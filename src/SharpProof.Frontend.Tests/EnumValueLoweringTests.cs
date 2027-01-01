@@ -31,6 +31,12 @@ public sealed class EnumValueLoweringTests
     [TestCase("int Target(int x) => (int)~(Signed)x;", 5, -6)]
     [TestCase("int Target(int x) => ~(Small)x == Small.A ? 1 : 0;", 254, 1)]
     [TestCase("int Target(int x) => (int)~(Half)x;", 0x8000, 0x7FFF)]
+    [TestCase("int Target(int x) => (int)((Small)x + 1);", 255, 0)]
+    [TestCase("int Target(int x) => (int)((Small)x - Small.A);", 0, 255)]
+    [TestCase("int Target(int x) { var e = (Small)x; e++; return (int)e; }", 255, 0)]
+    [TestCase("int Target(int x) { var e = (Small)x; e += 1; return (int)e; }", 255, 0)]
+    [TestCase("int Target(int x) { var e = (Signed)x; return (int)e-- * 1000 + (int)e; }", -128, -127873)]
+    [TestCase("int Target(int x) { var e = (Half)x; e -= 1; return (int)e; }", 0, 65535)]
     public void EnumValuesReplayLikeTheRuntime(string members, int input, int expected)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -54,7 +60,11 @@ public sealed class EnumValueLoweringTests
     [TestCase("int Target(int x) => checked((int)(Wide)x);", -1)]
     [TestCase("int Target(int x) => checked((int)unchecked((Wide)x));", -1)]
     [TestCase("int Target(int x) { checked { return (int)(Signed)x; } }", 200)]
-    public void CheckedEnumConversionOverflowsLikeTheRuntime(string members, int input)
+    [TestCase("int Target(int x) => (int)checked((Small)x + 1);", 255)]
+    [TestCase("int Target(int x) => checked((Signed)x - Signed.Min);", 0)]
+    [TestCase("int Target(int x) { var e = (Signed)x; checked { e--; } return (int)e; }", -128)]
+    [TestCase("int Target(int x) { var e = (Half)x; checked { e -= 1; } return (int)e; }", 0)]
+    public void CheckedEnumOperationsOverflowLikeTheRuntime(string members, int input)
     {
         ArgumentNullException.ThrowIfNull(members);
 
@@ -79,16 +89,4 @@ public sealed class EnumValueLoweringTests
         EnumValuesReplayLikeTheRuntime(members, input, expected);
     }
 
-    [TestCase("int Target(int x) => (int)((Small)x + 1);")]
-    [TestCase("int Target(int x) => (int)((Small)x - Small.A);")]
-    [TestCase("int Target(int x) { var e = (Small)x; e++; return (int)e; }")]
-    [TestCase("int Target(int x) { var e = (Small)x; e += 1; return (int)e; }")]
-    public void UnmodeledEnumOperationsClose(string members)
-    {
-        ArgumentNullException.ThrowIfNull(members);
-
-        using var subject = TypedProgramSubject.Create(members, Enums);
-
-        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
-    }
 }
