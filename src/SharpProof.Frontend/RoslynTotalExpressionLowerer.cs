@@ -2538,14 +2538,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         location = RepositoryParameterGuard.NotNull(location, nameof(location));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (location is IArrayElementReferenceOperation element)
+        var root = CSharpOperationSemantics.StructFieldChainRoot(location);
+        if (root is IArrayElementReferenceOperation element)
         { return ElementAccess(element, null, block, depth, addressOnly: true); }
-        if (location is not IFieldReferenceOperation field)
-        { return null; }
-        while (field is { Field.IsStatic: false, Instance: IFieldReferenceOperation { Field.IsStatic: false } parent } &&
-            field.Field.ContainingType.TypeKind == TypeKind.Struct)
-        { field = parent; }
-        if (field.Field.IsStatic || field.Instance == null || IsImplicitThis(field.Instance) ||
+        if (root is not IFieldReferenceOperation field || field.Field.IsStatic || field.Instance == null || IsImplicitThis(field.Instance) ||
             field.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
             field.Field.ContainingType.TypeKind == TypeKind.Struct)
         { return null; }
