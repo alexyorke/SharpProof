@@ -211,8 +211,6 @@ internal static class CompilerTotalCallableLowerer
         var entryInitialization = lowering.SourceInitializationEffectsComplete
             ? EntryInitialization.ClassifyEntry(compilation, target.Method.ContainingType, cancellationToken)
             : InitializationEffect.Effectful;
-        if (entryInitialization == InitializationEffect.None && ConstructsValueStructs(context.Factory, program))
-        { entryInitialization = InitializationEffect.FreshValues; }
         if (entryInitialization == InitializationEffect.None && lowering.SourceInitializationAllocates)
         { entryInitialization = InitializationEffect.FreshValues; }
         var claimOrdinal = 0;

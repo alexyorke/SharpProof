@@ -272,8 +272,8 @@ public sealed class SourceAndFrameworkConstructionTests
         Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
     }
 
-    [TestCase("", "Unknown")]
-    [TestCase("Contract.Requires(x == 0); ", "Unknown")]
+    [TestCase("", "Refuted")]
+    [TestCase("Contract.Requires(x == 0); ", "Refuted")]
     [TestCase("Contract.Requires(x > 0); ", "Proven")]
     public async Task GuardedRecordChecksItsArgumentSeparatelyFromTheCallerPostcondition(string requires, string outcome)
     {
@@ -286,9 +286,16 @@ public sealed class SourceAndFrameworkConstructionTests
         var postcondition = claims.Single(static claim => claim.Kind == WorkerClaimKind.Postcondition);
         var call = response.ClaimResults.Single(item => item.ClaimId == precondition.ClaimId);
         Assert.That(call.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), call.Reason.ToString());
-        if (call.Outcome == WorkerClaimOutcome.Unknown)
+        Assert.That(call.Reason, Is.EqualTo(WorkerClaimReason.None));
+        if (call.Outcome == WorkerClaimOutcome.Refuted)
         {
-            Assert.That(call.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+            var input = call.Model.Single(value => value.Variable == "parameter:0");
+            var x = int.Parse(input.Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.That(x, Is.LessThanOrEqualTo(0));
+            if (requires.Length != 0)
+            {
+                Assert.That(x, Is.Zero);
+            }
         }
         Assert.That(response.ClaimResults.Single(item => item.ClaimId == postcondition.ClaimId).Outcome,
             Is.EqualTo(WorkerClaimOutcome.Proven));
