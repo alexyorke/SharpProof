@@ -239,9 +239,9 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("int x", "Clear(ref x); return true;", "Proven")]
-    [TestCase("int x", "x = 1; Clear(ref x); return x == 1;", "Unknown")]
-    [TestCase("int x", "Clear(ref x); return x == 0;", "Unknown")]
-    [TestCase("", "Get<int>(out var y); return y == 0;", "Unknown")]
+    [TestCase("int x", "x = 1; Clear(ref x); return x == 1;", "Refuted")]
+    [TestCase("int x", "Clear(ref x); return x == 0;", "Proven")]
+    [TestCase("", "Get<int>(out var y); return y == 0;", "Proven")]
     [TestCase("ref int x, ref int y", "int before = y; Clear(ref x); return y == before;", "Unknown")]
     [TestCase("System.Guid g", "N = 0; Change(ref g); return N == 0;", "Unknown")]
     [TestCase("System.Guid g", "Change(ref g); return true;", "Proven")]
@@ -281,7 +281,7 @@ public sealed class UnexpandedSourceCalleeTests
                 "static int N; static void Change(ref System.Guid g) { g = default; N++; } "
                     + "static void Reset(ref int? x) { x = null; } "
                     + "public readonly struct Cell { public readonly int Value; public Cell(int n) { Value = n; } } "
-                    + "static void Clear<T>(ref T x) { var a = __makeref(x); x = default; } static void Get<T>(out T y) { y = default; var a = __makeref(y); }",
+                    + "static void Clear<T>(ref T x) { x = default; } static void Get<T>(out T y) { y = default; }",
                 body
             )
         );
@@ -573,8 +573,8 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("int i = 0; n.Read(out var x, i++); return i == 1;", "Proven")]
     [TestCase("if (n != null) return true; n.Read(out var x, 0); return false;", "Refuted")]
     [TestCase("n.Read(out var x, 0); return x == 1;", "Proven")]
-    [TestCase("if (n != null) return true; n.Fetch<int>(out var x); return false;", "Unknown")]
-    [TestCase("n.Fetch<int>(out var x); return x == 0;", "Unknown")]
+    [TestCase("if (n != null) return true; n.Fetch<int>(out var x); return false;", "Refuted")]
+    [TestCase("n.Fetch<int>(out var x); return x == 0;", "Proven")]
     [TestCase("int i = 0; nodes[i++].Fetch<int>(out var x); return i == 1;", "Proven")]
     [TestCase("int i = 0; nodes[i++].Read(out var x, i++); return i == 2;", "Proven")]
     [TestCase(
@@ -590,7 +590,7 @@ public sealed class UnexpandedSourceCalleeTests
 
         var source =
             "using SharpProof.Attributes; public class Node { } public static class E { "
-            + "extension(Node node) { public void Read(out int x, int i) { x = 1; } public void Fetch<T>(out T x) { x = default; var a = __makeref(x); } } } "
+            + "extension(Node node) { public void Read(out int x, int i) { x = 1; } public void Fetch<T>(out T x) { x = default; } } } "
             + "public static class Subject { public static bool Target(Node n, Node[] nodes) { "
             + "Contract.Ensures(Contract.Result<bool>()); "
             + body
