@@ -286,6 +286,9 @@ public sealed class AsyncLoweringTests
     [TestCase(
         "async System.Threading.Tasks.Task<dynamic> Target(object value) => await new System.Threading.Tasks.ValueTask<dynamic>(value);"
     )]
+    [TestCase("async System.Threading.Tasks.Task<int> Target() => await default(System.Threading.Tasks.ValueTask<int>);")]
+    [TestCase("async System.Threading.Tasks.Task<string> Target() => await new System.Threading.Tasks.ValueTask<string>().ConfigureAwait(false);")]
+    [TestCase("async System.Threading.Tasks.Task<bool> Target() => await default(System.Threading.Tasks.ValueTask<bool>).ConfigureAwait(true);")]
     public void DetachedCallsAndCompletedTasksLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -82,6 +82,8 @@ public sealed class ReferenceArrayInitializerLoweringTests
         "System.Collections.IEnumerable Target(object value) { if (value is byte[] bytes) return new[] { bytes }; return value is string s ? new[] { s } : value as System.Collections.IEnumerable ?? new[] { value }; }"
     )]
     [TestCase("System.Collections.IEnumerable Target(int[] a, int[] b) { return new[] { a, b }; }")]
+    [TestCase("System.Collections.Generic.IEnumerable<int[][]> Target(int[][] a, int[][] b) => new[] { a, b };")]
+    [TestCase("System.Collections.Generic.IReadOnlyList<string[][]> Target(string[][] a) => new[] { a, a };")]
     public void AReturnedJaggedEnumerableStoresEachRow(string member)
     {
         using var subject = TypedProgramSubject.Create(member);

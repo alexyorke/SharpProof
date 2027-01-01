@@ -18,6 +18,22 @@ public sealed class StringOperandConcatenationTests
         "public static bool M(System.DayOfWeek? d) { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = \"day \" + d + (i++ == 0 ? \"x\" : \"y\"); return i == 1; }",
         "Proven"
     )]
+    [TestCase(
+        "public static string M(int? id, string[] labels) { Contract.Ensures(Contract.Result<string>() != null); return \"item \" + id + labels[0]; }",
+        "Proven"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(int? id, string[] labels) { return \"item \" + id + labels[0]; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static bool M(decimal amount) { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = \"total \" + amount + (i++ == 0 ? \" tax\" : \" net\"); return i == 1; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static bool M(decimal amount) { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = \"total \" + amount + (i++ == 0 ? \" tax\" : \" net\"); return i == 0; }",
+        "Unknown"
+    )]
     [TestCase("public static string M(object o) { Contract.Ensures(Contract.Result<string>() != null); return \"\" + o; }", "Proven")]
     [TestCase("[DoesNotThrow] public static string M(int x) { return \"\" + x; }", "Proven")]
     [TestCase("[DoesNotThrow] public static string M(bool flag) { return \"\" + flag; }", "Proven")]

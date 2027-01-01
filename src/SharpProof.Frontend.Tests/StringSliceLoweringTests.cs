@@ -1,5 +1,6 @@
 using System;
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -24,6 +25,34 @@ public sealed class StringSliceLoweringTests
         var lowering = Lower(subject);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("char Target(string s) => s[^2];")]
+    [TestCase("char Target(string s, int n) => s[^n];")]
+    [TestCase("char Target(string s, int n) => s[^(n + 1)];")]
+    public void FromEndCharacterReadsLowerWithoutOpaqueCalls(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowering = subject.Lower();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("s[(s = \"x\").Length]")]
+    [TestCase("s[^(s = \"x\").Length]")]
+    [TestCase("s[^(1 / n)]")]
+    public void CharacterReadsPreserveReceiverAndOperandFaultOrder(string read)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { string s = null; try { _ = " + read + "; return 0; } " +
+            "catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } }");
+        var lowering = subject.Lower();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        foreach (var divisor in new[] { 0, 1 })
+        {
+            var replay = subject.Execute(lowering, [divisor]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([divisor])));
+        }
     }
 
     [TestCase("System.Index i = a; return s[i];")]

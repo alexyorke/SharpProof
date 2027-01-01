@@ -452,7 +452,7 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "(lowers exactly)")]
     [TestCase(
         "public static int M(int n) { return System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref n, 1).Length; }",
-        "UnsupportedOperationKind: call System.Runtime.InteropServices.MemoryMarshal static ref/out generic"
+        "(lowers exactly)"
     )]
     [TestCase("public static bool M(string s, byte[] data, int i) => byte.TryParse(s, out data[i]);", "(lowers exactly)")]
     [TestCase(

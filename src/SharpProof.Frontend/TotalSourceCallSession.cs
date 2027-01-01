@@ -740,8 +740,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.IsGenericMethod || IsInGenericType(method.ContainingType) ||
             method.Parameters.Length > 128 ||
-            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || parameter.IsParams ||
-                !CSharpOperationSemantics.IsValueDomain(parameter.Type)))
+            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(parameter.Type)))
         { return null; }
         var frame = caller.CreateFrame(method);
         return prepareMetadataCallee(frame) &&
@@ -1086,29 +1085,23 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             operands[0] is (IInvocationOperation { TargetMethod: { ReturnsByRef: false, ReturnsByRefReadonly: false } } or
                 IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } }) &&
             method.Parameters[0].RefKind == RefKind.In;
-        // A static helper can return the same nested vector as T, T[] or T[][].
-        // Bind the corresponding type argument in both the parameter and result slots.
-        var nestedArrayReturn = method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
-            CSharpOperationSemantics.IsAdmittedArray(method.ReturnType);
+        var arrayResult = CSharpOperationSemantics.HasJaggedReturn(method);
         bool? collectionElementSpecialization = null;
         ITypeSymbol? KnownSourceValue(ITypeSymbol? type)
         {
+            if (arrayResult && CSharpOperationSemantics.IsAdmittedArray(type))
+            { return type; }
             collectionElementSpecialization ??= method.OriginalDefinition.Parameters.Any(parameter =>
                 TotalLoweringContext.IsCollectionReceiverType(parameter.Type));
-            var known = collectionElementSpecialization.Value ? caller.KnownValueType(type) : caller.KnownSourceSpecialization(type);
-            if (known != null || !nestedArrayReturn)
-            { return known; }
-            if (SymbolEqualityComparer.Default.Equals(type, method.ReturnType))
-            { return type; }
-            return type is IArrayTypeSymbol { IsSZArray: false } or INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
-                ? caller.KnownValueType(type) : null;
+            return collectionElementSpecialization.Value || arrayResult &&
+                type is IArrayTypeSymbol { IsSZArray: false } or INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
+                ? caller.KnownValueType(type) : caller.KnownSourceSpecialization(type);
         }
 
-        // A rectangular level is stored as a reference. Match each declared
-        // rank before using the remaining concrete type as the generic argument.
-        bool IsNestedArraySpecialization(ITypeSymbol actual, ITypeSymbol declared)
+        // Match each declared array layer before binding the remaining type to T.
+        bool IsArraySpecialization(ITypeSymbol actual, ITypeSymbol declared)
         {
-            if (!nestedArrayReturn || !CSharpOperationSemantics.IsAdmittedArray(actual))
+            if (!CSharpOperationSemantics.IsAdmittedArray(actual))
             { return false; }
             while (actual is IArrayTypeSymbol array && declared is IArrayTypeSymbol definition)
             {
@@ -1125,7 +1118,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             !method.IsVararg && (method.GetDllImportData() != null || nativeImplementation);
         var valueReturnSpecialization = method.OriginalDefinition.ReturnType is ITypeParameterSymbol &&
             KnownSourceValue(method.ReturnType) != null ||
-            IsNestedArraySpecialization(method.ReturnType, method.OriginalDefinition.ReturnType);
+            IsArraySpecialization(method.ReturnType, method.OriginalDefinition.ReturnType);
         var opaqueMethod = contractOnly && (unexpanded || unknownInitializer) && method.MethodKind == MethodKind.Ordinary;
         var opaqueLocalCall = contractOnly && unexpanded && method.MethodKind == MethodKind.LocalFunction;
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
@@ -1229,7 +1222,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         {
             var declared = method.OriginalDefinition.Parameters[parameter.Ordinal].Type;
             if (CSharpOperationSemantics.SharesValueDomain(parameter.Type, declared) ||
-                parameter.RefKind == RefKind.None && IsNestedArraySpecialization(parameter.Type, declared))
+                parameter.RefKind == RefKind.None && IsArraySpecialization(parameter.Type, declared))
             { continue; }
             if (!(assigned && parameter.Ordinal == method.Parameters.Length - 1) &&
                 (declared is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } ||
@@ -1294,9 +1287,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     CSharpOperationSemantics.EmptyCollectionElement(argument.Value) != null))
             { continue; }
             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } declaredArray &&
+                !IsArraySpecialization(parameter.Type, declaredArray) &&
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
-                 caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)) &&
-                !IsNestedArraySpecialization(parameter.Type, declaredArray))
+                 caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)))
             {
                 if (!opaqueCallable || parameter.RefKind != RefKind.None)
                 { return false; }

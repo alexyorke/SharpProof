@@ -7,10 +7,8 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A root struct constructor harvests member initializers from every part of
-// a partial type when each part's initializers are constant/default stores
-// to distinct fields: those stores commute, so the unspecified cross-part
-// order cannot affect the result. Effectful parts keep the single-part rule.
+// Independent constant and default stores commute across partial declarations.
+// Only one part may contain potentially effectful evaluations.
 [TestFixture]
 public sealed class PartialStructConstructorInitializerTests
 {
@@ -68,23 +66,26 @@ public sealed class PartialStructConstructorInitializerTests
     }
 
     [Test]
-    public async Task EffectfulPartMixedWithPurePartStillAbstains()
+    public async Task EffectfulPartMixedWithPurePartPreservesBothValues()
     {
         const string source =
             "public partial struct C { public int A = Seed(); public static int Seed() => 1; } "
             + "public partial struct C { public int B = 2; public C() { } }";
 
-        var (_, lowered) = await LowerConstructorAsync(source);
+        var (context, lowered) = await LowerConstructorAsync(source);
 
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        AssertFinalFieldValues(context, lowered, source, ("= Seed()", 1), ("= 2", 2));
     }
 
-    [Test]
-    public async Task TwoEffectfulPartsStillAbstain()
+    [TestCase("Seed()")]
+    [TestCase("default(dynamic)")]
+    public async Task TwoEffectfulPartsStillAbstain(string secondInitializer)
     {
-        const string source =
+        ArgumentNullException.ThrowIfNull(secondInitializer);
+        var source =
             "public partial struct C { public int A = Seed(); public static int Seed() => 1; } "
-            + "public partial struct C { public int B = Seed(); public C() { } }";
+            + "public partial struct C { public int B = " + secondInitializer + "; public C() { } }";
 
         var (_, lowered) = await LowerConstructorAsync(source);
 

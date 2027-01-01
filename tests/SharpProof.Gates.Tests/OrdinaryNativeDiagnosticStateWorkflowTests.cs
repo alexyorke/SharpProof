@@ -42,7 +42,7 @@ public sealed class OrdinaryNativeDiagnosticStateWorkflowTests
             source
                 .Append("[EnforcePure] public static void Mutating")
                 .Append(index.ToString("D2", CultureInfo.InvariantCulture))
-                .Append("(ref int value) { ref int alias = ref value; ref int chained = ref alias; chained++; }");
+                .Append("(ref int value) { int fallback = 0; scoped ref int alias = ref value; if (value == 0) alias = ref fallback; alias++; }");
         }
         source.Append('}');
         var compilation = AnalyzerGateHost.CreateCompilation(

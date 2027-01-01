@@ -11,6 +11,8 @@ public sealed class PropertyMutationLoweringTests
         "public sealed class Acc { int v; int calls; byte sm; bool flag; "
         + "public int Plain { get { calls++; return v; } set { calls += 10; v = value; } } "
         + "public byte Small { get { return sm; } set { sm = value; } } "
+        + "public enum Phase : byte { Idle, Ready } "
+        + "public Phase State { get { calls++; return (Phase)sm; } set { calls += 10; sm = (byte)value; } } "
         + "public bool Flag { get { return flag; } set { flag = value; } } "
         + "public int this[int i] { get { calls++; return v + i; } set { calls += 10; v = value * 10 + i; } } "
         + "public int? Count { get { calls++; return v == 0 ? null : v; } set { if (value.HasValue) { calls += 10; v = value.Value; } else { calls++; v = 0; } } } "
@@ -24,6 +26,7 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("var a = new Acc(); a.Plain = 5; var r = a.Count++; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 5; var r = --a.Count; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain += 5; return a.Plain;")]
+    [TestCase("var a = new Acc(); a.Small = 255; a.State += 1; return a.Calls * 1000 + a.Small;")]
     [TestCase("var a = new Acc(); a.Plain = 7; a.Plain -= 3; return a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 7; a.Plain *= 3; return a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 6; a.Plain /= 4; return a.Plain;")]
@@ -104,6 +107,8 @@ public sealed class PropertyMutationLoweringTests
         public sealed class Wallet
         {
             public Meter Counter { get; set; }
+            public Meter Reading;
+            public Balance Ledger;
             int calls;
             Balance stored;
             public int Calls => calls;
@@ -124,7 +129,12 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("var w = new Wallet(); w.Auto = new Balance(2); w.Auto += x == 0 ? new Balance(3) : new Balance(4); return w.Auto.Amount;")]
     [TestCase("var w = new Wallet(); w.Explicit = new Balance(2); w.Explicit += x == 0 ? (w.Explicit = new Balance(4)) : new Balance(7); return w.Explicit.Amount * 100 + w.Calls;")]
     [TestCase("var w = new Wallet(); w.Explicit = new Balance(2); try { w.Explicit -= int.MinValue; } catch (System.OverflowException) { return w.Calls; } return -1;")]
-    public void AUserOperatorReadsThePropertyOnceAndWritesOnlyOnSuccess(string body)
+    [TestCase("var w = new Wallet(); w.Ledger = new Balance(2); w.Ledger += new Balance(x); return w.Ledger.Amount;")]
+    [TestCase("var w = new Wallet(); w.Ledger = new Balance(2); return (w.Ledger += (w.Ledger = new Balance(x))).Amount;")]
+    [TestCase("var w = new Wallet(); w.Ledger = new Balance(2); w.Ledger += x == 0 ? new Balance(3) : new Balance(4); return w.Ledger.Amount;")]
+    [TestCase("var w = new Wallet(); w.Ledger = new Balance(2); try { w.Ledger -= int.MinValue; } catch (System.OverflowException) { return w.Ledger.Amount; } return -1;")]
+    [TestCase("var a = new Wallet(); var b = new Wallet(); a.Reading = new Meter(); b.Reading = new Meter(); b.Reading.Value = x; var p = a; p.Reading += (p = b).Reading.Value; return a.Reading.Value * 10 + b.Reading.Value;")]
+    public void AUserOperatorReadsTheMemberOnceAndWritesOnlyOnSuccess(string body)
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }", OperatorTypes);
         var lowering = subject.LowerSourceCalls();
@@ -246,7 +256,7 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(nint n) { Util.First(new Other[(int)(n + 1)]).Explicit += 1; }", false)]
     [TestCase("void Target(Other o) { o.Explicit += Util.First(new Other[][] { new Other[1] }[0]).Auto; }", true)]
     [TestCase("void Target(Other o, nint n) { o.Explicit += Util.First(new Other[(int)(n + 1)]).Auto; }", false)]
-    [TestCase("void Target(Other o) { o.State += 1; }", false)]
+    [TestCase("void Target(Other o) { o.State += 1; }", true)]
     [TestCase("void Target() { Other.S += 1; }", true)]
     [TestCase("void Target(Other o) { o[0] += 1; }", true)]
     [TestCase("void Target(System.Collections.Generic.Dictionary<int, int> d, int key) { d[key] += 1; }", true)]
