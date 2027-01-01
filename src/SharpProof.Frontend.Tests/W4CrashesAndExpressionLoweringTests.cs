@@ -649,16 +649,11 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    [TestCase("bool Target(System.Guid? a, object o) => a == ((System.Guid?[][])o)[0][0];")]
     [TestCase(
         "SrcOp? Target(SrcOp? a, SrcOp? b) => a + b; public readonly struct SrcOp { public static SrcOp operator +(SrcOp x, SrcOp y) => x; }",
         false
     )]
     [TestCase("nint? Target(int? x) => x;", false)]
-    [TestCase("int Target(object o) => ((int[])((object[][])o)[0][0]).Length;")]
-    [TestCase("int Target(object o) => (((int[][])o)[0])[0..1].Length;")]
-    [TestCase("int Target(int[] a, object o) => a[((System.Range[][])o)[0][0]].Length;")]
-    [TestCase("int Target<T>(object o) => (((T[][])o)[0][0]) is string s ? s.Length : 0;")]
     [TestCase("System.Index Target(nint? x) => ^((int)(x + 1));")]
     [TestCase("bool Target<T>(nint? x) => ((x + 1).Value > 0 ? (object)null : null) is T;")]
     [TestCase("object Target<T>(T value) => value is object o and not string ? o : null;", false)]
@@ -678,6 +673,27 @@ public sealed class W4CrashesAndExpressionLoweringTests
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
 
         Assert.That(LowerClaim(subject, opaqueCalls).IsExact, Is.False);
+    }
+
+    [TestCase("bool Target(System.Guid? a, object o) => a == ((System.Guid?[][])o)[0][0];")]
+    [TestCase("int Target(object o) => ((int[])((object[][])o)[0][0]).Length;")]
+    [TestCase("int Target(object o) => (((int[][])o)[0])[0..1].Length;")]
+    [TestCase("int Target(int[] a, object o) => a[((System.Range[][])o)[0][0]].Length;")]
+    [TestCase("int Target<T>(object o) => (((T[][])o)[0][0]) is string s ? s.Length : 0;")]
+    [TestCase("int Target(object o) { var rows = (int[][])o; return rows[0][0]; }")]
+    [TestCase("int Target(object o) { System.Span<byte> s = ((byte[][])o)[0]; return s.Length; }")]
+    [TestCase("int Target(object x) { return (((System.Collections.Generic.List<int>[][])x)[0][0])[^1]; }")]
+    [TestCase("int Target(System.DateTime[][] a, int i) { return a[i..].Length; }")]
+    [TestCase("object Target() => new int[2][,];")]
+    [TestCase("System.Collections.Generic.IEnumerable<int[,]> Target(int[][,] levels) => levels;")]
+    public void ArraysOfArraysLowerInEveryPosition(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        var lowering = LowerClaim(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     [TestCase("(int A, string B) Target() => (1, \"x\");")]

@@ -65,7 +65,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return true; }
         var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type);
         return element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } &&
-            (CSharpOperationSemantics.IsReferenceDomain(element.Type) || element.Type?.TypeKind == TypeKind.Dynamic ||
+            (CSharpOperationSemantics.IsReferenceDomain(element.Type) || CSharpOperationSemantics.IsAdmittedArray(element.Type) ||
+                element.Type?.TypeKind == TypeKind.Dynamic ||
                 element.Type is ITypeParameterSymbol { IsReferenceType: true, AllowsRefLikeType: false } ||
                 CSharpOperationSemantics.IsScalar(underlying) || underlying?.SpecialType == SpecialType.System_Double);
     }
