@@ -93,7 +93,7 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("B? m = (B)x, n = B.One; return (m - n) ?? 0;", false)]
     [TestCase("B? m = (B)x; m++; return (int)(m ?? B.One);", false)]
     [TestCase("B? m = (B)x; return (int)((m - 1) ?? B.One);", false)]
-    [TestCase("return a.Equals((object)(long)x) ? 1 : 0;", false)]
+    [TestCase("return a.Equals((object)(long)x) ? 1 : 0;", true)]
     [TestCase("return a.Equals(d) ? 1 : 0;", false)]
     [TestCase("return a.Equals((object)(int?)e) ? 1 : 0;", false)]
     public void BodiesOverNullables(string body, bool exact)
