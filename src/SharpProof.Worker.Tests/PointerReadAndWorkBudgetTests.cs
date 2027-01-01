@@ -28,6 +28,10 @@ public sealed class PointerReadAndWorkBudgetTests
             public int X;
             public int Y;
         }
+        public struct NestedPoint
+        {
+            public Point Inner;
+        }
         public static unsafe class Addresses
         {
             public static int* Select(int* p) => p;
@@ -86,6 +90,12 @@ public sealed class PointerReadAndWorkBudgetTests
         "public static unsafe int M(Point* p) { Contract.Ensures(Contract.Result<int>() == 1); p->X = 3; return 1; }"
     )]
     [TestCase(
+        "public static unsafe int M(NestedPoint* p) { Contract.Ensures(Contract.Result<int>() == 1); p->Inner.X = 3; return 1; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(NestedPoint* p, int i) { Contract.Ensures(Contract.Result<int>() == 1); p[i].Inner.Y = 3; return 1; }"
+    )]
+    [TestCase(
         "public static unsafe int M(Packet p, int i) { Contract.Ensures(Contract.Result<int>() == 1); p.Bytes[i] = 1; return 1; }"
     )]
     public async Task SoundClaimsOnPointerAndFixedBufferReadsAreProven(string member)
@@ -119,6 +129,11 @@ public sealed class PointerReadAndWorkBudgetTests
     [TestCase("[DoesNotThrow] public static unsafe void M(Packet p) { if (p.Bytes[0] != 0) throw new InvalidOperationException(); }")]
     [TestCase("[EnforcePure] public static unsafe void M(int* p) { *p = 1; }")]
     [TestCase("[DoesNotThrow] public static unsafe void M(int* p) { *p = 1; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(NestedPoint* p) { p->Inner.X = 1; }")]
+    [TestCase("[EnforcePure] public static unsafe void M(NestedPoint* p) { p->Inner.X = 1; }")]
+    [TestCase(
+        "public static unsafe int M(int[] a, NestedPoint* p) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; p->Inner.X = 2; return a[0]; }"
+    )]
     [TestCase(
         "public static unsafe int M(int[] a, int* p) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; *p = 2; return a[0]; }"
     )]
