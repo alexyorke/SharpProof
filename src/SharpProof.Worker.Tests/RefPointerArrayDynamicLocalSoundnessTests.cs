@@ -35,6 +35,21 @@ public sealed class RefPointerArrayDynamicLocalSoundnessTests
     [TestCase("var a = new int[2]; int i = 0; ref int r = ref a[i++]; ref int saved = ref r; r = ref a[1]; saved = 5; return i == 1 && a[0] == 5 && a[1] == 0;")]
     [TestCase("int x = 1; ref int r = ref x; r += 4; r++; return x == 6;")]
     [TestCase("int x = 1, y = 2; ref int r = ref x; r = ref y; r = 5; return x == 1 && y == 5;")]
+    [TestCase(
+        "int x = 0, y = 1; ref int r = ref x; r = ref y; int captured; try { r++; captured = r; } finally { y++; } return captured == 2 && x == 0 && y == 3;"
+    )]
+    [TestCase(
+        "int x = 1, y = 2; ref int r = ref x; try { r = ref y; } catch { return x == 1; } r++; return x == 1 && y == 3;"
+    )]
+    [TestCase(
+        "int x = 1, y = 2; ref int r = ref x; try { r = ref y; } finally { x++; } r++; return x == 2 && y == 3;"
+    )]
+    [TestCase(
+        "int x = 1, y = 2; ref int r = ref x; ref int saved = ref r; try { r = ref y; r++; return saved == 1 && y == 3; } finally { x++; }"
+    )]
+    [TestCase(
+        "var a = new int[2]; int i = 1; ref int r = ref a[0]; r = ref a[i]; try { i = 0; r = 5; } finally { a[0]++; } return a[0] == 1 && a[1] == 5;"
+    )]
     [TestCase("var a = new int[2]; int i = 1; ref int r = ref a[0]; r = ref a[i]; i = 0; r++; return a[0] == 0 && a[1] == 1;")]
     [TestCase("Point p = new Point(1, 2); ref Point r = ref p; r.X = 7; return p.X == 7 && p.Y == 2;")]
     [TestCase("var a = new int[2]; ref int r = ref a[0]; r = flag ? 1 : 2; return r == a[0];")]
@@ -54,6 +69,35 @@ public sealed class RefPointerArrayDynamicLocalSoundnessTests
         );
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    [TestCase(
+        "int x = 1, y = 2; ref int r = ref x; r = ref y; try { r = 5; } finally { x++; } return y == 2;",
+        nameof(WorkerClaimOutcome.Refuted)
+    )]
+    [TestCase(
+        "int x = 1, y = 2; ref int r = ref x; r = ref y; try { y++; } finally { r = ref x; } return r == 3;",
+        nameof(WorkerClaimOutcome.Unknown)
+    )]
+    [TestCase(
+        "int x = 1, y = 2; ref int r = ref x; try { throw null!; } catch { do { if (r == x) return false; r = ref y; } while (flag); return true; }",
+        nameof(WorkerClaimOutcome.Unknown)
+    )]
+    [TestCase(
+        "int x = 1; var a = new int[1]; ref int r = ref x; try { r = ref a[1]; } catch { return r == 0; } return true;",
+        nameof(WorkerClaimOutcome.Unknown)
+    )]
+    public async Task ProtectedRebindingCannotProveAStaleLocation(string body, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        var claim = await SingleAsync(
+            SupportingTypes
+                + "\npublic static class C { public static bool M(bool flag) { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
+        Assert.That(claim.Outcome.ToString(), Is.EqualTo(expected), claim.Reason.ToString());
     }
 
     [TestCase("ref int r = ref a.Value; int before = r; b.Value = before + 1; return r == before;")]
