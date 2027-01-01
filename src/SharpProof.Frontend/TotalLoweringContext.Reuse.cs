@@ -23,6 +23,8 @@ internal sealed partial class TotalLoweringContext
         var specialized = _receiverElements is not { Count: > 0 } ? [] : _receiverElements
             .Where(static pair => !SymbolEqualityComparer.IncludeNullability.Equals(pair.Key, pair.Value))
             .SelectMany(static pair => new[] { pair.Key, pair.Value }).ToImmutableArray();
+        if (_runtimeTypeArguments is { Count: > 0 })
+        { specialized = specialized.AddRange(_runtimeTypeArguments.SelectMany(static pair => new[] { pair.Key, pair.Value })); }
         return new(Target, flags, types.ToImmutable(), specialized);
     }
 

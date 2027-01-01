@@ -19,6 +19,15 @@ internal sealed class ArrayCreationMaxLengthTests
     [TestCase("public static byte[,,] Target() => new byte[0, 1, int.MaxValue];")]
     [TestCase("public static double?[,] Target() => new double?[15000, 10000];")]
     [TestCase("public static decimal?[,] Target() => new decimal?[10000, 10000];")]
+    [TestCase("public static System.Guid[,] Target() => new System.Guid[32753, 1];")]
+    [TestCase("public static System.Guid[,] Target() => new System.Guid[65536, 65536];")]
+    [TestCase("public static System.Guid[,,] Target() => new System.Guid[65536, 65536, 0];")]
+    [TestCase("public static System.Guid[,] Target() => new System.Guid[ulong.MaxValue, 0];")]
+    [TestCase(
+        "public static int Target() { _ = new Huge[0, 0]; return 1; } "
+        + "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, Size = 65536)] "
+        + "public struct Huge { }"
+    )]
     public async Task LengthBeyondTheRuntimeMaximumMayThrow(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -89,6 +98,26 @@ internal sealed class ArrayCreationMaxLengthTests
     [TestCase("public static double?[,] Target() => new double?[100, 100];", WorkerClaimOutcome.Proven)]
     [TestCase("public static int?[,] Target(int n) { Contract.Requires(n == -1); return new int?[n, 2]; }", WorkerClaimOutcome.Refuted)]
     [TestCase("public static double?[,,] Target() => new double?[4, 5, 6];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static System.DateTime[,] Target() => new System.DateTime[12, 31];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static System.Guid?[,,] Target() => new System.Guid?[3, 4, 5];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static System.Guid[,] Target() => new System.Guid[32752, 1];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static System.Guid[,,] Target() => new System.Guid[0, 0, 0];", WorkerClaimOutcome.Proven)]
+    [TestCase(
+        "public static System.Guid[,] Target(int rows) { Contract.Requires(rows >= 0 && rows <= 256); return new System.Guid[rows, 2]; }",
+        WorkerClaimOutcome.Proven
+    )]
+    [TestCase(
+        "public static System.TimeSpan[,] Target(long rows, ulong cols) { Contract.Requires(rows == 4L && cols <= 16UL); return new System.TimeSpan[rows, cols]; }",
+        WorkerClaimOutcome.Proven
+    )]
+    [TestCase(
+        "public static System.Guid[,] Target(int n) { Contract.Requires(n == -1); return new System.Guid[n, n = 2]; }",
+        WorkerClaimOutcome.Refuted
+    )]
+    [TestCase(
+        "public static void Target(int n) { Contract.Requires(n == 0); try { _ = new System.Guid[n - 1, 2, 1 / n]; } catch (System.DivideByZeroException) { } }",
+        WorkerClaimOutcome.Proven
+    )]
     public async Task BoundedLengthsKeepTheirOutcome(string declaration, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(declaration);

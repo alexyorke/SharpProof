@@ -67,7 +67,7 @@ internal static class AdvisoryEffectSites
                 { sites.Add(new(AdvisoryEffectSiteKind.Read, location)); }
                 switch (instruction)
                 {
-                    case IrAllocationInstruction:
+                    case IrAllocationInstruction allocation when !factory.IsValueStructType(allocation.AllocatedType):
                         sites.Add(new(AdvisoryEffectSiteKind.Allocation, location));
                         break;
                     case IrWriteInstruction write:

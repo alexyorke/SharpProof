@@ -28,6 +28,10 @@ public sealed class GenericValueSpecializationCallTests
         {
             public static T Id<T>(T x) { return x; }
             public static T Relay<T>(T x) { T Read(T y) => y; return Read(x); }
+            public static T? Optional<T>(T? x) where T : struct => x;
+            public static T? Forward<T>(T? x) where T : struct => Optional(x);
+            public static int Read<T>((T, int) pair) => pair.Item2;
+            public static bool Ready<T>(System.Threading.Tasks.ValueTask<T> t) => t.IsCompleted;
             public static T Def<T>() { return default(T); }
             public static T Require<T>(T value, string name) where T : class
             {
@@ -46,11 +50,34 @@ public sealed class GenericValueSpecializationCallTests
         }
         """;
 
+    private const string Make = "static T Make<T>() where T : new() => new T(); ";
+
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return Make<int>(); } " + Make, true)]
+    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return Make<bool>(); } " + Make, true)]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return Make<P>().V; } " + Make, true)]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() != 0); return Make<int>(); } " + Make, false)]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return Make<Counter>().Count; } "
+            + "public struct Counter { public int Count; public Counter() { Count = 4; } } " + Make, false
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M() => Make<Counter>().Count; "
+            + "public struct Counter { public int Count; public Counter() { throw new InvalidOperationException(); } } " + Make, false
+    )]
+    public async Task GenericParameterlessConstructionPreservesConstructorEffects(string member, bool proven)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() == s); return H.Id(s); }")]
     [TestCase("public static object M(object o) { Contract.Ensures(Contract.Result<object>() == o); return H.Id(o); }")]
     [TestCase("public static int[] M(int[] a) { Contract.Ensures(Contract.Result<int[]>() == a); return H.Id(a); }")]
     [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>() == v); return H.Id(v); }")]
     [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>() == v); return H.Relay(v); }")]
+    [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>() == v); return H.Optional(v); }")]
+    [TestCase("public static bool M(int? v) { Contract.Ensures(Contract.Result<bool>() == v.HasValue); return H.Forward(v).HasValue; }")]
+    [TestCase("[DoesNotThrow] public static int M((string, int) pair) => H.Read(pair);")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return H.Def<int?>() == null; }")]
     [TestCase("public static bool M(int? v) { Contract.Ensures(Contract.Result<bool>() == !v.HasValue); return H.IsNull(v); }")]
     [TestCase("public static bool M(int? a, int? b) { Contract.Ensures(Contract.Result<bool>() == b.HasValue); return H.Pick(false, a, b).HasValue; }")]
@@ -102,6 +129,9 @@ public sealed class GenericValueSpecializationCallTests
     [TestCase("public static bool M(string a, string b) { Contract.Ensures(Contract.Result<bool>() == (a == b)); return H.Same(a, b); }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return H.Bumped(new Q()).V; }")]
     [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>().HasValue); return H.Id(v); }")]
+    [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>().HasValue); return H.Optional(v); }")]
+    [TestCase("public static int M((string, int) pair) { Contract.Ensures(Contract.Result<int>() == 0); return H.Read(pair); }")]
+    [TestCase("[DoesNotThrow] public static bool M(System.Threading.Tasks.ValueTask<int> t) => H.Ready(t);")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return H.Def<int?>().HasValue; }")]
     [TestCase(
         "public static bool M(System.Collections.Generic.List<int?> xs) { Contract.Ensures(!Contract.Result<bool>()); return H.NullIn(xs, null); }"

@@ -317,23 +317,6 @@ internal static class SourceBodyGraphs
         { return false; }
 
         var declaringSyntax = localVariable.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
-        // A local initializer is itself a write. Exclude that one assignment
-        // while checking both its expression and the rest of the enclosing body.
-        if (declaringSyntax is VariableDeclaratorSyntax
-            {
-                Initializer.Value: { } expression,
-                Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: LocalDeclarationStatementSyntax statement }
-            })
-        {
-            if (RegionDataFlow.Analyze(model, statement) is not { Succeeded: true } flow ||
-                flow.WrittenOutside.Contains(variable, SymbolEqualityComparer.Default) || !Unwritten(expression))
-            { return false; }
-            if (localVariable.Type is not ITypeParameterSymbol { IsReferenceType: false })
-            { return true; }
-            var ownerBody = SingleOwnerBody(owner, cancellationToken);
-            return ownerBody != null && UnchangedInBody(localVariable, ownerBody);
-        }
-
         if (declaringSyntax is CatchDeclarationSyntax { Parent: CatchClauseSyntax catchClause })
         {
             if (!Unwritten(catchClause.Block) || catchClause.Filter != null && !Unwritten(catchClause.Filter))
@@ -343,11 +326,15 @@ internal static class SourceBodyGraphs
                 (catchClause.Filter == null || UnchangedInBody(localVariable, catchClause.Filter));
         }
 
-        if (declaringSyntax is VariableDeclaratorSyntax { Initializer.Value: not null, Parent: VariableDeclarationSyntax { Parent: LocalDeclarationStatementSyntax or UsingStatementSyntax } } ||
+        // Check uses after binding across the entire owner, including nested functions.
+        if (declaringSyntax is VariableDeclaratorSyntax { Initializer.Value: not null } ||
             declaringSyntax is SingleVariableDesignationSyntax designation && !IsInLoopHeader(designation))
         {
             var ownerBody = SingleOwnerBody(owner, cancellationToken);
-            return ownerBody != null && UnwrittenLocalAfterBinding(localVariable, ownerBody, requireNoGoto: declaringSyntax is SingleVariableDesignationSyntax);
+            return ownerBody != null &&
+                RegionDataFlow.Analyze(model, ownerBody) is { Succeeded: true } flow &&
+                !flow.UnsafeAddressTaken.Contains(localVariable, SymbolEqualityComparer.Default) &&
+                UnchangedInBody(localVariable, ownerBody, requireNoGoto: declaringSyntax is SingleVariableDesignationSyntax);
         }
 
         return false;
@@ -359,11 +346,20 @@ internal static class SourceBodyGraphs
                 !analysis.UnsafeAddressTaken.Contains(variable, SymbolEqualityComparer.Default);
         }
 
-        bool UnchangedInBody(ISymbol symbol, SyntaxNode region)
+        bool UnchangedInBody(ISymbol symbol, SyntaxNode region, bool requireNoGoto = false)
         {
+            var remaining = 4096;
+            if (requireNoGoto)
+            {
+                foreach (var node in region.DescendantNodes())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (--remaining < 0 || node is GotoStatementSyntax or LabeledStatementSyntax)
+                    { return false; }
+                }
+            }
             if (model.GetOperation(region, cancellationToken) is not { } root)
             { return false; }
-            var remaining = 4096;
             foreach (var operation in root.DescendantsAndSelf())
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -371,43 +367,12 @@ internal static class SourceBodyGraphs
                 { return false; }
                 var referenced = operation switch
                 {
-                    ILocalReferenceOperation local => (ISymbol)local.Local,
+                    ILocalReferenceOperation { Parent: not IDeclarationExpressionOperation } local => (ISymbol)local.Local,
                     IParameterReferenceOperation parameter => parameter.Parameter,
                     _ => null
                 };
                 if (referenced != null && SymbolEqualityComparer.Default.Equals(referenced, symbol) &&
                     AnonymousFunctionCreation.MayChange(operation, 0))
-                { return false; }
-            }
-            return true;
-        }
-
-        bool UnwrittenLocalAfterBinding(ILocalSymbol local, SyntaxNode ownerBody, bool requireNoGoto)
-        {
-            if (RegionDataFlow.Analyze(model, ownerBody) is not { Succeeded: true } bodyFlow ||
-                bodyFlow.UnsafeAddressTaken.Contains(local, SymbolEqualityComparer.Default))
-            { return false; }
-            var remaining = 4096;
-            if (requireNoGoto)
-            {
-                foreach (var node in ownerBody.DescendantNodes())
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (--remaining < 0 || node is GotoStatementSyntax or LabeledStatementSyntax)
-                    { return false; }
-                }
-            }
-            if (model.GetOperation(ownerBody, cancellationToken) is not { } root)
-            { return false; }
-            foreach (var operation in root.DescendantsAndSelf())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (--remaining < 0)
-                { return false; }
-                if (operation is ILocalReferenceOperation use &&
-                    SymbolEqualityComparer.Default.Equals(use.Local, local) &&
-                    use.Parent is not IDeclarationExpressionOperation &&
-                    AnonymousFunctionCreation.MayChange(use, 0))
                 { return false; }
             }
             return true;

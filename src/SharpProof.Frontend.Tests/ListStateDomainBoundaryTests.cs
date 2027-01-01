@@ -63,6 +63,49 @@ public sealed class ListStateDomainBoundaryTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
     }
 
+    [TestCase("IList<int>", "List<int>", "data.Add(7); return data[0];")]
+    [TestCase("ICollection<int>", "HashSet<int>", "data.Add(7); return data.Count;")]
+    [TestCase("Dictionary<int, int>", "Dictionary<int, int>", "data[1] = 7; return data[1];")]
+    public void SourceHelpersKeepTheReceiverImplementationAcrossFreshReplacements(string view, string implementation, string read)
+    {
+        using var subject = TypedProgramSubject.Create(
+            $$"""
+            int Target(bool reset) => Read(new System.Collections.Generic.{{implementation}}(), reset);
+            static int Read(System.Collections.Generic.{{view}} data, bool reset)
+            {
+                if (reset) data = new System.Collections.Generic.{{implementation}}();
+                {{read}}
+            }
+            """
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var stores = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(stores.Any(static write => write.IsFieldStore && write.Index != null), Is.True);
+    }
+
+    [TestCase("data = incoming;")]
+    [TestCase("Replace(ref data, incoming);")]
+    public void UnknownReceiverReplacementsDoNotInheritTheEntryImplementation(string replacement)
+    {
+        using var subject = TypedProgramSubject.Create(
+            $$"""
+            int Target(System.Collections.Generic.IList<int> incoming) =>
+                Read(new System.Collections.Generic.List<int>(), incoming);
+            static int Read(System.Collections.Generic.IList<int> data, System.Collections.Generic.IList<int> incoming)
+            {
+                {{replacement}}
+                return data[0];
+            }
+            static void Replace(ref System.Collections.Generic.IList<int> data, System.Collections.Generic.IList<int> incoming) =>
+                data = incoming;
+            """
+        );
+
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
+    }
+
     [TestCase("var alias = data;", true)]
     [TestCase("var alias = data; alias = data = new System.Collections.Generic.List<int>();", true)]
     [TestCase("System.Collections.Generic.IList<int> alias = data;", true)]
@@ -166,9 +209,10 @@ public sealed class ListStateDomainBoundaryTests
 
     [TestCase("new System.Collections.Generic.List<int>()", true)]
     [TestCase("new System.Collections.Generic.List<decimal>()", true)]
-    [TestCase("new System.Collections.Generic.List<int>(4)", false)]
+    [TestCase("new System.Collections.Generic.List<int>(4)", true)]
+    [TestCase("new System.Collections.Generic.List<int>(new[] { 17 })", false)]
     [TestCase("new System.Collections.Generic.List<int>() { 17 }", false)]
-    public async Task OnlyParameterlessUninitializedConstructionEstablishesEmptyState(string expression, bool expected)
+    public async Task OnlyEmptyListConstructorsEstablishEmptyState(string expression, bool expected)
     {
         ArgumentNullException.ThrowIfNull(expression);
 
@@ -176,6 +220,20 @@ public sealed class ListStateDomainBoundaryTests
         var creation = syntax.DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
 
         Assert.That(CSharpOperationSemantics.IsEmptyListCreation(model.GetOperation(creation)!), Is.EqualTo(expected));
+    }
+
+    [TestCase("int Target(int capacity) { var values = new System.Collections.Generic.List<int>(capacity); values.Add(17); return values[0]; }", false)]
+    [TestCase("int Target(int n) { System.Collections.Generic.IList<int> items = new System.Collections.Generic.List<int>(capacity: n++); items.Add(n); return items[0]; }", true)]
+    [TestCase("int Target(int x) { var data = new System.Collections.Generic.List<int>(4); System.Collections.Generic.IList<int> alias = data; alias.Add(x); return data.Count; }", true)]
+    public void CapacityConstructionLowersThroughFreshListStorage(string member, bool opaqueCalls)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: opaqueCalls);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Any(write => write.IsStore && write.Region == IrWriteRegion.Field), Is.True);
     }
 
     [TestCase("receiver", 255)]

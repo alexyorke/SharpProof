@@ -263,9 +263,6 @@ public sealed class LambdaEffectTests
         "public static class Subject { public static void Configure() { var f = [EnforcePure] async (int x) => { System.Func<int> g = () => x; return g; }; } }"
     )]
     [TestCase(
-        "public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] () => { int Read() => n; return Read(); }; } }"
-    )]
-    [TestCase(
         "public sealed class Subject { private int n; public void Configure() { int Read() => n; var f = [EnforcePure] () => n + Read(); } }"
     )]
     [TestCase(
@@ -288,5 +285,16 @@ public sealed class LambdaEffectTests
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Advisory:UnsupportedCallable");
+    }
+
+    [Test]
+    public async Task ALocalFunctionReadingAnUnmodeledReceiverStillReportsIncompleteAnalysis()
+    {
+        const string source =
+            "public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] () => { int Read() => n; return Read(); }; } }";
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Usings + source, "effects", Ids);
+
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Advisory:Lowering:UnsupportedOperationKind");
     }
 }

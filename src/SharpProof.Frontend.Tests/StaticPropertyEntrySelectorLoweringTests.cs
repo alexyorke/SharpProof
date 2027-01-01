@@ -96,6 +96,11 @@ public sealed class StaticPropertyEntrySelectorLoweringTests
 
     [TestCase("int Target(string left, string right) => left.Length == right.Length ? Cache<int>.Value : Cache<int>.Direct;")]
     [TestCase("int Target(Pair p, int[] a) => p.Count < a.Length ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(Pair p) => -p.Count > 0 ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(Pair p) => ~p.Count == 0 ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(Pair p, int[] a) => unchecked((uint)p.Count) < (uint)a.Length ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(string left, string right) => -left.Length < -right.Length ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(string text, int[] a) => unchecked((byte)text.Length) == a.Length ? Cache<int>.Value : Cache<int>.Direct;")]
     [TestCase("int Target(FieldPair p, FieldPair q) { var copy = p; if (q.Flag) copy = q; return copy.Flag == p.Inner.Flag ? Cache<int>.Value : Cache<int>.Direct; }")]
     [TestCase("int Target(string text, string prefix) => text[text.Length - 1] == prefix[0] ? Cache<int>.Value : Cache<int>.Direct;")]
     public void ComposedSelectorsKeepBothInitializerBoundaries(string members)
@@ -116,6 +121,11 @@ public sealed class StaticPropertyEntrySelectorLoweringTests
     [TestCase("int Target(int[] a) => a[0] == a.Length ? Cache<int>.Value : Cache<int>.Direct;")]
     [TestCase("int Target(EvilPair p, int[] a) => p.Evil == (a.Length > 0) ? Cache<int>.Value : Cache<int>.Direct;")]
     [TestCase("int Target(ref Pair p, int[] a) => p.Count < a.Length ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(ref Pair p) => ~p.Count == 0 ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(int[] a) => -a[0] > 0 ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(Pair p) => checked(-p.Count) > 0 ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(int[] a) => 1 / a.Length > 0 ? Cache<int>.Value : Cache<int>.Direct;")]
+    [TestCase("int Target(DynamicPair p) => -p.Value is null ? Cache<int>.Value : Cache<int>.Direct; public struct DynamicPair { public dynamic Value; }")]
     [TestCase("int Target(string text, bool flag, int[] values) { int n = 0; if (flag) n = values[0]; return n == text.Length ? Cache<int>.Value : Cache<int>.Direct; }")]
     public void ComposedSelectorsCannotTreatHeapReadsOrUserCodeAsEntryValues(string members)
     {

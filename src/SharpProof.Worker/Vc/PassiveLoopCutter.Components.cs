@@ -16,6 +16,9 @@ internal sealed partial class PassiveLoopCutter
         var immutable = new HashSet<IrVarId>();
         foreach (var parameter in _candidate.Parameters)
         { Spend(); immutable.Add(parameter.Entry); immutable.Add(parameter.Old); }
+        // A skipped iteration can change the pending exception. A fresh throw on every exit edge replaces it.
+        var freshExits = _reachableOrder.All(block => _candidate.Program.GetBlock(block).Terminator is not IrExceptionalExitInstruction ||
+            _predecessors[block].All(source => _candidate.Program.GetBlock(source).Terminator is IrThrowInstruction));
         var pending = new Stack<IrBlockId>();
         for (var ordinal = _finished.Count - 1; ordinal >= 0; ordinal--)
         {
@@ -23,7 +26,7 @@ internal sealed partial class PassiveLoopCutter
             var first = _finished[ordinal];
             if (visited.Contains(first))
             { continue; }
-            var nodes = new List<IrBlockId>();
+            var nodes = new HashSet<IrBlockId>();
             pending.Clear();
             pending.Push(first);
             while (pending.Count != 0)
@@ -41,60 +44,42 @@ internal sealed partial class PassiveLoopCutter
             }
             if (nodes.Count == 1 && !Targets(_candidate.Program.GetBlock(first).Terminator).Contains(first))
             { continue; }
-            var exceptionFlow = false;
-            var forgetsHeap = false;
-            var throws = ImmutableArray.CreateBuilder<IrThrowInstruction>();
-            foreach (var block in nodes)
-            {
-                foreach (var instruction in _candidate.Program.GetBlock(block).Instructions)
-                {
-                    Spend();
-                    if (instruction is IrAssumeInstruction)
-                    { return false; }
-                    exceptionFlow |= instruction is IrThrowInstruction;
-                    if (instruction is IrThrowInstruction thrown)
-                    { throws.Add(thrown); }
-                    forgetsHeap |= instruction is IrCallInstruction ||
-                        instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
-                        instruction is IrWriteInstruction write && (write.IsFieldStore || write.Index != null ||
-                            write.Region is IrWriteRegion.Field or IrWriteRegion.Element or IrWriteRegion.Parameter or IrWriteRegion.Unknown);
-                }
-            }
-            var writes = WrittenVariables(nodes);
-            foreach (var variable in writes)
-            {
-                Spend();
-                if (immutable.Contains(variable))
-                { return false; }
-            }
-            if (!exceptionFlow)
+            var blocks = nodes.OrderBy(block => block.Value).ToImmutableArray();
+            var instructions = blocks.SelectMany(block => _candidate.Program.GetBlock(block).Instructions).ToImmutableArray();
+            Spend(instructions.Length);
+            var writes = WrittenVariables(instructions);
+            Spend(writes.Length);
+            if (instructions.Any(instruction => instruction is IrAssumeInstruction) || writes.Any(immutable.Contains))
+            { return false; }
+            var throws = instructions.OfType<IrThrowInstruction>().ToImmutableArray();
+            if (throws.IsEmpty)
             { continue; }
-            Spend(nodes.Count);
-            var component = new ExceptionComponent([.. nodes.OrderBy(block => block.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(block)) : (block.Value))], writes, forgetsHeap, throws.ToImmutable());
-            foreach (var block in nodes)
+            // Only entries and backedges cross the cut. Internal throws still reach their original handlers.
+            var singleHeader = freshExits && blocks.All(target =>
+                !_predecessors.TryGetValue(target, out var incoming) || incoming.All(source =>
+                    nodes.Contains(source) && !_backEdges.Contains((source, target)) ||
+                    target == first && _candidate.Program.GetBlock(source).Terminator is not IrThrowInstruction));
+            if (singleHeader)
+            { continue; }
+            var forgetsHeap = instructions.Any(instruction => instruction is IrCallInstruction ||
+                instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
+                instruction is IrWriteInstruction write && (write.IsFieldStore || write.Index != null ||
+                    write.Region is IrWriteRegion.Field or IrWriteRegion.Element or IrWriteRegion.Parameter or IrWriteRegion.Unknown));
+            var component = new ExceptionComponent(blocks, writes, forgetsHeap, throws);
+            foreach (var block in blocks)
             { Spend(); _exceptionComponents.Add(block, component); }
         }
         return true;
     }
 
-    private ImmutableArray<IrVarId> WrittenVariables(IEnumerable<IrBlockId> nodes)
+    private ImmutableArray<IrVarId> WrittenVariables(ImmutableArray<IrInstruction> instructions)
     {
         var writes = new HashSet<IrVarId>();
-        foreach (var node in nodes)
+        foreach (var instruction in instructions)
         {
-            foreach (var instruction in _candidate.Program.GetBlock(node).Instructions)
-            {
-                Spend();
-                if (instruction is IrAssignInstruction assign)
-                { writes.Add(assign.Target); }
-                else if (instruction is IrAllocationInstruction { Target: { } allocatedTarget })
-                { writes.Add(allocatedTarget); }
-                else if (instruction is IrHavocInstruction havoc)
-                {
-                    foreach (var variable in havoc.Variables)
-                    { Spend(); writes.Add(variable); }
-                }
-            }
+            Spend();
+            foreach (var variable in IrInstructionFacts.WrittenVariables(instruction))
+            { Spend(); writes.Add(variable); }
         }
         Spend(writes.Count);
         return [.. writes.OrderBy(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))];

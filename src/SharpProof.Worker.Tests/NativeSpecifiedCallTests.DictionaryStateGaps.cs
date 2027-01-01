@@ -34,6 +34,64 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
+    [TestCase(
+        "var data = new System.Collections.Generic.Dictionary<int, int>(); System.Collections.Generic.IDictionary<int, int> edit = data; "
+            + "System.Collections.Generic.IReadOnlyDictionary<int, int> view = data; edit.Add(17, 23); edit[17] = 31; "
+            + "return view.ContainsKey(17) ? view[17] : -1;",
+        31,
+        23
+    )]
+    [TestCase(
+        "var data = new System.Collections.Generic.Dictionary<int, int>(); System.Collections.Generic.IDictionary<int, int> edit = data; "
+            + "edit.Add(value: 23, key: 17); edit[17] = 31; return data.Count * 100 + edit[17];",
+        131,
+        231
+    )]
+    [TestCase(
+        "var data = new System.Collections.Generic.Dictionary<int, int>(); data[17] = 23; System.Collections.Generic.IDictionary<int, int> edit = data; "
+            + "edit[17] = (edit = new System.Collections.Generic.Dictionary<int, int>())[1] = 31; return data[17];",
+        31,
+        23
+    )]
+    public async Task DictionaryViewsObserveTheSameKeyedStorage(string body, int expected, int wrong)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body, WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == " + wrong + "); " + body, WorkerClaimOutcome.Refuted);
+    }
+
+    [Test]
+    public async Task DictionaryViewsDoNotAssumeDefaultComparerOrDispatch()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.IEqualityComparer<int> comparer",
+            "Contract.Ensures(Contract.Result<int>() == 17); System.Collections.Generic.IDictionary<int, int> data = "
+                + "new System.Collections.Generic.Dictionary<int, int>(comparer); data[1] = 17; data[2] = 23; return data[1];",
+            WorkerClaimOutcome.Unknown
+        );
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Generic.IDictionary<int, int> data = new Other(); "
+                + "data.Add(1, 17); return data.ContainsKey(1) ? 1 : 0;",
+            WorkerClaimOutcome.Unknown,
+            members: "sealed class Other : System.Collections.Generic.Dictionary<int, int>, System.Collections.Generic.IDictionary<int, int> "
+                + "{ bool System.Collections.Generic.IDictionary<int, int>.ContainsKey(int key) => false; }"
+        );
+    }
+
+    [Test]
+    public async Task DictionaryViewWritersInvalidateTheObservedValue()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Action<System.Collections.Generic.IDictionary<int, int>> mutate",
+            "Contract.Requires(mutate != null); Contract.Ensures(Contract.Result<int>() == 23); var data = new System.Collections.Generic.Dictionary<int, int>(); "
+                + "System.Collections.Generic.IDictionary<int, int> edit = data; System.Collections.Generic.IReadOnlyDictionary<int, int> view = data; "
+                + "edit[17] = 23; mutate(edit); return view[17];",
+            WorkerClaimOutcome.Unknown
+        );
+    }
+
     [Test]
     public async Task DictionaryStateGapIncorrectValueClaimHasAConcreteWitness()
     {

@@ -12,6 +12,50 @@ namespace SharpProof.Worker.Test;
 
 internal sealed partial class NativeSpecifiedCallTests
 {
+    [TestCase("IList<int>", "List<int>", "data.Add(7); return data[0];", 7)]
+    [TestCase("ICollection<int>", "HashSet<int>", "data.Add(7); return data.Count;", 1)]
+    [TestCase("Dictionary<int, int>", "Dictionary<int, int>", "data[1] = 7; return data[1];", 7)]
+    public async Task SourceHelpersKeepTheReceiverImplementationAcrossFreshReplacements(
+        string view,
+        string implementation,
+        string read,
+        int expected
+    )
+    {
+        await CheckInterfaceArrayContractAsync(
+            "bool reset",
+            $"Contract.Ensures(Contract.Result<int>() == {expected}); return Read(new System.Collections.Generic.{implementation}(), reset);",
+            WorkerClaimOutcome.Proven,
+            members: $$"""
+                static int Read(System.Collections.Generic.{{view}} data, bool reset)
+                {
+                    if (reset) data = new System.Collections.Generic.{{implementation}}();
+                    {{read}}
+                }
+                """
+        );
+    }
+
+    [TestCase("data = incoming;")]
+    [TestCase("Replace(ref data, incoming);")]
+    public async Task UnknownReceiverReplacementsDoNotInheritTheEntryImplementation(string replacement)
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.IList<int> incoming",
+            "Contract.Ensures(Contract.Result<int>() == 7); return Read(new System.Collections.Generic.List<int>(), incoming);",
+            WorkerClaimOutcome.Unknown,
+            members: $$"""
+                static int Read(System.Collections.Generic.IList<int> data, System.Collections.Generic.IList<int> incoming)
+                {
+                    {{replacement}}
+                    return data[0];
+                }
+                static void Replace(ref System.Collections.Generic.IList<int> data, System.Collections.Generic.IList<int> incoming) =>
+                    data = incoming;
+                """
+        );
+    }
+
     [TestCase("System.Collections.Generic.IList<int> alias = values; return alias[0];")]
     [TestCase(
         "System.Collections.Generic.IList<int> alias = values; System.Collections.Generic.IList<int> second = alias; return second[0];"
@@ -54,6 +98,7 @@ internal sealed partial class NativeSpecifiedCallTests
         "return Read(values); static int Read(System.Collections.Generic.IList<int> list) { return Next(list); } static int Next(System.Collections.Generic.IList<int> list) => list[0];"
     )]
     [TestCase("return Read(values); static int Read(System.Collections.Generic.IList<int> list) { list[0] = 17; return list[0]; }")]
+    [TestCase("return Read(values); static T Read<T>(System.Collections.Generic.IReadOnlyList<T> list) => list[0];")]
     public async Task ConcreteArrayArgumentsSpecializeSourceHelpers(string body)
     {
         await CheckInterfaceArrayContractAsync(
@@ -62,6 +107,31 @@ internal sealed partial class NativeSpecifiedCallTests
                 + "Contract.Ensures(Contract.Result<int>() == 17); "
                 + body,
             WorkerClaimOutcome.Proven
+        );
+    }
+
+    [TestCase(37, WorkerClaimOutcome.Proven)]
+    [TestCase(17, WorkerClaimOutcome.Refuted)]
+    public async Task ReadOnlyArrayViewsObserveWritesThroughTheArray(int expected, WorkerClaimOutcome outcome)
+    {
+        await CheckInterfaceArrayContractAsync(
+            "int[] values",
+            "Contract.Requires(values != null && values.Length > 0 && values[0] == 17); "
+                + "Contract.Ensures(Contract.Result<int>() == " + expected + "); "
+                + "System.Collections.Generic.IReadOnlyList<int> view = values; values[0] = 37; return view[0];",
+            outcome
+        );
+    }
+
+    [Test]
+    public async Task ReassignedReadOnlyArrayViewsDoNotInheritTheFirstArray()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "int[] values, System.Collections.Generic.IReadOnlyList<int> other",
+            "Contract.Requires(values != null && values.Length > 0 && values[0] == 17); "
+                + "Contract.Ensures(Contract.Result<int>() == 17); "
+                + "System.Collections.Generic.IReadOnlyList<int> view = values; view = other; return view[0];",
+            WorkerClaimOutcome.Unknown
         );
     }
 
