@@ -146,7 +146,7 @@ internal static class OpenApiProbeModel
 
             foreach (var element in declared.EnumerateArray())
             {
-                var resolved = ResolveParameter(element, root);
+                var resolved = Resolve(element, root, "parameters");
                 if (resolved.ValueKind != JsonValueKind.Object)
                 {
                     skipReason ??= "a parameter reference cannot be read";
@@ -187,28 +187,6 @@ internal static class OpenApiProbeModel
         return new ProbeOperation(method, route, parameters.ToImmutableArray(), body.HasBody, null);
     }
 
-    private static JsonElement ResolveParameter(JsonElement parameter, JsonElement root)
-    {
-        if (parameter.ValueKind != JsonValueKind.Object || !TryString(parameter, "$ref", out var reference))
-        {
-            return parameter;
-        }
-
-        const string Prefix = "#/components/parameters/";
-        if (!reference.StartsWith(Prefix, StringComparison.Ordinal) ||
-            !root.TryGetProperty("components", out var components) ||
-            components.ValueKind != JsonValueKind.Object ||
-            !components.TryGetProperty("parameters", out var parameters) ||
-            parameters.ValueKind != JsonValueKind.Object ||
-            !parameters.TryGetProperty(reference[Prefix.Length..], out var target) ||
-            target.ValueKind != JsonValueKind.Object)
-        {
-            return default;
-        }
-
-        return target;
-    }
-
     private static ProbeParameter? ReadParameter(JsonElement parameter, JsonElement root)
     {
         if (parameter.ValueKind != JsonValueKind.Object ||
@@ -230,7 +208,7 @@ internal static class OpenApiProbeModel
         }
 
         var required = location == ProbeLocation.Path || (parameter.TryGetProperty("required", out var flag) && flag.ValueKind == JsonValueKind.True);
-        var schema = parameter.TryGetProperty("schema", out var declaredSchema) ? Resolve(declaredSchema, root) : default;
+        var schema = parameter.TryGetProperty("schema", out var declaredSchema) ? Resolve(declaredSchema, root, "schemas") : default;
         return Describe(name, location.Value, required, schema);
     }
 
@@ -239,6 +217,12 @@ internal static class OpenApiProbeModel
         if (!operation.TryGetProperty("requestBody", out var requestBody) || requestBody.ValueKind != JsonValueKind.Object)
         {
             return (false, null, ImmutableArray<ProbeParameter>.Empty);
+        }
+
+        requestBody = Resolve(requestBody, root, "requestBodies");
+        if (requestBody.ValueKind != JsonValueKind.Object)
+        {
+            return (false, "the request body reference cannot be read", ImmutableArray<ProbeParameter>.Empty);
         }
 
         if (!requestBody.TryGetProperty("content", out var content) ||
@@ -250,7 +234,7 @@ internal static class OpenApiProbeModel
             return (false, "the request body is not declared as JSON", ImmutableArray<ProbeParameter>.Empty);
         }
 
-        var schema = Resolve(declared, root);
+        var schema = Resolve(declared, root, "schemas");
         if (schema.ValueKind != JsonValueKind.Object)
         {
             return (false, "the request body schema cannot be read", ImmutableArray<ProbeParameter>.Empty);
@@ -281,7 +265,7 @@ internal static class OpenApiProbeModel
         var described = ImmutableArray.CreateBuilder<ProbeParameter>();
         foreach (var property in properties.EnumerateObject())
         {
-            described.Add(Describe(property.Name, ProbeLocation.Body, required.Contains(property.Name), Resolve(property.Value, root)));
+            described.Add(Describe(property.Name, ProbeLocation.Body, required.Contains(property.Name), Resolve(property.Value, root, "schemas")));
         }
 
         return (true, null, described.ToImmutable());
@@ -413,27 +397,23 @@ internal static class OpenApiProbeModel
         return value is { } whole && whole >= long.MinValue && whole <= long.MaxValue ? (long)whole : null;
     }
 
-    private static JsonElement Resolve(JsonElement schema, JsonElement root)
+    private static JsonElement Resolve(JsonElement element, JsonElement root, string section)
     {
-        if (schema.ValueKind != JsonValueKind.Object || !TryString(schema, "$ref", out var reference))
+        HashSet<string>? seen = null;
+        var prefix = "#/components/" + section + "/";
+        while (element.ValueKind == JsonValueKind.Object && TryString(element, "$ref", out var reference))
         {
-            return schema;
+            if (!reference.StartsWith(prefix, StringComparison.Ordinal) ||
+                !(seen ??= new(StringComparer.Ordinal)).Add(reference) ||
+                !root.TryGetProperty("components", out var components) || components.ValueKind != JsonValueKind.Object ||
+                !components.TryGetProperty(section, out var container) || container.ValueKind != JsonValueKind.Object ||
+                !container.TryGetProperty(reference[prefix.Length..], out var target) || target.ValueKind != JsonValueKind.Object)
+            {
+                return default;
+            }
+            element = target;
         }
-
-        const string Prefix = "#/components/schemas/";
-        if (!reference.StartsWith(Prefix, StringComparison.Ordinal) ||
-            !root.TryGetProperty("components", out var components) ||
-            components.ValueKind != JsonValueKind.Object ||
-            !components.TryGetProperty("schemas", out var schemas) ||
-            schemas.ValueKind != JsonValueKind.Object ||
-            !schemas.TryGetProperty(reference[Prefix.Length..], out var target) ||
-            target.ValueKind != JsonValueKind.Object ||
-            target.TryGetProperty("$ref", out _))
-        {
-            return default;
-        }
-
-        return target;
+        return element;
     }
 
     private static bool TryString(JsonElement element, string property, out string value)
