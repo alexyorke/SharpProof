@@ -212,6 +212,17 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("int Target(int[] a, int i, int j) => a[i..j].Length + a[..i].Length + a[i..].Length + a[^1..].Length + a[..].Length;")]
     [TestCase("int Target(int[] a, System.Range r) => a[r].Length;")]
     [TestCase("int Target(System.DateTime[] a, int i) => a[i..].Length;")]
+    [TestCase("bool Target(System.Guid? a, nint x) => a == ((int)(x + 1) == 0 ? (System.Guid?)null : null);")]
+    [TestCase("double? Target(double? a, nint x) => a + (double)(int)(x + 1);")]
+    [TestCase("double? Target(double? a, nint x) => (double)(int)(x + 1) + a;")]
+    [TestCase("int Target(nint x) => (int)(double?)(int)(x + 1);")]
+    [TestCase("System.Range Target(nint x) => ((int)(x + 1))..;")]
+    [TestCase("System.Range Target(nint x) => ..((int)(x + 1));")]
+    [TestCase("System.Index Target(nint x) => ^((int)(x + 1));")]
+    [TestCase("int Target(int[] a, nint x) => a[((int)(x + 1))..].Length;")]
+    [TestCase("int Target(int[] a, nint x) => a[..((int)(x + 1))].Length;")]
+    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T;")]
+    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T or string;")]
     [TestCase("(int X, string Y) Target(bool c) => c ? (1, \"a\") : (2, \"b\");")]
     [TestCase("System.DateTime Target(int x, System.DateTime a, System.DateTime b) => x switch { 1 => a, _ => b };")]
     [TestCase("SealedRec Target(SealedRec r) => r with { A = r.A + 1 }; public sealed record SealedRec(int A, string B);")]
@@ -605,27 +616,18 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    [TestCase("bool Target(System.Guid? a, nint x) => a == ((int)(x + 1) == 0 ? (System.Guid?)null : null);")]
     [TestCase("bool Target(System.Guid? a, object o) => a == ((System.Guid?[][])o)[0][0];")]
     [TestCase(
         "SrcOp? Target(SrcOp? a, SrcOp? b) => a + b; public readonly struct SrcOp { public static SrcOp operator +(SrcOp x, SrcOp y) => x; }",
         false
     )]
     [TestCase("nint? Target(int? x) => x;", false)]
-    [TestCase("double? Target(double? a, nint x) => a + (double)(int)(x + 1);")]
-    [TestCase("double? Target(double? a, nint x) => (double)(int)(x + 1) + a;")]
-    [TestCase("int Target(nint x) => (int)(double?)(int)(x + 1);")]
     [TestCase("int Target(object o) => ((int[])((object[][])o)[0][0]).Length;")]
-    [TestCase("System.Range Target(nint x) => ((int)(x + 1))..;")]
-    [TestCase("System.Range Target(nint x) => ..((int)(x + 1));")]
-    [TestCase("System.Index Target(nint x) => ^((int)(x + 1));")]
-    [TestCase("int Target(int[] a, nint x) => a[((int)(x + 1))..].Length;")]
-    [TestCase("int Target(int[] a, nint x) => a[..((int)(x + 1))].Length;")]
     [TestCase("int Target(object o) => (((int[][])o)[0])[0..1].Length;")]
     [TestCase("int Target(int[] a, object o) => a[((System.Range[][])o)[0][0]].Length;")]
     [TestCase("int Target<T>(object o) => (((T[][])o)[0][0]) is string s ? s.Length : 0;")]
-    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T;")]
-    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T or string;")]
+    [TestCase("System.Index Target(nint? x) => ^((int)(x + 1));")]
+    [TestCase("bool Target<T>(nint? x) => ((x + 1).Value > 0 ? (object)null : null) is T;")]
     [TestCase("object Target<T>(T value) => value is object o and not string ? o : null;", false)]
     [TestCase("object Target<T>(T value) => value is object o and not System.Array ? o : null;")]
     [TestCase("object Target<T>(T value) => value is object o and { } ? o : null;")]
@@ -667,21 +669,21 @@ public sealed class W4CrashesAndExpressionLoweringTests
         "async System.Threading.Tasks.Task Target(System.Func<decimal?, System.Threading.Tasks.Task> f, decimal? x) { await f(x++); }"
     )]
     [TestCase(
-        "async System.Threading.Tasks.Task Target(System.Func<nint, System.Threading.Tasks.Task> f, nint x) { await f(x + 1); }"
+        "async System.Threading.Tasks.Task Target(System.Func<nint, System.Threading.Tasks.Task> f, nint x) { await f(x + 1); }", true
     )]
     [TestCase(
         "async System.Threading.Tasks.Task<decimal?> Target(decimal? x) { return await System.Threading.Tasks.Task.FromResult(x++); }"
     )]
     [TestCase(
-        "async System.Threading.Tasks.Task<nint> Target(nint x) { return await System.Threading.Tasks.Task.FromResult(x + 1); }"
+        "async System.Threading.Tasks.Task<nint> Target(nint x) { return await System.Threading.Tasks.Task.FromResult(x + 1); }", true
     )]
-    public void AwaitedUnsupportedOperandsPropagateAbstention(string member)
+    public void AwaitedOperandsFollowTheArithmeticRule(string member, bool exact = false)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true, admitsAsync: true);
 
-        Assert.That(LowerClaim(subject).IsExact, Is.False);
+        Assert.That(LowerClaim(subject).IsExact, Is.EqualTo(exact));
     }
 
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject, bool opaqueCalls = true)
