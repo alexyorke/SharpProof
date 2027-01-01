@@ -23,7 +23,7 @@ internal static partial class CSharpOperationSemantics
                 SymbolEqualityComparer.Default.Equals(property.Type, element);
         }
         if (method.MethodKind == MethodKind.Constructor)
-        { return isConcrete && method.Parameters.IsEmpty; }
+        { return isConcrete && IsParameterlessOrIntCapacityConstructor(method); }
         if (method.AssociatedSymbol is IPropertySymbol associated)
         { return IsListStateDeclaration(associated); }
         return method.Name == "Add" && method.ReturnsVoid && method.Parameters.Length == 1 &&
@@ -56,7 +56,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsEmptyListCreation(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return EmptyCreationConstructor(operation) is { Parameters.IsEmpty: true } constructor && IsListStateMember(constructor);
+        return EmptyCreationConstructor(operation) is { } constructor && IsListStateMember(constructor);
     }
 }
 
