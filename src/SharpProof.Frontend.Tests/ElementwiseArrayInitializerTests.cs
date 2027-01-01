@@ -10,6 +10,7 @@ public sealed class ElementwiseArrayInitializerTests
     private static readonly (int A, int B)[] Inputs = [(3, 5), (-4, 2), (6, 0)];
 
     [TestCase("int Target(int a, int b) { var x = new[] { a, b }; return x[0] * 10 + x[1]; }")]
+    [TestCase("int Target(int a, int b) { var x = new int[1, 2][] { { new[] { a++ }, new[] { a / b } } }; return a; }")]
     [TestCase("int Target(int a, int b) { var x = new int[] { a + b, a - b, 7 }; return x[0] * 100 + x[1] * 10 + x[2]; }")]
     [TestCase("int Target(int a, int b) { var x = new[] { a++, a++, b }; return x[0] * 100 + x[1] * 10 + a; }")]
     [TestCase("int Target(int a, int b) { int[] x = [a, b]; return x[0] * 10 + x[1] + x.Length; }")]
