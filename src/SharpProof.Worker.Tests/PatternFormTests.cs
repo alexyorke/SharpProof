@@ -73,6 +73,15 @@ public sealed class PatternFormTests
     [TestCase(
         "public static bool M(string s) { Contract.Ensures(!Contract.Result<bool>() || s != null); return s is ['a', .. var rest] && rest.Length > 0; }"
     )]
+    [TestCase(
+        "public static bool M(string s) { Contract.Ensures(Contract.Result<bool>() == (s != null)); return s is [.. var rest] && rest != null; }"
+    )]
+    [TestCase(
+        "public static bool M(string s) { Contract.Ensures(Contract.Result<bool>() == (s != null && s.Length >= 2)); return s is [var first, .. var rest, var last] matched && matched == s && rest != null; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static bool M(string s) { return s is [.. var rest, 'z'] && rest.Length > 0; }"
+    )]
     [TestCase("[EnforcePure] public static bool M(string s) { return s is ['a', _, ..]; }")]
     [TestCase(
         "public static bool M(string s) { Contract.Ensures(Contract.Result<bool>() == (s != null && s.Length == 0)); return s is []; }"
@@ -143,6 +152,22 @@ public sealed class PatternFormTests
         ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
+
+    [TestCase(
+        "public static bool M(string s) { Contract.Ensures(Contract.Result<bool>() == (s != null)); return s is [.. var rest, _] && rest != null; }"
+    )]
+    [TestCase(
+        "public static bool M(string s) { Contract.Ensures(Contract.Result<bool>() == (s != null && s.Length >= 2)); return s is [var first, .. var rest, 'z'] matched && matched == s && rest != null; }"
+    )]
+    [TestCase(
+        "[ZeroAllocations] public static bool M(string s) { return s is [.. var rest, 'z'] && rest.Length > 0; }"
+    )]
+    public async Task StringSliceClaimsRespectTheShapeCharactersAndAllocation(string member)
+    {
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase(

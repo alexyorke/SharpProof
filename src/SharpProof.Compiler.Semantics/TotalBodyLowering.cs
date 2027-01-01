@@ -136,11 +136,6 @@ internal static class TotalBodyLowering
     internal static TotalScalarCallModel? ResolveScalarModel(IMethodSymbol method, IrFactory factory, ResolvedApiSpecTable apiSpecs)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        if (CSharpOperationSemantics.IsStringEqualsCall(method))
-        {
-            return new TotalScalarCallModel(2, arguments => arguments.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(arguments)) : (new TotalScalarRule(
-                factory.Binary(IrBinaryOperator.StringEquals, arguments[0], arguments[1]), [], FrontendSubsetClassification.Exact)));
-        }
         if (!apiSpecs.TryGet(method, out var spec))
         { return null; }
         return spec.Template.Target.DocumentationCommentId switch

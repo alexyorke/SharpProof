@@ -92,6 +92,14 @@ public sealed class LambdaEffectTests
         "public static class Subject { public static void Configure() { var f = [EnforcePure] (int x) => { System.Func<int> g = () => x; return g(); }; } }",
         new[] { "SP0002" }
     )]
+    [TestCase(
+        "public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] () => { int Read() => n; return Read(); }; } }",
+        new string[0]
+    )]
+    [TestCase(
+        "public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] () => { int Next() => ++n; return Next(); }; } }",
+        new[] { "SP0002" }
+    )]
     public async Task ALambdaWithBoundInputsIsAnalyzed(string source, string[] expected)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -287,16 +295,5 @@ public sealed class LambdaEffectTests
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Advisory:UnsupportedCallable");
-    }
-
-    [Test]
-    public async Task ALocalFunctionReadingAnUnmodeledReceiverStillReportsIncompleteAnalysis()
-    {
-        const string source =
-            "public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] () => { int Read() => n; return Read(); }; } }";
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Usings + source, "effects", Ids);
-
-        AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Advisory:Lowering:UnsupportedOperationKind");
     }
 }
