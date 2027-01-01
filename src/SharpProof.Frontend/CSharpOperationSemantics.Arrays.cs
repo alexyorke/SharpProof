@@ -375,12 +375,10 @@ internal static partial class CSharpOperationSemantics
         if (compilation == null || !compilation.ContainsSyntaxTree(receiver.SyntaxTree))
         { return false; }
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, receiver.SyntaxTree);
-        if (receiver is Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax or
-            Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax)
-        { return IsFreshCreation(model.GetOperation(receiver), model); }
-        if (receiver is not Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax name ||
-            model.GetSymbolInfo(name).Symbol is not ILocalSymbol { RefKind: RefKind.None } local ||
-            local.ContainingSymbol is not IMethodSymbol owner ||
+        var receiverOperation = model.GetOperation(receiver);
+        if (receiverOperation is not ILocalReferenceOperation { Local: { RefKind: RefKind.None } local })
+        { return IsFreshCreation(receiverOperation, model); }
+        if (local.ContainingSymbol is not IMethodSymbol owner ||
             !IsDeclaredByDeclarator(local) ||
             owner.DeclaringSyntaxReferences.Length != 1 ||
             model.GetOperation(owner.DeclaringSyntaxReferences[0].GetSyntax()) is not { } root)
