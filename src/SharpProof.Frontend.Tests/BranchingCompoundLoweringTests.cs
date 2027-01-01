@@ -104,6 +104,25 @@ public sealed class BranchingCompoundLoweringTests
     }
 
     [TestCase("void Target(System.Action h) { handler += h; } static System.Action handler;")]
+    [TestCase("void Target(System.Action h) { handler -= h; } static System.Action handler;")]
+    public void StaticDelegateUpdatesKeepTheReadCallAndWriteInOrder(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var read = instructions.OfType<IrHavocInstruction>()
+            .Single(item => IrOperationSites.ReadsStaticField(subject.Factory, item.Operation));
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        var write = instructions.OfType<IrWriteInstruction>().Single();
+        Assert.That(call.Id.Value, Is.GreaterThan(read.Id.Value));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(write.Id.Value, Is.GreaterThan(call.Id.Value));
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Static));
+        Assert.That(write.IsStore, Is.False);
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(static item => item.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+    }
+
     [TestCase("void Target(Box b, System.Action h) { b.Handler += h; }")]
     [TestCase("void Target(Box b, System.Action h) { ref System.Action x = ref b.Other; b.Other += (System.Action)((dynamic)h).GetHandler(ref x); }")]
     public void UnsupportedDelegateTargetsAndArgumentsStayRefused(string member)
