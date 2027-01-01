@@ -643,7 +643,7 @@ public sealed class ClaimManifestBuilderTests
         Assert.That(result.Manifest.Callables, Has.Length.EqualTo(2));
         Assert.That(result.Manifest.Claims, Has.Length.EqualTo(2));
         Assert.That(
-            prepared.All(static entry => entry.Total != null && entry.FailureReason == WorkerClaimReason.UnsupportedCallable),
+            prepared.All(static entry => entry.Total != null && entry.FailureReason == WorkerClaimReason.None),
             Is.True
         );
         Assert.That(result.Manifest.Callables.Select(static entry => entry.CallableId).Distinct().Count(), Is.EqualTo(2));
@@ -1653,7 +1653,16 @@ public sealed class ClaimManifestBuilderTests
             Has.Length.EqualTo(3),
             string.Join(", ", result.Manifest.Callables.Select(static callable => callable.CallableId))
         );
-        Assert.That(result.Targets.Values.All(static target => !target.IsVerifierSupported), Is.True);
+        Assert.That(
+            result.Targets.Values.Single(static target => target.Method.MethodKind == MethodKind.UserDefinedOperator).IsVerifierSupported,
+            Is.True
+        );
+        Assert.That(
+            result
+                .Targets.Values.Where(static target => target.Method.MethodKind != MethodKind.UserDefinedOperator)
+                .All(static target => !target.IsVerifierSupported),
+            Is.True
+        );
         Assert.That(result.Manifest.Claims, Has.Length.EqualTo(3));
         Assert.That(
             result
@@ -1774,19 +1783,10 @@ public sealed class ClaimManifestBuilderTests
         );
 
         Assert.That(targets, Has.Count.EqualTo(3));
-        AssertUnsupportedEffectTargets(
-            ImmutableDictionaryCapture.Create(
-                targets.Where(static pair => pair.Key == "Generic"),
-                static pair => pair.Key,
-                static pair => pair.Value,
-                StringComparer.Ordinal
-            ),
-            ["Generic"]
-        );
 
         using (Assert.EnterMultipleScope())
         {
-            foreach (var name in new[] { "Async", "DelegateCall" })
+            foreach (var name in new[] { "Generic", "Async", "DelegateCall" })
             {
                 var target = targets[name];
                 Assert.That(target.IsVerifierSupported, Is.True);
@@ -1811,7 +1811,7 @@ public sealed class ClaimManifestBuilderTests
         {
             Assert.That(targets, Has.Count.EqualTo(2));
             Assert.That(targets["Async"].IsVerifierSupported, Is.True);
-            Assert.That(targets["Generic"].IsVerifierSupported, Is.False);
+            Assert.That(targets["Generic"].IsVerifierSupported, Is.True);
             Assert.That(targets.Values.SelectMany(static target => target.Claims).Count(), Is.EqualTo(2));
         }
     }
@@ -2750,6 +2750,106 @@ public sealed class ClaimManifestBuilderTests
             throw new ArgumentNullException(nameof(sources));
         }
         return GetCompilation(OutputKind.DynamicallyLinkedLibrary, sources);
+    }
+
+    [TestCase(
+        "public struct Box { public int Value; public Box(int value) { Value = value; } "
+            + "public static int operator +(Box left, Box right) { Contract.Ensures(Contract.Result<int>() == left.Value + right.Value); return left.Value + right.Value; } }",
+        "op_Addition",
+        false,
+        nameof(WorkerClaimOutcome.Proven)
+    )]
+    [TestCase(
+        "public struct Box { public int Value; public Box(int value) { Value = value; } "
+            + "public static int operator +(Box left, Box right) { Contract.Ensures(Contract.Result<int>() == 0); return left.Value + right.Value; } }",
+        "op_Addition",
+        false,
+        nameof(WorkerClaimOutcome.Refuted)
+    )]
+    [TestCase(
+        "public struct Box { public int Value; public Box(int value) { Value = value; } "
+            + "public static implicit operator int(Box value) { Contract.Ensures(Contract.Result<int>() == value.Value); return value.Value; } }",
+        "op_Implicit",
+        false,
+        nameof(WorkerClaimOutcome.Proven)
+    )]
+    [TestCase(
+        "public struct Box { public int Value; public Box(int value) { Value = value; } "
+            + "public static implicit operator int(Box value) { Contract.Ensures(Contract.Result<int>() == 0); return value.Value; } }",
+        "op_Implicit",
+        false,
+        nameof(WorkerClaimOutcome.Refuted)
+    )]
+    [TestCase(
+        "public static unsafe class Subject { public static int First(delegate*<int, int> pointer) { Contract.Ensures(Contract.Result<int>() == 1); return 1; } }",
+        "First",
+        true,
+        nameof(WorkerClaimOutcome.Proven)
+    )]
+    [TestCase(
+        "public static unsafe class Subject { public static int Call(delegate*<int, int> pointer) { Contract.Ensures(Contract.Result<int>() == 1); return pointer(1); } }",
+        "Call",
+        true,
+        nameof(WorkerClaimOutcome.Unknown)
+    )]
+    [TestCase(
+        "public static class Subject { public static int Read(ref int value) { Contract.Ensures(Contract.Result<int>() == value); return value; } }",
+        "Read",
+        false,
+        nameof(WorkerClaimOutcome.Proven)
+    )]
+    [TestCase(
+        "public static class Subject { public static int Inc(ref int value) { Contract.Ensures(Contract.Result<int>() == value); value++; return value - 1; } }",
+        "Inc",
+        false,
+        nameof(WorkerClaimOutcome.Refuted)
+    )]
+    [TestCase(
+        "public static class Subject { [DoesNotThrow] public static int Len(System.ReadOnlySpan<int> values) => values.Length; }",
+        "Len",
+        false,
+        nameof(WorkerClaimOutcome.Unknown)
+    )]
+    [TestCase(
+        "public static class Subject { [DoesNotThrow] public static int First(System.ReadOnlySpan<int> values) => values[0]; }",
+        "First",
+        false,
+        nameof(WorkerClaimOutcome.Unknown)
+    )]
+    public async Task UnifiedSupportedCallableRulePreservesSoundness(
+        string source,
+        string methodName,
+        bool allowUnsafe,
+        string expectedOutcome
+    )
+    {
+        var compilation = TestCompilation.Create(
+            "UnifiedSupportedCallableRule",
+            [("Subject.cs", "using SharpProof.Attributes;\n" + source)],
+            allowUnsafe: allowUnsafe
+        );
+        CompilationAssert.NoErrors(compilation);
+        var discovery = new ClaimManifestBuilder(compilation).Build();
+        var target = discovery.Targets.Values.Single(item => item.Method.Name == methodName);
+        Assert.That(target.IsVerifierSupported, Is.True);
+        using var project = await ShadowTestProject.CreateAsync(
+            CompilerManifestArtifactProducer.Create(
+                compilation,
+                "/project",
+                "net10.0",
+                WorkerFeatureSet.All,
+                discovery,
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+        var claim = response.ClaimResults.Single(result =>
+            result.ClaimId == target.Entry.ClaimIds.Single()
+        );
+        Assert.That(claim.Outcome.ToString(), Is.EqualTo(expectedOutcome), claim.Reason.ToString());
     }
 
     private static CSharpCompilation GetCompilation(OutputKind outputKind, ImmutableArray<(string FileName, string Source)> sources)
