@@ -516,13 +516,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IObjectCreationOperation sourceCreation &&
             SourceConstruction?.Invoke(sourceCreation, block, depth) is { } constructed)
         { return constructed; }
-        if (depth < 256 && AllowOpaqueCalls && operation is IObjectCreationOperation defaultStruct &&
-            CSharpOperationSemantics.IsImplicitDefaultStructCreation(defaultStruct))
-        {
-            var value = _context.Temporary(_context.Type(defaultStruct.Type));
-            _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-            return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
-        }
+        if (depth < 256 && operation is
+                IObjectCreationOperation { Arguments.IsEmpty: true, Initializer: not { Initializers.IsEmpty: false } } or
+                ITypeParameterObjectCreationOperation { Type: ITypeParameterSymbol { AllowsRefLikeType: false }, Initializer: null } &&
+            DefaultConstruction(operation, block) is { } defaultValue)
+        { return defaultValue; }
         if (depth < 256 && operation is IConversionOperation { Operand: IObjectCreationOperation typedCreation } typedConversion &&
             CSharpOperationSemantics.IsTargetTypedStructCreation(typedConversion))
         { return LowerBodyValue(typedCreation, block, depth + 1); }
@@ -671,9 +669,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IConversionOperation tupleConversion &&
             LowerTupleConversion(tupleConversion, block, depth) is { } convertedTuple)
         { return convertedTuple; }
-        if (depth < 256 && operation is ITypeParameterObjectCreationOperation typeParamCreation &&
-            TypeParameterCreation(typeParamCreation, block) is { } createdTypeParam)
-        { return createdTypeParam; }
         if (operation is ISizeOfOperation { ConstantValue: { HasValue: true, Value: int constantSize } })
         { return Capture(operation, new(_factory.Integer(constantSize), block, FrontendSubsetClassification.Exact)); }
         if (AllowOpaqueCalls && operation is ISizeOfOperation { Type.SpecialType: SpecialType.System_Int32 } sizeOf)
