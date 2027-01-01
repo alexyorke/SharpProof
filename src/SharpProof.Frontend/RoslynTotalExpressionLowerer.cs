@@ -1784,26 +1784,34 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     internal TotalBodyValue? TryLowerReferenceArrayArgument(IArgumentOperation argument, IrBlockId block, int depth,
-        bool allowNestedVector = false)
+        IParameterSymbol? sourceSlot = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            argument.ArgumentKind == ArgumentKind.ParamArray)
-        { return null; }
         var value = CSharpOperationSemantics.OpaqueArgument(argument.Value);
-        // Passing a nested sequence to an unknown callee can expose its rows.
-        if (value.Type is not IArrayTypeSymbol { ElementType: { IsReferenceType: true } and not ITypeParameterSymbol } ||
-            !allowNestedVector && CSharpOperationSemantics.IsAdmittedArray(value.Type))
+        if (RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            value.Type is not IArrayTypeSymbol { IsSZArray: true, ElementType: { IsReferenceType: true } and not ITypeParameterSymbol } ||
+            sourceSlot != null && !SymbolEqualityComparer.Default.Equals(sourceSlot.Type, value.Type))
         { return null; }
         if (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
             !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
         { value = converted; }
-        if (value is IArrayCreationOperation array && CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(array))
-        { return LowerVectorInitializer(array, block, depth); }
-        if (value is ICollectionExpressionOperation collection && CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(collection))
-        { return LowerElementwiseArray(collection, collection.Elements, block, depth); }
-        return null;
+        var elements = value switch
+        {
+            IArrayCreationOperation array => CSharpOperationSemantics.ArrayInitializerElements(array),
+            ICollectionExpressionOperation collection when CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(collection) =>
+                collection.Elements,
+            _ => default
+        };
+        var opaque = AllowOpaqueCalls && argument.ArgumentKind != ArgumentKind.ParamArray &&
+            (!CSharpOperationSemantics.IsAdmittedArray(value.Type) || sourceSlot != null && value is IArrayCreationOperation);
+        if (elements.IsDefault || !opaque && (sourceSlot?.RefKind != RefKind.None ||
+            !CSharpOperationSemantics.IsReferenceDomain(value.Type) ||
+            elements.Any(static element => element is IConversionOperation { Operand.Type.IsReferenceType: false })))
+        { return null; }
+        return value is IArrayCreationOperation creation
+            ? LowerVectorInitializer(creation, block, depth)
+            : LowerElementwiseArray(value, elements, block, depth);
     }
 
     private TotalBodyValue LowerVectorInitializer(IArrayCreationOperation creation, IrBlockId block, int depth)
