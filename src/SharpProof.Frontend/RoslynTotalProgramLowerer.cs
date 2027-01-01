@@ -2463,6 +2463,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _mergedCaptures?.Contains(refCapture.Id) != true &&
                     _expressions.ElementAliasLocals.ContainsKey(refLocal.Local):
                 _context.RecordRefLocalCapture(refCapture.Id, refLocal);
+                if (_context.IsCompoundTargetCapture(refCapture.Id))
+                {
+                    // The right-hand side can write the storage that the reference names.
+                    var read = Value(refLocal, block);
+                    _builder.Assign(read.Continuation, _context.Site(refCapture), _context.Capture(refCapture.Id, refLocal.Type), read.Value);
+                    return read.Continuation;
+                }
                 return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
                 when (_expressions.IsImplicitThis(thisCapture.Value) || _expressions.IsUnmodeledStructThis(thisCapture.Value)) &&
@@ -2590,12 +2597,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } staticField } staticFieldCapture
                 when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
-                    (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                        _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
+                    (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly) ||
+                        _expressions.IsInitializedStaticWrite(staticField.Field) ||
                         _expressions.IsThreadStaticCoalescingStore(staticField) ||
                         (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
                             staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
-                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
+                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly) ||
                         _expressions.CanLowerVolatileFieldWrite(staticField.Field)):
                 _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
                 return block;

@@ -141,7 +141,6 @@ public sealed class SourceConstructionFallbackTests
         """;
 
     [TestCase("int Target(int x) { var b = new Box<int>(x); return x; }", true)]
-    [TestCase("int Target(int x) { var n = new Notifier(x); return x; }", true)]
     [TestCase("int Target(int x) { var n = new Subscriber(x); return x; }", true)]
     [TestCase(
         "int Target(int x) { try { var n = new Subscriber(x); return x; } catch (System.Exception) when (x > 0) { return 0; } }",
@@ -185,6 +184,19 @@ public sealed class SourceConstructionFallbackTests
 
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
         Assert.That(subject.LowerSourceCalls(false).IsExact, Is.False);
+    }
+
+    [Test]
+    public void EventInitializerExpandsWithoutAnUnknownCall()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { var n = new Notifier(x); return x; }",
+            Types,
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13
+        );
+
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+        Assert.That(subject.LowerSourceCalls(false).IsExact, Is.True);
     }
 
     [Test]
