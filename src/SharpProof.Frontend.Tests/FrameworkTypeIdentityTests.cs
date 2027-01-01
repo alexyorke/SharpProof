@@ -290,7 +290,7 @@ public sealed class FrameworkTypeIdentityTests
 
     [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), type.TypeHandle);", true)]
     [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference((byte[])((dynamic)type).Value), type.TypeHandle);", true)]
-    [TestCase("return RuntimeHelpers.Box(type: type.TypeHandle, target: ref MemoryMarshal.GetArrayDataReference(bytes));", false)]
+    [TestCase("return RuntimeHelpers.Box(type: type.TypeHandle, target: ref MemoryMarshal.GetArrayDataReference(bytes));", true)]
     [TestCase("return RuntimeHelpers.Box(ref bytes[0], type.TypeHandle);", true)]
     [TestCase(
         "return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), ((System.Type)((dynamic)type).Value).TypeHandle);",
