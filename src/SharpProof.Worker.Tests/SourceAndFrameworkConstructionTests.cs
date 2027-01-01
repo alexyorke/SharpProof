@@ -111,6 +111,63 @@ public sealed class SourceAndFrameworkConstructionTests
         }
         """;
 
+    [TestCase("++checks", true)]
+    [TestCase("--checks", false)]
+    public async Task SynthesizedRecordEqualityEvaluatesTheOperandOnce(string counter, bool proven)
+    {
+        var result = await ResultAsync($$"""
+            public sealed record Quote(int Amount);
+            static Quote Read(Quote quote, int checks) => quote;
+            public static int M(Quote first, Quote other)
+            {
+                Contract.Requires(!object.ReferenceEquals(first, null));
+                Contract.Ensures(Contract.Result<int>() == 1);
+                int checks = 0;
+                first.Equals(Read(other, {{counter}}));
+                return checks;
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase("++calls", true)]
+    [TestCase("--calls", false)]
+    public async Task SynthesizedRecordDeconstructionEvaluatesTheReceiverOnce(string counter, bool proven)
+    {
+        var result = await ResultAsync($$"""
+            public readonly record struct Pair(int X, int Y);
+            static Pair Read(Pair pair, int calls) => pair;
+            public static int M(Pair pair)
+            {
+                Contract.Ensures(Contract.Result<int>() == 1);
+                int calls = 0;
+                Read(pair, {{counter}}).Deconstruct(out var x, out var y);
+                return calls;
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase(
+        "public readonly record struct Pair(int X, int Y); " +
+        "public static int M(Pair pair) { Contract.Ensures(Contract.Result<int>() == 0); int x = 0; pair.Deconstruct(out x, out var y); return x; }"
+    )]
+    [TestCase(
+        "public readonly record struct Quote(int Amount) { public static int Calls; " +
+        "public bool Equals(Quote other) { Calls++; return Amount == other.Amount; } } " +
+        "[EnforcePure] public static bool M(Quote a, Quote b) => a.Equals(b);"
+    )]
+    [TestCase(
+        "public sealed record Quote(int Amount) { public static int Copies; " +
+        "private Quote(Quote previous) { Copies++; Amount = previous.Amount; } } " +
+        "[EnforcePure] public static Quote M(Quote quote) => quote with { Amount = 4 };"
+    )]
+    public async Task RecordMembersCannotHideOutputOrStaticWrites(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("[DoesNotThrow] public static ExactMean M() => new ExactMean();")]
     [TestCase("[ZeroAllocations] public static ExactMean M() => new();")]
     [TestCase("[EnforcePure] public static ExactMean M() => new ExactMean();")]
