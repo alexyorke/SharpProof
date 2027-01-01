@@ -559,6 +559,12 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         if (admitted)
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var allocation = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
+                .Single(call => context.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
+                    source.Substring(span.Start, span.Length) == "new Derived(id)");
+            Assert.That(IrOpaqueCallSite.Effects(context.Factory, allocation.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(context.Factory, allocation.Operation), Is.False);
         }
     }
 
