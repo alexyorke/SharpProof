@@ -1317,9 +1317,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var type = _context.Type(operation.Type);
         var target = _context.Temporary(type);
-        var site = operation is IDelegateCreationOperation creation &&
-            CSharpOperationSemantics.IsStaticExplicitDelegateCreation(creation) &&
-            DelegateBinding?.Invoke(((IMethodReferenceOperation)creation.Target).Method) == true
+        var site = operation is IDelegateCreationOperation
+            {
+                Target: IMethodReferenceOperation { Instance: null, Method: { IsStatic: true } method }
+            } creation &&
+            CSharpOperationSemantics.IsExplicitDelegateCreation(creation) && DelegateBinding?.Invoke(method) == true
             ? _context.StaticDelegateAllocationSite(operation) : _context.Site(operation);
         _builder!.Allocate(block, site, type, target);
         if (TryAllocationRuntimeType(operation, out var runtime))
