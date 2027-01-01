@@ -27,6 +27,7 @@ public sealed class GenericValueSpecializationCallTests
         public static class H
         {
             public static T Id<T>(T x) { return x; }
+            public static T Relay<T>(T x) { T Read(T y) => y; return Read(x); }
             public static T Def<T>() { return default(T); }
             public static object Box<T>(T x) { return x; }
             public static object BoxDef<T>() { return (object)default(T); }
@@ -43,6 +44,11 @@ public sealed class GenericValueSpecializationCallTests
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() == s); return H.Id(s); }")]
     [TestCase("public static object M(object o) { Contract.Ensures(Contract.Result<object>() == o); return H.Id(o); }")]
     [TestCase("public static int[] M(int[] a) { Contract.Ensures(Contract.Result<int[]>() == a); return H.Id(a); }")]
+    [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>() == v); return H.Id(v); }")]
+    [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>() == v); return H.Relay(v); }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return H.Def<int?>() == null; }")]
+    [TestCase("public static bool M(int? v) { Contract.Ensures(Contract.Result<bool>() == !v.HasValue); return H.IsNull(v); }")]
+    [TestCase("public static bool M(int? a, int? b) { Contract.Ensures(Contract.Result<bool>() == b.HasValue); return H.Pick(false, a, b).HasValue; }")]
     [TestCase("public static int M(int v) { Contract.Ensures(Contract.Result<int>() == v); return H.Id(new P(v)).V; }")]
     [TestCase("[DoesNotThrow] public static DateTime M(DateTime d) { return H.Id(d); }")]
     [TestCase(
@@ -87,7 +93,8 @@ public sealed class GenericValueSpecializationCallTests
 
     [TestCase("public static bool M(string a, string b) { Contract.Ensures(Contract.Result<bool>() == (a == b)); return H.Same(a, b); }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return H.Bumped(new Q()).V; }")]
-    [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>() == v); return H.Id(v); }")]
+    [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>().HasValue); return H.Id(v); }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return H.Def<int?>().HasValue; }")]
     [TestCase(
         "public static bool M(System.Collections.Generic.List<int?> xs) { Contract.Ensures(!Contract.Result<bool>()); return H.NullIn(xs, null); }"
     )]
