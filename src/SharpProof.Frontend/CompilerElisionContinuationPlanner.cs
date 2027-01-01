@@ -63,21 +63,18 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         RepositoryParameterGuard.RequireInitialized(omitted.IsDefault, nameof(omitted), "Array must be initialized.");
         SpendRegion();
         continuation = null!;
-        var value = source.BranchValue!;
-        var owner = _emission!.OwningInvocation(value)!;
+        if (source.BranchValue is not { } value || _emission?.OwningInvocation(value) is not { } owner ||
+            !_emission.IsInvocationElided(owner))
+        { return false; }
         foreach (var block in omitted)
         {
             SpendRegion();
-            foreach (var operation in block.Operations)
+            foreach (var operation in block.Operations.Append(block.BranchValue))
             {
+                if (operation == null)
+                { continue; }
                 SpendRegion();
                 if (!BelongsToCompilerElidedOwner(operation, owner))
-                { return false; }
-            }
-            if (block.BranchValue is { } branch)
-            {
-                SpendRegion();
-                if (!BelongsToCompilerElidedOwner(branch, owner))
                 { return false; }
             }
         }
@@ -101,9 +98,9 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
     private bool BelongsToCompilerElidedOwner(IOperation operation, IInvocationOperation owner)
     {
         var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
-        return !_context.IsSpecificationOperation(expression) && _emission?.IsElided(expression) == true &&
-            _emission.OwningInvocation(expression) is { } actual &&
-            ReferenceEquals(actual.Syntax.SyntaxTree, owner.Syntax.SyntaxTree) && actual.Syntax.Span == owner.Syntax.Span;
+        return !_context.IsSpecificationOperation(expression) && _emission?.OwningInvocation(expression) is { } actual &&
+            ReferenceEquals(actual.Syntax.SyntaxTree, owner.Syntax.SyntaxTree) && actual.Syntax.Span == owner.Syntax.Span &&
+            _emission.IsInvocationElided(actual);
     }
 
     private void IndexCompilerElidedOwners()
@@ -220,12 +217,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         return _context.IsSpecificationOperation(operation) || _emission?.IsElided(operation) == true;
     }
 
-    private bool IsCompilerElidedThrow(BasicBlock? block)
-    {
-        return block is { ConditionKind: ControlFlowConditionKind.None, ConditionalSuccessor: null, BranchValue: { } thrown, FallThroughSuccessor.Semantics: ControlFlowBranchSemantics.Throw } &&
-            _emission?.IsElided(thrown) == true;
-    }
-
     internal bool TryElidedSpecificationContinuation(BasicBlock source, out BasicBlock continuation, bool compilerMode = false)
     {
         source = RepositoryParameterGuard.NotNull(source, nameof(source));
@@ -244,6 +235,7 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         if (source.FallThroughSuccessor?.Destination == null || source.ConditionalSuccessor?.Destination == null ||
             !EnqueueElidedEdge(source.FallThroughSuccessor, ref pending) || !EnqueueElidedEdge(source.ConditionalSuccessor, ref pending))
         { return false; }
+        var owner = compilerMode && source.BranchValue is { } branch ? _emission?.OwningInvocation(branch) : null;
         var boundary = compilerMode ? null : CompilerElisionBoundary(source.EnclosingRegion);
         while (!pending.IsEmpty)
         {
@@ -254,52 +246,31 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
             if (!visited.Add(current))
             { continue; }
             visitedOrder.Add(current);
-            if (compilerMode && _compilerElidedContinuations.TryGetValue(current, out var cached))
-            {
-                stops.Add(cached);
-                if (stops.Count > 1 && !TryMergeCompilerElidedStops(stops))
-                { return false; }
-                continue;
-            }
             if (boundary != null && !ReferenceEquals(boundary, CompilerElisionBoundary(current.EnclosingRegion)))
             { return false; }
-            var hasElidedPart = false;
-            var stop = false;
-            foreach (var operation in current.Operations)
+            var stop = current;
+            if (CanTraverseElidedBlock(current, owner))
             {
-                var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
-                if (_context.IsExcludedSpecificationCall(expression) ||
-                    expression is IInvocationOperation && _emission?.IsElided(expression, requireOwningInvocation: compilerMode) == true ||
-                    !IsElidedSpecificationPart(expression))
-                {
-                    stop = true;
-                    break;
-                }
-                hasElidedPart = true;
-            }
-            if (!stop && current.BranchValue is { } value)
-            {
-                if (!IsElidedSpecificationPart(value))
-                { stop = true; }
+                if (compilerMode && _compilerElidedContinuations.TryGetValue(current, out var cached))
+                { stop = cached; }
+                else if (owner != null && current is { BranchValue: not null, ConditionalSuccessor: null,
+                    FallThroughSuccessor: { Semantics: ControlFlowBranchSemantics.Throw, Destination: null, FinallyRegions.IsEmpty: true } })
+                { continue; }
                 else
-                { hasElidedPart = true; }
+                {
+                    if (!EnqueueElidedEdge(current.FallThroughSuccessor, ref pending) ||
+                        !EnqueueElidedEdge(current.ConditionalSuccessor, ref pending))
+                    { return false; }
+                    continue;
+                }
             }
-            if (stop || !hasElidedPart)
-            {
-                stops.Add(current);
-                if (stops.Count > 1 && (!compilerMode || !TryMergeCompilerElidedStops(stops)))
-                { return false; }
-                continue;
-            }
-            if (compilerMode && IsCompilerElidedThrow(current) &&
-                current.FallThroughSuccessor is { Destination: null } thrown && thrown.FinallyRegions.IsEmpty)
-            { continue; }
-            if (!EnqueueElidedEdge(current.FallThroughSuccessor, ref pending) || !EnqueueElidedEdge(current.ConditionalSuccessor, ref pending))
+            stops.Add(stop);
+            if (stops.Count > 1 && (owner == null || !TryMergeCompilerElidedStops(stops, owner)))
             { return false; }
         }
-        if (stops.Count == 0 && compilerMode && _regionGraph != null &&
-            TryRecoverCompilerElidedOwner(source, visitedOrder.ToImmutable(), out var owner))
-        { stops.Add(owner); }
+        if (stops.Count == 0 && owner != null &&
+            TryRecoverCompilerElidedOwner(source, visitedOrder.ToImmutable(), out var recovered))
+        { stops.Add(recovered); }
         if (stops.Count != 1)
         { return false; }
         continuation = stops.Single();
@@ -315,28 +286,35 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         return true;
     }
 
-    private bool TryMergeCompilerElidedStops(OrderedStops stops)
+    private bool CanTraverseElidedBlock(BasicBlock block, IInvocationOperation? owner)
+    {
+        if (block.Operations.IsEmpty && block.BranchValue == null)
+        { return false; }
+        var contents = block.BranchValue is { } value ? block.Operations.Append(value) : block.Operations;
+        foreach (var operation in contents)
+        {
+            var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
+            if (_context.IsExcludedSpecificationCall(expression) ||
+                (owner == null ? !IsElidedSpecificationPart(expression) : !BelongsToCompilerElidedOwner(expression, owner)) ||
+                expression is IInvocationOperation && _emission?.IsElided(expression, requireOwningInvocation: true) == true)
+            { return false; }
+        }
+        return true;
+    }
+
+    private bool TryMergeCompilerElidedStops(OrderedStops stops, IInvocationOperation owner)
     {
         var redundant = stops.FirstOrDefault(source =>
         {
             SpendRegion();
-            return source.ConditionKind == ControlFlowConditionKind.None && source.BranchValue == null &&
+            return !source.Operations.IsEmpty && source.BranchValue == null &&
                 source.ConditionalSuccessor == null &&
                 source.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Regular, Destination: { } destination } edge &&
                 edge.FinallyRegions.IsEmpty && !ReferenceEquals(source, destination) && stops.Contains(destination) &&
                 source.Operations.All(operation =>
                 {
-                    operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
                     SpendRegion();
-                    var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
-                    return !_context.IsSpecificationOperation(expression) && _emission?.IsElided(expression) == true;
-                }) &&
-                source.Operations.Any(operation =>
-                {
-                    operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-                    SpendRegion();
-                    var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
-                    return expression is IInvocationOperation && _emission?.IsElided(expression, requireOwningInvocation: true) == true;
+                    return BelongsToCompilerElidedOwner(operation, owner);
                 });
         });
         return redundant != null && stops.Remove(redundant);

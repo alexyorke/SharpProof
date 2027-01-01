@@ -371,6 +371,35 @@ internal sealed class TypeInitializerEffectTests
         }
     }
 
+    [TestCase("private static readonly System.Type Key = typeof(T[]);", true, false)]
+    [TestCase("private static readonly System.Type Key = typeof(System.Collections.Generic.List<T>);", true, false)]
+    [TestCase("private static readonly T[][] Empty = System.Array.Empty<T[]>();", true, false)]
+    [TestCase(
+        "private static readonly bool References = System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<T[]>();",
+        true,
+        true
+    )]
+    [TestCase("private static readonly System.Type Key = typeof(T[]); private static readonly int Hidden = ++Counter.Count;", false, false)]
+    [TestCase(
+        "private static readonly System.Collections.Generic.Dictionary<System.Type, int> Keys = new() { { typeof(T[]), 1 }, { typeof(int[]), 2 } };",
+        false,
+        false
+    )]
+    public async Task GenericCacheInitializationPreservesPurityAndAllocationEffects(string fields, bool pure, bool allocationFree)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var members = "private static class Cache<T> { " + fields + " internal static int Identity(int value) => value; }";
+        const string body = "public static int Target(int x) => Cache<int>.Identity(x);";
+        var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
+        var allocation = await VerifyAsync(members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync, body);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(purity.Outcome is ProvenOutcome, Is.EqualTo(pure), purity.Reason.ToString());
+            Assert.That(allocation.Outcome is ProvenOutcome, Is.EqualTo(allocationFree), allocation.Reason.ToString());
+        }
+    }
+
     [Test]
     public async Task CalleeUnderAClosedComputationInitializerIsInlined()
     {
