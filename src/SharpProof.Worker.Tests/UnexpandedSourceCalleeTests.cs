@@ -1575,7 +1575,7 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("return Empty<int>(1) != null;", "Unknown")]
-    [TestCase("return !Get<int?>().HasValue;", "Unknown")]
+    [TestCase("return !Get<int?>().HasValue;", "Proven")]
     [TestCase("int old = N; Empty<int>(1); return N == old;", "Unknown")]
     [TestCase("int old = N; View(1); return N == old;", "Unknown")]
     [TestCase("int i = 1; View(i++); return i == 2;", "Proven")]

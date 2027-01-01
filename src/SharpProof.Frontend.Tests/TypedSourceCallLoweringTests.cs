@@ -322,6 +322,24 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
+    [TestCase("int? Target(int? item) => Echo(item); static T Echo<T>(T value) => value;")]
+    [TestCase("int? Target() => Empty<int?>(); static T Empty<T>() => default;")]
+    [TestCase("int? Target() => Get<int?>(); static T Get<T>() => default!;")]
+    [TestCase("int? Target(bool take, int? item) => Choose(take, item, null); static T Choose<T>(bool take, T a, T b) => take ? a : b;")]
+    [TestCase("bool Target(int? item) => Missing(item); static bool Missing<T>(T value) => value is null;")]
+    [TestCase("int[,] Target(int[,] pixels) => Echo(pixels); static T Echo<T>(T value) => value;")]
+    [TestCase("int Target(int v) => Relay(v); static T Relay<T>(T x) { T Read(T y) => y; return Read(x); }")]
+    [TestCase("int? Target(int? v) => Relay(v); static T Relay<T>(T x) { T Read(T y) => y; return Read(x); }")]
+    public void ClosedTypeArgumentsDetermineTheSourceFrame(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
     [Test]
     public void OpaqueGenericDefaultsRemainClosedInShadowLowering()
     {
@@ -3973,7 +3991,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("int[] Target() => Empty<int>(); static T[] Empty<T>() => System.Array.Empty<T>();")]
-    [TestCase("int? Target() => Get<int?>(); static T Get<T>() => default!;")]
     [TestCase("System.ReadOnlySpan<int> Target() => View(1); static System.ReadOnlySpan<T> View<T>(T n) => default;")]
     public void UnknownCallsUseTheConstructedResultType(string member)
     {
