@@ -14,7 +14,21 @@ public sealed class MetadataCallLoweringTests
     private const string Library =
         "public static class Library { public static void Text(object value) { } "
         + "public static void Items(object[] values) { } public static void Counted(int count, object[] values) { } } "
-        + "public sealed class Scale { public static int operator *(Scale scale, int value) => value; }";
+        + "public sealed class Scale { public static int operator *(Scale scale, int value) => value; }"
+        + "public sealed class Recorder { public Recorder(int count, params int[] samples) { } "
+        + "public static void Record(int count, params int[] samples) { } }";
+
+    [TestCase("Recorder.Record(2, 10, 20)")]
+    [TestCase("Recorder.Record(2)")]
+    [TestCase("Recorder.Record(samples: new[] { 10, 20 }, count: 2)")]
+    [TestCase("new Recorder(2, 10, 20)")]
+    public void ParamsArgumentsRetainTheMetadataObligation(string call)
+    {
+        var result = Lower(call + "; return 0;", "metadata", nameable: true, opaqueCalls: true).Lowering;
+
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        Assert.That(result.CallPreconditions, Has.Count.EqualTo(1));
+    }
 
     [TestCase("metadata", true)]
     [TestCase("exported", true)]
@@ -236,6 +250,11 @@ public sealed class MetadataCallLoweringTests
                         ? null
                         : new TotalIlBody(method, new string('0', 64), "library", [], true, 0, [new(0, "Ret", 0)]),
                 token,
+                resolveScalarModel: method =>
+                    method is { ContainingType.SpecialType: SpecialType.System_Array, Name: "Empty", Parameters.IsEmpty: true }
+                        ? new(0, _ => CSharpOperationSemantics.ArrayEmpty(context.Factory, context.Type(method.ReturnType)),
+                            effects: IrOpaqueCallEffects.Allocates)
+                        : null,
                 opaqueCalls: opaqueCalls,
                 prepareMetadataCallee: frame =>
                 {
