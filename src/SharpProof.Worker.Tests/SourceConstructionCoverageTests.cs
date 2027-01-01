@@ -13,6 +13,31 @@ public sealed class SourceConstructionCoverageTests
             public int N = 1;
             public Box(int n) { N = n; }
         }
+        public sealed class Batch
+        {
+            public int Count;
+            public Batch(int[][] rows = null, int missing = 0)
+            {
+                Count = rows == null ? missing : rows.Length;
+            }
+            public static int Replace(ref int[][] rows)
+            {
+                rows = new int[1][];
+                return rows.Length;
+            }
+        }
+        public sealed class Tagged
+        {
+            public object Value;
+            public Tagged(dynamic value) { Value = value; }
+        }
+        public sealed class GuardedBatch
+        {
+            public GuardedBatch(int[][] rows = null, int minimum = 0)
+            {
+                Contract.Requires(rows != null && rows.Length >= minimum);
+            }
+        }
         public sealed class Notifier
         {
             public event System.Action Changed;
@@ -180,6 +205,62 @@ public sealed class SourceConstructionCoverageTests
         {
             Assert.That(postcondition.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
         }
+    }
+
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 7); return new Batch(missing: 7).Count; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M(int[][] rows) { Contract.Requires(rows != null); Contract.Ensures(Contract.Result<int>() == rows.Length); return new Batch(rows: rows).Count; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return new Batch(missing: 0, rows: new int[2][]).Count; }",
+        "Refuted"
+    )]
+    [TestCase(
+        "public static bool M(object input) { Contract.Ensures(Contract.Result<bool>()); return new Tagged(input).Value == input; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static bool M(object input) { Contract.Ensures(Contract.Result<bool>()); return new Tagged(input).Value != input; }",
+        "Refuted"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var rows = new int[2][]; return new Batch(rows: rows, missing: Batch.Replace(ref rows)).Count; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var rows = new int[2][]; return new Batch(rows: rows, missing: Batch.Replace(ref rows)).Count; }",
+        "Refuted"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var rows = new int[2][]; return new Batch(rows: rows, missing: (rows = new int[1][]).Length).Count; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var rows = new int[2][]; return new Batch(rows: rows, missing: (rows = new int[1][]).Length).Count; }",
+        "Unknown"
+    )]
+    public async Task ByValueConstructorsPreserveTheSuppliedReferenceAndOmittedDefault(string member, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
+    [TestCase("new GuardedBatch(minimum: 1, rows: new int[2][])", "Proven")]
+    [TestCase("new GuardedBatch(minimum: 1)", "Refuted")]
+    [TestCase("new GuardedBatch(rows: new int[1][], minimum: 2)", "Refuted")]
+    public async Task ConstructorPreconditionsUseNamedAndOmittedArguments(string construction, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(construction);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var results = await ResultsAsync("public static GuardedBatch M() => " + construction + ";");
+        var call = results.Single(static item => item.Kind == WorkerClaimKind.CallPrecondition).Result;
+        Assert.That(call.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), call.Reason.ToString());
     }
 
     [TestCase("m.Line")]

@@ -6,35 +6,30 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    // Receiver kinds that carry an instance method group. A type parameter
-    // constrained only by interfaces is neither a Roslyn reference nor value
-    // type, but dispatching a constrained method group through it is the
-    // same as through the interface.
-    internal static bool IsMethodGroupReceiverKind(ITypeSymbol? type)
-    {
-        return type?.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Array or
-            TypeKind.TypeParameter or TypeKind.Delegate;
-    }
-
-    // The method-side core shared by the instance method-group conversions:
-    // a non-static ordinary method. Dispatch and receiver gates differ per site.
-    internal static bool IsOrdinaryInstanceMethod(IMethodSymbol method)
-    {
-        return method.MethodKind == MethodKind.Ordinary && !method.IsStatic;
-    }
-
-    internal static bool IsDispatchedMethodGroupConversion(IDelegateCreationOperation creation)
+    internal static IMethodReferenceOperation? DelegateMethodGroup(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return IsNamedDelegateType(creation.Type) &&
-            creation.Target is IMethodReferenceOperation
-            {
-                Instance: { Type: { } receiverType },
-                Method: { } method
-            } &&
-            IsMethodGroupReceiverKind(receiverType) &&
-            IsOrdinaryInstanceMethod(method) &&
-            IsDispatched(method);
+        if (!IsNamedDelegateType(creation.Type) || creation.Target is not IMethodReferenceOperation target)
+        { return null; }
+
+        var method = target.Method;
+        if (target.Instance == null)
+        {
+            // A closed extension group binds one parameter as its receiver.
+            return method is { IsStatic: true, ReducedFrom: null, MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction } &&
+                (!method.IsExtensionMethod || creation.Type is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } &&
+                    invoke.Parameters.Length == method.Parameters.Length) ? target : null;
+        }
+        if (method.IsStatic || target.Instance.Type is not { } receiver)
+        { return null; }
+        if (method.MethodKind == MethodKind.DelegateInvoke)
+        { return IsNamedDelegateType(receiver) ? target : null; }
+
+        // An interface-constrained type parameter can have neither Roslyn type flag set.
+        var supported = receiver.IsValueType
+            ? !receiver.IsRefLikeType && receiver.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T
+            : receiver.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.TypeParameter or TypeKind.Delegate;
+        return method.MethodKind == MethodKind.Ordinary && supported ? target : null;
     }
 
     internal static IrExceptionKind NullDelegateReceiverException(IMethodSymbol method)

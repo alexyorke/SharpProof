@@ -818,7 +818,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return structMutated; }
         if (UnmodeledStructConstructorStore(operation, block, depth) is { } unmodeledConstructed)
         { return unmodeledConstructed; }
-        if ((StructFieldStore(operation, block, depth) ?? FixedBufferStore(operation, block, depth)) is { } structStored)
+        if (StructFieldStore(operation, block, depth) is { } structStored)
         { return structStored; }
         if (ArrayElementStructPlace(operation, block, depth) is { } elementPlaced)
         { return elementPlaced; }
@@ -871,8 +871,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !_context.Target.IsStatic && _context.Target.MethodKind == MethodKind.Constructor &&
             CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType) &&
             IsContainingTypeSelf(structSelf) &&
-            SnapshotStructReceiver(operation, structSelf, block) is { } structSnapshot)
-        { return structSnapshot; }
+            _context.ReceiverValue() is { } structReceiver && CanReplaceStructField(structSelf))
+        { return new(CopyStructValue(operation, structSelf, structReceiver, block), block, FrontendSubsetClassification.Exact); }
         if (operation is IPropertyReferenceOperation sourceProperty &&
             BodyGetterField(sourceProperty) == null &&
             SourceGetter?.Invoke(sourceProperty, block, depth) is { } gotten)
@@ -1272,9 +1272,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var type = _context.Type(operation.Type);
         var target = destination ?? _context.Temporary(type);
-        var site = operation is IDelegateCreationOperation creation &&
-            CSharpOperationSemantics.IsStaticExplicitDelegateCreation(creation) &&
-            DelegateBinding?.Invoke(((IMethodReferenceOperation)creation.Target).Method) == true
+        var site = operation is IDelegateCreationOperation
+            {
+                Target: IMethodReferenceOperation { Instance: null, Method: { IsStatic: true } method }
+            } creation &&
+            CSharpOperationSemantics.IsExplicitDelegateCreation(creation) && DelegateBinding?.Invoke(method) == true
             ? _context.StaticDelegateAllocationSite(operation) : _context.Site(operation);
         _builder!.Allocate(block, site, type, target);
         if (TryAllocationRuntimeType(operation, out var runtime))
@@ -2629,8 +2631,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!right.Classification.IsExact)
             { return right; }
             block = right.Continuation;
-            var replaced = CreateStructWithReplacedField(operation, containing, leaf, right.Value,
-                _factory.SequenceAccess(array.Value, index), block);
+            var replaced = CopyStructValue(operation, containing, _factory.SequenceAccess(array.Value, index), block, (leaf, right.Value));
             _builder!.ElementStore(block, writeSite, array.Value, index,
                 _context.BridgeValue(replaced, _context.Type(arrayType.ElementType)));
             return new(right.Value, block, FrontendSubsetClassification.Exact);
@@ -2642,8 +2643,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!next.Classification.IsExact)
         { return next; }
         block = next.Continuation;
-        var replacedNext = CreateStructWithReplacedField(operation, containing, leaf, next.Value,
-            _factory.SequenceAccess(array.Value, index), block);
+        var replacedNext = CopyStructValue(operation, containing, _factory.SequenceAccess(array.Value, index), block, (leaf, next.Value));
         _builder!.ElementStore(block, writeSite, array.Value, index,
             _context.BridgeValue(replacedNext, _context.Type(arrayType.ElementType)));
         return StructMutationResultValue(operation, old, next);

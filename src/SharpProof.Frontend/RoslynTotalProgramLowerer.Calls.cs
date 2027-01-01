@@ -475,9 +475,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var hasOutputs = false;
         foreach (var parameter in constructor.Parameters)
         {
-            // A statically selected constructor receives dynamic by value as
-            // an object. Runtime overload resolution takes a different path.
-            if (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic })
+            if (parameter.RefKind == RefKind.None && CSharpOperationSemantics.IsAdmittedReferenceReturnType(parameter.Type))
             { continue; }
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) ||
                 parameter.RefKind != RefKind.None && type.IsRefLikeType)
@@ -1502,7 +1500,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var implementation = method.PartialImplementationPart ?? method;
         awaited = awaited && implementation.IsAsync;
         // An async iterator returns its state machine before any await in the body can run.
-        var detached = !awaited && implementation.IsAsync && !TotalLoweringContext.IsStaticLocalAsyncIterator(implementation);
+        var detached = !awaited && implementation.IsAsync && !TotalLoweringContext.IsAsyncIterator(implementation);
         var shared = new HashSet<int>();
         List<IrVarId>? mutatedStorage = null;
         var references = ReferenceArguments(callArguments, shared, ref mutatedStorage, out var opaqueReferences);
@@ -1888,12 +1886,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (parameter.RefKind is RefKind.Ref or RefKind.Out && references != null ||
                 parameter.RefKind.IsReadOnlyParameter() && HasLocalReference(readOnly, parameter.Ordinal))
             { continue; }
-            if (TotalSourceCallSession.IsOmittedNullDynamic(parameter, argument))
-            {
-                argumentBuffer[parameter.Ordinal] = _context.Factory.Null(_context.Factory.ObjectType);
-                continue;
-            }
-            if (TotalSourceCallSession.IsOmittedNullArray(parameter, argument))
+            if (TotalSourceCallSession.IsOmittedNullReference(parameter, argument))
             {
                 argumentBuffer[parameter.Ordinal] = _context.Factory.Null(callee.UsesCallSiteArguments
                     ? _context.Factory.ObjectType

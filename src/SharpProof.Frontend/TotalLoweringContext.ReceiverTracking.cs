@@ -599,36 +599,28 @@ internal sealed partial class TotalLoweringContext
 
     internal ITypeSymbol? KnownSourceSpecialization(ITypeSymbol? type)
     {
-        return (type == null ? null : SpecializeReceiverElement(type)) switch
-        {
-            { } known when CSharpOperationSemantics.IsScalar(known) => known,
-            { SpecialType: SpecialType.System_String or SpecialType.System_Object } known => known,
-            IArrayTypeSymbol { IsSZArray: true } known when CSharpOperationSemantics.IsReferenceDomain(known) => known,
-            INamedTypeSymbol { IsValueType: true, IsRefLikeType: false } known when
-                known.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T && CSharpOperationSemantics.IsOpaqueDomain(known) => known,
-            _ => null
-        };
+        var known = SpecializeSourceType(type);
+        return known is { IsRefLikeType: false } and not ITypeParameterSymbol { AllowsRefLikeType: true } &&
+            (CSharpOperationSemantics.IsValueDomain(known) || CSharpOperationSemantics.IsAdmittedArray(known)) ? known : null;
     }
 
     internal bool SpecializesToNullDefault(ITypeSymbol? type)
     {
-        if (type is ITypeParameterSymbol && CSharpOperationSemantics.IsMixedArrayType(SpecializeReceiverElement(type)))
-        { return true; }
         return type is ITypeParameterSymbol && SpecializeReceiverElement(type) is { } known &&
             !SymbolEqualityComparer.Default.Equals(known, type) &&
-            (CSharpOperationSemantics.IsReferenceDomain(known) || CSharpOperationSemantics.IsNestedVector(known) ||
+            (known.IsReferenceType || CompilerIdentityBridge.GetNullableUnderlyingType(known) != null ||
                 CSharpOperationSemantics.IsModeledStruct(known));
     }
 
-    internal void SpecializeTypeParameter(ITypeParameterSymbol parameter, ITypeSymbol scalar)
+    internal void SpecializeTypeParameter(ITypeParameterSymbol parameter, ITypeSymbol value)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        scalar = RepositoryParameterGuard.NotNull(scalar, nameof(scalar));
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         HasCallerSpecialization = true;
         var elements = _receiverElements ??= new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
         if (!TryGetStoredValue(elements, parameter, out _))
         { (_receiverElementOrder ??= []).Add(parameter); }
-        elements[parameter] = scalar;
+        elements[parameter] = value;
         _types.TypeSpecializer = SpecializeReceiverElement;
         if (ReturnedType() is ITypeParameterSymbol returned && Result is { } result &&
             Factory.GetVariableInfo(result).Type != Type(returned))
@@ -669,14 +661,6 @@ internal sealed partial class TotalLoweringContext
         { Result = Factory.CreateVariable("result", Type(returned)); }
     }
 
-    internal void SpecializeScalarParameter(IParameterSymbol parameter, ITypeSymbol scalar)
-    {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        scalar = RepositoryParameterGuard.NotNull(scalar, nameof(scalar));
-        SpecializeTypeParameter((ITypeParameterSymbol)parameter.Type, scalar);
-        ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
-                ? FreshParameterBinding(parameter, parameter.Ordinal, Type(scalar)) : binding);
-    }
     internal void SpecializeArrayParameter(IParameterSymbol parameter, IArrayTypeSymbol array)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
