@@ -192,12 +192,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var index = LowerBodyValue(access.Argument, target.Continuation, depth + 1);
         if (!index.Classification.IsExact)
         { return Approximate(access, index.Continuation, index.Classification.Abstention); }
-        var outside = _factory.Binary(IrBinaryOperator.OrElse,
-            _factory.Binary(IrBinaryOperator.LessThan, index.Value, _factory.Integer(0)),
-            _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, index.Value, _factory.Integer(length)));
-        var guard = new TotalScalarRule(_factory.Boolean(true), [new(IrExceptionKind.IndexOutOfRange, outside)],
-            FrontendSubsetClassification.Exact);
-        return new(_factory.Boolean(true), ApplyRule(access, guard, index.Continuation).Continuation,
-            FrontendSubsetClassification.Exact);
+        var outside = Outside(index.Value, _factory.Integer(0), _factory.Integer(length - 1));
+        var normal = ApplyFaults(access, [new(IrExceptionKind.IndexOutOfRange, outside)], index.Continuation);
+        return new(_factory.Boolean(true), normal, FrontendSubsetClassification.Exact);
     }
 }
