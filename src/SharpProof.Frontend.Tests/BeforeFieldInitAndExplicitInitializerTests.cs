@@ -1221,14 +1221,15 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
-    [TestCase("object Target(bool flag) => flag ? new Plain(7) : null;", 1)]
-    [TestCase("object Target(int x) { System.Console.WriteLine(); return new Plain(x); }", 1)]
-    [TestCase("object Target(int x) { var first = new Plain(x); return new Plain(x + 1); }", 1)]
-    [TestCase("object Target(bool flag) => flag ? new Plain(7) { Value = 8 } : null;", 2)]
-    [TestCase("object Target(bool flag) => flag ? new Implicit() : null;", 0)]
-    public void NonLeadingConstructionWithoutStaticReadsKeepsUnknownInitialization(string member, int expectedStores)
+    [TestCase("object Target(bool flag) => flag ? new Plain(7) : null;", new[] { "new Plain(7)", "Value = value" })]
+    [TestCase("object Target(int x) { System.Console.WriteLine(); return new Plain(x); }", new[] { "new Plain(x)", "Value = value" })]
+    [TestCase("object Target(int x) { var first = new Plain(x); return new Plain(x + 1); }", new[] { "new Plain(x + 1)", "Value = value" })]
+    [TestCase("object Target(bool flag) => flag ? new Plain(7) { Value = 8 } : null;", new[] { "new Plain(7)", "Value = value", "Value = 8" })]
+    [TestCase("object Target(bool flag) => flag ? new Implicit() : null;", new string[0])]
+    public void NonLeadingConstructionWithoutStaticReadsKeepsUnknownInitialization(string member, string[] expectedSites)
     {
         ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(expectedSites);
         const string declarations = """
             public class Plain
             {
@@ -1246,8 +1247,17 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
         Assert.That(result.SourceInitializationEffectsComplete, Is.False);
         Assert.That(result.HasUncheckedStaticInitializer, Is.True);
-        var stores = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
-        Assert.That(stores.Count(static write => write.IsFieldStore), Is.EqualTo(expectedStores));
+        var stores = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>()
+            .Where(static write => write.IsFieldStore).OrderBy(static write => write.Id.Value).ToArray();
+        Assert.That(
+            stores.Select(write => subject.Factory.GetOperationInfo(write.Operation).SourceSpan!.Start),
+            Is.EqualTo(expectedSites.Select(site => subject.Source.IndexOf(site, StringComparison.Ordinal)))
+        );
+        if (stores.Length != 0)
+        {
+            Assert.That(stores[0].Value, Is.EqualTo(subject.Factory.Integer(0)));
+            Assert.That(stores.All(write => write.Field == stores[0].Field), Is.True);
+        }
 
         using var disabled = TypedProgramSubject.Create(member, declarations);
         Assert.That(disabled.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
