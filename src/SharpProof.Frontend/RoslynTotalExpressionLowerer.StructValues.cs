@@ -19,9 +19,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             storage = _context.Capture(((IFlowCaptureReferenceOperation)instance).Id, instance.Type);
             return true;
         }
-        var symbol = instance switch
+        var owner = instance is ILocalReferenceOperation { Local.RefKind: RefKind.Ref } alias ? RefTarget(alias) : instance;
+        var symbol = owner switch
         {
-            ILocalReferenceOperation { Local.RefKind: RefKind.Ref } refLocal => AliasedLocalStorage(refLocal),
             ILocalReferenceOperation local => local.Local,
             IParameterReferenceOperation parameter => parameter.Parameter,
             IFlowCaptureReferenceOperation capture => _context.StorageCaptureSymbol(capture.Id),
@@ -31,7 +31,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             ILocalSymbol { RefKind: RefKind.None, IsConst: false, IsForEach: false, IsUsing: false, IsFixed: false } local =>
                 SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, _context.Target),
-            IParameterSymbol { RefKind: RefKind.None, IsThis: false } parameter => _context.OwnsParameter(parameter),
+            IParameterSymbol { IsThis: false } parameter => _context.OwnsParameter(parameter) &&
+                (parameter.RefKind == RefKind.None || _context.HasPrivateOutputSlot(parameter)),
             _ => false
         };
         if (!owned || RootClosure != null && RootClosure.Captures.Contains(symbol!, SymbolEqualityComparer.Default))
