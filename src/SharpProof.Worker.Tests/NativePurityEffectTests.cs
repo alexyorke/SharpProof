@@ -1015,6 +1015,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("public static int State;", "_ = (object)State++; return x;")]
     [TestCase("public static int State;", "int ignored = State++; return x;")]
     [TestCase("public static int State;", "return State++ + x;")]
+    [TestCase("public static int State;", "_ = ((nint)State++) + 1; return x;")]
     [TestCase(
         "public static int State; public struct Wrapper { public static implicit operator Wrapper(int value) => default; }",
         "_ = (Wrapper)State++; return x;"
@@ -1043,7 +1044,6 @@ internal sealed class NativePurityEffectTests
     }
 
     [TestCase("public static volatile int State;", "State++; return x;")]
-    [TestCase("public static int State;", "_ = ((nint)State++) + 1; return x;")]
     public async Task UnsupportedStaticFieldMutationSlicesRemainUnknown(string members, string body)
     {
         ArgumentNullException.ThrowIfNull(body);
