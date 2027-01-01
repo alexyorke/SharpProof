@@ -37,12 +37,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IFieldReferenceOperation field:
                 return LowerFieldReferenceAddress(field, block, readOnly, depth);
             case IArrayElementReferenceOperation element:
-                if (CSharpOperationSemantics.IsModeledElementAccess(element))
+                if (CSharpOperationSemantics.IsModeledElementAccess(element) ||
+                    _context.ProjectsReferenceAddress && IsWideVectorAccess(element))
                 { return ElementAccess(element, null, block, depth, addressOnly: true, readOnlyAddress: readOnly); }
-                if (IsBoundedWideIndexRead(element))
-                { return ElementAccess(element, null, block, depth, addressOnly: true, narrowIndex: true, readOnlyAddress: readOnly); }
-                if (LowerUnsignedStructElementAddress(element, block, depth) is { } unsigned)
-                { return unsigned; }
                 if (LowerArrayIndexAddress(element, block, readOnly, depth) is { } indexed)
                 { return indexed; }
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
@@ -75,8 +72,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case ILocalReferenceOperation local:
-                return local.Local.RefKind != RefKind.None && ElementAliasLocals.TryGetValue(local.Local, out var alias) &&
-                    alias.TargetOf(local) is { } target && _boundAliases?.Contains(target) == true
+                return local.Local.RefKind != RefKind.None && RefTarget(local) is { } target && _boundAliases?.Contains(target) == true
                     ? new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
                     : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             default:
@@ -133,23 +129,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return LowerReferenceAddress(field.Instance, block, readOnly, depth + 1);
     }
 
-    private bool IsLongStructVectorAccess(IArrayElementReferenceOperation access)
-    {
-        return _context.ProjectsReferenceAddress && access.Indices.Length == 1 &&
-            access.Indices[0].Type?.SpecialType == SpecialType.System_Int64 &&
-            access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } vector &&
-            (vector.ElementType.TypeKind == TypeKind.Struct ||
-                vector.ElementType is IArrayTypeSymbol { IsSZArray: true, ElementType.TypeKind: TypeKind.Struct });
-    }
-
     private TotalBodyValue? LowerArrayIndexAddress(IArrayElementReferenceOperation access, IrBlockId block, bool readOnly, int depth)
     {
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
-        var longIndex = IsLongStructVectorAccess(access);
         if (!AllowOpaqueCalls || access.Indices.Length != 1 ||
             access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } arrayType ||
             !CSharpOperationSemantics.IsAdmittedReferenceReturnType(arrayType.ElementType) ||
-            !longIndex && !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation))
+            !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation))
         { return null; }
         var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
         if (!receiver.Classification.IsExact)
@@ -159,15 +145,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         IrTerm? index = null;
         IrTerm? outside = null;
         var argument = access.Indices[0];
-        if (longIndex)
-        {
-            var lowered = LowerBodyValue(argument, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
-            block = lowered.Continuation;
-            outside = LongIndexOutside(access, receiver.Value, lowered.Value, ref block);
-        }
-        else if (SliceBound(argument) is { } bound)
+        if (SliceBound(argument) is { } bound)
         {
             var lowered = LowerBodyValue(bound.Value, block, depth + 1);
             if (!lowered.Classification.IsExact)
@@ -196,33 +174,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
         }
         return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
-    }
-
-    private TotalBodyValue? LowerUnsignedStructElementAddress(IArrayElementReferenceOperation access, IrBlockId block, int depth)
-    {
-        if (!AllowOpaqueCalls || !_context.ProjectsReferenceAddress ||
-            access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true, ElementType.TypeKind: TypeKind.Struct } ||
-            access.Indices.Length != 1 || access.Indices[0].Type?.SpecialType != SpecialType.System_UInt64)
-        { return null; }
-
-        var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
-        if (!receiver.Classification.IsExact)
-        { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
-        receiver = Pin(access.ArrayReference, receiver);
-        var index = LowerBodyValue(access.Indices[0], receiver.Continuation, depth + 1);
-        if (!index.Classification.IsExact)
-        { return Approximate(access, index.Continuation, index.Classification.Abstention); }
-
-        // The checked conversion to a signed native index runs before the
-        // array's null and bounds checks. Only the narrower limit depends on bitness.
-        var position = index.Value;
-        var exceeds64 = _factory.Binary(IrBinaryOperator.GreaterThan, position, _factory.Integer(position.Type, long.MaxValue));
-        var exceeds32 = _factory.Binary(IrBinaryOperator.GreaterThan, position, _factory.Integer(position.Type, int.MaxValue));
-        var overflow = Or(exceeds64, And(exceeds32, Unknown(access, index.Continuation)));
-        block = ApplyFaults(access, [new(IrExceptionKind.Overflow, overflow)], index.Continuation);
-        var length = _factory.Cast(position.Type, _factory.Length(receiver.Value));
-        var outside = _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, position, length);
-        return ApplyRule(access, CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, null, outside), block);
     }
 
     private TotalBodyValue LowerInlineArrayAddress(IInlineArrayAccessOperation access, IrBlockId block, bool readOnly, int depth)

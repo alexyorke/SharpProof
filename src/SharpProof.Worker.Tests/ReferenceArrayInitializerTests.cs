@@ -24,6 +24,12 @@ public sealed class ReferenceArrayInitializerTests
     )]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 2); string[] a = [s, \"b\"]; return a.Length; }")]
     [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 2); var n = x; var cells = new int[1, 2][] { { new[] { n++ }, new[] { n++ } } }; return n; }"
+    )]
+    [TestCase(
+        "public static int M(int[] first, int[] second) { Contract.Ensures(Contract.Result<int>() == 1); var cells = new int[2, 1][] { { first }, { second } }; return cells == null ? 0 : 1; }"
+    )]
+    [TestCase(
         "public static int M(Box o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<int>() == 2); var a = new object[] { o, new Box() }; return a.Length; }"
     )]
     [TestCase(
@@ -65,6 +71,13 @@ public sealed class ReferenceArrayInitializerTests
     [TestCase(
         "public static System.Collections.IEnumerable M(byte[] row, System.Collections.IEnumerable prior) { Contract.Ensures(Contract.Result<System.Collections.IEnumerable>() != prior); return new[] { row }; }"
     )]
+    [TestCase(
+        "public static System.Collections.Generic.IEnumerable<int[][]> M(int[][] rows) { Contract.Ensures(Contract.Result<System.Collections.Generic.IEnumerable<int[][]>>() != null); return new[] { rows, rows }; }"
+    )]
+    [TestCase(
+        "public static System.Collections.IEnumerable M(int[][] rows, System.Collections.IEnumerable prior) { Contract.Ensures(Contract.Result<System.Collections.IEnumerable>() != prior); return new[] { rows }; }"
+    )]
+    [TestCase("[EnforcePure] public static System.Collections.IEnumerable M(int[][] rows) => new[] { rows, rows };")]
     public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -87,6 +100,8 @@ public sealed class ReferenceArrayInitializerTests
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; var a = new object[] { Globals.Counted() }; return Globals.Count - before; }"
     )]
     [TestCase("[DoesNotThrow] public static int M(int x) { var a = new object[] { Globals.Fails() }; return x; }")]
+    [TestCase("[DoesNotThrow] public static int M(int x) { var cells = new int[1, 2][] { { new[] { x++ }, new[] { 1 / x } } }; return x; }")]
+    [TestCase("[ZeroAllocations] public static int M(int[] row) { var cells = new int[2, 1][] { { row }, { row } }; return 0; }")]
     [TestCase("[EnforcePure] public static int M(int x) { var a = new object[] { Globals.Counted() }; return x; }")]
     [TestCase("[ZeroAllocations] public static int M(int x) { var a = new object[] { null }; return x; }")]
     [TestCase("[ZeroAllocations] public static int M(string s) { string[] a = [s]; return 1; }")]
@@ -121,6 +136,8 @@ public sealed class ReferenceArrayInitializerTests
     )]
     [TestCase("[ZeroAllocations] public static System.Collections.IEnumerable M(byte[] row) => new[] { row };")]
     [TestCase("[DoesNotThrow] public static System.Collections.IEnumerable M(int i) => new[] { new byte[1 / i] };")]
+    [TestCase("[EnforcePure] public static System.Collections.IEnumerable M(int[][] rows, int[][][] storage) => new[] { rows, storage[0] = rows };")]
+    [TestCase("[ZeroAllocations] public static System.Collections.IEnumerable M(int[][] rows) => new[] { rows };")]
     public async Task TheStoresProveNothingAboutWhatTheyReadWriteOrRun(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

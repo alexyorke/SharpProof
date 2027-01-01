@@ -8,6 +8,29 @@ public sealed class UserOperatorAndConversionWorkerTests
 {
     private const string Preamble = "#nullable enable\nusing System;\nusing SharpProof.Attributes;\n";
 
+    [TestCase("n", "value.Value", true)]
+    [TestCase("n", "value.Value + 1", false)]
+    [TestCase("n + 1", "value.Value + 1", true)]
+    public async Task SourceConversionsUseTheActualOperatorResult(string expected, string body, bool proven)
+    {
+        var result = await ResultAsync($$"""
+            public readonly struct Meters
+            {
+                public readonly int Value;
+                public Meters(int value) { Value = value; }
+                public static explicit operator int(Meters value) => {{body}};
+            }
+
+            public static int M(int n)
+            {
+                Contract.Ensures(Contract.Result<int>() == {{expected}});
+                return (int)new Meters(n);
+            }
+            """, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("[DoesNotThrow] public static double M(nint x) => (double)x;")]
     [TestCase("[DoesNotThrow] public static float M(nuint x) => (float)x;")]
     [TestCase("[DoesNotThrow] public static nint M(double x) => unchecked((nint)x);")]
