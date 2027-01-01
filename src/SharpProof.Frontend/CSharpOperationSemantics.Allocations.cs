@@ -391,51 +391,36 @@ internal static partial class CSharpOperationSemantics
     private static bool HasInstanceMemberInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
     { return ClassifyMemberInitializers(members).AnyInstance; }
 
-    // One walk classifies member initializers for every admission question:
-    // whether any instance initializer exists, whether any instance
-    // initializer is non-pure, and whether any static field/property
-    // initializer exists. Event-field initializers are always non-pure
-    // instance initializers; static event initializers count for neither
-    // question.
-    private static (bool AnyInstance, bool AnyNonPureInstance, bool AnyStatic) ClassifyMemberInitializers(
+    // One walk classifies member initializers for instance admission:
+    // whether any instance initializer exists and whether any is non-pure.
+    // Event-field initializers are always non-pure instance initializers.
+    private static (bool AnyInstance, bool AnyNonPureInstance) ClassifyMemberInitializers(
         SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
     {
         var anyInstance = false;
         var anyNonPureInstance = false;
-        var anyStatic = false;
         foreach (var member in members)
         {
             switch (member)
             {
-                case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field:
-                    if (field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
+                case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
+                    when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) &&
+                        !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ConstKeyword):
+                    foreach (var variable in field.Declaration.Variables)
                     {
-                        if (field.Declaration.Variables.Any(static variable => variable.Initializer != null))
-                        { anyStatic = true; }
-                    }
-                    else if (!field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ConstKeyword))
-                    {
-                        foreach (var variable in field.Declaration.Variables)
+                        if (variable.Initializer is { } initializer)
                         {
-                            if (variable.Initializer is { } initializer)
-                            {
-                                anyInstance = true;
-                                if (!IsPureInitializerExpression(initializer.Value))
-                                { anyNonPureInstance = true; }
-                            }
+                            anyInstance = true;
+                            if (!IsPureInitializerExpression(initializer.Value))
+                            { anyNonPureInstance = true; }
                         }
                     }
                     break;
                 case Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property
-                    when property.Initializer != null:
-                    if (property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
-                    { anyStatic = true; }
-                    else
-                    {
-                        anyInstance = true;
-                        if (!IsPureInitializerExpression(property.Initializer.Value))
-                        { anyNonPureInstance = true; }
-                    }
+                    when property.Initializer != null && !property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                    anyInstance = true;
+                    if (!IsPureInitializerExpression(property.Initializer.Value))
+                    { anyNonPureInstance = true; }
                     break;
                 case Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField
                     when !eventField.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
@@ -447,31 +432,8 @@ internal static partial class CSharpOperationSemantics
                     break;
             }
         }
-        return (anyInstance, anyNonPureInstance, anyStatic);
+        return (anyInstance, anyNonPureInstance);
     }
-
-    // A constant instance initializer evaluates no code and reads no state,
-    // so for a beforefieldinit class (a single implicit static constructor
-    // driven by static field/property initializers) it does not stop a
-    // constructor from being plain. Anything else
-    // (member reads, calls, lambdas, event stores) keeps the rejection.
-    // The scoping matters: root-constructor paths also read
-    // IsPlainConstructor, and they must keep harvesting every initializer.
-    private static bool IsPureInitializerAllowanceShape(INamedTypeSymbol type, CancellationToken cancellationToken)
-    {
-        return type.TypeKind == TypeKind.Class &&
-            type.StaticConstructors.Length == 1 && type.StaticConstructors[0].IsImplicitlyDeclared &&
-            HasStaticFieldOrPropertyInitializer(type, cancellationToken);
-    }
-
-    private static bool HasStaticFieldOrPropertyInitializer(INamedTypeSymbol type, CancellationToken cancellationToken)
-    {
-        return TypeDeclarations(type, cancellationToken)
-            .Any(static declaration => HasStaticFieldOrPropertyInitializer(declaration.Members));
-    }
-
-    private static bool HasStaticFieldOrPropertyInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
-    { return ClassifyMemberInitializers(members).AnyStatic; }
 
     private static bool IsPureInitializerExpression(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax expression)
     {
@@ -563,17 +525,16 @@ internal static partial class CSharpOperationSemantics
                 initializer.ArgumentList.Arguments.Count != 0 && !sourceBase)
             { return false; }
         }
-        bool? pureInitializerShape = null;
+        var allowPureInitializers = !includeInitializers && type.TypeKind == TypeKind.Class &&
+            type.StaticConstructors.Length == 1 && type.StaticConstructors[0].IsImplicitlyDeclared;
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
                 IsPrimaryConstructorDeclaration(declaration) && !positional && !recordCopy)
             { return false; }
-            var (anyInitializer, anyNonPureInitializer, _) = ClassifyMemberInitializers(declaration.Members);
+            var (anyInitializer, anyNonPureInitializer) = ClassifyMemberInitializers(declaration.Members);
             if (IsPrimaryConstructorDeclaration(declaration) && !recordCopy && anyInitializer ||
-                !includeInitializers && ((pureInitializerShape ??= IsPureInitializerAllowanceShape(type, cancellationToken))
-                    ? anyNonPureInitializer
-                    : anyInitializer))
+                !includeInitializers && (allowPureInitializers ? anyNonPureInitializer : anyInitializer))
             { return false; }
         }
         return true;
