@@ -3668,10 +3668,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             return Approximate(operation, block, classification.Abstention);
         }
-        if (IsNonThrowingOpaqueOperator(operation))
-        { return new(Unknown(operation, block, _context.Type(operation.Type)), block, FrontendSubsetClassification.Exact); }
-        if (DecimalOperator(operation, block) is { } computed)
-        { return computed; }
+        if (OpaqueNumericRule(operation, block) is { } computed)
+        { return new(computed.Value, ApplyFaults(operation, computed.Throws, block), computed.Classification); }
         if (AllowOpaqueCalls && operation is IConversionOperation native && NativeIntegerConversion(native, children[0].Value, block) is { } converted)
         { return converted; }
         if (operation is IConversionOperation conversion && CSharpOperationSemantics.IsOpaqueFloatingConversion(conversion))
