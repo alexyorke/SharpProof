@@ -1193,7 +1193,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!CSharpOperationSemantics.CanLowerOpenStructConstructor(target) &&
             CSharpOperationSemantics.IsUnmodeledStructConstructor(target, _cancellationToken))
         { return LowerUnmodeledStructInitializers(target, entry); }
-        if (!TryConstructionInitializers(target, out var initializers, allowMetadataBase: true, allowRootInventory: true))
+        if (!TryConstructionInitializers(target, out var initializers, allowMetadataBase: true, allowEventInitializers: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
         { return entry; }
@@ -1309,7 +1309,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
-        bool allowMetadataBase = false, bool allowRootInventory = false)
+        bool allowMetadataBase = false, bool allowEventInitializers = false)
     {
         initializers = [];
         // A user-defined record copy constructor runs its base call and body without member initializers.
@@ -1323,11 +1323,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             !openStruct && (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase: true, allowMetadataBase: allowMetadataBase) ||
             !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase)))
         { return true; }
-        return TryHarvestConstructionInitializers(constructor, openStruct, out initializers, allowRootInventory);
+        return TryHarvestConstructionInitializers(constructor, openStruct, out initializers, allowEventInitializers);
     }
 
     private bool TryHarvestConstructionInitializers(IMethodSymbol constructor, bool rejectPrimaryParameterList,
-        out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers, bool allowRootInventory = false)
+        out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers, bool allowEventInitializers = false)
     {
         initializers = [];
         var type = constructor.ContainingType;
@@ -1338,94 +1338,43 @@ internal sealed partial class RoslynTotalProgramLowerer
             type.IsGenericType && (!IsRootBody() || !type.IsDefinition ||
                 !SymbolEqualityComparer.Default.Equals(type, _context.Target.ContainingType)))
         { return false; }
-        return TryConsumeConstructionInitializerValues(type, Harvest(), _cancellationToken, out initializers);
-
-        IEnumerable<(bool IsField, IOperation? Operation, IPropertySymbol? Property)> Harvest()
+        // C# leaves the order across parts unspecified. Independent constant and
+        // default stores commute. Keep the one potentially effectful part intact
+        // and first so its leading access can retain the initializer boundary.
+        var independent = ImmutableArray.CreateBuilder<(IFieldSymbol Field, IOperation Value)>();
+        ImmutableArray<(IFieldSymbol Field, IOperation Value)> ordered = default;
+        foreach (var reference in type.DeclaringSyntaxReferences)
         {
-            // C# defines initializer order within a part, but leaves the
-            // relative order of different parts unspecified. Allow multiple
-            // parts when at most one part has non-constant/non-default initializers,
-            // since pure constant/default stores to distinct fields commute.
-            // Mixing an effectful part with pure parts is only admitted for a
-            // root class constructor, preserving the effectful part's order.
-            // Multiple pure parts are admitted in a root inventory of any
-            // type kind; construction-site harvests keep the single-part rule.
-            if (type.DeclaringSyntaxReferences.Length == 1)
-            {
-                if (type.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax single ||
-                    !compilation.ContainsSyntaxTree(single.SyntaxTree))
-                { throw new ConstructionInitializerHarvestRejectedException(); }
-                foreach (var candidate in HarvestPart(single))
-                { yield return candidate; }
-                yield break;
-            }
-            List<(bool IsField, IOperation? Operation, IPropertySymbol? Property)>? effectfulPart = null;
-            List<(bool IsField, IOperation? Operation, IPropertySymbol? Property)>? pureParts = null;
-            foreach (var reference in type.DeclaringSyntaxReferences)
-            {
-                if (!calls.Spend() ||
-                    reference.GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                    !compilation.ContainsSyntaxTree(declaration.SyntaxTree) ||
-                    rejectPrimaryParameterList && declaration.ParameterList != null)
-                { throw new ConstructionInitializerHarvestRejectedException(); }
-                List<(bool IsField, IOperation? Operation, IPropertySymbol? Property)>? part = null;
-                var partEffectful = false;
-                foreach (var candidate in HarvestPart(declaration))
-                {
-                    part ??= [];
-                    part.Add(candidate);
-                    if (!IsOrderIndependentInitializer(candidate.Operation))
-                    { partEffectful = true; }
-                }
-                if (part == null)
-                { continue; }
-                if (partEffectful)
-                {
-                    if (effectfulPart != null)
-                    { throw new ConstructionInitializerHarvestRejectedException(); }
-                    effectfulPart = part;
-                }
-                else if (!allowRootInventory && (effectfulPart != null || pureParts != null))
-                {
-                    // Outside a root inventory a second part cannot be proven
-                    // to run after the first, so keep the single-part rule.
-                    throw new ConstructionInitializerHarvestRejectedException();
-                }
-                else
-                {
-                    pureParts ??= [];
-                    pureParts.AddRange(part);
-                }
-            }
-            if (effectfulPart != null && pureParts != null && (!allowRootInventory || type.TypeKind != TypeKind.Class))
-            { throw new ConstructionInitializerHarvestRejectedException(); }
-            if (effectfulPart != null)
-            {
-                foreach (var candidate in effectfulPart)
-                { yield return candidate; }
-            }
-            if (pureParts != null)
-            {
-                foreach (var candidate in pureParts)
-                { yield return candidate; }
-            }
+            if (!calls.Spend() ||
+                reference.GetSyntax(_cancellationToken) is not TypeDeclarationSyntax declaration ||
+                !compilation.ContainsSyntaxTree(declaration.SyntaxTree) ||
+                rejectPrimaryParameterList && declaration.ParameterList != null ||
+                !TryConsumeConstructionInitializerValues(type, HarvestPart(declaration), _cancellationToken, out var part))
+            { return false; }
+            if (part.All(IsOrderIndependentInitializer))
+            { independent.AddRange(part); }
+            else if (!ordered.IsDefault)
+            { return false; }
+            else
+            { ordered = part; }
         }
+        initializers = ordered.IsDefault ? independent.ToImmutable() : ordered.AddRange(independent);
+        return true;
 
-        static bool IsOrderIndependentInitializer(IOperation? operation)
+        static bool IsOrderIndependentInitializer((IFieldSymbol Field, IOperation Value) initializer)
         {
-            var value = operation switch
-            {
-                IFieldInitializerOperation { InitializedFields.Length: 1 } field => field.Value,
-                IPropertyInitializerOperation property => property.Value,
-                _ => null
-            };
+            if (initializer.Field is not { IsVolatile: false, RefKind: RefKind.None } field ||
+                !CSharpOperationSemantics.HasIndependentFieldStorage(field))
+            { return false; }
+            var value = initializer.Value;
             while (value is IConversionOperation
                 {
                     OperatorMethod: null, IsTryCast: false, IsChecked: false,
                     Conversion: { Exists: true, IsImplicit: true, IsUserDefined: false }
-                } conversion && !Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsBoxing)
+                } conversion && Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion) is
+                    { IsBoxing: false, IsDynamic: false })
             { value = conversion.Operand; }
-            return value is IDefaultValueOperation || value?.ConstantValue.HasValue == true;
+            return value is IDefaultValueOperation || value.ConstantValue.HasValue;
         }
 
         IEnumerable<(bool IsField, IOperation? Operation, IPropertySymbol? Property)> HarvestPart(
@@ -1465,7 +1414,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         { throw new ConstructionInitializerHarvestRejectedException(); }
                         if (variable.Initializer == null)
                         { continue; }
-                        if (!allowRootInventory)
+                        if (!allowEventInitializers)
                         { throw new ConstructionInitializerHarvestRejectedException(); }
                         yield return (true, model.GetOperation(variable.Initializer, _cancellationToken), null);
                     }
@@ -1649,28 +1598,15 @@ internal sealed partial class RoslynTotalProgramLowerer
         IrVarId? writeBack = null;
         IrVarId? mutatedReceiver = null;
         var copiesReceiver = false;
-        if (constructedReceiver == null)
+        if (constructedReceiver == null &&
+            !TryStructReceiver(method, instance, references, readOnly, expansionFailed,
+                out liveReceiver, out writeBack, out mutatedReceiver, out copiesReceiver))
         {
-            if (expansionFailed)
-            {
-                if (!TryOpaqueStructReceiver(method, instance, out mutatedReceiver))
-                { return null; }
-                copiesReceiver = instance != null && _expressions.IsCopiedStructReceiver(instance);
-                if (instance != null && _expressions.IsImplicitThis(instance) && _context.Receiver is { } selfReceiver &&
-                    CSharpOperationSemantics.IsModeledStruct(method.ContainingType))
-                { liveReceiver = selfReceiver.Current; }
-            }
-            else if (!TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
-                out liveReceiver, out writeBack, out copiesReceiver))
-            {
-                return _expressions.AllowOpaqueCalls && TryOpaqueStructReceiver(method, instance, out _)
-                    ? BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-                        constructedReceiver, operatorOperands, dispatchSlot, opaqueConstructor, awaited, expansionFailed: true,
-                        projectReferenceReturn: projectReferenceReturn)
-                    : null;
-            }
-            else
-            { mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance); }
+            return !expansionFailed && _expressions.AllowOpaqueCalls
+                ? BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
+                    constructedReceiver, operatorOperands, dispatchSlot, opaqueConstructor, awaited, expansionFailed: true,
+                    projectReferenceReturn: projectReferenceReturn)
+                : null;
         }
         var dispatchedReferences = (dispatchSlot == null || method.MethodKind == MethodKind.DelegateInvoke) &&
             (references != null || readOnly != null) &&
@@ -1837,8 +1773,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                             contractOnly: true, unexpanded: unexpanded, operands: operands, dispatchSlot: dispatchSlot,
                             unknownInitializer: true, projectReferenceReturn: projectReferenceReturn) && (usedLeadingInitializer = true))))
             {
-                if (!expansionFailed && writeBack != null && _expressions.AllowOpaqueCalls &&
-                    TryOpaqueStructReceiver(method, instance, out _))
+                if (!expansionFailed && writeBack != null && _expressions.AllowOpaqueCalls)
                 {
                     return BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
                         constructedReceiver, operatorOperands, dispatchSlot, opaqueConstructor, awaited, expansionFailed: true,
@@ -2812,96 +2747,60 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    private bool TryStructReceiver(IMethodSymbol method, IOperation? instance, ImmutableArray<(int Ordinal, IrVarId? Local)>? references,
-        out IrVarId? live, out IrVarId? writeBack, out bool copies)
+    private bool TryStructReceiver(IMethodSymbol method, IOperation? instance,
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? references, ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly,
+        bool expansionFailed, out IrVarId? live, out IrVarId? writeBack, out IrVarId? mutatedReceiver, out bool copies)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         live = null;
         writeBack = null;
+        mutatedReceiver = null;
         copies = false;
         if (instance == null || method.IsStatic || method.MethodKind == MethodKind.Constructor ||
-            !CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
-            !SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType))
-        { return true; }
-        var mutating = CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
-        if (_expressions.TryStructStorage(instance, out var storage))
-        {
-            var writesBack = mutating && !method.IsAsync;
-            if (references?.Any(reference => reference.Local == storage) == true ||
-                writesBack && !OutsideProtectedRegions())
-            { return false; }
-            live = storage;
-            writeBack = writesBack ? storage : null;
-            copies = true;
-            return true;
-        }
-        var named = instance;
-        ISymbol? namedSymbol = named switch
-        {
-            IParameterReferenceOperation reference => reference.Parameter,
-            IFlowCaptureReferenceOperation capture => _context.StorageCaptureSymbol(capture.Id),
-            _ => null
-        };
-        if (namedSymbol is IParameterSymbol caller && _context.IsCallerStorageReference(caller))
-        { return false; }
-        if (namedSymbol is IParameterSymbol readOnly && readOnly.RefKind.IsReadOnlyParameter())
-        { return false; }
-        var copied = _expressions.IsCopiedStructReceiver(instance);
-        copies = copied && (mutating || !_expressions.IsImplicitThis(instance));
-        if (!mutating && _expressions.IsImplicitThis(instance) && _context.Receiver is { } self)
-        { live = self.Current; }
-        return copied || !mutating;
-    }
-
-    private IrVarId? UnmodeledMutatedReceiverStorage(IMethodSymbol method, IOperation? instance)
-    {
-        // An async state machine mutates its own copy, never the caller's slot.
-        if (instance == null || method.IsStatic || method.IsAsync || method.MethodKind == MethodKind.Constructor ||
-            method.ContainingType.TypeKind != TypeKind.Struct ||
-            CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
-            method.ContainingType.IsReadOnly || method.IsReadOnly ||
-            _expressions.IsCopiedStructReceiver(instance))
-        { return null; }
-        var root = StructFieldChainRoot(instance,
-            static reference => reference.Field.RefKind == RefKind.None && HasStructOwner(reference));
-        if (_context.CapturedRefStructReceiver(root) is { } parameter)
-        { return _context.Variable(parameter); }
-        if (_expressions.TryStructStorage(root, out var storage))
-        { return storage; }
-        if (root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } &&
-            _expressions.TryReferenceArgumentStorage(root, out var refStorage))
-        { return refStorage; }
-        return null;
-    }
-
-    private bool TryOpaqueStructReceiver(IMethodSymbol method, IOperation? instance, out IrVarId? mutatedReceiver)
-    {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        mutatedReceiver = null;
-        if (instance == null || method.IsStatic || method.MethodKind == MethodKind.Constructor ||
             method.ContainingType.TypeKind != TypeKind.Struct ||
             !SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType))
         { return true; }
-        if (!CSharpOperationSemantics.IsModeledStruct(method.ContainingType))
+
+        var modeled = CSharpOperationSemantics.IsModeledStruct(method.ContainingType);
+        var mutating = !method.ContainingType.IsReadOnly && !method.IsReadOnly;
+        var copied = _expressions.IsCopiedStructReceiver(instance, method);
+        if (modeled && !expansionFailed)
         {
-            mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance);
-            return true;
+            if (_expressions.TryStructStorage(instance, out var storage))
+            {
+                var writesBack = mutating && !method.IsAsync;
+                if (references?.Any(reference => reference.Local == storage) == true ||
+                    readOnly?.Any(reference => reference.Local == storage) == true ||
+                    writesBack && !OutsideProtectedRegions())
+                { return false; }
+                live = storage;
+                writeBack = writesBack ? storage : null;
+                copies = true;
+                return true;
+            }
+            copies = copied && (mutating || !_expressions.IsImplicitThis(instance));
+            if (!mutating && _expressions.IsImplicitThis(instance))
+            { live = _context.Receiver?.Current; }
+            // A borrowed receiver observes writes through any alias. A writable
+            // argument can change that same location during the call.
+            return copied || !mutating && (references == null || IsUnchangingPlace(instance));
         }
-        var lambdaAllowed = _calls?.Root?.MethodKind == MethodKind.AnonymousFunction && !method.ContainingType.IsRefLikeType;
-        if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet) ||
-            _calls is not { UnknownInitializerCalls: true } && !lambdaAllowed)
+
+        if (modeled && (method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet) ||
+            _calls is not { UnknownInitializerCalls: true } && _calls?.Root?.MethodKind != MethodKind.AnonymousFunction))
         { return false; }
-        var mutating = !method.IsAsync && CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
-        if (!mutating || _expressions.IsCopiedStructReceiver(instance))
+        copies = expansionFailed && copied;
+        if (modeled && _expressions.IsImplicitThis(instance))
+        { live = _context.Receiver?.Current; }
+        if (!mutating || method.IsAsync || copied)
         { return true; }
         var root = StructFieldChainRoot(instance,
             static reference => reference.Field.RefKind == RefKind.None && HasStructOwner(reference));
-        mutatedReceiver = OpaqueStructStorage(root);
-        return mutatedReceiver != null || root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
+        mutatedReceiver = _context.CapturedRefStructReceiver(root) is { } parameter
+            ? _context.Variable(parameter) : OpaqueStructStorage(root);
+        return !modeled || mutatedReceiver != null || root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
             IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol } ||
-            _expressions.IsImplicitThis(root) ||
-            root is IParameterReferenceOperation { Parameter.RefKind: RefKind.In or RefKind.RefReadOnlyParameter } ||
-            _expressions.IsCopiedStructReceiver(root);
+            _expressions.IsImplicitThis(root) || _expressions.IsCopiedStructReceiver(root, method);
     }
 
     private IrVarId? OpaqueStructStorage(IOperation root)

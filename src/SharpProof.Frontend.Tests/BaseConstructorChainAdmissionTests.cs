@@ -457,9 +457,9 @@ public sealed class BaseConstructorChainAdmissionTests
     }
 
     [TestCase("", true, 0)]
-    [TestCase("int first = 2;", true, 1)]
+    [TestCase("int first = 2;", true, 0)]
     [TestCase("static Split() { System.Console.WriteLine(1); }", false, 0)]
-    public void PartialDerivedConstructionRequiresOneInitializerPart(string typeInitializer, bool admitted, int opaqueCalls)
+    public void PartialDerivedConstructionExpandsIndependentInitializerParts(string typeInitializer, bool admitted, int opaqueCalls)
     {
         ArgumentNullException.ThrowIfNull(typeInitializer);
 
