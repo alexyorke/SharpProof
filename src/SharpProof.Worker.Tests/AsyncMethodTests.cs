@@ -255,6 +255,17 @@ public sealed class AsyncMethodTests
     }
 
     [Test]
+    public async Task DiscardedDynamicCommandCanMutateStaticState()
+    {
+        var result = await ResultAsync(
+            "[EnforcePure] public static async Task<int> M(object input) { await Commands.Execute((dynamic)input); return 1; } "
+                + "private static class Commands { public static Task Execute(string item) { Inner.S++; return Task.CompletedTask; } }",
+            requireTotal: true
+        );
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
     public async Task DynamicCommandWithAGenericPreconditionIsNotLowered()
     {
         using var project = await ShadowTestProject.CreateAsync(

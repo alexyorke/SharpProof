@@ -609,11 +609,6 @@ internal sealed partial class TotalLoweringContext
         ReturnsByRef: false, ReturnsByRefReadonly: false
     } && (!Target.IsAsync || AdmitsAsync) && ReturnedType()?.TypeKind == TypeKind.Dynamic;
 
-    internal bool AdmitsDynamicCommand => Target is
-    {
-        IsAsync: true, MethodKind: MethodKind.Ordinary, ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
-    } && IsTaskType(task);
-
     internal bool AdmitsOutParameters { get; set; }
 
     internal bool AdmitsReferenceParameters { get; set; }
