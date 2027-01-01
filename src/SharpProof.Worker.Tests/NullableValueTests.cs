@@ -81,6 +81,12 @@ public sealed class NullableValueTests
         "public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == (n.HasValue && n.Value == 3)); return n.Equals(3); }"
     )]
     [TestCase(
+        "public static bool M(int? value, long other) { Contract.Ensures(!Contract.Result<bool>()); return value.Equals(other); }"
+    )]
+    [TestCase(
+        "public static bool M(int? value, long? other) { Contract.Ensures(Contract.Result<bool>() == (!value.HasValue && !other.HasValue)); return value.Equals(other); }"
+    )]
+    [TestCase(
         "public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? n.Value : 0)); return n.GetHashCode(); }"
     )]
     [TestCase(
@@ -118,6 +124,13 @@ public sealed class NullableValueTests
     [TestCase("[DoesNotThrow] public static nint M(nint? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static nuint M(nuint? n) { return n.Value; }")]
     [TestCase("[ZeroAllocations] public static bool M(int? n) { return n.Equals(3); }")]
+    [TestCase("[ZeroAllocations] public static bool M(int? value, long other) => value.Equals(other);")]
+    [TestCase(
+        "public static bool M(int? value, long? other) { Contract.Ensures(!Contract.Result<bool>()); return value.Equals(other); }"
+    )]
+    [TestCase(
+        "public static bool M(int? value, long other) { Contract.Requires(value.HasValue && value.Value == 1 && other == 1); Contract.Ensures(Contract.Result<bool>()); return value.Equals(other); }"
+    )]
     [TestCase("[EnforcePure] public static string M(int? n) { return n.ToString(); }")]
     [TestCase("[EnforcePure] public static string M(System.DayOfWeek? n) { return n.ToString(); }")]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); Tagged? t = (string?)null; return t.HasValue; }")]
@@ -143,7 +156,11 @@ public sealed class NullableValueTests
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        Assert.That(
+            response.RunStatus,
+            Is.EqualTo(WorkerRunStatus.Complete),
+            response.FailureReason + ": " + string.Join("; ", response.Errors.Select(static error => error.ToString()))
+        );
         var claim = response.Manifest.Claims.Single(static claim =>
             claim.CallableId.Contains("C.M", StringComparison.Ordinal)
             && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
