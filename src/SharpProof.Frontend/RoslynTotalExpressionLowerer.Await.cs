@@ -56,55 +56,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return approximate; }
             return EmitUnknownAwait(operation, value.Value, operation.Type, value.Continuation);
         }
-        if (!AllowOpaqueCalls || _context.Compilation is not { } compilation ||
-            operation.Parent is not IExpressionStatementOperation ||
-            operation.Operation is not IDynamicInvocationOperation
-            {
-                Operation: IDynamicMemberReferenceOperation { TypeArguments.IsEmpty: true } member,
-                Arguments.Length: 1,
-                Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax { ArgumentList.Arguments.Count: 1 } syntax
-            } call || syntax.ArgumentList.Arguments[0].RefKindKeyword.RawKind != 0)
+        if (!AllowOpaqueCalls || operation.Operation is not IDynamicInvocationOperation call)
         { return null; }
-
-        var owner = member.Instance == null ? member.ContainingType as INamedTypeSymbol : _context.Target.ContainingType;
-        var receiver = member.Instance == null ? null : _context.ThisValue();
-        if (owner is not { TypeKind: TypeKind.Class, IsGenericType: false } || owner.GetMembers(member.MemberName).IsEmpty ||
-            member.Instance != null && (receiver == null || member.Instance is not IInstanceReferenceOperation
-                { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
-        { return null; }
-
-        var argument = call.Arguments[0];
-        if (argument is IConversionOperation
-            {
-                OperatorMethod: null, IsTryCast: false, Type.TypeKind: TypeKind.Dynamic,
-                Conversion: { Exists: true, IsUserDefined: false, IsImplicit: true }
-            } cast)
-        { argument = cast.Operand; }
-        if (argument is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
-                IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) || argument.Type?.IsReferenceType != true ||
-            argument is IParameterReferenceOperation parameter && !_context.OwnsParameter(parameter.Parameter) ||
-            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, _context.Core(argument), TotalParameterState.Current, out var input))
-        { return null; }
-
-        // The binder may select any applicable overload. Every candidate must admit this call without a precondition.
-        for (var current = owner; current != null; current = current.BaseType)
+        // Unqualified dynamic calls on `this` also search inherited static members at runtime.
+        for (var current = call; current != null;
+            current = (current.Operation as IDynamicMemberReferenceOperation)?.Instance as IDynamicInvocationOperation)
         {
-            foreach (var candidate in current.GetMembers(member.MemberName))
+            if (current.Operation is IDynamicMemberReferenceOperation
+                { Instance: IInstanceReferenceOperation { IsImplicit: true, Type: INamedTypeSymbol owner } } member)
             {
-                if (candidate is not IMethodSymbol
-                    {
-                        MethodKind: MethodKind.Ordinary, IsExtern: false, IsVirtual: false, IsOverride: false, IsAbstract: false,
-                        DeclaringSyntaxReferences.Length: 1, Parameters.Length: 1, ReturnType: INamedTypeSymbol task
-                    } method || member.Instance == null && !method.IsStatic || !TotalLoweringContext.IsTaskType(task) ||
-                    method.Parameters[0] is not { RefKind: RefKind.None, IsParams: false, Type.IsReferenceType: true } ||
-                    method.IsGenericMethod && (method.Arity != 1 || task.Arity != 1 ||
-                        !SymbolEqualityComparer.Default.Equals(method.TypeParameters[0], task.TypeArguments[0])) ||
-                    HasNoPreconditions?.Invoke(method, _context) != true)
+                var statics = new List<ISymbol>();
+                for (var type = owner; type != null; type = type.BaseType)
+                { statics.AddRange(type.GetMembers(member.MemberName).Where(static candidate => candidate.IsStatic)); }
+                if (statics.Count > 0 && !CanBindDynamically(owner, statics, MethodKind.Ordinary))
                 { return null; }
             }
         }
-        var dispatched = EmitUnknownRuntimeCall(call, input!, compilation.ObjectType, block, "dynamic-dispatch", receiver);
-        return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
+        if (LowerDynamicInvocation(call, block, depth) is not { } dispatched)
+        { return null; }
+        if (!dispatched.Classification.IsExact)
+        { return Approximate(operation, dispatched.Continuation, dispatched.Classification.Abstention); }
+        return EmitUnknownAwait(operation, dispatched.Value,
+            operation.Parent is IExpressionStatementOperation ? null : operation.Type, dispatched.Continuation);
     }
 
     private TotalBodyValue? LowerAwaitedExactValue(IOperation operation, IOperation valueOperation, IrBlockId block, int depth, out TotalBodyValue value)

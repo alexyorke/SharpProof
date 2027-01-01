@@ -170,7 +170,6 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value;")]
-    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value.Read();")]
     public void DynamicResultRejectsUnsupportedOperations(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -678,20 +677,50 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: opaque).IsExact, Is.False);
     }
 
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value.Read();", true)]
+    [TestCase(
+        "async System.Threading.Tasks.Task<dynamic> Target(object value) => await Commands.Fetch((dynamic)value); static class Commands { public static System.Threading.Tasks.Task<string> Fetch(string x) => System.Threading.Tasks.Task.FromResult(x); }",
+        true
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task Target(IService service, object payload, int count) { await service.Send((dynamic)payload, count); } public interface IService { System.Threading.Tasks.Task Send(string p, int c); }",
+        false
+    )]
+    public void GeneralDynamicAwaitsKeepBothEffects(string member, bool returnsValue)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var dispatched = calls.Single(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:dynamic-dispatch");
+        var awaited = calls.Single(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:await");
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, dispatched.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, awaited.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(
+            subject.Factory.GetMemberInfo(awaited.Member).ReturnType,
+            Is.EqualTo(returnsValue ? subject.Factory.ObjectType : subject.Factory.BooleanType)
+        );
+    }
+
     [TestCase("await When((dynamic)input);", true, true)]
     [TestCase("dynamic item = input; await When(item);", true, true)]
     [TestCase("await When((dynamic)input);", false, false)]
-    [TestCase("await When((dynamic)input).ConfigureAwait(false);", true, false)]
+    [TestCase("await When((dynamic)input).ConfigureAwait(false);", true, true)]
     [TestCase(
         "await When((dynamic)input);",
         true,
-        false,
+        true,
         "public virtual System.Threading.Tasks.Task When(System.Exception input) => System.Threading.Tasks.Task.CompletedTask;"
     )]
     [TestCase(
         "await When((dynamic)input);",
         true,
-        false,
+        true,
         "public System.Threading.Tasks.Task When(int input) => System.Threading.Tasks.Task.CompletedTask;"
     )]
     public async Task AnAwaitedDynamicHandlerKeepsBothUnknownCalls(string body, bool opaque, bool exact, string additionalMember = "")
@@ -740,15 +769,15 @@ public sealed class AsyncLoweringTests
     [TestCase("dynamic command = value; await Commands.Execute(command);", true, true)]
     [TestCase("await Commands.Execute((dynamic)value);", true, true)]
     [TestCase("dynamic command = value; await Commands.Execute(command);", false, false)]
-    [TestCase("dynamic command = value; await Commands.Execute(command);", true, false, "public static int Execute(string item) => 0;")]
+    [TestCase("dynamic command = value; await Commands.Execute(command);", true, true, "public static int Execute(string item) => 0;")]
     [TestCase(
         "dynamic command = value; await Commands.Execute(command);",
         true,
-        false,
+        true,
         "public static System.Threading.Tasks.Task Execute(ref string item) => System.Threading.Tasks.Task.CompletedTask;"
     )]
-    [TestCase("dynamic command = value; await Commands.Execute(command).ConfigureAwait(false);", true, false)]
-    [TestCase("dynamic command = value; await command.Execute();", true, false)]
+    [TestCase("dynamic command = value; await Commands.Execute(command).ConfigureAwait(false);", true, true)]
+    [TestCase("dynamic command = value; await command.Execute();", true, true)]
     [TestCase("dynamic command = value; await Commands.Execute((string)command);", true, true, "", true)]
     public void AnAwaitedStaticCommandUsesDynamicObjectStorage(
         string body, bool opaque, bool exact, string additionalMember = "", bool convertsArgument = false)
