@@ -811,7 +811,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return structMutated; }
         if (depth < 256 && UnmodeledStructConstructorStore(operation, block, depth) is { } unmodeledConstructed)
         { return unmodeledConstructed; }
-        if (depth < 256 && (StructFieldStore(operation, block, depth) ?? FixedBufferStore(operation, block, depth)) is { } structStored)
+        if (depth < 256 && StructFieldStore(operation, block, depth) is { } structStored)
         { return structStored; }
         if (depth < 256 && ArrayElementStructPlace(operation, block, depth) is { } elementPlaced)
         { return elementPlaced; }
