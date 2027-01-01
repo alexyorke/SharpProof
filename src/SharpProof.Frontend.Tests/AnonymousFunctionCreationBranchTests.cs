@@ -439,7 +439,7 @@ public sealed class AnonymousFunctionCreationBranchTests
     }
 
     [Test]
-    public async Task AnonymousRefCallForgetsTheLocalCopyOfAValueParameter()
+    public async Task AnonymousRefCallWritesTheLocalCopyOfAValueParameter()
     {
         var (context, lowered) = await LowerAnonymousAsync("""
             public class C<T> {
@@ -451,7 +451,7 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var instructions = lowered.Program.Blocks.SelectMany(static b => b.Instructions).ToArray();
         var call = instructions.OfType<IrCallInstruction>().Single();
-        Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.Allocates));
         var value = context.Parameters.Single(static b => b.Parameter.Name == "value").Current;
         var forgotten = instructions.OfType<IrHavocInstruction>()
             .Where(static h => h.Origin == IrHavocOrigin.Approximation)
