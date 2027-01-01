@@ -1559,60 +1559,29 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
-    // An allocation alone does not trigger a beforefieldinit initializer. A
-    // plain constructor can run in an unchecked frame if it never reads static
-    // state. Exclude instance initializers and base calls outside its body.
+    // Check the selected constructor and each implicit base call before
+    // treating a beforefieldinit allocation as free of static accesses.
     internal bool CanConstructWithoutStaticAccess(IMethodSymbol constructor)
     {
         var type = constructor.ContainingType;
-        var result = type is { TypeKind: TypeKind.Class, IsRecord: false } &&
-            CanTakeLeadingInitializer(type) && HasNoExplicitStaticConstructor(type) &&
-            ((type.BaseType is { SpecialType: SpecialType.System_Object } &&
-                ((CSharpOperationSemantics.IsPlainConstructor(constructor, cancellationToken) &&
-                    (constructor.IsImplicitlyDeclared || constructor.DeclaringSyntaxReferences.Length == 1 &&
-                        !CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _compilation, cancellationToken) &&
-                        HasNoBeforeFieldInitStaticAccess(constructor, constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)))) ||
-                 constructor.IsImplicitlyDeclared && HasSafeInstanceInitializersForConstruction(type))) ||
-             (constructor.IsImplicitlyDeclared && type.BaseType is not { SpecialType: SpecialType.System_Object } &&
-                HasStaticFreeBaseChain(type, null)) ||
-             constructor is { IsImplicitlyDeclared: false, Parameters.IsEmpty: true } &&
-                HasStaticFreeBaseChain(type, constructor));
-        return result;
-    }
-
-    // A constructor over a source base chain runs without triggering the
-    // beforefieldinit initializer when every level's instance initializers
-    // avoid its own statics and every explicit parameterless constructor in
-    // the chain is static-free (no this-chaining, no base-call arguments).
-    // The first level uses the given constructor when supplied (explicit
-    // top-level admission) and otherwise its implicit parameterless one.
-    // Record levels keep the refusal conservative. A single terminal
-    // metadata level is admitted: source levels (and the allocation itself)
-    // never trigger the derived beforefieldinit initializer, while the
-    // metadata parameterless base constructor stays an opaque call whose
-    // own initializer effects that call models.
-    private bool HasStaticFreeBaseChain(INamedTypeSymbol type, IMethodSymbol? firstConstructor)
-    {
-        if (type.SpecialType == SpecialType.System_Object || type.BaseType is { SpecialType: SpecialType.System_Object })
+        if (!CanTakeLeadingInitializer(type))
         { return false; }
-        var first = true;
         for (var level = type; level != null && level.SpecialType != SpecialType.System_Object; level = level.BaseType)
         {
             if (!Spend() || level.TypeKind != TypeKind.Class || level.IsRecord)
             { return false; }
             if (!SymbolEqualityComparer.Default.Equals(level.OriginalDefinition.ContainingAssembly, _compilation.Assembly))
             {
-                if (first || level.DeclaringSyntaxReferences.Length != 0)
+                if (level.DeclaringSyntaxReferences.Length != 0)
                 { return false; }
-                return level.InstanceConstructors.Count(static constructor => constructor.Parameters.IsEmpty) == 1 &&
-                    level.InstanceConstructors.FirstOrDefault(static constructor => constructor.Parameters.IsEmpty)
+                return level.InstanceConstructors.Count(static candidate => candidate.Parameters.IsEmpty) == 1 &&
+                    level.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty)
                         is { DeclaredAccessibility: not Accessibility.Private };
             }
             if (!HasNoExplicitStaticConstructor(level) || !HasSafeInstanceInitializersForConstruction(level))
             { return false; }
-            var levelConstructor = first && firstConstructor != null ? firstConstructor :
-                level.InstanceConstructors.FirstOrDefault(static constructor => constructor.Parameters.IsEmpty);
-            first = false;
+            var levelConstructor = SymbolEqualityComparer.Default.Equals(level, type) ? constructor :
+                level.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty);
             if (levelConstructor == null)
             { return false; }
             if (levelConstructor.IsImplicitlyDeclared)
@@ -1621,6 +1590,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 !_compilation.ContainsSyntaxTree(levelConstructor.DeclaringSyntaxReferences[0].SyntaxTree) ||
                 levelConstructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not ConstructorDeclarationSyntax declaration ||
                 declaration.Initializer is { ArgumentList.Arguments.Count: > 0 } ||
+                CSharpOperationSemantics.HasThisConstructorInitializer(declaration) ||
                 CSharpOperationSemantics.ConstructorDispatchesOnThis(levelConstructor, _compilation, cancellationToken) ||
                 !HasNoBeforeFieldInitStaticAccess(levelConstructor, declaration))
             { return false; }
@@ -1628,9 +1598,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
-    // An implicit constructor whose instance initializers never access the
-    // type's own static storage (or allocate the type itself) runs without
-    // triggering the beforefieldinit initializer, like a plain constructor.
     private bool HasSafeInstanceInitializersForConstruction(INamedTypeSymbol type)
     {
         foreach (var reference in type.DeclaringSyntaxReferences)
@@ -1762,6 +1729,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return true; }
             if (!method.IsExtern && TryCheckOwnBodyIterator(method, syntax, out var isIterator) && isIterator)
             { return true; }
+            if (method.MethodKind == MethodKind.Constructor && syntax is ConstructorDeclarationSyntax ctor &&
+                !CSharpOperationSemantics.HasThisConstructorInitializer(ctor) && !HasSafeInstanceInitializers(method.ContainingType))
+            { return false; }
             var model = CompilationModelProvider.GetSemanticModel(_compilation, syntax.SyntaxTree);
             var operation = model.GetOperation(syntax, cancellationToken);
             if (operation == null)
@@ -1851,14 +1821,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             }
             if (ctor.DeclaringSyntaxReferences.Length != 1 || !_compilation.ContainsSyntaxTree(ctor.DeclaringSyntaxReferences[0].SyntaxTree))
             { return false; }
-            var syntax = ctor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
-            if (syntax is ConstructorDeclarationSyntax ctorDecl)
-            {
-                var chainsToThis = CSharpOperationSemantics.HasThisConstructorInitializer(ctorDecl);
-                return (chainsToThis || HasSafeInstanceInitializers(type)) &&
-                    HasNoBeforeFieldInitStaticAccess(ctor, ctorDecl, ctorDepth + 1);
-            }
-            return false;
+            return ctor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is ConstructorDeclarationSyntax ctorDecl &&
+                HasNoBeforeFieldInitStaticAccess(ctor, ctorDecl, ctorDepth + 1);
         }
 
         bool IsSafeStaticPropertyRead(IPropertyReferenceOperation propRef, IPropertySymbol property)
