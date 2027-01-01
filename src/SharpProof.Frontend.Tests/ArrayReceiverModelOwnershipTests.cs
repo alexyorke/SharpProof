@@ -387,6 +387,29 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.IsStore), Is.EqualTo(2));
     }
 
+    [TestCase("int Target(int[] values) => ((System.Collections.Generic.IReadOnlyCollection<int>)values).Count;")]
+    [TestCase("int Target(int[] values, int index) => ((System.Collections.Generic.IReadOnlyList<int>)values)[index];")]
+    [TestCase("int Target(int[] values) { System.Collections.Generic.IReadOnlyList<int> view = values; return view[view.Count - 1]; }")]
+    [TestCase("int Target(int[] values) => First(values); static T First<T>(System.Collections.Generic.IReadOnlyList<T> view) => view[0];")]
+    public void ReadOnlyArrayViewsUseTheUnderlyingVector(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(arrayModels: false);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(System.Collections.Generic.IReadOnlyList<int> view) => view[0];")]
+    [TestCase("int Target(string[] values) => ((System.Collections.Generic.IReadOnlyList<object>)values).Count;")]
+    public void ReadOnlyArrayViewsRequireAnExactScalarVector(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+
+        Assert.That(subject.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
+    }
+
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]
     [TestCase("((System.Collections.Generic.IList<int>)values)[0] += 3", 8)]
     public async Task ApproximateArrayInterfaceUpdatesRetainTheirMutation(string expression, int expected)
