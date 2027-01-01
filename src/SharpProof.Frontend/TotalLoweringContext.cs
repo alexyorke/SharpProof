@@ -263,11 +263,6 @@ internal sealed partial class TotalLoweringContext
                 assembly.GetTypeByMetadataName(builderName) is { } builder && !SymbolEqualityComparer.Default.Equals(builder, coreBuilder));
     }
 
-    internal static bool IsStaticLocalAsyncIterator(IMethodSymbol method)
-    {
-        return method is { MethodKind: MethodKind.LocalFunction, IsStatic: true } && IsAsyncIterator(method);
-    }
-
     internal static bool IsAsyncIterator(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
