@@ -95,6 +95,15 @@ public sealed class RefPointerArrayDynamicLocalLoweringTests
     [TestCase("void Target(int value, ref int output) { ref int r = ref value; r = ref output; r = 7; }")]
     [TestCase("int Target(Holder box, int value) { ref int r = ref value; r = ref box.Count; r++; return r; }")]
     [TestCase("int Target(Point a, Point b) { ref Point p = ref a; p = ref b; p.X = 5; return b.X; }")]
+    [TestCase("int Target(int x, int y) { ref int r = ref x; r = ref y; try { r++; return r; } finally { y++; } }")]
+    [TestCase("int Target(int x, int y) { ref int r = ref x; try { r = ref y; } catch { return -1; } return r; }")]
+    [TestCase("int Target(int x, int y) { ref int r = ref x; try { r = ref y; } finally { x++; } return r; }")]
+    [TestCase(
+        "int Target(int[] items, int i) { ref int r = ref items[0]; r = ref items[i]; try { i = 0; return r; } finally { items[0]++; } }"
+    )]
+    [TestCase(
+        "int Target(int x, int y, bool flag) { ref int r = ref x; try { r = ref y; try { if (flag) r++; return r; } finally { x++; } } catch { return -1; } }"
+    )]
     public void RefLocalsLowerAcrossTargetsAndControlFlow(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -119,6 +128,15 @@ public sealed class RefPointerArrayDynamicLocalLoweringTests
     [TestCase("int Target(int[] items, bool flag) { ref int r = ref items[0]; if (flag) r = ref items[1]; return r; }")]
     [TestCase("int Target(int[] items, int n) { ref int r = ref items[0]; while (n-- > 0) r = ref items[1]; return r; }")]
     [TestCase("int Target(int[] items) { ref int r = ref items[0]; try { r = ref items[1]; } catch { return r; } return r; }")]
+    [TestCase(
+        "int Target(int x, int y, bool flag) { ref int r = ref x; r = ref y; try { x++; } finally { if (flag) r = ref x; } return r; }"
+    )]
+    [TestCase(
+        "int Target(int x, int y, bool flag) { ref int r = ref x; try { throw null!; } catch { do { if (r == x) return 1; r = ref y; } while (flag); return 0; } }"
+    )]
+    [TestCase(
+        "int Target(int x, int y, bool flag) { ref int r = ref x; try { return 0; } finally { do { if (r != x) x++; r = ref y; } while (flag); } }"
+    )]
     [TestCase("int Target(int[] items, bool flag) { ref int r = ref items[0]; if (flag) r = ref items[1]; ref int s = ref r; return s; }")]
     [TestCase("void Target(Point[] points) { ref Point p = ref points[0]; p.Shift(); }")]
     [TestCase("int Target(int x) { Func<int> f = () => x; ref int r = ref x; r = 1; return f(); }")]
