@@ -9,42 +9,32 @@ namespace SharpProof.Frontend;
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? PointerRead(IOperation operation, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            operation.Type is not { } resultType || !CSharpOperationSemantics.IsValueDomain(resultType) ||
-            IsPointerReadRefOrWriteTarget(operation))
-        { return null; }
-
-        if (PointerAccessOperands(operation) is not { } children)
-        { return null; }
-        if (children.Length == 2 && UnwrapFixedBufferField(children[0]) is { } fixedBuffer)
-        { return LowerFixedBufferAccess(operation, fixedBuffer, children[1], block, depth); }
-        if (!CSharpOperationSemantics.IsDataPointerType(children[0].Type))
-        { return null; }
-        var address = LowerPointerOperands(operation, block, depth);
-        return address.Classification.IsExact ? EmitUnknownPointerRead(operation, address.Continuation) : address;
-    }
+        => PointerAccess(operation, block, depth);
 
     // A write to an untracked address may alias any modeled location.
     // Preserve all effects and an unknown fault on that path.
     private TotalBodyValue? PointerWriteStore(IOperation operation, IrBlockId block, int depth)
+        => operation is ISimpleAssignmentOperation { IsRef: false } assignment
+            ? PointerAccess(operation, block, depth, assignment)
+            : null;
+
+    private TotalBodyValue? PointerAccess(IOperation operation, IrBlockId block, int depth,
+        ISimpleAssignmentOperation? assignment = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var rawTarget = assignment?.Target ?? operation;
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            operation is not ISimpleAssignmentOperation { IsRef: false, Target: { } rawTarget } assignment ||
-            rawTarget.Type is not { } targetType || targetType.IsRefLikeType ||
-            !CSharpOperationSemantics.IsValueDomain(targetType))
+            rawTarget.Type is not { } valueType || assignment != null && valueType.IsRefLikeType ||
+            !CSharpOperationSemantics.IsValueDomain(valueType) ||
+            assignment == null && IsPointerReadRefOrWriteTarget(operation))
         { return null; }
 
         var target = rawTarget;
-        while (target is IParenthesizedOperation parenthesized)
-        { target = parenthesized.Operand; }
-        if (target is IFieldReferenceOperation { Field.IsFixedSizeBuffer: false, Instance: { } owner })
+        if (assignment != null)
         {
-            target = owner;
-            while (target is IParenthesizedOperation parent)
-            { target = parent.Operand; }
+            while (target is IParenthesizedOperation or IFieldReferenceOperation
+                { Field.IsFixedSizeBuffer: false, Field.ContainingType.IsValueType: true, Instance: not null })
+            { target = target is IParenthesizedOperation parent ? parent.Operand : ((IFieldReferenceOperation)target).Instance!; }
         }
         if (PointerAccessOperands(target) is not { } children)
         { return null; }
@@ -54,11 +44,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var address = LowerPointerOperands(target, block, depth);
         if (!address.Classification.IsExact)
-        { return Approximate(operation, address.Continuation, address.Classification.Abstention); }
-        var right = LowerBodyValue(assignment.Value, address.Continuation, depth + 1);
-        if (!right.Classification.IsExact)
-        { return right; }
-        return new(right.Value, EmitPointerAccessEffects(operation, right.Continuation), FrontendSubsetClassification.Exact);
+        { return assignment == null ? address : Approximate(operation, address.Continuation, address.Classification.Abstention); }
+        IrTerm? value = null;
+        var next = address.Continuation;
+        if (assignment != null)
+        {
+            var right = LowerBodyValue(assignment.Value, next, depth + 1);
+            if (!right.Classification.IsExact)
+            { return right; }
+            value = right.Value;
+            next = right.Continuation;
+        }
+        return EmitPointerAccess(operation, next, value);
     }
 
     // Evaluate the operands and preserve checked faults before forgetting the computed address value.
@@ -183,10 +180,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             value = right.Value;
             block = right.Continuation;
             if (!tracked || !inBounds && integer.Kind != IrTypeKind.Integer)
-            { return new(value, EmitPointerAccessEffects(operation, block), FrontendSubsetClassification.Exact); }
+            { return EmitPointerAccess(operation, block, value); }
         }
         else if (!inBounds && integer.Kind != IrTypeKind.Integer)
-        { return EmitUnknownPointerRead(operation, block); }
+        { return EmitPointerAccess(operation, block); }
 
         var done = block;
         if (!inBounds)
@@ -201,7 +198,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             done = _builder.CreateBlock("fixed-buffer:done");
             var inside = store != null ? _builder.CreateBlock("fixed-buffer:store") : done;
             _builder.Branch(block, site, outside, oob, inside);
-            _builder.Goto(EmitPointerAccessEffects(operation, oob), site, done);
+            _builder.Goto(EmitPointerAccess(operation, oob, value ?? _factory.Boolean(false)).Continuation, site, done);
             block = inside;
         }
         if (store != null)
@@ -213,31 +210,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(value ?? Unknown(operation, done, _context.Type(operation.Type!)), done, FrontendSubsetClassification.Exact);
     }
 
-    private IrBlockId EmitPointerAccessEffects(IOperation operation, IrBlockId block)
+    private TotalBodyValue EmitPointerAccess(IOperation operation, IrBlockId block, IrTerm? value = null)
     {
         var write = operation is ISimpleAssignmentOperation;
         var boundary = write ? "pointer-write" : "pointer-read";
         var effects = write ? IrOpaqueCallEffects.All :
             IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Throws;
-        var site = _context.Site(operation);
-        var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-            IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
-        _builder!.Call(block, _context.OpaqueCallSite(operation, effects, boundary), null, member, null);
-        var throws = _context.Temporary(_factory.BooleanType);
-        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
-        return ApplyFaults(operation, [new(IrExceptionKind.Unknown, _factory.Variable(throws))], block);
-    }
-
-    private TotalBodyValue EmitUnknownPointerRead(IOperation operation, IrBlockId block)
-    {
-        const string boundary = "pointer-read";
-        const IrOpaqueCallEffects effects = IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Throws;
-        var resultType = _context.Type(operation.Type!);
+        var resultType = write ? _factory.BooleanType : _context.Type(operation.Type!);
         var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
             IrOpaqueCallSite.MemberName(boundary), resultType, true);
         _builder!.Call(block, _context.OpaqueCallSite(operation, effects, boundary), null, member, null);
         var normal = ApplyFaults(operation, [new(IrExceptionKind.Unknown, Unknown(operation, block))], block);
-        return new(Unknown(operation, normal, resultType), normal, FrontendSubsetClassification.Exact);
+        return new(value ?? Unknown(operation, normal, resultType), normal, FrontendSubsetClassification.Exact);
     }
 
     private static IOperation[]? PointerAccessOperands(IOperation operation)
