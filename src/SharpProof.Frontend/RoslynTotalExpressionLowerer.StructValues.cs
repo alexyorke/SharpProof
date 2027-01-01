@@ -341,22 +341,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         if (!CSharpOperationSemantics.IsUnmodeledStruct(target.Field.ContainingType))
         { return ModeledStructPlaceStore(assignment, target.Field, target.Instance, block, depth); }
-        var holder = target.Instance;
-        while (holder is IFieldReferenceOperation nested && IsFieldOfUnmodeledStruct(nested))
-        {
-            Spend?.Invoke();
-            holder = nested.Instance;
-        }
-        var local = TryStructStorage(holder, out var storage);
-        var held = holder as IFieldReferenceOperation;
-        if (!local && held is not
-            {
-                Instance: not null,
-                Field: { IsStatic: false, IsVolatile: false, ContainingType.IsReferenceType: true }
-            } || held != null && !CSharpOperationSemantics.HasIndependentFieldStorage(held.Field))
+        if (!TryUnmodeledStructPlace(target.Instance, out var storage, out var held))
         { return null; }
         IrTerm? receiver = null;
-        if (!local && !IsImplicitThis(held!.Instance))
+        if (held != null && !IsImplicitThis(held.Instance))
         {
             var lowered = LowerBodyValue(held.Instance!, block, depth + 1);
             if (!lowered.Classification.IsExact)
@@ -367,18 +355,44 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var right = LowerBodyValue(assignment.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return right; }
-        var changed = HavocTemporary(operation, right.Continuation, local ? _factory.GetVariableInfo(storage).Type : _context.Type(held!.Type));
-        if (local)
+        StoreUnmodeledStructPlace(assignment, storage, held, receiver, right.Continuation);
+        return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
+    }
+
+    private bool TryUnmodeledStructPlace(IOperation? holder, out IrVarId storage, out IFieldReferenceOperation? held)
+    {
+        while (holder is IFieldReferenceOperation nested && IsFieldOfUnmodeledStruct(nested))
         {
-            var assigned = _builder!.Assign(right.Continuation, _context.Site(operation), storage, changed);
-            _builder.Write(right.Continuation, assigned.Operation, IrWriteRegion.Local);
+            Spend?.Invoke();
+            holder = nested.Instance;
+        }
+        held = null;
+        if (TryStructStorage(holder, out storage))
+        { return true; }
+        if (holder is not IFieldReferenceOperation
+            {
+                Instance: not null,
+                Field: { IsStatic: false, IsVolatile: false, ContainingType.IsReferenceType: true }
+            } field || !CSharpOperationSemantics.HasIndependentFieldStorage(field.Field))
+        { return false; }
+        held = field;
+        return true;
+    }
+
+    private void StoreUnmodeledStructPlace(ISimpleAssignmentOperation assignment, IrVarId storage,
+        IFieldReferenceOperation? held, IrTerm? receiver, IrBlockId block)
+    {
+        var changed = HavocTemporary(assignment, block, held == null ? _factory.GetVariableInfo(storage).Type : _context.Type(held.Type));
+        if (held == null)
+        {
+            var assigned = _builder!.Assign(block, _context.Site(assignment), storage, changed);
+            _builder.Write(block, assigned.Operation, IrWriteRegion.Local);
         }
         else
         {
-            Store(right.Continuation, ReceiverWriteSite(assignment, held!.Instance), StructPlaceWriteRegion(held!.Instance), held.Field,
+            Store(block, ReceiverWriteSite(assignment, held.Instance), StructPlaceWriteRegion(held.Instance), held.Field,
                 receiver ?? ImplicitReceiver(held.Instance), changed);
         }
-        return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
     }
 
     // A modeled struct field place on a heap owner (holder.P.X, including the
