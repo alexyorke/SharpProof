@@ -1048,8 +1048,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } &&
             _implicitReceiver is { } activeImplicitReceiver)
         { return new(activeImplicitReceiver, block, FrontendSubsetClassification.Exact); }
-        if (depth < 256 && (_inClosedExtensionReceiver || InRootConstructionInitializer?.Invoke() == true) &&
-            operation is ICoalesceOperation { ValueConversion.MethodSymbol: null } coalesce &&
+        if (depth < 256 && operation is ICoalesceOperation { ValueConversion.MethodSymbol: null } coalesce &&
             coalesce.Value.Type?.IsReferenceType == true && coalesce.WhenNull.Type?.IsReferenceType == true &&
             CSharpOperationSemantics.IsReferenceDomain(coalesce.Type))
         { return LowerCoalesceExpression(coalesce, block, depth); }
@@ -1296,7 +1295,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             case ICompoundAssignmentOperation compound when TryStorage(compound.Target, out var target):
                 return Compound(compound, target, block, depth);
             case IConditionalOperation { WhenFalse: { } whenFalse } conditional:
-                return Conditional(operation, conditional.Condition, conditional.WhenTrue, whenFalse, block, depth);
+                return Conditional(operation, LowerBodyValue(conditional.Condition, block, depth + 1),
+                    conditional.WhenTrue, whenFalse, depth);
             case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary:
                 return Lazy(binary, block, depth);
             case IConversionOperation conversion:
@@ -2490,26 +2490,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!left.Classification.IsExact)
         { return Approximate(coalesce, left.Continuation, left.Classification.Abstention); }
         var pinned = Pin(coalesce.Value, left);
-        var resultType = _context.Type(coalesce.Type);
-        var result = _context.Temporary(resultType);
-        var whenNull = _builder!.CreateBlock("coalesce:null");
-        var whenPresent = _builder.CreateBlock("coalesce:present");
-        var join = _builder.CreateBlock("coalesce:join");
-        var site = _context.Site(coalesce);
-        _builder.Branch(pinned.Continuation, site,
-            _factory.Binary(IrBinaryOperator.Equal, pinned.Value, _factory.Null(pinned.Value.Type)), whenNull, whenPresent);
-        _builder.Assign(whenPresent, site, result, _context.BridgeValue(pinned.Value, resultType));
-        _builder.Goto(whenPresent, site, join);
-        var right = LowerBodyValue(coalesce.WhenNull, whenNull, depth + 1);
-        if (!right.Classification.IsExact)
-        {
-            _builder.Assign(right.Continuation, site, result, CSharpOperationSemantics.DefaultValue(_factory, resultType));
-            _builder.Goto(right.Continuation, site, join);
-            return Approximate(coalesce, join, right.Classification.Abstention);
-        }
-        _builder.Assign(right.Continuation, site, result, _context.BridgeValue(right.Value, resultType));
-        _builder.Goto(right.Continuation, site, join);
-        return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
+        var isNull = _factory.Binary(IrBinaryOperator.Equal, pinned.Value, _factory.Null(pinned.Value.Type));
+        return Conditional(coalesce, new(isNull, pinned.Continuation, pinned.Classification),
+            coalesce.WhenNull, null, depth, pinned.Value);
     }
 
     internal TotalBodyValue? LowerOpaqueConstruction(IObjectCreationOperation creation, IrBlockId block, int depth,
@@ -4040,47 +4023,39 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return Approximate(operation, block, FrontendAbstention.UserDefinedOperator);
         }
         var left = LowerBodyValue(operation.LeftOperand, block, depth + 1);
-        if (!left.Classification.IsExact)
-        {
-            return left;
-        }
-        var rightBlock = _builder!.CreateBlock("lazy:right");
-        var skipped = _builder.CreateBlock("lazy:skip");
-        var join = _builder.CreateBlock("lazy:join");
-        var target = _context.Temporary(_factory.BooleanType);
-        var site = _context.Site(operation);
         var isAnd = operation.OperatorKind == BinaryOperatorKind.ConditionalAnd;
-        _builder.Branch(left.Continuation, site, left.Value, isAnd ? rightBlock : skipped, isAnd ? skipped : rightBlock);
-        _builder.Assign(skipped, site, target, _factory.Boolean(!isAnd));
-        _builder.Goto(skipped, site, join);
-        var right = LowerBodyValue(operation.RightOperand, rightBlock, depth + 1);
-        _builder.Assign(right.Continuation, site, target, right.Value);
-        _builder.Goto(right.Continuation, site, join);
-        return new(_factory.Variable(target), join, right.Classification);
+        return Conditional(operation, left, isAnd ? operation.RightOperand : null,
+            isAnd ? null : operation.RightOperand, depth, _factory.Boolean(!isAnd));
     }
 
-    private TotalBodyValue Conditional(IOperation operation, IOperation conditionOperation, IOperation whenTrue,
-        IOperation whenFalse, IrBlockId block, int depth)
+    private TotalBodyValue Conditional(IOperation operation, TotalBodyValue condition, IOperation? whenTrue,
+        IOperation? whenFalse, int depth, IrTerm? skippedValue = null)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var condition = LowerBodyValue(conditionOperation, block, depth + 1);
         if (!condition.Classification.IsExact)
-        {
-            return Approximate(operation, condition.Continuation, condition.Classification.Abstention);
-        }
+        { return Approximate(operation, condition.Continuation, condition.Classification.Abstention); }
         var trueBlock = _builder!.CreateBlock("conditional:true");
         var falseBlock = _builder.CreateBlock("conditional:false");
         var join = _builder.CreateBlock("conditional:join");
-        var target = _context.Temporary(_context.Type(operation.Type));
+        var type = _context.Type(operation.Type);
+        var target = _context.Temporary(type);
         var site = _context.Site(operation);
         _builder.Branch(condition.Continuation, site, condition.Value, trueBlock, falseBlock);
-        var first = LowerBodyValue(whenTrue, trueBlock, depth + 1);
-        _builder.Assign(first.Continuation, site, target, first.Value);
-        _builder.Goto(first.Continuation, site, join);
-        var second = LowerBodyValue(whenFalse, falseBlock, depth + 1);
-        _builder.Assign(second.Continuation, site, target, second.Value);
-        _builder.Goto(second.Continuation, site, join);
-        return new(_factory.Variable(target), join, First([first.Classification, second.Classification]));
+        var first = StoreArm(whenTrue, trueBlock);
+        var second = StoreArm(whenFalse, falseBlock);
+        return new(_factory.Variable(target), join, First([first, second]));
+
+        FrontendSubsetClassification StoreArm(IOperation? arm, IrBlockId entry)
+        {
+            var value = arm == null
+                ? new TotalBodyValue(skippedValue!, entry, FrontendSubsetClassification.Exact)
+                : LowerBodyValue(arm, entry, depth + 1);
+            var result = value.Classification.IsExact
+                ? _context.BridgeValue(value.Value, type)
+                : CSharpOperationSemantics.DefaultValue(_factory, type);
+            _builder.Assign(value.Continuation, site, target, result);
+            _builder.Goto(value.Continuation, site, join);
+            return value.Classification;
+        }
     }
 
     private TotalBodyValue Increment(IIncrementOrDecrementOperation operation, IrVarId target, IrBlockId block)
