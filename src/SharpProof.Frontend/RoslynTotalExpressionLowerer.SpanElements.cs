@@ -94,55 +94,33 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
             CSharpOperationSemantics.IsFloatingPoint(element.Type))
         { return true; }
-        if (!isReadOnlyRef && parent is IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation &&
-            IsAdmittedSpanEnumeratorCurrent(element))
-        { return CanReadCurrentMember(current, parent); }
+        if (parent is IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation)
+        {
+            return IsValueUse(parent) &&
+                !(parent.Parent is IFlowCaptureOperation memberCapture &&
+                    (_context.IsStoreTargetCapture(memberCapture.Id) || _context.IsCompoundTargetCapture(memberCapture.Id) ||
+                        _context.IsReferenceReturnCapture(memberCapture.Id))) &&
+                parent switch
+                {
+                    IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None, IsFixedSizeBuffer: false } } field =>
+                        field.Instance == current && (isReadOnlyRef || field.Field.IsReadOnly ||
+                            field.Type is { IsReadOnly: true } or { IsReferenceType: true } ||
+                            CSharpOperationSemantics.IsScalar(field.Type)),
+                    IPropertyReferenceOperation { Property: { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, GetMethod: { } getter } } property =>
+                        property.Instance == current && (isReadOnlyRef || getter.IsReadOnly || getter.ContainingType.IsReadOnly),
+                    IInvocationOperation { TargetMethod: { IsStatic: false, RefKind: RefKind.None } method } call =>
+                        call.Instance == current && (method.IsReadOnly || method.ContainingType.IsReadOnly ||
+                            isReadOnlyRef && !CSharpOperationSemantics.IsModeledStruct(element.Type!)),
+                    _ => false
+                };
+        }
         return parent is null or IArgumentOperation or IReturnOperation or IVariableInitializerOperation or
                 IConversionOperation or IBinaryOperation or IUnaryOperation or ICoalesceOperation or
                 IConditionalOperation or IInterpolationOperation or IArrayInitializerOperation or
                 ICollectionExpressionOperation or ITupleOperation ||
             parent is ISimpleAssignmentOperation assignment && assignment.Value == current ||
             parent is IDeconstructionAssignmentOperation deconstruction && deconstruction.Value == current ||
-            parent is IIsPatternOperation pattern && pattern.Value == current ||
-            isReadOnlyRef && (
-                parent is IFieldReferenceOperation { Field.IsStatic: false } fieldRead &&
-                    fieldRead.Instance == current &&
-                    !(fieldRead.Parent is IAssignmentOperation fieldAssign && fieldAssign.Target == fieldRead ||
-                        fieldRead.Parent is IIncrementOrDecrementOperation fieldStep && fieldStep.Target == fieldRead ||
-                        fieldRead.Parent is IAddressOfOperation or IArgumentOperation { Parameter.RefKind: not RefKind.None }) ||
-                parent is IPropertyReferenceOperation { Property: { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } } propRead &&
-                    propRead.Instance == current &&
-                    !(propRead.Parent is IAssignmentOperation propAssign && propAssign.Target == propRead ||
-                        propRead.Parent is IIncrementOrDecrementOperation propStep && propStep.Target == propRead ||
-                        propRead.Parent is IAddressOfOperation or IArgumentOperation { Parameter.RefKind: not RefKind.None }) ||
-                parent is IInvocationOperation { TargetMethod.IsStatic: false } call &&
-                    call.Instance == current &&
-                    (call.TargetMethod.IsReadOnly || call.TargetMethod.ContainingType.IsReadOnly ||
-                        !CSharpOperationSemantics.IsModeledStruct(element.Type)));
-    }
-
-    // A writable Current can supply a copy to a read-only member. A capture
-    // of a write target or a reference must retain the original element instead.
-    private bool CanReadCurrentMember(IOperation current, IOperation member)
-    {
-        if (!IsValueUse(member) ||
-            member.Parent is IFlowCaptureOperation capture &&
-                (_context.IsStoreTargetCapture(capture.Id) || _context.IsCompoundTargetCapture(capture.Id) ||
-                    _context.IsReferenceReturnCapture(capture.Id)))
-        { return false; }
-        return member switch
-        {
-            IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None, IsFixedSizeBuffer: false } } field =>
-                field.Instance == current && (field.Field.IsReadOnly || field.Type is { IsReadOnly: true } or { IsReferenceType: true } ||
-                    CSharpOperationSemantics.IsScalar(field.Type)),
-            IPropertyReferenceOperation { Property.GetMethod: { } getter } property =>
-                property.Instance == current && IsReadOnlyMember(getter),
-            IInvocationOperation call => call.Instance == current && IsReadOnlyMember(call.TargetMethod),
-            _ => false
-        };
-
-        static bool IsReadOnlyMember(IMethodSymbol method) =>
-            !method.IsStatic && method.RefKind == RefKind.None && (method.IsReadOnly || method.ContainingType.IsReadOnly);
+            parent is IIsPatternOperation pattern && pattern.Value == current;
     }
 
     private TotalBodyValue? SpanElement(IOperation operation, IrBlockId block, int depth)
