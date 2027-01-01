@@ -60,7 +60,9 @@ internal sealed partial class NativeResourceContractTests
             result.ResourceBound!.InferredUpperBound,
             Is.EqualTo(upper.ToString(System.Globalization.CultureInfo.InvariantCulture))
         );
-        Assert.That(result.ResourceBound.MetadataAssumptions, Has.Length.EqualTo(1));
+        var layout = result.ResourceBound.MetadataAssumptions.Single();
+        Assert.That(layout.RuntimeModel, Is.EqualTo(WorkerResourceModels.AllocationLayout));
+        Assert.That(result.Assumptions.Single(static assumption => assumption.Used).Id, Is.EqualTo(layout.AssumptionId));
     }
 
     [TestCase("public class Cell { public extern decimal Value {get;set;} }", "var item=new Cell();")]
@@ -304,6 +306,9 @@ internal sealed partial class NativeResourceContractTests
             result.ResourceBound!.ObservedLowerBound,
             Is.EqualTo(bytes.ToString(System.Globalization.CultureInfo.InvariantCulture))
         );
+        var layout = result.ResourceBound.MetadataAssumptions.Single();
+        Assert.That(layout.RuntimeModel, Is.EqualTo(WorkerResourceModels.AllocationLayout));
+        Assert.That(result.Assumptions.Single(static assumption => assumption.Used).Id, Is.EqualTo(layout.AssumptionId));
     }
 
     [TestCase(
