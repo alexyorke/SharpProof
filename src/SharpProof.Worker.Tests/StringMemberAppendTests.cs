@@ -42,6 +42,18 @@ public sealed class StringMemberAppendTests
         "Refuted"
     )]
     [TestCase(
+        "public static string M(Box b, Box c, bool h) { Contract.Requires(b != null && c != null && b != c); "
+            + "Contract.Ensures(Contract.Result<string>() == (h ? \"ac\" : \"ab\")); var first = b; b.F = \"a\"; c.F = \"c\"; "
+            + "b.F += h ? (b = c).F : \"b\"; return first.F; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static string M(Box b, Box c, bool h) { Contract.Requires(b != null && c != null && b != c); "
+            + "Contract.Ensures(Contract.Result<string>() == (h ? \"ac\" : \"ab\")); b.F = \"a\"; c.F = \"c\"; "
+            + "b.F += h ? (b = c).F : \"b\"; return c.F; }",
+        "Refuted"
+    )]
+    [TestCase(
         "[EnforcePure] public static void M(Box c) { Contract.Requires(c != null); var x = c; x.F += (x = new Box()).F; }",
         "Refuted"
     )]
