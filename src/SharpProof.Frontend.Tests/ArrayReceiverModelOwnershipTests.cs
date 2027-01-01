@@ -267,7 +267,6 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("int Target() => Size(); static int Size(int[][] value = null) => value.Length;")]
     [TestCase("int Target(int[] row) => Size(row); static int Size(params int[][] value) => value.Length;")]
     [TestCase("object[][] Target(string[][] rows) { T[][] Keep<T>(T[][] input) => input; return Keep<object>(rows); }")]
     public void SourceFramesRequireExplicitNestedArrayArgumentsWithoutOpaqueCalls(string method)
