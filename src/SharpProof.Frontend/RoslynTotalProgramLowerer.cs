@@ -380,17 +380,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             ? field : null;
     }
 
-    private IOperation? FirstObservation(BasicBlock block, bool skipEntryGuards = false)
+    private IOperation? FirstObservation(BasicBlock block, bool skipEntryGuards = false, IOperation? initialStore = null)
     {
         foreach (var operation in block.Operations)
         {
             var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
             // A plain class constructor has no earlier instance initializer or
             // user base call. The parameterless object constructor is inert.
-            if (_context.IsSpecificationOperation(expression) ||
+            if (expression == initialStore || _context.IsSpecificationOperation(expression) ||
                 _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
-                skipEntryGuards && (IsEntryCapture(operation, static value => IsEntryStringRead(value)) || IsEntryCapture(operation, static value => IsEntrySelectorRead(value)) ||
-                    IsEntryCapture(operation, static value => IsEntryInput(value)) ||
+                skipEntryGuards && (operation is IFlowCaptureOperation capture && IsEntrySelector(capture.Value) ||
                     operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard)) ||
                 expression is ISimpleAssignmentOperation { IsRef: false } assignment && IsEntryStore(assignment, skipEntryGuards))
             { continue; }
@@ -406,15 +405,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return false; }
 
         // A readonly field of the current class instance is stable across an
-        // initializer. Another receiver could be null, and a struct can change.
-        // Reading an element of an entry array cannot trigger another type's
-        // initializer either; the copied local is then an entry value.
+        // initializer. A copy from mutable storage can already have observed
+        // that initializer, so it cannot extend a guarded prefix.
         return IsEntryInput(assignment.Value) || guarded && assignment.Value is IFieldReferenceOperation
         {
             Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.None },
             Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
-        } || guarded && assignment.Value is IArrayElementReferenceOperation element &&
-            IsEntryArrayElementRead(element);
+        };
     }
 
     // An array element read from an entry array with entry indices cannot
@@ -581,22 +578,22 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // An instance method can first copy an element of an entry array or a
         // readonly field of this into a local. Neither read can trigger the
         // callee type's initializer, so a later this/base call can still take it.
-        var benignStore = !_context.Target.IsStatic && leading is ISimpleAssignmentOperation benign &&
-            IsEntryStore(benign, guarded: true);
+        var benignStore = !_context.Target.IsStatic && leading is ISimpleAssignmentOperation { IsRef: false } benign &&
+            (IsEntryStore(benign, guarded: true) || benign is
+            {
+                Target: ILocalReferenceOperation { Local.RefKind: RefKind.None }, Value: IArrayElementReferenceOperation element
+            } && IsEntryArrayElementRead(element)) ? benign : null;
 
         // A conditional-access receiver or switch governing value is captured
         // from an entry input before any branch can observe an initializer.
         // Only this capture can stand in for an entry value on the guarded path.
         CaptureId? capturedEntry = CapturedEntryId(leading);
-        // A switch discriminant is captured once before the case tests. Resolve
-        // those references to their definitions so a test on an entry value is
-        // recognized below even though the capture reference itself is not one.
-        var captureValues = new Dictionary<CaptureId, IOperation>();
-        foreach (var block in graph.Blocks)
-        {
-            foreach (var captured in block.Operations.OfType<IFlowCaptureOperation>())
-            { captureValues[captured.Id] = captured.Value; }
-        }
+        // A switch discriminant is captured once. A merged capture cannot
+        // be justified by the last definition visited in block order.
+        var captureValues = graph.Blocks.SelectMany(static block => block.Operations.OfType<IFlowCaptureOperation>())
+            .GroupBy(static capture => capture.Id)
+            .Where(static group => group.Count() == 1)
+            .ToDictionary(static group => group.Key, static group => group.First().Value);
 
         // A local assigned exactly once from a by-value parameter carries
         // that entry input: its Nullable<T>.HasValue/Value accesses guard
@@ -621,8 +618,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _ => null
         };
 
-        if (!entryOnlyFallthrough && capturedEntry == null && !benignStore && !IsGuardOperation(leading!) && !IsEntryCapture(leading!, static value => IsEntryStringRead(value)) &&
-            !IsEntryCapture(leading!, static value => IsEntrySelectorRead(value)) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
+        if (!entryOnlyFallthrough && benignStore == null && !IsGuardOperation(leading!) &&
+            leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
         var prefix = new HashSet<BasicBlock> { graph.Blocks[0] };
@@ -649,24 +646,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             }
             else if (candidate != null)
             {
-                if (candidate is IFieldReferenceOperation fieldRead &&
-                    CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(fieldRead.Field) &&
-                    _calls?.CanTakeLeadingInitializer(fieldRead.Field.ContainingType) == true)
+                if (candidate is IMemberReferenceOperation read &&
+                    (read is not IFieldReferenceOperation field || CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field.Field)) &&
+                    CanGuardRead(read))
                 {
-                    guarded.Add(fieldRead);
-                    if (operation != null && operation == block.BranchValue && IsOtherwiseBenign(operation, fieldRead))
-                    { ExtendPrefix(block); }
-                }
-                else if (candidate is IPropertyReferenceOperation property &&
-                    _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true &&
-                    !IsThreadStaticBacked(property.Property))
-                {
-                    guarded.Add(property);
-                    if (operation != null && operation == block.BranchValue && IsOtherwiseBenign(operation, property))
+                    guarded.Add(read);
+                    if (operation != null && operation == block.BranchValue && IsOtherwiseBenign(operation, read))
                     { ExtendPrefix(block); }
                     // A read immediately after entry guards dominates all subsequent
                     // statements. Reads found on individual branches do not.
-                    if (property.Property.IsStatic && block == first && operation is ISimpleAssignmentOperation
+                    if (read is IPropertyReferenceOperation { Property.IsStatic: true } property &&
+                        block == first && operation is ISimpleAssignmentOperation
                         {
                             IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None }, Value: var value
                         } && ReferenceEquals(value, property))
@@ -677,7 +667,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         requireClass: true, mayRunInitializer: true, argumentIsCovered: null) &&
                     // After benign stores only a this/base receiver establishes the
                     // boundary; a parameter receiver keeps the earlier refusal.
-                    (!benignStore || call.Instance is IInstanceReferenceOperation) &&
+                    (benignStore == null || call.Instance is IInstanceReferenceOperation) &&
                     // Only the implementation selected by the receiver can establish
                     // an initialization boundary for the declaring type.
                     (!call.IsVirtual || SymbolEqualityComparer.Default.Equals(call.TargetMethod,
@@ -724,7 +714,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         (IOperation? Observation, bool IsPrefix, IOperation? Candidate) FirstCandidate(
             BasicBlock block, IOperation? excludedObservation = null, bool capturedFirst = false)
         {
-            var operation = FirstObservation(block, skipEntryGuards: true);
+            var operation = FirstObservation(block, skipEntryGuards: true, initialStore: benignStore);
             var isPrefix = IsPrefixObservation(block, operation) || capturedFirst;
             var candidate = isPrefix || operation == excludedObservation ? null : GuardedCandidate(operation);
             return (operation, isPrefix, candidate);
@@ -744,41 +734,35 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
         bool IsGuardOperation(IOperation operation)
         {
-            return IsEntryInput(operation) || IsEntrySelectorGuard(operation) ||
+            return IsEntrySelector(operation, captureValues) ||
                 operation is IBinaryOperation { OperatorMethod: not null } && IsEntryValueComparison(operation) ||
-                operation is IIsNullOperation test && IsEntryInput(test.Operand) ||
+                operation is IIsNullOperation test && IsEntrySelector(test.Operand, captureValues) ||
                 operation is IInvocationOperation { Arguments.Length: 1 } call && IsIdentityByValueArgument(call.Arguments[0]) &&
                     CSharpOperationSemantics.IsStringNullOrEmptyCall(call.TargetMethod) && IsEntryInput(call.Arguments[0].Value) ||
                 operation is IIsPatternOperation pattern &&
-                    RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value) ||
+                    (pattern.Pattern is IConstantPatternOperation or IDiscardPatternOperation ||
+                        RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null) &&
+                    IsEntrySelector(pattern.Value, captureValues) ||
                 NullableAccessorInput(operation, "HasValue", NullableInputOf) != null ||
-                operation is ISwitchOperation switchOperation && ResolvesToEntryInput(switchOperation.Value) ||
-                operation is IBinaryOperation
-                {
-                    OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, OperatorMethod: null
-                } equality && ResolvesToEntryInput(equality.LeftOperand) &&
-                    ResolvesToEntryInput(equality.RightOperand) ||
-                operation is IIsPatternOperation capturedPattern &&
-                    capturedPattern.Pattern is IConstantPatternOperation or IDiscardPatternOperation &&
-                    ResolvesToEntryInput(capturedPattern.Value);
+                operation is ISwitchOperation switchOperation && IsEntrySelector(switchOperation.Value, captureValues);
         }
 
-        bool ResolvesToEntryInput(IOperation value)
+        bool CanGuardRead(IMemberReferenceOperation read)
         {
-            var depth = 0;
-            while (value is IFlowCaptureReferenceOperation captureReference && depth++ < 8)
+            // The leading array copy only justifies a this/base call. A static
+            // initializer may have affected its contents before the copy.
+            if (read.Member.IsStatic && benignStore?.Value is IArrayElementReferenceOperation ||
+                _calls?.CanTakeLeadingInitializer(read.Member.ContainingType) != true)
+            { return false; }
+            return read switch
             {
-                if (!captureValues.TryGetValue(captureReference.Id, out var definition))
-                { return false; }
-                value = definition;
-            }
-            return IsEntryInput(value);
+                IFieldReferenceOperation field => !CSharpOperationSemantics.HasThreadStaticAttribute(field.Field),
+                IPropertyReferenceOperation property => !property.Property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field =>
+                    SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property.Property) &&
+                    CSharpOperationSemantics.HasThreadStaticAttribute(field)),
+                _ => false
+            };
         }
-
-        bool IsThreadStaticBacked(IPropertySymbol property) =>
-            property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field =>
-                SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property) &&
-                CSharpOperationSemantics.HasThreadStaticAttribute(field));
 
         // A value that cannot observe an implicit initializer: an entry
         // input, a capture of one, or a pure selector read (instance field
@@ -787,7 +771,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             if (depth > 8)
             { return false; }
-            if (IsEntryInput(value) || ResolvesToEntryInput(value))
+            if (IsEntryInput(value))
             { return true; }
             return value switch
             {
@@ -836,9 +820,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     continue;
                 }
                 if (_context.IsSpecificationOperation(expression) ||
-                    IsEntryCapture(blockOperation, static value => IsEntryStringRead(value)) ||
                     expression is ISimpleAssignmentOperation { IsRef: false } assignment && IsEntryStore(assignment, guarded: true) ||
-                    blockOperation is IFlowCaptureOperation { Value: var capturedValue } && IsBenignGuardedValue(capturedValue) ||
+                    blockOperation is IFlowCaptureOperation { Value: var capturedValue } &&
+                        (IsEntrySelector(capturedValue) || IsBenignGuardedValue(capturedValue)) ||
                     blockOperation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard))
                 { continue; }
                 return false;
@@ -849,14 +833,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
         void ScanForGuardedRead(IOperation? root)
         {
-            if (root == null || FirstBenignStaticRead(root, 0) is not IMemberReferenceOperation read)
-            { return; }
-            if (read is IFieldReferenceOperation { Field: var field } &&
-                    CSharpOperationSemantics.HasThreadStaticAttribute(field) ||
-                read is IPropertyReferenceOperation propertyRead &&
-                    IsThreadStaticBacked(propertyRead.Property))
-            { return; }
-            if (_calls?.CanTakeLeadingInitializer(read.Member.ContainingType) == true)
+            if (root != null && FirstBenignStaticRead(root, 0) is IMemberReferenceOperation read && CanGuardRead(read))
             { guarded.Add(read); }
         }
 
@@ -1084,58 +1061,50 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _calls.CanTakeLeadingInitializer(owner) && !_calls.HasNoTypeInitialization(owner);
     }
 
-    // A string's length and characters are immutable. Keep the original
-    // null and bounds checks, but allow successful reads to select an arm.
-    private static bool IsEntryCapture(IOperation operation, Func<IOperation, bool> read)
+    // A guard can compose reads whose values survive an eager initializer.
+    // Every operand must be stable. Lowering still emits null and bounds
+    // checks on the path that evaluates the read.
+    private static bool IsEntrySelector(IOperation value, IReadOnlyDictionary<CaptureId, IOperation>? captures = null, int depth = 0)
     {
-        return operation is IFlowCaptureOperation capture && read(capture.Value);
-    }
-
-    private static bool IsEntryStringRead(IOperation operation)
-    {
-        return operation is IPropertyReferenceOperation { Instance: { } receiver } property &&
-            IsEntryInput(receiver) &&
-            (CSharpOperationSemantics.IsIntrinsicStringLength(property) ||
-                CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
-                    property.Arguments.Length == 1 && IsEntryInput(property.Arguments[0].Value));
-    }
-
-    // A by-value receiver held at entry is a copy a beforefieldinit initializer
-    // cannot reach, an array length never changes, and nullable accessors are
-    // intrinsic. Only pure field and backing-field reads qualify as selectors;
-    // user getters and heap element reads can observe initializer effects.
-    private static bool IsEntrySelectorRead(IOperation value, int depth = 0)
-    {
-        if (depth > 8)
+        if (depth > 8 || value is IInstanceReferenceOperation { Type.IsValueType: true })
         { return false; }
-        if (value is IParenthesizedOperation parenthesized)
-        { return IsEntrySelectorRead(parenthesized.Operand, depth + 1); }
+        if (IsEntryInput(value))
+        { return true; }
+        bool Stable(IOperation operand) => IsEntrySelector(operand, captures, depth + 1);
         return value switch
         {
+            IFlowCaptureOperation capture => Stable(capture.Value),
+            IFlowCaptureReferenceOperation reference =>
+                captures?.TryGetValue(reference.Id, out var definition) == true && Stable(definition),
+            IParenthesizedOperation parenthesized => Stable(parenthesized.Operand),
+            IConversionOperation { IsImplicit: true, OperatorMethod: null, Conversion.IsNumeric: true } conversion =>
+                Stable(conversion.Operand),
+            IUnaryOperation { OperatorMethod: null, IsChecked: false, OperatorKind: UnaryOperatorKind.Not } unary =>
+                Stable(unary.Operand),
+            IBinaryOperation
+            {
+                OperatorMethod: null, IsChecked: false,
+                OperatorKind: not (BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder),
+                Type.SpecialType: not (SpecialType.System_String or SpecialType.System_Decimal)
+            } binary => Stable(binary.LeftOperand) && Stable(binary.RightOperand),
             IFieldReferenceOperation
             {
                 Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None },
-                Instance: { } receiver
-            } => receiver.Type is { IsValueType: true } && IsEntryHeldValue(receiver, depth),
+                Instance: { Type.IsValueType: true } receiver
+            } => Stable(receiver),
             IPropertyReferenceOperation
             {
-                Property: { IsStatic: false, IsIndexer: false, GetMethod: not null },
-                Arguments.IsEmpty: true, Instance: { } receiver
-            } property => IsEntryInput(receiver) &&
-                    CSharpOperationSemantics.IsIntrinsicArrayLength(property) ||
-                receiver.Type is { IsValueType: true } && IsEntryHeldValue(receiver, depth) &&
-                    (IsNullableSelectorProperty(property.Property) ||
-                        CSharpOperationSemantics.HasPureBackingField(property.Property) ||
-                        IsSingleMemberReturnProperty(property.Property)),
+                Property: { IsStatic: false, RefKind: RefKind.None, GetMethod: not null }, Instance: { } receiver
+            } property => Stable(receiver) &&
+                (CompilerIdentityBridge.IsIntrinsicSequenceLength(property) ||
+                    CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
+                        property.Arguments.Length == 1 && Stable(property.Arguments[0].Value) ||
+                    receiver.Type is { IsValueType: true } && property.Arguments.IsEmpty &&
+                        (IsNullableSelectorProperty(property.Property) ||
+                            CSharpOperationSemantics.HasPureBackingField(property.Property) ||
+                            IsSingleMemberReturnProperty(property.Property))),
             _ => false
         };
-    }
-
-    private static bool IsEntryHeldValue(IOperation receiver, int depth)
-    {
-        return IsEntryInput(receiver) ||
-            receiver is IParenthesizedOperation parenthesized && IsEntryHeldValue(parenthesized.Operand, depth + 1) ||
-            IsEntrySelectorRead(receiver, depth + 1);
     }
 
     // A getter whose whole body returns one instance field or pure property of
@@ -1190,41 +1159,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             (property.Type.SpecialType == SpecialType.System_Boolean ||
                 containing.TypeArguments is { Length: 1 } typeArguments &&
                 SymbolEqualityComparer.Default.Equals(property.Type, typeArguments[0]));
-    }
-
-    // Every predecessor must be in the entry prefix, where the only captures
-    // allowed by FirstObservation are immutable string reads and entry
-    // selector reads, so a value-typed or string capture reference is already
-    // admitted entry state.
-    private static bool IsAdmittedEntryCaptureReference(IOperation operation)
-    {
-        return operation is IFlowCaptureReferenceOperation { Type: { } captureType } &&
-            (captureType.IsValueType || captureType.SpecialType == SpecialType.System_String);
-    }
-
-    private static bool IsEntrySelectorGuard(IOperation operation)
-    {
-        static bool Selector(IOperation value)
-        {
-            while (value is IConversionOperation
-                { IsImplicit: true, OperatorMethod: null, Conversion.IsNumeric: true } promotion)
-            { value = promotion.Operand; }
-            return IsEntryStringRead(value) || IsEntrySelectorRead(value) ||
-                IsAdmittedEntryCaptureReference(value);
-        }
-
-        return IsEntrySelectorRead(operation) ||
-            IsAdmittedEntryCaptureReference(operation) ||
-            operation is IBinaryOperation
-            {
-                OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or
-                    BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
-                    BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual,
-                OperatorMethod: null
-            } comparison &&
-            (Selector(comparison.LeftOperand) && IsEntryInput(comparison.RightOperand) ||
-                Selector(comparison.RightOperand) && IsEntryInput(comparison.LeftOperand)) ||
-            operation is IIsPatternOperation { Pattern: IConstantPatternOperation } pattern && Selector(pattern.Value);
     }
 
     // A directly awaited opaque call can include the initializer's effects
