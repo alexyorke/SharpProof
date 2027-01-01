@@ -233,88 +233,78 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             return Failed(operation, rejected);
         }
-        if (TryLeaf(operation, state, out var leaf))
+        var core = _context.Core(operation);
+        if (TryLeaf(operation, core, state, out var leaf))
         {
             return Exact(leaf!);
         }
-        switch (operation)
+        switch (core.Kind)
         {
-            case IParenthesizedOperation parenthesized:
-                return LowerClause(parenthesized.Operand, state, depth + 1);
-            case IInvocationOperation invocation:
+            case CoreKind.Forward:
+                return LowerClause(core.First!, state, depth + 1);
+            case CoreKind.Call:
+                var invocation = (IInvocationOperation)operation;
                 return Intrinsic?.Invoke(invocation, state) ?? ReferenceEqualsClause(invocation, state, depth) ?? IntegerComparisonClause(invocation, state, depth) ?? StringEqualsClause(invocation, state, depth) ??
                     Failed(operation, FrontendAbstention.UnsupportedInvocationShape);
-            case IConditionalOperation { WhenFalse: { } whenFalse } conditional:
-                {
-                    var condition = LowerClause(conditional.Condition, state, depth + 1);
-                    var whenTrue = LowerClause(conditional.WhenTrue, state, depth + 1);
-                    var otherwise = LowerClause(whenFalse, state, depth + 1);
-                    var classification = First([condition.Classification, whenTrue.Classification, otherwise.Classification]);
-                    if (!classification.IsExact)
-                    {
-                        return Failed(operation, classification.Abstention);
-                    }
-                    return new(_factory.Conditional(condition.Value, whenTrue.Value, otherwise.Value),
-                        And(condition.SafeCondition, _factory.Conditional(condition.Value, whenTrue.SafeCondition, otherwise.SafeCondition)),
-                        classification);
-                }
-            case IConversionOperation conversion:
-                return Compose(operation, [LowerClause(conversion.Operand, state, depth + 1)]);
-            case IPropertyReferenceOperation { Instance: { } owner, Arguments.Length: 0 } property when
+            case CoreKind.Select:
+                return SelectClause(operation, core, state, depth);
+            case CoreKind.Member when operation is IPropertyReferenceOperation { Arguments.Length: 0 } property && core.First is { } owner &&
                 CSharpOperationSemantics.GetterField(property.Property, CSharpOperationSemantics.IsBaseAccess(owner)) is { } backing &&
                 FieldMember(backing) is { } member && FieldClause(operation, member, owner, state, depth) is { } propertyRead:
                 return propertyRead;
-            case IPropertyReferenceOperation { Instance: { } receiver }:
-                return Compose(operation, [LowerClause(receiver, state, depth + 1)]);
-            case IFieldReferenceOperation { Instance: { } owner } fieldReference when FieldMember(fieldReference.Field) is { } member &&
-                FieldClause(operation, member, owner, state, depth) is { } read:
+            case CoreKind.Member when operation is IFieldReferenceOperation fieldReference && core.First is { } owner &&
+                FieldMember(fieldReference.Field) is { } member && FieldClause(operation, member, owner, state, depth) is { } read:
                 return read;
-            case IArrayElementReferenceOperation { Indices.Length: 1 } access:
-                return Compose(operation, [LowerClause(access.ArrayReference, state, depth + 1), LowerClause(access.Indices[0], state, depth + 1)]);
-            case IUnaryOperation unary:
-                return Compose(operation, [LowerClause(unary.Operand, state, depth + 1)]);
-            case IBinaryOperation concatenation when CSharpOperationSemantics.IsStringConcatenation(concatenation):
+            case CoreKind.Binary when CSharpOperationSemantics.IsStringConcatenation((IBinaryOperation)operation):
                 {
-                    var left = LowerClause(concatenation.LeftOperand, state, depth + 1);
-                    var right = LowerClause(concatenation.RightOperand, state, depth + 1);
+                    var left = LowerClause(core.First!, state, depth + 1);
+                    var right = LowerClause(core.Second!, state, depth + 1);
                     var classification = First([left.Classification, right.Classification]);
                     if (!classification.IsExact)
                     { return Failed(operation, classification.Abstention); }
-                    var concatenated = concatenation.LeftOperand.ConstantValue is { HasValue: true, Value: null or "" }
+                    var concatenated = core.First!.ConstantValue is { HasValue: true, Value: null or "" }
                         ? CoalesceEmptyString(right.Value)
-                        : concatenation.RightOperand.ConstantValue is { HasValue: true, Value: null or "" }
+                        : core.Second!.ConstantValue is { HasValue: true, Value: null or "" }
                             ? CoalesceEmptyString(left.Value)
                             : CSharpOperationSemantics.StringConcat(_factory, left.Value, right.Value).Value;
                     return new(concatenated, And(left.SafeCondition, right.SafeCondition), classification);
                 }
-            case IBinaryOperation binary:
-                {
-                    var operands = CSharpOperationSemantics.EqualityOperands(binary);
-                    var left = LowerClause(operands.Left, state, depth + 1);
-                    if (left.Classification.IsExact && binary.OperatorMethod == null &&
-                        binary.Type?.SpecialType == SpecialType.System_Boolean &&
-                        left.Value is IrBooleanTerm known &&
-                        (binary.OperatorKind == BinaryOperatorKind.ConditionalAnd && !known.Value ||
-                            binary.OperatorKind == BinaryOperatorKind.ConditionalOr && known.Value))
-                    { return left; }
-                    var right = LowerClause(operands.Right, state, depth + 1);
-                    var result = Compose(operation, [left, right]);
-                    if (result.Classification.IsExact && binary.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
-                    {
-                        var taken = binary.OperatorKind == BinaryOperatorKind.ConditionalAnd ? left.Value : Not(left.Value);
-                        var safe = And(left.SafeCondition, Or(Not(taken), right.SafeCondition));
-                        if (binary.OperatorMethod == null && binary.Type?.SpecialType == SpecialType.System_Boolean &&
-                            right.Value is IrBooleanTerm rightKnown &&
-                            (binary.OperatorKind == BinaryOperatorKind.ConditionalAnd && !rightKnown.Value ||
-                                binary.OperatorKind == BinaryOperatorKind.ConditionalOr && rightKnown.Value))
-                        { return new(right.Value, safe, result.Classification); }
-                        return new(result.Value, safe, result.Classification);
-                    }
-                    return result;
-                }
+            case CoreKind.Convert or CoreKind.Unary:
+            case CoreKind.Member when operation is IPropertyReferenceOperation && core.First != null:
+                return Compose(operation, [LowerClause(core.First!, state, depth + 1)]);
+            case CoreKind.Binary:
+            case CoreKind.Element when core.Second != null:
+                return Compose(operation, [LowerClause(core.First!, state, depth + 1), LowerClause(core.Second!, state, depth + 1)]);
             default:
                 return Failed(operation, FrontendAbstention.UnsupportedOperationKind);
         }
+    }
+
+    private GuardedExpression SelectClause(IOperation operation, CoreOperation core, TotalParameterState state, int depth)
+    {
+        var condition = LowerClause(core.First!, state, depth + 1);
+        if (core.Second is { } whenTrue && core.Third is { } whenFalse)
+        {
+            var first = LowerClause(whenTrue, state, depth + 1);
+            var second = LowerClause(whenFalse, state, depth + 1);
+            var classification = First([condition.Classification, first.Classification, second.Classification]);
+            return classification.IsExact
+                ? new(_factory.Conditional(condition.Value, first.Value, second.Value),
+                    And(condition.SafeCondition, _factory.Conditional(condition.Value, first.SafeCondition, second.SafeCondition)), classification)
+                : Failed(operation, classification.Abstention);
+        }
+        var skippedValue = core.Second == null;
+        var builtIn = operation is IBinaryOperation { OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean };
+        if (builtIn && condition.Classification.IsExact && condition.Value is IrBooleanTerm known && known.Value == skippedValue)
+        { return condition; }
+        var right = LowerClause(core.Second ?? core.Third!, state, depth + 1);
+        var result = Compose(operation, [condition, right]);
+        if (!result.Classification.IsExact)
+        { return result; }
+        var skipped = skippedValue ? condition.Value : Not(condition.Value);
+        var safe = And(condition.SafeCondition, Or(skipped, right.SafeCondition));
+        var value = builtIn && right.Value is IrBooleanTerm rightKnown && rightKnown.Value == skippedValue ? right.Value : result.Value;
+        return new(value, safe, result.Classification);
     }
 
     internal TotalBodyValue PinStoreReceiver(IOperation receiver, IrBlockId block)
@@ -330,7 +320,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return new(pinned, lowered.Continuation, FrontendSubsetClassification.Exact);
     }
 
-    internal TotalBodyValue PinArrayElementTarget(IArrayElementReferenceOperation element, IrBlockId block, bool readOriginal = false)
+    internal TotalBodyValue PinArrayElementTarget(IArrayElementReferenceOperation element, IrBlockId block)
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -341,7 +331,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return location; }
             location = PinStoreReceiver(index, location.Continuation);
         }
-        return readOriginal && location.Classification.IsExact ? PinStoreReceiver(element, location.Continuation) : location;
+        return location;
     }
 
     internal TotalBodyValue LowerBodyValue(IOperation operation, IrBlockId block, int depth = 0)
@@ -350,6 +340,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         Spend?.Invoke();
         if (_context.PinnedOperand(operation) is { } pinnedOperand)
         { return new(pinnedOperand, block, FrontendSubsetClassification.Exact); }
+        if (operation is IFlowCaptureReferenceOperation && _context.CapturedPlace(operation).Original is { } original)
+        { return new(original, block, FrontendSubsetClassification.Exact); }
         if (operation is IFlowCaptureReferenceOperation { Type: null } branch &&
             _handlerConditions?.TryGetValue(branch.Id, out var condition) == true)
         { return new(_factory.Variable(condition), block, FrontendSubsetClassification.Exact); }
@@ -423,12 +415,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private TotalBodyValue LowerSingleValue(IOperation operation, IrBlockId block, int depth)
     {
-        return TryLowerCreationAndCollection(operation, block, depth)
-            ?? TryLowerConversionAndCall(operation, block, depth)
-            ?? TryLowerPropertyAndElement(operation, block, depth)
+        var core = _context.Core(operation);
+        if (TryLowerCreationAndCollection(operation, block, depth) is { } created)
+        { return created; }
+        if (core.Kind == CoreKind.Allocate)
+        { return LowerOrdinaryValue(operation, core, block, depth); }
+        return TryLowerConversionAndCall(operation, block, depth)
+            ?? TryLowerPropertyAndElement(operation, core, block, depth)
             ?? PointerValue(operation, block, depth)
-            ?? TryLowerStorageAndOperator(operation, block, depth)
-            ?? LowerOrdinaryValue(operation, block, depth);
+            ?? TryLowerStorageAndOperator(operation, core, block, depth)
+            ?? LowerOrdinaryValue(operation, core, block, depth);
     }
 
     private TotalBodyValue? TryLowerCreationAndCollection(IOperation operation, IrBlockId block, int depth)
@@ -791,21 +787,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private bool IsContainingTypeSelf(ITypeSymbol? type)
     { return type != null && SymbolEqualityComparer.Default.Equals(type, _context.Target.ContainingType); }
 
-    private TotalBodyValue? TryLowerPropertyAndElement(IOperation operation, IrBlockId block, int depth)
+    private TotalBodyValue? TryLowerPropertyAndElement(IOperation operation, CoreOperation core, IrBlockId block, int depth)
     {
-        if (depth < 256 && operation is IPropertyReferenceOperation arrayRead &&
-            ArrayCollectionBody(arrayRead, operation, null, block, depth) is { } arrayReadValue)
-        { return arrayReadValue; }
-        if (depth < 256 && operation is ISimpleAssignmentOperation
-            { IsRef: false, Target: IPropertyReferenceOperation arrayTarget } arrayStore &&
-            ArrayCollectionBody(arrayTarget, operation, arrayStore.Value, block, depth) is { } arrayStored)
-        { return arrayStored; }
-        if (depth < 256 && operation is IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation arrayIncrement } &&
-            ArrayCollectionBody(arrayIncrement, operation, null, block, depth) is { } arrayIncremented)
-        { return arrayIncremented; }
-        if (depth < 256 && operation is ICompoundAssignmentOperation { Target: IPropertyReferenceOperation arrayCompound } &&
-            ArrayCollectionBody(arrayCompound, operation, null, block, depth) is { } arrayCompounded)
-        { return arrayCompounded; }
+        var place = core.Kind is CoreKind.Store or CoreKind.Update ? core.First : operation;
+        if (depth < 256 && place is IPropertyReferenceOperation indexed &&
+            ArrayCollectionBody(indexed, operation, core.Kind == CoreKind.Store ? core.Second : null, block, depth) is { } array)
+        { return array; }
         if (depth < 256 && operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation &&
             (PointerWriteStore(operation, block, depth) ?? StructMutation(operation, block, depth)) is { } structMutated)
         { return structMutated; }
@@ -942,14 +929,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _context.ResolvedArrayElement(store.Target) is { } stored &&
             CSharpOperationSemantics.IsModeledElementAccess(stored))
         { return ElementAccess(stored, store, block, depth); }
-        if (depth < 256 && AllowOpaqueCalls && operation is IIncrementOrDecrementOperation { Target: IArrayElementReferenceOperation incremented } &&
-            CSharpOperationSemantics.IsModeledElementAccess(incremented) && incremented.Type?.IsValueType == true)
-        { return ElementAccess(incremented, operation, block, depth); }
-        if (depth < 256 && AllowOpaqueCalls && operation is ICompoundAssignmentOperation compoundStore &&
-            _context.ResolvedArrayElement(compoundStore.Target) is { } compounded &&
-            CSharpOperationSemantics.IsModeledElementAccess(compounded) &&
-            (compounded.Type?.IsValueType == true || compounded.Type?.SpecialType == SpecialType.System_String))
-        { return ElementAccess(compounded, operation, block, depth); }
+        if (depth < 256 && AllowOpaqueCalls && core is { Kind: CoreKind.Update, First: { } target } &&
+            _context.ResolvedArrayElement(target) is { } updated && CSharpOperationSemantics.IsModeledElementAccess(updated) &&
+            (updated.Type?.IsValueType == true || operation is ICompoundAssignmentOperation && updated.Type?.SpecialType == SpecialType.System_String))
+        {
+            var original = _context.CapturedPlace(target).Original;
+            if (target is IFlowCaptureReferenceOperation && original == null)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedMutation); }
+            return ElementAccess(updated, operation, block, depth, alreadyChecked: original != null, original: original);
+        }
         if (depth < 256 && AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
             operation is ICompoundAssignmentOperation { Target: IArrayElementReferenceOperation last } addition &&
             (CSharpOperationSemantics.IsStringAppend(addition) || addition is
@@ -969,10 +957,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return null;
     }
 
-    private TotalBodyValue? MemberMutation(IOperation operation, IrBlockId block, int depth)
+    private TotalBodyValue? MemberMutation(IOperation operation, IOperation target, IrBlockId block, int depth)
     {
-        var target = operation is IIncrementOrDecrementOperation increment
-            ? increment.Target : ((ICompoundAssignmentOperation)operation).Target;
         var access = target as IMemberReferenceOperation ?? _context.CapturedField(target);
         var field = access switch
         {
@@ -981,13 +967,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _ => null
         };
         if (access != null && field != null && IsMutableField(access, field))
-        { return FieldMutation(operation, access, field, block, depth, (target as IFlowCaptureReferenceOperation)?.Id); }
+        {
+            var original = _context.CapturedPlace(target).Original;
+            return target is IFlowCaptureReferenceOperation && original == null
+                ? Approximate(operation, block, FrontendAbstention.UnsupportedMutation)
+                : FieldMutation(operation, access, field, block, depth, original);
+        }
         if (access is IFieldReferenceOperation place && CSharpOperationSemantics.IsMutableModeledStruct(place.Field.ContainingType))
         { return ModeledStructPlaceMutation(operation, place, block, depth); }
         return PropertyMutation(operation, target, block, depth);
     }
 
-    private TotalBodyValue? TryLowerStorageAndOperator(IOperation operation, IrBlockId block, int depth)
+    private TotalBodyValue? TryLowerStorageAndOperator(IOperation operation, CoreOperation core, IrBlockId block, int depth)
     {
         if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } &&
             _implicitReceiver is { } activeImplicitReceiver)
@@ -1050,8 +1041,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     ? (Field: staticAutoBacking!, Valid: true)
                     : default) is { Valid: true, Field: var resolvedSetField })
         { return FieldWrite(propertyStore, resolvedSetField, setProperty.Instance, block, depth, targetAccess: setProperty); }
-        if (depth < 256 && operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
-            MemberMutation(operation, block, depth) is { } mutated)
+        if (depth < 256 && core.Kind == CoreKind.Update && MemberMutation(operation, core.First!, block, depth) is { } mutated)
         { return mutated; }
         if (depth < 256 && CSharpOperationSemantics.OpaqueTypeTestOperand(operation) is { } typeTestOperand)
         { return LowerOpaqueTypeTest(operation, typeTestOperand, block, depth); }
@@ -1143,14 +1133,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return null;
     }
 
-    private TotalBodyValue LowerOrdinaryValue(IOperation operation, IrBlockId block, int depth)
+    private TotalBodyValue LowerOrdinaryValue(IOperation operation, CoreOperation core, IrBlockId block, int depth)
     {
         var rejected = Reject(operation, depth);
         if (rejected != FrontendAbstention.None)
         {
             return Approximate(operation, block, rejected);
         }
-        if (TryLeaf(operation, TotalParameterState.Current, out var leaf))
+        if (TryLeaf(operation, core, TotalParameterState.Current, out var leaf))
         {
             // A literal value is immutable and cannot change while later subexpressions are evaluated.
             if (CompactIr
@@ -1161,73 +1151,56 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 ? _context.ConcatenationOperands(capture.Id) : default;
             return Capture(operation, new(leaf!, block, FrontendSubsetClassification.Exact, parts));
         }
-        switch (operation)
+        switch (core.Kind)
         {
-            case IParenthesizedOperation parenthesized:
-                return LowerBodyValue(parenthesized.Operand, block, depth + 1);
-            case ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } assignment:
-                return LowerBodyValue(assignment.Value, block, depth + 1);
-            case ISimpleAssignmentOperation { IsRef: false } assignment when TryStorage(assignment.Target, out var target) ||
-                _context.CapturedStorage(assignment.Target) is { } captured && (target = captured) == captured:
+            case CoreKind.Forward:
+                return LowerBodyValue(core.First!, block, depth + 1);
+            case CoreKind.Store when TryStorage(core.First!, out var target) ||
+                _context.CapturedStorage(core.First!) is { } captured && (target = captured) == captured:
                 {
-                    var right = _context.ConcreteArray(assignment.Target) != null
-                        ? LowerReceiverValue(assignment.Value, block, depth + 1)
-                        : LowerBodyValue(assignment.Value, block, depth + 1);
+                    var right = _context.ConcreteArray(core.First!) != null
+                        ? LowerReceiverValue(core.Second!, block, depth + 1)
+                        : LowerBodyValue(core.Second!, block, depth + 1);
                     if (right.Classification.IsExact)
-                    { StoreLocal(operation, assignment.Target, target, right); }
+                    { StoreLocal(operation, core.First!, target, right); }
                     return right;
                 }
-            case ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation field } assignment
-                when CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
+            case CoreKind.Store when core.First is IFieldReferenceOperation field &&
+                (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
                     IsInitializedStaticWrite(field.Field, simpleAssignment: true) ||
                     MayWriteUnknownInitializedStatic(field.Field, simpleAssignment: true) ||
                     MayWriteLeadingStatic(field, field.Field, simpleAssignment: true) ||
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(field.Field), field.Instance, _context.Target,
-                        _context.Target.ContainingAssembly):
-                return FieldWrite(assignment, field, block, depth);
-            case ISimpleAssignmentOperation { IsRef: false } assignment
-                when StoredProperty(assignment) is { Arguments.Length: 0 } property &&
-                    (CSharpOperationSemantics.GetOnlyAutoPropertyField(property.Property) ??
-                        CSharpOperationSemantics.StructAutoPropertyField(property.Property)) is { } backing &&
-                    CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(backing), property.Instance, _context.Target,
-                        _context.Target.ContainingAssembly):
-                return FieldWrite(assignment, BoundField(backing), property.Instance, block, depth);
-            case ICompoundAssignmentOperation { Target: IFlowCaptureReferenceOperation variableCapture } capturedCompound
-                when _context.CapturedStorage(variableCapture) is { } capturedVariable:
-                return Compound(capturedCompound, capturedVariable, block, depth, variableCapture);
-            case IIncrementOrDecrementOperation increment when TryStorage(increment.Target, out var target):
-                return Increment(increment, target, block);
-            case ICompoundAssignmentOperation compound when TryStorage(compound.Target, out var target):
-                return Compound(compound, target, block, depth);
-            case IConditionalOperation { WhenFalse: { } whenFalse } conditional:
-                return Conditional(operation, LowerBodyValue(conditional.Condition, block, depth + 1),
-                    conditional.WhenTrue, whenFalse, depth);
-            case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary:
-                return Lazy(binary, block, depth);
-            case IConversionOperation conversion:
-                return ApplyBody(operation, [LowerBodyValue(conversion.Operand, block, depth + 1)]);
-            case IPropertyReferenceOperation { Instance: { } receiver }:
-                return ApplyBody(operation, [LowerBodyValue(receiver, block, depth + 1)]);
-            case IArrayElementReferenceOperation { Indices.Length: 1 } access:
+                        _context.Target.ContainingAssembly)):
+                return FieldWrite((ISimpleAssignmentOperation)operation, field, block, depth);
+            case CoreKind.Store when StoredProperty((ISimpleAssignmentOperation)operation) is { Arguments.Length: 0 } property &&
+                (CSharpOperationSemantics.GetOnlyAutoPropertyField(property.Property) ??
+                    CSharpOperationSemantics.StructAutoPropertyField(property.Property)) is { } backing &&
+                CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(backing), property.Instance, _context.Target,
+                    _context.Target.ContainingAssembly):
+                return FieldWrite((ISimpleAssignmentOperation)operation, BoundField(backing), property.Instance, block, depth);
+            case CoreKind.Update when core.First is IFlowCaptureReferenceOperation variableCapture &&
+                operation is ICompoundAssignmentOperation compound && _context.CapturedStorage(variableCapture) is { } capturedVariable:
+                return Compound(compound, capturedVariable, block, depth, variableCapture);
+            case CoreKind.Update when TryStorage(core.First!, out var target):
+                return operation is IIncrementOrDecrementOperation increment
+                    ? Increment(increment, target, block) : Compound((ICompoundAssignmentOperation)operation, target, block, depth);
+            case CoreKind.Select:
+                return SelectBody(operation, core, block, depth);
+            case CoreKind.Convert or CoreKind.Unary:
+            case CoreKind.Member when operation is IPropertyReferenceOperation && core.First != null:
+                return ApplyBody(operation, [LowerBodyValue(core.First!, block, depth + 1)]);
+            case CoreKind.Binary:
+            case CoreKind.Element when core.Second != null:
                 {
-                    var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
-                    var index = LowerBodyValue(access.Indices[0], array.Continuation, depth + 1);
-                    var elementRead = ApplyBody(operation, [array, index]);
-                    return PinElementReads && elementRead.Classification.IsExact ? Pin(operation, elementRead) : elementRead;
+                    var first = LowerBodyValue(core.First!, block, depth + 1);
+                    var second = LowerBodyValue(core.Second!, first.Continuation, depth + 1);
+                    var result = ApplyBody(operation, [first, second]);
+                    return core.Kind == CoreKind.Element && PinElementReads && result.Classification.IsExact ? Pin(operation, result) : result;
                 }
-            case IUnaryOperation unary:
-                return ApplyBody(operation, [LowerBodyValue(unary.Operand, block, depth + 1)]);
-            case IBinaryOperation binary:
-                {
-                    var operands = CSharpOperationSemantics.EqualityOperands(binary);
-                    var left = LowerBodyValue(operands.Left, block, depth + 1);
-                    var right = LowerBodyValue(operands.Right, left.Continuation, depth + 1);
-                    return ApplyBody(operation, [left, right]);
-                }
-            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class or TypeKind.TypeParameter } caught:
-                return CaughtException(caught, block);
             default:
-                return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
+                return operation is ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class or TypeKind.TypeParameter } caught
+                    ? CaughtException(caught, block) : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
         }
     }
 
@@ -2645,7 +2618,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
         bool addressOnly = false, (IOperation Source, IrTerm Value)? tupleElement = null,
-        bool lastIndex = false, bool readOnlyAddress = false, bool alreadyChecked = false)
+        bool lastIndex = false, bool readOnlyAddress = false, bool alreadyChecked = false, IrTerm? original = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -2738,7 +2711,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 return new(value.Value, block, FrontendSubsetClassification.Exact);
             }
             TotalBodyValue old;
-            if (_context.PinnedOperand(access) is { } previous)
+            if ((original ?? _context.PinnedOperand(access)) is { } previous)
             { old = new(previous, block, FrontendSubsetClassification.Exact); }
             else if (modeled && !ApproximateElementReads)
             {
@@ -3250,7 +3223,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private IrTerm AsObject(IrTerm receiver)
     { return receiver.Type == _factory.ObjectType ? receiver : _factory.Cast(_factory.ObjectType, receiver); }
 
-    private bool IsMutableField(IMemberReferenceOperation access, IFieldSymbol field)
+    internal bool IsMutableField(IMemberReferenceOperation access, IFieldSymbol field)
     {
         field = BoundField(field);
         if (field.IsStatic)
@@ -3389,11 +3362,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private TotalBodyValue FieldMutation(IOperation operation, IMemberReferenceOperation access, IFieldSymbol field,
-        IrBlockId block, int depth, CaptureId? capturedId = null)
+        IrBlockId block, int depth, IrTerm? original = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var instance = access.Instance;
-        if (field.IsStatic && !ShadowCallSkeleton && !CSharpOperationSemantics.IsSupportedFieldRead(field) &&
+        if (original == null && field.IsStatic && !ShadowCallSkeleton && !CSharpOperationSemantics.IsSupportedFieldRead(field) &&
             TypeInitializationFree?.Invoke(field.ContainingType) != true &&
             !FieldInitializationFree(access, field.ContainingType) &&
             !IsInitializedOwnType(field.ContainingType) &&
@@ -3406,23 +3379,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         TotalBodyValue old;
         IrTerm? receiver;
-        if (capturedId is { } captureId && instance != null && !IsImplicitThis(instance))
+        if (original != null)
         {
-            // A branching RHS has already evaluated both the receiver and the old value.
-            receiver = _context.PinnedOperand(instance);
-            if (receiver == null)
+            receiver = instance == null ? null : ImplicitReceiver(instance) ?? _context.PinnedOperand(instance);
+            if (!field.IsStatic && receiver == null)
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            old = new(_factory.Variable(_context.Capture(captureId, field.Type)), block, FrontendSubsetClassification.Exact);
+            old = new(original, block, FrontendSubsetClassification.Exact);
         }
         else
-        {
-            old = FieldRead(access, field, instance, block, depth, capturedId != null, out receiver);
-        }
+        { old = FieldRead(access, field, instance, block, depth, captured: false, out receiver); }
         if (!old.Classification.IsExact)
         { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
         // FieldRead captures the old value. Local and parameter reads already
         // snapshot their receivers, while a computed receiver can be a heap term.
-        if (operation is ICompoundAssignmentOperation && capturedId == null && receiver != null &&
+        if (operation is ICompoundAssignmentOperation && original == null && receiver != null &&
             instance is not (IParameterReferenceOperation or ILocalReferenceOperation))
         {
             receiver = Pin(instance!, receiver, old.Continuation);
@@ -3435,7 +3405,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var region = access is IPropertyReferenceOperation { Property.IsStatic: false }
                 ? IrWriteRegion.Field : FieldStoreWriteRegion(field, instance);
             Store(stored.Continuation, ReceiverWriteSite(operation, instance), region, field,
-                receiver ?? (capturedId != null ? null : ImplicitReceiver(instance)), next.Value);
+                receiver ?? ImplicitReceiver(instance), next.Value);
             next = operation is IIncrementOrDecrementOperation { IsPostfix: true }
                 ? new(old.Value, stored.Continuation, FrontendSubsetClassification.Exact)
                 : new(next.Value, stored.Continuation, FrontendSubsetClassification.Exact);
@@ -3810,21 +3780,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return block;
     }
 
-    private TotalBodyValue Lazy(IBinaryOperation operation, IrBlockId block, int depth)
+    private TotalBodyValue SelectBody(IOperation operation, CoreOperation core, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (operation.OperatorMethod != null || operation.IsLifted)
+        if (operation is IBinaryOperation binary && (binary.OperatorMethod != null || binary.IsLifted))
         {
-            if (AllowOpaqueCalls && !ShadowCallSkeleton && !operation.IsLifted &&
-                operation.OperatorMethod is { } combine &&
-                LazyUserOperator(operation, combine, block, depth) is { } userLazy)
+            if (AllowOpaqueCalls && !ShadowCallSkeleton && !binary.IsLifted &&
+                binary.OperatorMethod is { } combine && LazyUserOperator(binary, combine, block, depth) is { } userLazy)
             { return userLazy; }
             return Approximate(operation, block, FrontendAbstention.UserDefinedOperator);
         }
-        var left = LowerBodyValue(operation.LeftOperand, block, depth + 1);
-        var isAnd = operation.OperatorKind == BinaryOperatorKind.ConditionalAnd;
-        return Conditional(operation, left, isAnd ? operation.RightOperand : null,
-            isAnd ? null : operation.RightOperand, depth, _factory.Boolean(!isAnd));
+        var condition = LowerBodyValue(core.First!, block, depth + 1);
+        var skippedValue = core.Second == null || core.Third == null ? _factory.Boolean(core.Second == null) : null;
+        return Conditional(operation, condition, core.Second, core.Third, depth, skippedValue);
     }
 
     private TotalBodyValue Conditional(IOperation operation, TotalBodyValue condition, IOperation? whenTrue,
@@ -3998,18 +3966,41 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return new(_factory.Variable(target), value.Continuation, value.Classification, value.ConcatenationOperands);
     }
 
-    private bool TryLeaf(IOperation operation, TotalParameterState state, out IrTerm? value)
+    private bool TryLeaf(IOperation operation, CoreOperation core, TotalParameterState state, out IrTerm? value)
     {
-        if (operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder } &&
+        if (core.Kind == CoreKind.Binary && operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder } &&
             operation.ConstantValue.HasValue && CSharpOperationSemantics.IsScalar(operation.Type))
         {
             value = CSharpOperationSemantics.Literal(_factory, operation.Type, operation.ConstantValue.Value);
             return true;
         }
-        value = operation.ConstantValue.HasValue && CSharpOperationSemantics.IsOpaqueDomain(operation.Type) &&
-            !CSharpOperationSemantics.IsPointerType(operation.Type) ? null : operation switch
+        if (operation.ConstantValue.HasValue && CSharpOperationSemantics.IsOpaqueDomain(operation.Type) &&
+            !CSharpOperationSemantics.IsPointerType(operation.Type))
         {
-            ILiteralOperation literal => CSharpOperationSemantics.Literal(_factory, literal.Type, literal.ConstantValue.Value),
+            value = null;
+            return false;
+        }
+        if (core.Kind == CoreKind.Slot)
+        {
+            value = operation switch
+            {
+                IParameterReferenceOperation parameter => _factory.Variable(_context.Variable(parameter.Parameter, state)),
+                ILocalReferenceOperation local when local.Local.HasConstantValue => CSharpOperationSemantics.Literal(_factory, local.Type!, local.Local.ConstantValue),
+                ILocalReferenceOperation local when local.Local.RefKind == RefKind.None => _factory.Variable(_context.Variable(local.Local)),
+                IFlowCaptureReferenceOperation capture => _factory.Variable(_context.Capture(capture.Id, capture.Type)),
+                IInstanceReferenceOperation self when IsImplicitThis(self) => _context.ThisValue(state),
+                IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.PatternInput } => _patternInput,
+                _ => null
+            };
+            return value != null;
+        }
+        if (core.Kind == CoreKind.Constant && operation is ILiteralOperation)
+        {
+            value = CSharpOperationSemantics.Literal(_factory, operation.Type, operation.ConstantValue.Value);
+            return true;
+        }
+        value = operation switch
+        {
             IDefaultValueOperation when _context.KnownScalarType(operation.Type) is { } scalar =>
                 CSharpOperationSemantics.Literal(_factory, scalar, null),
             IDefaultValueOperation when _context.SpecializesToNullDefault(operation.Type) =>
@@ -4033,13 +4024,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 (IsDefaultLiteral(conversion) ||
                     conversion.Operand is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }) =>
                 _factory.Null(_context.Type(operation.Type)),
-            IParameterReferenceOperation parameter => _factory.Variable(_context.Variable(parameter.Parameter, state)),
-            ILocalReferenceOperation local when local.Local.HasConstantValue => CSharpOperationSemantics.Literal(_factory, local.Type!, local.Local.ConstantValue),
-            ILocalReferenceOperation local when local.Local.RefKind == RefKind.None => _factory.Variable(_context.Variable(local.Local)),
-            IFlowCaptureReferenceOperation capture => _factory.Variable(_context.Capture(capture.Id, capture.Type)),
             IFieldReferenceOperation field when field.Field.HasConstantValue => CSharpOperationSemantics.Literal(_factory, field.Type!, field.Field.ConstantValue),
-            IInstanceReferenceOperation self when IsImplicitThis(self) => _context.ThisValue(state),
-            IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.PatternInput } when _patternInput != null => _patternInput,
             _ => null
         };
         return value != null;

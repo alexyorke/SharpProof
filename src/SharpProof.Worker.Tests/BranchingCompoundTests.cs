@@ -130,6 +130,70 @@ public sealed class BranchingCompoundTests
     }
 
     [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 8 : 4)); var a = new[] { 3 }; a[0] += flag ? (a[0] = 5) : 1; return a[0]; }",
+        true
+    )]
+    [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 10 : 4)); var a = new[] { 3 }; a[0] += flag ? (a[0] = 5) : 1; return a[0]; }",
+        false
+    )]
+    [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == 0); var a = new[] { 12 }; int n = 0; try { a[1] /= flag ? (n = 2) : 1; } catch (System.IndexOutOfRangeException) { return n; } return -1; }",
+        true
+    )]
+    [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == 0); var a = new[] { 12 }; int n = 0; try { a[1] = flag ? (n = 2) : 1; } catch (System.IndexOutOfRangeException) { return n; } return -1; }",
+        false
+    )]
+    [TestCase(
+        "[EnforcePure] public void M(int[] values, bool flag) { Contract.Requires(values != null && values.Length > 0); values[0] += flag ? 2 : 3; }",
+        false
+    )]
+    public async Task CapturedLocationAndOldValuePrecedeOnlyTheRequiredOperandEffects(string member, bool proven)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 8 : 4)); var a = new[] { 3 }; ref int slot = ref a[0]; slot += flag ? (a[0] = 5) : 1; return slot; }",
+        true
+    )]
+    [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 10 : 4)); var a = new[] { 3 }; ref int slot = ref a[0]; slot += flag ? (a[0] = 5) : 1; return slot; }",
+        false
+    )]
+    [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 8 : 4)); int n = 3; ref int slot = ref n; slot += flag ? (n = 5) : 1; return n; }",
+        true
+    )]
+    [TestCase(
+        "public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 10 : 4)); int n = 3; ref int slot = ref n; slot += flag ? (n = 5) : 1; return n; }",
+        false
+    )]
+    public async Task CapturedReferenceUsesTheValueBeforeAnAliasedWrite(string member, bool proven)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase(
+        "public int Value; public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 8 : 4)); Value = 3; Value += flag ? (Value = 5) : 1; return Value; }",
+        true
+    )]
+    [TestCase(
+        "public int Value; public int M(bool flag) { Contract.Ensures(Contract.Result<int>() == (flag ? 10 : 4)); Value = 3; Value += flag ? (Value = 5) : 1; return Value; }",
+        false
+    )]
+    [TestCase("static int Count; [DoesNotThrow] public static int M(bool flag) { Count += flag ? (Count = 5) : 1; return Count; }", true)]
+    [TestCase("static int Count; [EnforcePure] public static int M(bool flag) { Count += flag ? (Count = 5) : 1; return Count; }", false)]
+    public async Task CompoundMembersUseTheOriginalSlotAndKeepTheWriteEffect(string member, bool proven)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase(
         "public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s); t -= h ? 1 : 0; return t; }"
     )]
     [TestCase(
