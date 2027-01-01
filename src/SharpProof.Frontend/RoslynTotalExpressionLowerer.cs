@@ -3522,11 +3522,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (!old.Classification.IsExact)
         { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
-        if (operation is ICompoundAssignmentOperation && capturedId == null)
+        // FieldRead captures the old value. Local and parameter reads already
+        // snapshot their receivers, while a computed receiver can be a heap term.
+        if (operation is ICompoundAssignmentOperation && capturedId == null && receiver != null &&
+            instance is not (IParameterReferenceOperation or ILocalReferenceOperation))
         {
-            old = Pin(access, old);
-            if (receiver != null)
-            { receiver = Pin(instance!, receiver, old.Continuation); }
+            receiver = Pin(instance!, receiver, old.Continuation);
         }
         var next = MemberUpdate(operation, old.Value, old.Continuation, depth);
         if (next.Classification.IsExact)
