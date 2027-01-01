@@ -54,10 +54,13 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
         }
     }
 
-    [TestCase(8)]
-    [TestCase(7)]
-    public async Task AdjacentElidedCallsPreserveLiveIncrement(int expected)
+    [TestCase(8, "value != null && value.Length > 0")]
+    [TestCase(7, "value != null && value.Length > 0")]
+    [TestCase(8, "value == null ? throw new System.ArgumentException() : throw new System.InvalidOperationException()")]
+    [TestCase(7, "value == null ? throw new System.ArgumentException() : throw new System.InvalidOperationException()")]
+    public async Task AdjacentElidedCallsPreserveLiveIncrement(int expected, string nextArgument)
     {
+        ArgumentNullException.ThrowIfNull(nextArgument);
         var source = $$"""
             using SharpProof.Attributes;
             public sealed class Sink {
@@ -69,7 +72,7 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
                     Contract.Ensures(Contract.Result<int>() == {{expected}});
                     int result = 7;
                     (value == null ? throw new System.NullReferenceException() : new Sink())?.Log(value.Length > 0);
-                    Log(value != null && value.Length > 0);
+                    Log({{nextArgument}});
                     result++;
                     return result;
                 }
