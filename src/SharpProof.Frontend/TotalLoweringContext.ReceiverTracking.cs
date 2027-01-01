@@ -100,118 +100,85 @@ internal sealed partial class TotalLoweringContext
         var captureOrder = inventory.CaptureOrder;
         var excluded = inventory.Excluded;
         var remaining = 4096;
-        foreach (var definitionKey in definitionOrder)
-        {
-            if (!TryGetStoredValue(definitions, definitionKey, out var values))
-            { continue; }
-            if (definitionKey is ILocalSymbol { RefKind: RefKind.None } local &&
-                !Contains(excluded, local) && ResolveDefinitions(values, 0))
-            { (_defaultComparers ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(local); }
-        }
-        foreach (var captureKey in captureOrder)
-        {
-            if (!TryGetStoredValue(captures, captureKey, out var capturedValues))
-            { continue; }
-            if (ResolveDefinitions(capturedValues, 0))
-            { (_defaultComparerCaptures ??= []).Add(captureKey); }
-        }
-
-        var resolvingNullable = EmptySymbolSet.Default.ToBuilder();
+        _defaultComparers?.ExceptWith(excluded);
+        var resolving = EmptySymbolSet.Default.ToBuilder();
         if (_entryNullableDefaultComparerOrder != null)
         {
             foreach (var parameter in _entryNullableDefaultComparerOrder)
             {
-                if (ResolveNullableSymbol(parameter, 0))
+                var origin = ResolveSymbol(parameter, 0);
+                if (!origin.NonNull)
+                { _defaultComparers?.Remove(parameter); }
+                if (origin.Known)
                 { (_nullableDefaultComparers ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(parameter); }
             }
         }
-        foreach (var definitionKey in definitionOrder)
+        foreach (var key in definitionOrder)
         {
-            if (!TryGetStoredValue(definitions, definitionKey, out var values))
+            if (key is not ILocalSymbol { RefKind: RefKind.None } local || !IsIntegerComparerType(local.Type))
             { continue; }
-            if (definitionKey is ILocalSymbol { RefKind: RefKind.None } local && IsIntegerComparerType(local.Type) &&
-                ResolveNullableSymbol(local, 0))
+            var origin = ResolveSymbol(local, 0);
+            if (origin.NonNull)
+            { (_defaultComparers ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(local); }
+            else if (origin.Known)
             { (_nullableDefaultComparers ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(local); }
         }
-        foreach (var captureKey in captureOrder)
+        foreach (var key in captureOrder)
         {
-            if (!TryGetStoredValue(captures, captureKey, out var capturedValues))
+            if (!TryGetStoredValue(captures, key, out var values))
             { continue; }
-            if (ResolveNullableDefinitions(capturedValues, 0))
-            { (_nullableDefaultComparerCaptures ??= []).Add(captureKey); }
+            var origin = ResolveDefinitions(values, 0);
+            if (origin.NonNull)
+            { (_defaultComparerCaptures ??= []).Add(key); }
+            else if (origin.Known)
+            { (_nullableDefaultComparerCaptures ??= []).Add(key); }
         }
 
-        bool ResolveNullableSymbol(ISymbol symbol, int depth)
+        (bool Known, bool NonNull) ResolveSymbol(ISymbol symbol, int depth)
         {
             if (depth > 64 || --remaining < 0 || Contains(excluded, symbol))
-            { return false; }
-            var entryKnown = Contains(_entryNullableDefaultComparers, symbol);
+            { return default; }
+            var entryDefault = symbol is IParameterSymbol && Contains(_defaultComparers, symbol);
+            var entryKnown = entryDefault || Contains(_entryNullableDefaultComparers, symbol);
             if (symbol is IParameterSymbol && !entryKnown)
-            { return false; }
-            if (!resolvingNullable.Add(symbol))
-            { return entryKnown; }
-            var result = TryGetStoredValue(definitions, symbol, out var writes)
-                ? ResolveNullableDefinitions(writes, depth + 1) : entryKnown;
-            resolvingNullable.Remove(symbol);
-            return result;
+            { return default; }
+            if (!resolving.Add(symbol))
+            { return (entryKnown, false); }
+            var origin = TryGetStoredValue(definitions, symbol, out var writes)
+                ? ResolveDefinitions(writes, depth + 1) : (Known: entryKnown, NonNull: entryDefault);
+            resolving.Remove(symbol);
+            return (origin.Known, origin.NonNull && (symbol is not IParameterSymbol || entryDefault));
         }
 
-        bool ResolveNullableDefinitions(ImmutableArray<IOperation>.Builder values, int depth)
+        (bool Known, bool NonNull) ResolveDefinitions(ImmutableArray<IOperation>.Builder values, int depth)
         {
-            return values.Count != 0 && values.All(value => ResolveNullable(value, depth + 1));
-        }
-
-        bool ResolveNullable(IOperation operation, int depth)
-        {
-            if (depth > 64 || --remaining < 0)
-            { return false; }
-            if (operation.ConstantValue is { HasValue: true, Value: null })
-            { return true; }
-            if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion &&
-                (conversion.Conversion.IsIdentity || conversion.Conversion is { IsReference: true, IsImplicit: true }))
-            { return ResolveNullable(conversion.Operand, depth + 1); }
-            if (operation is ICoalesceOperation coalesce)
-            { return ResolveNullable(coalesce.Value, depth + 1) && ResolveNullable(coalesce.WhenNull, depth + 1); }
-            if (operation is IConditionalOperation { WhenFalse: { } otherwise } conditional)
-            { return ResolveNullable(conditional.WhenTrue, depth + 1) && ResolveNullable(otherwise, depth + 1); }
-            if (Symbol(operation) is { } symbol)
-            { return ResolveNullableSymbol(symbol, depth + 1); }
-            if (operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(captures, capture.Id, out var values))
-            { return ResolveNullableDefinitions(values, depth + 1); }
-            return IsDefaultIntegerComparer(operation);
-        }
-
-        bool ResolveDefinitions(ImmutableArray<IOperation>.Builder values, int depth)
-        {
-            var result = values.Count != 0;
+            var nonNull = true;
             foreach (var value in values)
             {
-                var resolved = Resolve(value, depth + 1);
-                if (!resolved)
-                { return false; }
-                result = resolved;
+                var origin = Resolve(value, depth + 1);
+                if (!origin.Known)
+                { return default; }
+                nonNull &= origin.NonNull;
             }
-            return result;
+            return values.Count == 0 ? default : (true, nonNull);
         }
 
-        bool Resolve(IOperation operation, int depth)
+        (bool Known, bool NonNull) Resolve(IOperation operation, int depth)
         {
             if (depth > 64 || --remaining < 0)
-            { return false; }
-            if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion.IsIdentity: true } conversion)
+            { return default; }
+            if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion &&
+                (conversion.Conversion.IsIdentity || conversion.Conversion is { IsReference: true, IsImplicit: true }))
             { return Resolve(conversion.Operand, depth + 1); }
+            if (operation is ICoalesceOperation coalesce)
+            { return (Resolve(coalesce.Value, depth + 1).Known && Resolve(coalesce.WhenNull, depth + 1).Known, false); }
+            if (operation is IConditionalOperation { WhenFalse: { } otherwise } conditional)
+            { return (Resolve(conditional.WhenTrue, depth + 1).Known && Resolve(otherwise, depth + 1).Known, false); }
             if (Symbol(operation) is { } symbol)
-            {
-                if (Contains(excluded, symbol))
-                { return false; }
-                if (symbol is IParameterSymbol)
-                { return IsDefaultIntegerComparer(operation); }
-                if (TryGetStoredValue(definitions, symbol, out var values))
-                { return ResolveDefinitions(values, depth + 1); }
-            }
-            if (operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(captures, capture.Id, out var captured))
-            { return ResolveDefinitions(captured, depth + 1); }
-            return IsDefaultIntegerComparer(operation);
+            { return ResolveSymbol(symbol, depth + 1); }
+            if (operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(captures, capture.Id, out var values))
+            { return ResolveDefinitions(values, depth + 1); }
+            return DefaultComparerOrigin(operation, depth);
         }
     }
 
@@ -343,7 +310,7 @@ internal sealed partial class TotalLoweringContext
                 { Exclude(reference); }
             }
         }
-        foreach (var operation in facts.Flow)
+        foreach (var operation in facts.Flow.Keys)
         {
             if (operation is ISimpleAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
             { AddDefinition(target, assignment.Value); }
@@ -392,16 +359,26 @@ internal sealed partial class TotalLoweringContext
         }
     }
 
-    internal bool IsDefaultIntegerComparer(IOperation operation, int depth = 0)
+    internal bool IsDefaultIntegerComparer(IOperation operation)
+    { return DefaultComparerOrigin(operation, 0).NonNull; }
+
+    internal bool IsNullableDefaultIntegerComparer(IOperation operation)
+    { return DefaultComparerOrigin(operation, 0).Known; }
+
+    private (bool Known, bool NonNull) DefaultComparerOrigin(IOperation operation, int depth)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         if (depth > 64)
-        { return false; }
-        if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion.IsIdentity: true } conversion)
-        { return IsDefaultIntegerComparer(conversion.Operand, depth + 1); }
-        return CSharpOperationSemantics.DefaultComparerElement(operation) is { } element &&
+        { return default; }
+        if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion &&
+            (conversion.Conversion.IsIdentity || conversion.Conversion is { IsReference: true, IsImplicit: true }))
+        { return DefaultComparerOrigin(conversion.Operand, depth + 1); }
+        if (CSharpOperationSemantics.DefaultComparerElement(operation) is { } element &&
             CSharpOperationSemantics.IsComparisonIntegerType(SpecializeReceiverElement(element)) ||
-            IsTrackedSymbolOrCapture(operation, _defaultComparers, _defaultComparerCaptures);
+            IsTrackedSymbolOrCapture(operation, _defaultComparers, _defaultComparerCaptures))
+        { return (true, true); }
+        return (operation.ConstantValue is { HasValue: true, Value: null } ||
+            IsTrackedSymbolOrCapture(operation, _nullableDefaultComparers, _nullableDefaultComparerCaptures), false);
     }
 
     internal bool IsConstrainedIntegerComparable(IInvocationOperation invocation)
@@ -420,15 +397,7 @@ internal sealed partial class TotalLoweringContext
     {
         return type is INamedTypeSymbol { TypeArguments.Length: 1 } named &&
             CSharpOperationSemantics.IsFrameworkComparerType(named) &&
-            CSharpOperationSemantics.IsComparisonIntegerType(SpecializeReceiverElement(named.TypeArguments[0])) &&
-            named.GetMembers("Compare").OfType<IMethodSymbol>().Any(CSharpOperationSemantics.IsIntegerComparerDeclaration);
-    }
-
-    internal bool IsNullableDefaultIntegerComparer(IOperation operation)
-    {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return operation.ConstantValue is { HasValue: true, Value: null } || IsDefaultIntegerComparer(operation) ||
-            IsTrackedSymbolOrCapture(operation, _nullableDefaultComparers, _nullableDefaultComparerCaptures);
+            CSharpOperationSemantics.IsComparisonIntegerType(SpecializeReceiverElement(named.TypeArguments[0]));
     }
 
     internal void SpecializeNullableDefaultComparerParameter(IParameterSymbol parameter)
@@ -475,8 +444,8 @@ internal sealed partial class TotalLoweringContext
 
     private bool MatchesInterface(ITypeSymbol? type, IArrayTypeSymbol? array)
     {
-        return type is INamedTypeSymbol named && array != null &&
-            Type(named.TypeArguments[0]) == Type(array.ElementType);
+        return array != null && SpecializeSourceType(type) is INamedTypeSymbol target &&
+            array.AllInterfaces.Contains(target, SymbolEqualityComparer.Default);
     }
 
     private static INamedTypeSymbol SameMember(INamedTypeSymbol owner, INamedTypeSymbol member)
@@ -599,36 +568,28 @@ internal sealed partial class TotalLoweringContext
 
     internal ITypeSymbol? KnownSourceSpecialization(ITypeSymbol? type)
     {
-        return (type == null ? null : SpecializeReceiverElement(type)) switch
-        {
-            { } known when CSharpOperationSemantics.IsScalar(known) => known,
-            { SpecialType: SpecialType.System_String or SpecialType.System_Object } known => known,
-            IArrayTypeSymbol { IsSZArray: true } known when CSharpOperationSemantics.IsReferenceDomain(known) => known,
-            INamedTypeSymbol { IsValueType: true, IsRefLikeType: false } known when
-                known.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T && CSharpOperationSemantics.IsOpaqueDomain(known) => known,
-            _ => null
-        };
+        var known = SpecializeSourceType(type);
+        return known is { IsRefLikeType: false } and not ITypeParameterSymbol { AllowsRefLikeType: true } &&
+            (CSharpOperationSemantics.IsValueDomain(known) || CSharpOperationSemantics.IsAdmittedArray(known)) ? known : null;
     }
 
     internal bool SpecializesToNullDefault(ITypeSymbol? type)
     {
-        if (type is ITypeParameterSymbol && CSharpOperationSemantics.IsMixedArrayType(SpecializeReceiverElement(type)))
-        { return true; }
         return type is ITypeParameterSymbol && SpecializeReceiverElement(type) is { } known &&
             !SymbolEqualityComparer.Default.Equals(known, type) &&
-            (CSharpOperationSemantics.IsReferenceDomain(known) || CSharpOperationSemantics.IsNestedVector(known) ||
+            (known.IsReferenceType || CompilerIdentityBridge.GetNullableUnderlyingType(known) != null ||
                 CSharpOperationSemantics.IsModeledStruct(known));
     }
 
-    internal void SpecializeTypeParameter(ITypeParameterSymbol parameter, ITypeSymbol scalar)
+    internal void SpecializeTypeParameter(ITypeParameterSymbol parameter, ITypeSymbol value)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        scalar = RepositoryParameterGuard.NotNull(scalar, nameof(scalar));
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         HasCallerSpecialization = true;
         var elements = _receiverElements ??= new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
         if (!TryGetStoredValue(elements, parameter, out _))
         { (_receiverElementOrder ??= []).Add(parameter); }
-        elements[parameter] = scalar;
+        elements[parameter] = value;
         _types.TypeSpecializer = SpecializeReceiverElement;
         if (ReturnedType() is ITypeParameterSymbol returned && Result is { } result &&
             Factory.GetVariableInfo(result).Type != Type(returned))
@@ -669,14 +630,6 @@ internal sealed partial class TotalLoweringContext
         { Result = Factory.CreateVariable("result", Type(returned)); }
     }
 
-    internal void SpecializeScalarParameter(IParameterSymbol parameter, ITypeSymbol scalar)
-    {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        scalar = RepositoryParameterGuard.NotNull(scalar, nameof(scalar));
-        SpecializeTypeParameter((ITypeParameterSymbol)parameter.Type, scalar);
-        ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
-                ? FreshParameterBinding(parameter, parameter.Ordinal, Type(scalar)) : binding);
-    }
     internal void SpecializeArrayParameter(IParameterSymbol parameter, IArrayTypeSymbol array)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
@@ -697,12 +650,12 @@ internal sealed partial class TotalLoweringContext
     internal IOperation? ArrayCollectionReceiver(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (CSharpOperationSemantics.ArrayCollectionReceiver(property) is { } direct)
-        { return direct; }
-        return CSharpOperationSemantics.IsArrayCollectionDeclaration(property.Property) && property.Instance is { } receiver &&
-            ConcreteArray(receiver) is { } array &&
-            Type(array.ElementType) == Type(property.Property.ContainingType.TypeArguments[0])
-            ? receiver : null;
+        if (!CSharpOperationSemantics.IsArrayCollectionDeclaration(property.Property) || property.Instance is not { } receiver ||
+            !MatchesInterface(property.Property.ContainingType, ConcreteArray(receiver)))
+        { return null; }
+        while (receiver is IConversionOperation conversion && IsArrayInterface(conversion.Type))
+        { receiver = conversion.Operand; }
+        return receiver;
     }
 
     internal void CertifySequenceUpcast(IrTypeId source, IrTypeId target)
@@ -754,9 +707,7 @@ internal sealed partial class TotalLoweringContext
 
     internal static bool IsArrayInterface(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol named &&
-            (CSharpOperationSemantics.IsFrameworkGenericInterface(named, "IList`1", 1) ||
-                CSharpOperationSemantics.IsFrameworkGenericInterface(named, "ICollection`1", 1)) &&
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Interface, TypeArguments.Length: 1 } named &&
             named.GetMembers().OfType<IPropertySymbol>().Any(CSharpOperationSemantics.IsArrayCollectionDeclaration);
     }
 

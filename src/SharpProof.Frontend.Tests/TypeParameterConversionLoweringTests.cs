@@ -9,6 +9,47 @@ public sealed class TypeParameterConversionLoweringTests
     private const string Null = nameof(IrExceptionKind.NullReference);
     private const string Cast = nameof(IrExceptionKind.InvalidCast);
 
+    [TestCase("object", false)]
+    [TestCase("string", true)]
+    [TestCase("Widget", true)]
+    public void BoundReferenceCastsLowerWithoutOpaqueCalls(string type, bool mayThrow)
+    {
+        using var subject = TypedProgramSubject.Create(
+            type + " Target(object value) => Cast<" + type + ">(value); "
+                + "static T Cast<T>(object value) where T : class => (T)value;",
+            "public sealed class Widget { }"
+        );
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(
+            instructions.OfType<IrThrowInstruction>().Any(static instruction => instruction.ExceptionKind == IrExceptionKind.InvalidCast),
+            Is.EqualTo(mayThrow)
+        );
+    }
+
+    [Test]
+    public void RepeatedCastsTestTheActualReferenceArgumentOfEachCall()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(First first, Second second) { Cast<First>(first); Cast<Second>(first); return 1; } "
+                + "static T Cast<T>(object value) where T : class => (T)value;",
+            "public sealed class First { } public sealed class Second { }"
+        );
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var terms = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .SelectMany(static instruction => IrInstructionFacts.ReadTerms(instruction)).ToArray();
+        foreach (var binding in subject.Context.Parameters)
+        {
+            var type = subject.Factory.GetVariableInfo(binding.Entry).Type;
+            Assert.That(terms.Any(term => IrTraversal.Any(term, node => node is IrTypeTestTerm test && test.Tested == type)),
+                Is.True, binding.Parameter.Name);
+        }
+    }
+
     [TestCase("T Target<T>(object o) { return (T)o; }", 0, new[] { Null, Cast }, true)]
     [TestCase("T Target<T>(object o) where T : class { return (T)o; }", 0, new[] { Cast }, true)]
     [TestCase("T Target<T>(object o) where T : struct { return (T)o; }", 0, new[] { Null, Cast }, false)]
@@ -28,6 +69,8 @@ public sealed class TypeParameterConversionLoweringTests
     [TestCase("int? Target<T>(T input) where T : class { return input as int?; }", 0, new string[0], false)]
     [TestCase("System.IDisposable Target<T>(T x) { return x as System.IDisposable; }", 1, new string[0], true)]
     [TestCase("T Target<T>(T x) { return (T)x; }", 0, new string[0], false)]
+    [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint)x + 1).ToString(); }", 0, new[] { Cast }, true)]
+    [TestCase("T Target<T>(int x) { return (T)(object)((nint)x + 1).ToString(); }", 0, new[] { Null, Cast }, true)]
     public void AConversionBoxesOrUnboxes(string members, int allocations, string[] thrown, bool asks)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -89,8 +132,8 @@ public sealed class TypeParameterConversionLoweringTests
         );
     }
 
-    [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint)x + 1).ToString(); }")]
-    [TestCase("T Target<T>(int x) { return (T)(object)((nint)x + 1).ToString(); }")]
+    [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint?)x + 1).ToString(); }")]
+    [TestCase("T Target<T>(int x) { return (T)(object)((nint?)x + 1).ToString(); }")]
     public void OtherConversionsStayUnlowered(string members)
     {
         ArgumentNullException.ThrowIfNull(members);

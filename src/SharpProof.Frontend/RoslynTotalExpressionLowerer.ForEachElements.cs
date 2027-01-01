@@ -13,34 +13,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (operation is not IConversionOperation
             {
-                IsImplicit: true, IsTryCast: false, OperatorMethod: null, Conversion: { IsUserDefined: false } conversion,
+                IsImplicit: true, IsTryCast: false, OperatorMethod: null, Conversion.IsUserDefined: false,
                 Operand: IPropertyReferenceOperation
                 {
                     IsImplicit: true, Property: { Name: "Current", ContainingType.SpecialType: SpecialType.System_Collections_IEnumerator }
                 },
+                Syntax.Parent: CommonForEachStatementSyntax { AwaitKeyword.RawKind: 0 } loop,
                 Type: { } elementType
-            } cast ||
-            !(conversion.IsReference && (elementType.SpecialType == SpecialType.System_String ||
-                    elementType is { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object }) ||
-                !conversion.IsReference && cast.Syntax.Parent is CommonForEachStatementSyntax &&
-                    elementType is { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
-                    !CSharpOperationSemantics.IsScalar(elementType) && !CSharpOperationSemantics.IsModeledStruct(elementType) &&
-                    CSharpOperationSemantics.ModeledNullableUnderlying(elementType) == null &&
-                    CSharpOperationSemantics.IsValueDomain(elementType)) ||
-            !IsArrayLoopElement(cast, elementType))
+            } cast || _context.Compilation is not { } compilation ||
+            CompilationModelProvider.GetSemanticModel(compilation, loop.SyntaxTree).GetTypeInfo(loop.Expression).Type is not IArrayTypeSymbol array ||
+            !CSharpOperationSemantics.IsVectorValue(array) || !SymbolEqualityComparer.Default.Equals(array.ElementType, elementType))
         { return null; }
         var current = LowerBodyValue(cast.Operand, block, depth + 1);
         if (!current.Classification.IsExact)
         { return Approximate(operation, current.Continuation, current.Classification.Abstention); }
-        var element = _context.Temporary(_context.Type(elementType));
-        _builder!.Havoc(current.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
-        return new(_factory.Variable(element), current.Continuation, FrontendSubsetClassification.Exact);
-    }
-
-    private bool IsArrayLoopElement(IConversionOperation cast, ITypeSymbol elementType)
-    {
-        return cast.Syntax.Parent is CommonForEachStatementSyntax loop && _context.Compilation is { } compilation &&
-            CompilationModelProvider.GetSemanticModel(compilation, loop.SyntaxTree).GetTypeInfo(loop.Expression).Type is IArrayTypeSymbol { IsSZArray: true } array &&
-            SymbolEqualityComparer.Default.Equals(array.ElementType, elementType);
+        return new(Unknown(operation, current.Continuation, _context.Type(elementType)), current.Continuation, FrontendSubsetClassification.Exact);
     }
 }

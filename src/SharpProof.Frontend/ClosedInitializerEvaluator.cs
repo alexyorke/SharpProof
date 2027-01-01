@@ -1243,10 +1243,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             type.IsGenericType || !IsSource(type) || type.IsAbstract || type.IsRecord ||
             type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object &&
                 !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken) ||
-            type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }) ||
-            !IsCurrentOrInitialize(type))
+            type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }))
         { return false; }
-        object? instance;
+        object? instance = null;
         if (type.TypeKind == TypeKind.Struct)
         {
             instance = DefaultOf(type, out var ok);
@@ -1255,10 +1254,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             if (constructor.IsImplicitlyDeclared)
             {
                 value = instance;
-                return arguments.Length == 0 && !HasInstanceInitializers(type);
+                return arguments.Length == 0;
             }
         }
-        else
+        if (!IsCurrentOrInitialize(type))
+        { return false; }
+        if (type.TypeKind == TypeKind.Class)
         {
             Current.Allocates = true;
             var target = new ObjectValue(type, Current.Id);
@@ -1274,12 +1275,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return false; }
         value = instance;
         return true;
-    }
-
-    private bool HasInstanceInitializers(INamedTypeSymbol type)
-    {
-        return type.GetMembers().Any(member => !member.IsStatic && member.DeclaringSyntaxReferences.Any(reference =>
-            InstanceInitializerClauses.MemberInitializerClause(reference.GetSyntax(cancellationToken)) != null));
     }
 
     private bool Construct(IMethodSymbol constructor, object? instance, object?[] arguments)
@@ -1350,28 +1345,25 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             !Evaluate(array.DimensionSizes[0], frame, out var size) || size == null || !IsIntegralValue(size))
         { return false; }
         var length = ToBig(size);
-        if (length.Sign < 0 || length > MaximumArrayLength)
+        var initializer = array.Initializer;
+        if (length.Sign < 0 || length > MaximumArrayLength ||
+            initializer != null && initializer.ElementValues.Length != (int)length)
         { return false; }
         var items = new object?[(int)length];
         for (var index = 0; index < items.Length; index++)
         {
             if (!Step())
             { return false; }
-            items[index] = DefaultOf(type.ElementType, out var ok);
-            if (!ok)
-            { return false; }
-        }
-        if (array.Initializer is { } initializer)
-        {
-            if (initializer.ElementValues.Length != items.Length)
-            { return false; }
-            for (var index = 0; index < items.Length; index++)
+            if (initializer == null)
             {
-                if (initializer.ElementValues[index] is IArrayInitializerOperation ||
-                    !Evaluate(initializer.ElementValues[index], frame, out var element))
+                items[index] = DefaultOf(type.ElementType, out var ok);
+                if (!ok)
                 { return false; }
-                items[index] = Copy(element);
+                continue;
             }
+            if (!Evaluate(initializer.ElementValues[index], frame, out var element))
+            { return false; }
+            items[index] = Copy(element);
         }
         Current.Allocates = true;
         value = new ArrayValue(type.ElementType, items, Current.Id);

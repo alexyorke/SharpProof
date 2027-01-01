@@ -40,65 +40,57 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalScalarRule IncrementRule(IIncrementOrDecrementOperation operation, IrTerm old, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (AllowOpaqueCalls && operation is
-            {
-                IsLifted: false, OperatorMethod: null,
-                Type: { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } type,
-                Target.Type: { IsNativeIntegerType: true } target
-            } && type.SpecialType == target.SpecialType && old.Type == _context.Type(type))
-        {
-            // The opaque value may be at an endpoint on either supported pointer width.
-            ImmutableArray<TotalThrow> faults = operation.IsChecked
-                ? [new(IrExceptionKind.Overflow, Unknown(operation, block))]
-                : [];
-            return new(Unknown(operation, block, old.Type), faults, FrontendSubsetClassification.Exact);
-        }
         return OpaqueNumericRule(operation, block, old.Type) ?? CSharpOperationSemantics.Increment(_factory, operation, old);
     }
 
     private TotalScalarRule CompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (AllowOpaqueCalls && NativeCompoundRule(operation, old, right, block) is { } native)
-        { return native; }
-        return OpaqueNumericRule(operation, block, old.Type) ??
+        return OpaqueNumericRule(operation, block, old.Type, right.Type) ??
             CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
     }
 
-    private TotalScalarRule? NativeCompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
+    private TotalScalarRule? NativeIntegerRule(IOperation operation, IrBlockId block, IrTypeId? storage, IrTypeId? operand)
     {
-        if (operation is not
+        var (left, right, kind, isChecked) = operation switch
+        {
+            IBinaryOperation { IsLifted: false, OperatorMethod: null } binary =>
+                (binary.LeftOperand.Type, binary.RightOperand.Type, binary.OperatorKind, binary.IsChecked),
+            ICompoundAssignmentOperation
             {
-                IsLifted: false, OperatorMethod: null, InConversion.IsIdentity: true, OutConversion.IsIdentity: true,
-                Target.Type: { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } target,
-                Value.Type: { } operand
-            } || operation.Type?.SpecialType != target.SpecialType || old.Type != _context.Type(target) ||
-            right.Type != _context.Type(operand) || (CSharpOperationSemantics.IsShift(operation.OperatorKind)
-                ? operand.SpecialType != SpecialType.System_Int32
-                : operand.SpecialType != target.SpecialType))
+                IsLifted: false, OperatorMethod: null, InConversion.IsIdentity: true, OutConversion.IsIdentity: true
+            } compound =>
+                (compound.Target.Type, compound.Value.Type, compound.OperatorKind, compound.IsChecked),
+            IIncrementOrDecrementOperation { IsLifted: false, OperatorMethod: null } increment =>
+                (increment.Target.Type, increment.Type, BinaryOperatorKind.None, increment.IsChecked),
+            IUnaryOperation
+            {
+                IsLifted: false, OperatorMethod: null,
+                OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.BitwiseNegation
+            } unary =>
+                (unary.Operand.Type, unary.Type, BinaryOperatorKind.None, unary.IsChecked && unary.OperatorKind == UnaryOperatorKind.Minus),
+            _ => default
+        };
+        if (left is not { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } ||
+            right == null || right.SpecialType != (CSharpOperationSemantics.IsShift(kind) ? SpecialType.System_Int32 : left.SpecialType) ||
+            operation.Type is not { } result)
         { return null; }
 
-        // The native operands are opaque, so preserve each possible fault before writing the updated value.
-        ImmutableArray<TotalThrow> faults;
-        switch (operation.OperatorKind)
-        {
-            case BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply:
-                faults = operation.IsChecked ? [new(IrExceptionKind.Overflow, Unknown(operation, block))] : [];
-                break;
-            case BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder:
-                var zero = new TotalThrow(IrExceptionKind.DivideByZero, Unknown(operation, block));
-                faults = target.SpecialType == SpecialType.System_IntPtr
-                    ? [zero, new(IrExceptionKind.Overflow, Unknown(operation, block))]
-                    : [zero];
-                break;
-            case BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr:
-            case BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift:
-                faults = [];
-                break;
-            default:
-                return null;
-        }
-        return new(Unknown(operation, block, old.Type), faults, FrontendSubsetClassification.Exact);
+        var ordered = kind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
+            BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual;
+        if (ordered ? result.SpecialType != SpecialType.System_Boolean :
+            !AllowOpaqueCalls || result.SpecialType != left.SpecialType ||
+            storage is { } old && old != _context.Type(result) || operand is { } supplied && supplied != _context.Type(right))
+        { return null; }
+
+        // A native value may be at an endpoint of either pointer width.
+        var divides = kind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
+        var overflow = divides ? left.SpecialType == SpecialType.System_IntPtr
+            : isChecked && (kind == BinaryOperatorKind.None || CSharpOperationSemantics.RequiresCheckedArithmetic(kind));
+        ImmutableArray<TotalThrow> faults = divides ? [new(IrExceptionKind.DivideByZero, Unknown(operation, block))] : [];
+        if (overflow)
+        { faults = faults.Add(new(IrExceptionKind.Overflow, Unknown(operation, block))); }
+        return new(Unknown(operation, block, _context.Type(result)), faults, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? FloatingPattern(IIsPatternOperation operation, IrBlockId block, int depth)

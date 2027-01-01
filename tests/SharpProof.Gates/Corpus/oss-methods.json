@@ -4539,8 +4539,8 @@
       "declarationSha256": "42fbc0482aebdd5680478b990f17e98cd74e3d20d9a917fb16136500ef0211d9",
       "methodName": "_resize",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0066",
@@ -6459,8 +6459,8 @@
       "declarationSha256": "6f24b55b694a5eb14a65f798f52924c7f4d8da067b2c3abd62f9c397ea5ebf43",
       "methodName": "Merge",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0226",
@@ -6531,8 +6531,8 @@
       "declarationSha256": "3e5b2f93e23bd00a21ae5d14cc0bff40d74d4cdd2faf04258f22f78561e99ea6",
       "methodName": "FallbackIfEmpty",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0232",
@@ -6831,8 +6831,8 @@
       "declarationSha256": "e87c1c875f0bd7b54937ba64854622b32b8b13b1d8844fe64ca631dfa97fba63",
       "methodName": "Move",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0257",
@@ -7119,8 +7119,8 @@
       "declarationSha256": "b765c60d6b4612de5a4fdb9e7fc050daa6d7d52dd02cce3d06c44eac102fd33d",
       "methodName": "Segment",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0281",

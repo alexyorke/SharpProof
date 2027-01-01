@@ -80,6 +80,19 @@ public sealed class PatternChildAdmissionCoverageTests
 
     [TestCase("bool Target(int[] a) => a is [1 and var first, ..] && first == 1;")]
     [TestCase("bool Target(int[] a) => a is [var first, ..] and [1, ..] && first == 1;")]
+    [TestCase("bool Target(string s) => s is [var first, ..] and ['a', ..] && first == 'a';")]
+    [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
+    [TestCase("bool Target(char[] s) => s is ['a' and var first, ..] && first == 'a';")]
+    public void ElementDeclarationsComposeWithListPredicates(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("bool Target(int[] a) => a is [1, .. var rest] && rest.Length == 1;")]
     [TestCase("bool Target(int[] a) => a is [1, .. var rest] matched && matched.Length > 0 && rest.Length == 1;")]
     public void IntegerListBindingsKeepTheirRefusal(string member)
@@ -138,6 +151,11 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("[var first, 3]", "first")]
     [TestCase("[var first, .., var last]", "first - last")]
     [TestCase("[1, .., var last]", "last")]
+    [TestCase("[1 and var first, ..]", "first")]
+    [TestCase("[> 0 and int first, ..]", "first")]
+    [TestCase("[var first, ..] and [1, ..]", "first")]
+    [TestCase("[var first, ..] and [.., var last]", "first - last")]
+    [TestCase("[.., int last and > 1]", "last")]
     public void IntegerListElementDeclarationsReplayAgainstCompiledCode(string pattern, string result)
     {
         ArgumentNullException.ThrowIfNull(pattern);
@@ -339,11 +357,8 @@ public sealed class PatternChildAdmissionCoverageTests
         }
     }
 
-    [TestCase("bool Target(string s) => s is [var first, ..] and ['a', ..] && first == 'a';")]
     [TestCase("bool Target(string s) => s is [.. var rest] and [_, ..] && rest.Length == 1;")]
-    [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
     [TestCase("bool Target(char[] s) => s is [var first, .. var rest] && first == 'a' && rest.Length > 0;")]
-    [TestCase("bool Target(char[] s) => s is ['a' and var first, ..] && first == 'a';")]
     public void StringListPatternAdmissionExcludesBindingsAndOtherReceivers(string member)
     {
         using var subject = TypedProgramSubject.Create(member);

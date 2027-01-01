@@ -263,11 +263,6 @@ internal sealed partial class TotalLoweringContext
                 assembly.GetTypeByMetadataName(builderName) is { } builder && !SymbolEqualityComparer.Default.Equals(builder, coreBuilder));
     }
 
-    internal static bool IsStaticLocalAsyncIterator(IMethodSymbol method)
-    {
-        return method is { MethodKind: MethodKind.LocalFunction, IsStatic: true } && IsAsyncIterator(method);
-    }
-
     internal static bool IsAsyncIterator(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -469,11 +464,16 @@ internal sealed partial class TotalLoweringContext
             { return []; }
             var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(count);
             for (var index = 0; index < Parameters.Length; index++)
-            { inputs.Add(Parameters[index].Input); }
+            {
+                var binding = Parameters[index];
+                // An out slot can be unassigned and must retain its value if the call throws before writing it.
+                if (binding.Parameter.RefKind != RefKind.Out || !IsSharedReference(binding.Parameter))
+                { inputs.Add(binding.Input); }
+            }
             if (Receiver != null)
             { inputs.Add(Receiver); }
             inputs.AddRange(CaptureInputs);
-            return inputs.MoveToImmutable();
+            return inputs.Count == count ? inputs.MoveToImmutable() : inputs.ToImmutable();
         }
     }
     internal ImmutableArray<TotalMetadataPrecondition> MetadataCallPreconditions { get; set; } = [];
@@ -544,7 +544,7 @@ internal sealed partial class TotalLoweringContext
             parent is IArgumentOperation { Parameter.RefKind: RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter } ||
             parent is IPropertyReferenceOperation property && CSharpOperationSemantics.IsLength(property) ||
             parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
-            parent is IIsNullOperation ||
+            parent is IIsNullOperation or IIsTypeOperation or IIsPatternOperation ||
             parent is IConditionalOperation { IsRef: false } ||
             parent is ICoalesceOperation { ValueConversion.MethodSymbol: null } ||
             parent is IExpressionStatementOperation)
@@ -787,8 +787,7 @@ internal sealed partial class TotalLoweringContext
             if (!_ownerCapturedStorage.IsDefault)
             {
                 _hasCapturedString |= _ownerCapturedStorage.Any(IsStringStorage);
-                _capturedValueStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(SourceBodyGraphs.IsScalarCapture),
-                    SymbolEqualityComparer.Default);
+                ForgetAtUnknownCalls(_ownerCapturedStorage.Where(SourceBodyGraphs.IsScalarCapture));
             }
             _ownerCapturedStorageComputed = true;
         }
@@ -832,17 +831,8 @@ internal sealed partial class TotalLoweringContext
             StorageType(symbol)));
     }
 
-    internal bool TryTrackOpaqueLocalCaptures(ImmutableArray<ISymbol> captures)
-    {
-        if (_capturedValueStorage == null || !captures.All(symbol => Contains(_capturedValueStorage, symbol) ||
-            AnonymousFunctionCreation.IsForgettableStruct(StorageType(symbol))))
-        { return false; }
-
-        // An opaque local can replace a captured struct or pass a callback that writes it later.
-        // Invalidate the whole cell at calls, preserving independent value copies.
-        _capturedValueStorage.UnionWith(captures);
-        return true;
-    }
+    internal void ForgetAtUnknownCalls(IEnumerable<ISymbol> cells)
+    { (_capturedValueStorage ??= new(SymbolEqualityComparer.Default)).UnionWith(cells); }
 
     private bool HasCapturedValueStorage(ISymbol symbol)
     {
@@ -976,10 +966,8 @@ internal sealed partial class TotalLoweringContext
     internal bool IsThisCapture(CaptureId capture)
     { return Contains(_thisCaptures, capture); }
 
-    internal void RecordFieldCapture(CaptureId capture, IFieldReferenceOperation field)
-    { field = RepositoryParameterGuard.NotNull(field, nameof(field)); RecordCaptureStore(capture, field); }
     internal IFieldReferenceOperation? CapturedField(IOperation operation)
-    { return CapturedStore<IFieldReferenceOperation>(operation); }
+    { return CapturedPlace(operation).Place as IFieldReferenceOperation; }
 
     // Symbol-valued capture store, deliberately separate from _capturedStores:
     // values are storage symbols resolved through Variable(), not operations.
@@ -1022,7 +1010,7 @@ internal sealed partial class TotalLoweringContext
     internal void TrackStringSliceCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        var flow = FactsOf(graph).Flow;
+        var flow = FactsOf(graph).Flow.Keys;
         Dictionary<CaptureId, IFlowCaptureOperation?>? definitions = null;
         foreach (var operation in flow)
         {

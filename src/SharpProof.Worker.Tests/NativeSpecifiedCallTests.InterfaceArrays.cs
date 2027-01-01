@@ -42,6 +42,8 @@ internal sealed partial class NativeSpecifiedCallTests
 
     [TestCase("ICollection")]
     [TestCase("IList")]
+    [TestCase("IReadOnlyCollection")]
+    [TestCase("IReadOnlyList")]
     public async Task ArrayBackedCollectionCountProvesLengthAndEffectClaims(string collection)
     {
         var expression = "((System.Collections.Generic." + collection + "<int>)values).Count";

@@ -90,6 +90,56 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
+    [TestCase("var values = new System.Collections.Generic.List<int>(0); return values.Count;", 0)]
+    [TestCase("var values = new System.Collections.Generic.List<int>(4); values.Add(17); return values[0];", 17)]
+    [TestCase("int n = 3; System.Collections.Generic.IList<int> view = new System.Collections.Generic.List<int>(capacity: n++); view.Add(n); return 10 * view[0] + n;", 44)]
+    public async Task ListCapacityConstructionPreservesEmptyStateAndArgumentOrder(string body, int expected)
+    {
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
+            WorkerClaimOutcome.Proven
+        );
+    }
+
+    [TestCase(37, WorkerClaimOutcome.Proven)]
+    [TestCase(17, WorkerClaimOutcome.Unknown)]
+    public async Task ListCapacityAliasesObserveLaterStores(int expected, WorkerClaimOutcome outcome)
+    {
+        await CheckInterfaceArrayContractAsync(
+            "int capacity",
+            "Contract.Requires(capacity >= 0 && capacity < 100); Contract.Ensures(Contract.Result<int>() == " + expected + "); "
+                + "var data = new System.Collections.Generic.List<int>(capacity); System.Collections.Generic.IList<int> alias = data; "
+                + "alias.Add(17); data[0] = 37; return alias[0];",
+            outcome
+        );
+    }
+
+    [TestCase(-1)]
+    [TestCase(int.MinValue)]
+    public async Task NegativeListCapacityCannotReturnNormally(int capacity)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new List<int>(capacity));
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.List<int>(" + capacity + "); return 1;",
+            WorkerClaimOutcome.Proven
+        );
+    }
+
+    [Test]
+    public async Task ListCapacityConstructionRetainsFailureAndAllocationEffects()
+    {
+        await CheckInterfaceArrayEffectsAsync(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure]",
+            "int capacity",
+            "return new System.Collections.Generic.List<int>(capacity).Count;",
+            false,
+            false,
+            false
+        );
+    }
+
     [Test]
     public async Task LocalAssignmentReceiverRetainsFreshListCount()
     {

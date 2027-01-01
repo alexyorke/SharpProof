@@ -638,6 +638,69 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         }
     }
 
+    [TestCase("public Quota(int limit) { Limit = limit; }", "new Quota()", 0)]
+    [TestCase("public Quota(int limit) { Limit = limit; }", "new Quota(5)", 5)]
+    [TestCase("public Quota() { Limit++; }", "new Quota()", 13)]
+    [TestCase("public Quota(int limit) : this() { }", "new Quota(5)", 12)]
+    public void StructConstructionUsesTheBoundConstructor(string constructor, string creation, int expected)
+    {
+        var (compilation, type) = Compile($$"""
+            public struct Quota
+            {
+                public int Limit = 12;
+                {{constructor}}
+            }
+            static readonly int Initial = {{creation}}.Limit;
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void TargetTypedStructConstructionZeroesNestedFieldsAndBackingFields()
+    {
+        var (compilation, type) = Compile("""
+            public struct Quota
+            {
+                public Inner Group = new Inner { A = 5 };
+                public int Limit { get; } = 12;
+                public Quota(int limit) { Limit = limit; }
+            }
+            static readonly Quota Snapshot = new();
+            static readonly int Initial = Snapshot.Group.A + Snapshot.Limit;
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.Zero);
+    }
+
+    [TestCase("new Quota().Limit", InitializationEffect.None)]
+    [TestCase("new Quota(5).Limit", InitializationEffect.Effectful)]
+    [TestCase("new Quota().Read()", InitializationEffect.Effectful)]
+    public void DefaultConstructionSkipsInitializersUntilAnOperationRequiresThem(string expression, InitializationEffect expected)
+    {
+        var (compilation, type) = Compile($$"""
+            public struct Quota
+            {
+                public int Limit = Fail();
+                public Quota(int limit) { Limit = limit; }
+                static int Fail() => throw new System.InvalidOperationException();
+                static Quota() { System.Console.WriteLine("started"); }
+                public readonly int Read() => Limit;
+            }
+            static readonly int Initial = {{expression}};
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(expected));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar,
+            Is.EqualTo(expected == InitializationEffect.None ? 0 : (int?)null));
+    }
+
     [Test]
     public void ObjectWriteUsesTheReceiverEvaluatedBeforeTheRightHandSide()
     {
@@ -835,6 +898,75 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     public void ObjectInitializerCreationsInInitializersAreModelled(string members)
     {
         Assert.That(Finishes(members), Is.True);
+    }
+
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }", 2)]
+    [TestCase("new[] { new System.Guid(\"00000000-0000-0000-0000-000000000001\") }", 1)]
+    [TestCase("new System.DateTime[0]", 0)]
+    public void ClosedVectorLengthUsesTheSuppliedElements(string expression, int expected)
+    {
+        var (compilation, type) = Compile("static readonly int Done = (" + expression + ").Length;");
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.FreshValues));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [TestCase("new System.DateTime[2]")]
+    [TestCase("new System.DateTime[] { default }")]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2023, 2, 29) }")]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), Fail() }")]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), ReadClock() }")]
+    public void ClosedVectorLengthRequiresEveryElementToBeEvaluated(string expression)
+    {
+        var (compilation, type) = Compile($$"""
+            static System.DateTime Fail() => throw new System.InvalidOperationException();
+            static System.DateTime ReadClock() => System.DateTime.Now;
+            static readonly int Done = ({{expression}}).Length;
+            """);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.Effectful));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token), Is.Null);
+    }
+
+    [Test]
+    public void ClosedVectorInitializerPreservesOrderAndArrayAliases()
+    {
+        var (compilation, type) = Compile("""
+            static readonly int Done;
+            static C()
+            {
+                int count = 0;
+                var starts = new[]
+                {
+                    ++count == 1 ? new System.DateTime(2024, 1, 1) : new System.DateTime(2024, 4, 31),
+                    ++count == 2 ? new System.DateTime(2024, 4, 1) : new System.DateTime(2024, 4, 31)
+                };
+                var alias = starts;
+                starts = new[] { new System.DateTime(2024, 7, 1) };
+                Done = count * 100 + alias.Length * 10 + starts.Length;
+            }
+            """);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(221));
+    }
+
+    [TestCase("var item = new Plain(); var next = new Plain(); var values = new[] { item, item = next }; "
+        + "var alias = values; values = new[] { new Plain() }; alias[0].V = 5; next.V = 9; Done = alias[0].V * 10 + alias[1].V;", 59)]
+    [TestCase("var item = new Pair { A = 3 }; var values = new[] { item, item = default(Pair) }; "
+        + "Done = values[0].A * 10 + values[1].A;", 30)]
+    public void ClosedVectorInitializerPreservesReferenceAndValueSemantics(string body, int expected)
+    {
+        var (compilation, type) = Compile("static readonly int Done; static C() { " + body + " }");
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, TestContext.CurrentContext.CancellationToken)?.Value.Scalar,
+            Is.EqualTo(expected));
     }
 
     [TestCase(

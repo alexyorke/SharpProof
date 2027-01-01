@@ -486,21 +486,20 @@ public sealed class StaticFieldLoweringTests
             new TotalLoweringContext(new IrFactory(), owner.GetMembers("Other").OfType<IMethodSymbol>().Single())
         );
 
-        Assert.That(constructor.IsInitializedStaticWrite(value, simpleAssignment: true), Is.True);
-        Assert.That(constructor.IsInitializedStaticWrite(value), Is.False);
-        Assert.That(other.IsInitializedStaticWrite(value, simpleAssignment: true), Is.False);
+        Assert.That(constructor.IsInitializedStaticWrite(value), Is.True);
+        Assert.That(other.IsInitializedStaticWrite(value), Is.False);
         Assert.That(
-            constructor.IsInitializedStaticWrite(owner.GetMembers("PerThread").OfType<IFieldSymbol>().Single(), simpleAssignment: true),
+            constructor.IsInitializedStaticWrite(owner.GetMembers("PerThread").OfType<IFieldSymbol>().Single()),
             Is.False
         );
         Assert.That(
-            constructor.IsInitializedStaticWrite(owner.GetMembers("Number").OfType<IFieldSymbol>().Single(), simpleAssignment: true),
+            constructor.IsInitializedStaticWrite(owner.GetMembers("Number").OfType<IFieldSymbol>().Single()),
             Is.False
         );
 
         var foreign = compilation.GetTypeByMetadataName("Foreign")!.GetMembers("Value").OfType<IFieldSymbol>().Single();
 
-        Assert.That(constructor.IsInitializedStaticWrite(foreign, simpleAssignment: true), Is.False);
+        Assert.That(constructor.IsInitializedStaticWrite(foreign), Is.False);
 
         var cache = compilation.GetTypeByMetadataName("Cache`1")!;
         var generic = new RoslynTotalExpressionLowerer(new TotalLoweringContext(new IrFactory(), cache.StaticConstructors.Single()));
@@ -510,7 +509,7 @@ public sealed class StaticFieldLoweringTests
             .OfType<IFieldSymbol>()
             .Single();
 
-        Assert.That(generic.IsInitializedStaticWrite(closed, simpleAssignment: true), Is.False);
+        Assert.That(generic.IsInitializedStaticWrite(closed), Is.False);
     }
 
     private static async Task<FrontendProgramLoweringResult> LowerStaticConstructorAsync(string source)

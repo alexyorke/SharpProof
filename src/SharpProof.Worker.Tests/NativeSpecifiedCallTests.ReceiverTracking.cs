@@ -54,6 +54,7 @@ internal sealed partial class NativeSpecifiedCallTests
         "return Read(values); static int Read(System.Collections.Generic.IList<int> list) { return Next(list); } static int Next(System.Collections.Generic.IList<int> list) => list[0];"
     )]
     [TestCase("return Read(values); static int Read(System.Collections.Generic.IList<int> list) { list[0] = 17; return list[0]; }")]
+    [TestCase("return Read(values); static T Read<T>(System.Collections.Generic.IReadOnlyList<T> list) => list[0];")]
     public async Task ConcreteArrayArgumentsSpecializeSourceHelpers(string body)
     {
         await CheckInterfaceArrayContractAsync(
@@ -62,6 +63,31 @@ internal sealed partial class NativeSpecifiedCallTests
                 + "Contract.Ensures(Contract.Result<int>() == 17); "
                 + body,
             WorkerClaimOutcome.Proven
+        );
+    }
+
+    [TestCase(37, WorkerClaimOutcome.Proven)]
+    [TestCase(17, WorkerClaimOutcome.Refuted)]
+    public async Task ReadOnlyArrayViewsObserveWritesThroughTheArray(int expected, WorkerClaimOutcome outcome)
+    {
+        await CheckInterfaceArrayContractAsync(
+            "int[] values",
+            "Contract.Requires(values != null && values.Length > 0 && values[0] == 17); "
+                + "Contract.Ensures(Contract.Result<int>() == " + expected + "); "
+                + "System.Collections.Generic.IReadOnlyList<int> view = values; values[0] = 37; return view[0];",
+            outcome
+        );
+    }
+
+    [Test]
+    public async Task ReassignedReadOnlyArrayViewsDoNotInheritTheFirstArray()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "int[] values, System.Collections.Generic.IReadOnlyList<int> other",
+            "Contract.Requires(values != null && values.Length > 0 && values[0] == 17); "
+                + "Contract.Ensures(Contract.Result<int>() == 17); "
+                + "System.Collections.Generic.IReadOnlyList<int> view = values; view = other; return view[0];",
+            WorkerClaimOutcome.Unknown
         );
     }
 

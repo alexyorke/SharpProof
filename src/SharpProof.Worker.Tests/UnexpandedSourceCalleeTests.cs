@@ -245,7 +245,8 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("ref int x, ref int y", "int before = y; Clear(ref x); return y == before;", "Unknown")]
     [TestCase("System.Guid g", "N = 0; Change(ref g); return N == 0;", "Unknown")]
     [TestCase("System.Guid g", "Change(ref g); return true;", "Proven")]
-    [TestCase("", "int? x = 1; Reset(ref x); return x.HasValue;", "Unknown")]
+    [TestCase("", "int? x = 1; Reset(ref x); return x.HasValue;", "Refuted")]
+    [TestCase("", "int? x = 1; Reset(ref x); return !x.HasValue;", "Proven")]
     [TestCase(
         "",
         "Cell x = default; void Update(ref Cell c) { decimal? d = 2m; d++; c = new Cell(1); } Update(ref x); return x.Value == 0;",
@@ -259,10 +260,16 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase(
         "",
         "Cell x = default; void Update(ref Cell c) { c = new Cell(1); throw new System.Exception(); } try { Update(ref x); } catch { return x.Value == 0; } return true;",
-        "Unknown"
+        "Refuted"
     )]
-    [TestCase("", "var x = new Cell(1); Clear(ref x); return x.Value == 1;", "Unknown")]
-    public async Task UnknownGenericAndStructCallsForgetOutputsAndEffects(string parameters, string body, string outcome)
+    [TestCase(
+        "",
+        "Cell x = default; void Update(ref Cell c) { c = new Cell(1); throw new System.Exception(); } try { Update(ref x); } catch { return x.Value == 1; } return true;",
+        "Proven"
+    )]
+    [TestCase("", "var x = new Cell(1); Clear(ref x); return x.Value == 1;", "Refuted")]
+    [TestCase("", "var x = new Cell(1); Clear(ref x); return x.Value == 0;", "Proven")]
+    public async Task GenericAndStructCallsTrackRepresentedOutputsAndForgetUnknownEffects(string parameters, string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
@@ -574,7 +581,8 @@ public sealed class UnexpandedSourceCalleeTests
         "int i = 0; if (nodes != null) return true; try { nodes[i++].Read(out var x, i++); } catch { return i == 1; } return false;",
         "Proven"
     )]
-    [TestCase("int x = 0; try { n.Read(out x, 0); } catch { return x == 0; } return true;", "Unknown")]
+    [TestCase("int x = 0; try { n.Read(out x, 0); } catch { return x == 0; } return true;", "Proven")]
+    [TestCase("int x = 0; try { n.Read(out x, 0); } catch { return x == 0; } return x == 0;", "Refuted")]
     public async Task ExtensionReceiversMayBeNullAndRunBeforeTheArguments(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -756,11 +764,11 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("int i = 0; Values(i++); return i == 1;", "Proven")]
-    [TestCase("int i = 0; Values(i++); return i == 0;", "Unknown", true)]
+    [TestCase("int i = 0; Values(i++); return i == 0;", "Refuted")]
     [TestCase("N = 0; Values(1); return N == 1;", "Unknown")]
-    [TestCase("return Values(1) == null;", "Unknown")]
-    [TestCase("return Values(1) != null;", "Unknown")]
-    public async Task CallingAnAsyncIteratorEvaluatesArgumentsWithoutExecutingTheBody(string body, string outcome, bool needsReplay = false)
+    [TestCase("return Values(1) == null;", "Refuted")]
+    [TestCase("return Values(1) != null;", "Proven")]
+    public async Task CallingAnAsyncIteratorEvaluatesArgumentsWithoutExecutingTheBody(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
@@ -775,30 +783,31 @@ public sealed class UnexpandedSourceCalleeTests
         );
 
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
-        if (needsReplay)
-        {
-            Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
-        }
     }
 
-    [TestCase("", "int n = 0; try { Change(ref n); } catch { return n == 0; } return true;", "Unknown")]
-    [TestCase("", "int n = 0; try { Change(ref n); } catch when (n != 0) { return false; } return true;", "Unknown")]
+    [TestCase("", "int n = 0; try { Change(ref n); } catch { return n == 0; } return true;", "Refuted")]
+    [TestCase("", "int n = 0; try { Change(ref n); } catch when (n != 0) { return false; } return true;", "Refuted")]
     [TestCase(
         "",
         "int n = 0; int seen = 0; try { try { Change(ref n); } finally { seen = n; } } catch { return seen == 0; } return true;",
-        "Unknown"
+        "Refuted"
     )]
     [TestCase("ref int n, ref int alias", "int old = alias; try { Change(ref n); } catch { return alias == old; } return true;", "Unknown")]
     [TestCase("", "int n = 0; int keep = 4; try { Change(ref n); } catch { } return keep == 4;", "Proven")]
     [TestCase("", "int n = 0; int i = 0; try { Change(ref n, i++); } catch { } return i == 1;", "Proven")]
-    [TestCase("", "int n = 0; try { Fill(out n); } catch { return n == 0; } return true;", "Unknown")]
-    [TestCase("", "int n = 0; try { Fill(out n); } catch { } return n == 0;", "Unknown")]
+    [TestCase("", "int n = 0; try { Fill(out n); } catch { return n == 0; } return true;", "Refuted")]
+    [TestCase("", "int n = 0; try { Fill(out n); } catch { } return n == 0;", "Refuted")]
     [TestCase(
         "",
         "int n = 0; int seen = 0; try { try { Fill(out n); } finally { seen = n; } } catch { return seen == 0; } return true;",
-        "Unknown"
+        "Refuted"
     )]
-    [TestCase("", "int n = 0; try { Fill(out n); } catch when (n != 0) { return false; } return true;", "Unknown")]
+    [TestCase(
+        "",
+        "int n = 0; int seen = 0; try { try { Fill(out n); } finally { seen = n; } } catch { return seen == 1; } return true;",
+        "Proven"
+    )]
+    [TestCase("", "int n = 0; try { Fill(out n); } catch when (n != 0) { return false; } return true;", "Refuted")]
     [TestCase("ref int n, ref int alias", "int old = alias; try { Fill(out n); } catch { return alias == old; } return true;", "Unknown")]
     [TestCase("", "int n = 0; int keep = 4; try { Fill(out n); } catch { } return keep == 4;", "Proven")]
     [TestCase("", "int i = 0; try { Fill(out _, i++); } catch { } return i == 1;", "Proven")]
@@ -1534,6 +1543,23 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("return i == 1 && snapshot.Length == 1;", "Proven")]
+    [TestCase("return x == 0;", "Unknown")]
+    public async Task AReadOnlyReferenceSnapshotPreservesArgumentAndCallEffects(string claim, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var result = await VerifyAsync(Subject(
+            "",
+            "static ref readonly int Read(ref int value, int offset) { value++; return ref value; }",
+            "int x = 0; int i = 0; var snapshot = new[] { Read(ref x, i++) }; " + claim
+        ));
+
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
     [TestCase("", "N = 0; Write(ref a); return N == 0;", "Unknown")]
     [TestCase("", "int i = 0; Write(ref a, i++); return i == 1;", "Proven")]
     [TestCase("Contract.Requires(n > 0);", "Write(ref a); return true;", "Unknown")]
@@ -1579,7 +1605,7 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("return Empty<int>(1) != null;", "Unknown")]
-    [TestCase("return !Get<int?>().HasValue;", "Unknown")]
+    [TestCase("return !Get<int?>().HasValue;", "Proven")]
     [TestCase("int old = N; Empty<int>(1); return N == old;", "Unknown")]
     [TestCase("int old = N; View(1); return N == old;", "Unknown")]
     [TestCase("int i = 1; View(i++); return i == 2;", "Proven")]

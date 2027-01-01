@@ -10,7 +10,7 @@ public sealed class DeconstructionAssignmentTests
         "using SharpProof.Attributes;\n"
         + "public static class Globals { public static int Count; public static (int, int) Counted() { Count++; return (1, 2); } "
         + "public static (int, int) Fails() { throw new System.InvalidOperationException(); } "
-        + "public static (int, string) Pair(int x) => (x, \"s\"); }\n";
+        + "public static (int, string) Pair(int x) => (x, \"s\"); } public class Open { }\n";
 
     [TestCase(
         "public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); var (a, b) = Globals.Pair(x); return x + 1; }"
@@ -46,7 +46,13 @@ public sealed class DeconstructionAssignmentTests
         "[DoesNotThrow] public static void M(int[] a) { Contract.Requires(a != null && a.Length > 1); int i = 0; (a[i], a[1]) = (i = -1, 2); }"
     )]
     [TestCase(
-        "[AllowedExceptions(typeof(System.DivideByZeroException))] public static void M(int[] a, int i) { Contract.Requires(a == null && i == 0); (a[0], a[1]) = (1 / i, 2); }"
+        "[AllowedExceptions(typeof(System.NullReferenceException))] public static void M(int[] a, int i) { Contract.Requires(a == null && i == 0); (a[0], a[1]) = (1 / i, 2); }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.DivideByZeroException))] public static void M(Open[] a, Open v, int i) { Contract.Requires(a == null && i == 0); (a[0], i) = (v, 1 / i); }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.DivideByZeroException))] public static void M<T>(T[] a, T v, int i) { Contract.Requires(a == null && i == 0); (a[0], i) = (v, 1 / i); }"
     )]
     [TestCase(
         "[DoesNotThrow] public static void M(int[] a) { Contract.Requires(a != null && a.Length > 1); int i = 0; (a[i], i) = (2, -1); }"
@@ -105,6 +111,17 @@ public sealed class DeconstructionAssignmentTests
     [TestCase("[DoesNotThrow] public static int M(int x) { var (a, b) = Globals.Fails(); return x; }")]
     [TestCase("[EnforcePure] public static int M(int x) { var (a, b) = Globals.Counted(); return x; }")]
     [TestCase("[EnforcePure] public static void M(int[] a) { Contract.Requires(a != null && a.Length > 1); (a[0], a[1]) = (a[1], a[0]); }")]
+    [TestCase("[EnforcePure] public static void M(int[] a, int i) { Contract.Requires(a != null && a.Length > 0); (a[0], i) = (1, 2); }")]
+    [TestCase("int x; [EnforcePure] public void M(int[] a) { Contract.Requires(a != null && a.Length > 0); (x, a[0]) = (1, 2); }")]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.DivideByZeroException))] public static void M(int[] a, int i) { Contract.Requires(a == null && i == 0); (a[0], a[1]) = (1 / i, 2); }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.NullReferenceException))] public static void M(Open[] a, Open v, int i) { Contract.Requires(a == null && i == 0); (a[0], i) = (v, 1 / i); }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.NullReferenceException))] public static void M<T>(T[] a, T v, int i) { Contract.Requires(a == null && i == 0); (a[0], i) = (v, 1 / i); }"
+    )]
     [TestCase("[DoesNotThrow] public static void M(int[] a) { Contract.Requires(a != null && a.Length > 0); (a[0], a[1]) = (1, 2); }")]
     [TestCase(
         "[EnforcePure] public static void M(int[] a) { Contract.Requires(a != null && a.Length > 0); (a[0], _) = Globals.Counted(); }"
@@ -123,6 +140,27 @@ public sealed class DeconstructionAssignmentTests
         var result = await ResultAsync(member);
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("int[] a = new int[0], b = null; int i = 0; try { (a[i], b[i]) = (b[i], a[i]); } "
+        + "catch (System.IndexOutOfRangeException) { return 1; } catch (System.NullReferenceException) { return 2; } return 0;", 1, true)]
+    [TestCase("int[] a = new int[0], b = null; int i = 0; try { (a[i], b[i]) = (b[i], a[i]); } "
+        + "catch (System.IndexOutOfRangeException) { return 1; } catch (System.NullReferenceException) { return 2; } return 0;", 2, false)]
+    [TestCase("var a = new int[1]; int i = 0, j = 1; try { (a[i], a[j]) = (i = 2, j = 3); } "
+        + "catch (System.IndexOutOfRangeException) { return a[0] * 100 + i * 10 + j; } return -1;", 1, true)]
+    [TestCase("var a = new int[1]; int i = 0, j = 1; try { (a[i], a[j]) = (i = 2, j = 3); } "
+        + "catch (System.IndexOutOfRangeException) { return a[0] * 100 + i * 10 + j; } return -1;", 223, false)]
+    [TestCase("var a = new int[2]; int i = 0; (a[i++], a[i]) = (i = 2, 3); return a[0] * 100 + a[1] * 10 + i;", 232, true)]
+    [TestCase("var a = new int[2]; int i = 0; (a[i++], a[i]) = (i = 2, 3); return a[0] * 100 + a[1] * 10 + i;", 322, false)]
+    [TestCase("var a = new int[1]; int i = 0; (a[i], i) = (i = 2, 3); return a[0] * 10 + i;", 23, true)]
+    [TestCase("var a = new int[1]; int i = 0; (a[i], i) = (i = 2, 3); return a[0] * 10 + i;", 22, false)]
+    [TestCase("var a = new int[1]; var b = a; (a[0], b[0]) = (1, 2); return a[0];", 2, true)]
+    [TestCase("var a = new int[1]; var b = a; (a[0], b[0]) = (1, 2); return a[0];", 1, false)]
+    public async Task TupleTargetsAreBoundBeforeValuesAndStoredInOrder(string body, int expected, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var result = await ResultAsync("public static int M() { Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body + " }");
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)

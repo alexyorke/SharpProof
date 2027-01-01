@@ -916,94 +916,9 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsExplicitDelegateCreation(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return !creation.IsImplicit && IsNamedDelegateType(creation.Type) &&
-            creation.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax &&
-            creation.Target is IMethodReferenceOperation
-            {
-                Method: { MethodKind: MethodKind.Ordinary, Arity: 0, ContainingType.Arity: 0 }
-            } target &&
-            !IsDispatched(target.Method) &&
-            (target is { Instance: null, Method: { IsStatic: true } } &&
-                IsUnboundMethodGroup(creation, target.Method) ||
-                target is { Instance: { Type: { } receiverType } } &&
-                IsMethodGroupReceiverKind(receiverType) &&
-                IsOrdinaryInstanceMethod(target.Method));
-    }
-
-    internal static bool IsStaticExplicitDelegateCreation(IDelegateCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Target is IMethodReferenceOperation { Instance: null, Method: { IsStatic: true } } &&
-            IsExplicitDelegateCreation(creation);
-    }
-
-    private static bool IsUnboundMethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
-    {
-        return !method.IsExtensionMethod ||
-            creation.Type is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } &&
-            invoke.Parameters.Length == method.Parameters.Length;
-    }
-
-    internal static IOperation? ClosedExtensionReceiver(IDelegateCreationOperation creation, Compilation? compilation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        if (compilation == null || creation.Type is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } ||
-            creation.Target is not IMethodReferenceOperation
-            {
-                Instance: null, Method: { IsExtensionMethod: true, IsStatic: true, ReducedFrom: null } method
-            } reference || method.Parameters.Length != invoke.Parameters.Length + 1 ||
-            method.Parameters[0] is not { RefKind: RefKind.None, Type.IsReferenceType: true } ||
-            !compilation.ContainsSyntaxTree(reference.Syntax.SyntaxTree))
-        { return null; }
-
-        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.Syntax.SyntaxTree);
-        return model.GetOperation(reference.Syntax) is IMethodReferenceOperation { Instance: { } receiver } original &&
-            SymbolEqualityComparer.Default.Equals(method, original.Method) && IsReferenceDomain(receiver.Type)
-            ? receiver : null;
-    }
-
-    // The single receiver-kind gate below covers both branches; the ordinary
-    // branch needs no repeated receiver check (its former ContainingTypeInstance
-    // exemption is subsumed by that gate).
-    internal static bool IsInstanceMethodGroupConversion(IDelegateCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return IsNamedDelegateType(creation.Type) &&
-            creation.Target is IMethodReferenceOperation
-            {
-                Instance: { Type: { } receiverType },
-                Method: { } method
-            } &&
-            !method.IsStatic &&
-            IsMethodGroupReceiverKind(receiverType) &&
-            (method.MethodKind == MethodKind.DelegateInvoke && IsNamedDelegateType(receiverType) ||
-                IsOrdinaryInstanceMethod(method) && !IsDispatched(method));
-    }
-
-    internal static bool IsValueTypeMethodGroupConversion(IDelegateCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return IsNamedDelegateType(creation.Type) &&
-            creation.Target is IMethodReferenceOperation
-            {
-                Instance: { Type: { IsValueType: true, IsRefLikeType: false } receiverType },
-                Method: { } method
-            } &&
-            IsOrdinaryInstanceMethod(method) &&
-            receiverType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
-    }
-
-    internal static bool IsStaticMethodGroupConversion(IDelegateCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return !IsExplicitDelegateCreation(creation) &&
-            IsNamedDelegateType(creation.Type) &&
-            creation.Target is IMethodReferenceOperation
-            {
-                Instance: null,
-                Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction, IsStatic: true, ReducedFrom: null } method
-            } &&
-            IsUnboundMethodGroup(creation, method);
+        return !creation.IsImplicit && creation.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax &&
+            DelegateMethodGroup(creation) is { Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction } method } target &&
+            !IsDispatched(method) && target.Instance?.Type?.IsValueType != true;
     }
 
     // Roslyn reports TypeKind.Delegate only for named delegate types: its

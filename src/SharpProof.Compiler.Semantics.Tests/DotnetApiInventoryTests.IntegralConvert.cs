@@ -1,4 +1,7 @@
+using System.Collections.Immutable;
+using System.Globalization;
 using System.Numerics;
+using System.Reflection;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using SharpProof.Frontend;
@@ -8,117 +11,104 @@ namespace SharpProof.Compiler.Semantics.Test;
 
 public sealed partial class DotnetApiInventoryTests
 {
-    private static bool CheckIntegralToInt64Intrinsic(CSharpCompilation references, string api, bool wrongClaim)
+    private static bool CheckIntegralConversionIntrinsic(CSharpCompilation references, string api, bool wrongClaim)
     {
         ArgumentNullException.ThrowIfNull(references);
         ArgumentNullException.ThrowIfNull(api);
-        var parameter = api.Substring(api.IndexOf('(', StringComparison.Ordinal) + 1).TrimEnd(')');
-        var (type, minimum, maximum) = parameter switch
+        const string prefix = "M:System.Convert.";
+        var separator = api.IndexOf('(', StringComparison.Ordinal);
+        var name = api.Substring(prefix.Length, separator - prefix.Length);
+        var source = Type.GetType(api.Substring(separator + 1).TrimEnd(')'), throwOnError: true)!;
+        var method = typeof(Convert).GetMethod(name, [source])!;
+        var target = method.ReturnType;
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Probe { public static " + target.FullName + " Check(" + source.FullName
+                + " input) { return System.Convert." + name + "(value: input); } }"
+        );
+        var compilation = references.AddSyntaxTrees(tree);
+        if (compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
         {
-            "System.SByte" => ("sbyte", "-128", "127"),
-            "System.Byte" => ("byte", "0", "255"),
-            "System.Int16" => ("short", "-32768", "32767"),
-            "System.UInt16" => ("ushort", "0", "65535"),
-            "System.Char" => ("char", "0", "65535"),
-            "System.Int32" => ("int", "-2147483648", "2147483647"),
-            "System.UInt32" => ("uint", "0", "4294967295"),
-            "System.Int64" => ("long", "-9223372036854775808", "9223372036854775807"),
-            "System.UInt64" => ("ulong", "0", "18446744073709551615"),
-            "System.Boolean" => ("bool", "0", "1"),
-            _ => throw new ArgumentOutOfRangeException(nameof(api)),
-        };
-        var edges = ImmutableArray.CreateBuilder<string>();
-        edges.Add(minimum);
-        edges.Add("0");
-        edges.Add(maximum);
-        if (type == "ulong")
-        {
-            edges.Add("9223372036854775807");
-            edges.Add("9223372036854775808");
+            return false;
         }
-        if (type == "char")
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var invocation = (IInvocationOperation)
+            model.GetOperation(syntax.Body!.Statements.OfType<ReturnStatementSyntax>().Single().Expression!)!;
+        if (invocation.TargetMethod.GetDocumentationCommentId() != api)
         {
-            edges.Add("55296");
+            return false;
         }
-        foreach (var edge in edges.ToImmutable())
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model)!,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        if (!lowered.IsExact)
         {
-            var number = BigInteger.Parse(edge, System.Globalization.CultureInfo.InvariantCulture);
-            var expression = type == "bool" ? (number.IsZero ? "false" : "true") : "(" + type + ")(" + edge + ")";
-            var tree = CSharpSyntaxTree.ParseText(
-                "public static class Probe { public static long Check() { return System.Convert.ToInt64(value: " + expression + "); } }"
-            );
-            var compilation = references.AddSyntaxTrees(tree);
-            if (compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
-            {
-                return false;
-            }
-            var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-            var model = compilation.GetSemanticModel(tree);
-            var invocation = (IInvocationOperation)
-                model.GetOperation(syntax.Body!.Statements.OfType<ReturnStatementSyntax>().Single().Expression!)!;
-            if (invocation.TargetMethod.GetDocumentationCommentId() != api)
-            {
-                return false;
-            }
-            var factory = new IrFactory();
-            var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
-            var lowered = RoslynProgramLowering.LowerCandidate(
-                ControlFlowGraph.Create(syntax, model)!,
-                context,
-                static _ => true,
-                null,
-                TestContext.CurrentContext.CancellationToken,
-                opaqueCalls: true
-            );
-            if (!lowered.IsExact)
-            {
-                return false;
-            }
-            var primitive = invocation.TargetMethod.Parameters[0].Type.SpecialType.ToString();
+            return false;
+        }
+
+        var parameter = context.Parameters.Single().Entry;
+        var sourceType = factory.GetVariableInfo(parameter).Type;
+        var primitive = invocation.TargetMethod.Parameters[0].Type.SpecialType.ToString();
+        var (sourceMin, sourceMax) = IntegralBounds(source);
+        var (targetMin, targetMax) = IntegralBounds(target);
+        var signed = targetMin.Sign < 0;
+        var width = targetMax.GetBitLength() + (signed ? 1 : 0);
+        var edges = new[] { sourceMin, BigInteger.Zero, sourceMax, targetMin - 1, targetMin, targetMax, targetMax + 1 };
+        if (source == typeof(char))
+        {
+            edges = [.. edges, 55296];
+        }
+        foreach (var number in edges.Where(value => value >= sourceMin && value <= sourceMax).Distinct())
+        {
+            var input = source == typeof(bool) ? factory.CreateBooleanValue(!number.IsZero)
+                : number > long.MaxValue ? factory.CreateIntegerValue(sourceType, (ulong)number)
+                : factory.CreateIntegerValue(sourceType, (long)number);
             var options = new IrProgramReplayOptions(request =>
             {
                 ArgumentNullException.ThrowIfNull(request);
+                if (request.Origin != IrHavocOrigin.Approximation || factory.GetVariableInfo(request.Variable).Type != factory.BooleanType)
+                {
+                    return null;
+                }
                 var description = factory.GetOperationInfo(request.Site).Description is { } id ? factory.GetString(id) : "";
-                if (
-                    type == "ulong"
-                    && number > long.MaxValue
-                    && request.Origin == IrHavocOrigin.Approximation
-                    && factory.GetVariableInfo(request.Variable).Type == factory.BooleanType
-                    && description == "framework-integral-convert-overflow-ancillary"
-                )
+                if (description == "framework-integral-convert-overflow-ancillary" && (number < targetMin || number > targetMax))
                 {
                     return factory.CreateBooleanValue(false);
                 }
-                if (
-                    request.Origin != IrHavocOrigin.Approximation
-                    || factory.GetVariableInfo(request.Variable).Type != factory.BooleanType
-                    || description != "framework-integral-convert-ready:" + primitive
-                )
+                if (description != "framework-integral-convert-ready:" + primitive)
                 {
                     return null;
                 }
                 System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Convert).TypeHandle);
-                return RuntimeIntegralConvert(type, BigInteger.Zero) == 0 ? factory.CreateBooleanValue(false) : null;
+                return RuntimeIntegralConvert(method, source, BigInteger.Zero).IsZero ? factory.CreateBooleanValue(false) : null;
             });
-            var result = new IrProgramInterpreter(factory).Execute(lowered.Program, null, 5000, options);
+            var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(parameter, input);
+            var result = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 5000, options);
             if (!result.ConsumedApproximation)
             {
                 return false;
             }
             try
             {
-                var expected = RuntimeIntegralConvert(type, number);
+                var expected = RuntimeIntegralConvert(method, source, number);
                 if (
                     result.Status != IrProgramExecutionStatus.Returned
                     || result.ReturnValue!.IntegerNumericValue != expected + (wrongClaim ? 1 : 0)
-                    || factory.GetTypeInfo(result.ReturnValue.Type).Width != 64
-                    || !factory.GetTypeInfo(result.ReturnValue.Type).Signed
+                    || factory.GetTypeInfo(result.ReturnValue.Type).Width != width
+                    || factory.GetTypeInfo(result.ReturnValue.Type).Signed != signed
                 )
                 {
                     return false;
                 }
             }
-            catch (OverflowException)
+            catch (TargetInvocationException exception) when (exception.InnerException is OverflowException)
             {
                 if (result.Exception?.Kind != IrExceptionKind.Overflow)
                 {
@@ -129,22 +119,27 @@ public sealed partial class DotnetApiInventoryTests
         return true;
     }
 
-    private static long RuntimeIntegralConvert(string type, BigInteger value)
+    private static (BigInteger Minimum, BigInteger Maximum) IntegralBounds(Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return type switch
-        {
-            "bool" => Convert.ToInt64(!value.IsZero),
-            "sbyte" => Convert.ToInt64((sbyte)value),
-            "byte" => Convert.ToInt64((byte)value),
-            "short" => Convert.ToInt64((short)value),
-            "ushort" => Convert.ToInt64((ushort)value),
-            "char" => Convert.ToInt64((char)(ushort)value),
-            "int" => Convert.ToInt64((int)value),
-            "uint" => Convert.ToInt64((uint)value),
-            "long" => Convert.ToInt64((long)value),
-            "ulong" => Convert.ToInt64((ulong)value),
-            _ => throw new ArgumentOutOfRangeException(nameof(type)),
-        };
+        return type == typeof(bool) ? (BigInteger.Zero, BigInteger.One)
+            : (IntegralNumber(type.GetField(nameof(int.MinValue))!.GetValue(null)!),
+                IntegralNumber(type.GetField(nameof(int.MaxValue))!.GetValue(null)!));
+    }
+
+    private static BigInteger RuntimeIntegralConvert(MethodInfo method, Type source, BigInteger value)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(source);
+        object argument = source == typeof(bool) ? !value.IsZero
+            : source == typeof(char) ? (char)(ushort)value
+            : Convert.ChangeType(value.ToString(CultureInfo.InvariantCulture), source, CultureInfo.InvariantCulture);
+        return IntegralNumber(method.Invoke(null, [argument])!);
+    }
+
+    private static BigInteger IntegralNumber(object value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value is ulong unsigned ? new BigInteger(unsigned) : new BigInteger(Convert.ToInt64(value, CultureInfo.InvariantCulture));
     }
 }
