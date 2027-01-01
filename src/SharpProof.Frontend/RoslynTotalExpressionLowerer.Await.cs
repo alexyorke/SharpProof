@@ -24,14 +24,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
         { return completed; }
-        // A custom task's GetResult can differ from the type passed to its builder's
-        // SetResult. Lower the invocation and await separately using the actual await type.
+        // A custom task's GetResult can differ from its builder's SetResult type.
+        // An iterator's awaiter belongs to the returned sequence, outside its body.
         if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
-            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target))
+            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target) && !TotalLoweringContext.IsAsyncIterator(target))
         {
-            // Async source callees need separate result binding for a dynamic return.
-            if (operation.Type.TypeKind == TypeKind.Dynamic)
-            { return null; }
             var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
             if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
             { return inlined; }
@@ -74,7 +71,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Conversion: { Exists: true, IsUserDefined: false, IsImplicit: true },
                 Operand: IParameterReferenceOperation { Parameter.RefKind: RefKind.None, Type: { IsReferenceType: true, TypeKind: not TypeKind.Dynamic } } argument
             } || !_context.OwnsParameter(argument.Parameter) || _context.Target.ContainingType.GetMembers(member.MemberName).IsEmpty ||
-            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
+            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, _context.Core(argument), TotalParameterState.Current, out var input))
         { return null; }
         for (var owner = _context.Target.ContainingType; owner != null; owner = owner.BaseType)
         {
@@ -117,7 +114,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             } call || syntax.ArgumentList.Arguments.Count != 1 || syntax.ArgumentList.Arguments[0].RefKindKeyword.RawKind != 0 ||
             call.Arguments[0] is not ILocalReferenceOperation { Local: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } argument ||
             owner.GetMembers(member.MemberName) is not { IsEmpty: false } candidates ||
-            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
+            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, _context.Core(argument), TotalParameterState.Current, out var input))
         { return null; }
         foreach (var candidate in candidates)
         {

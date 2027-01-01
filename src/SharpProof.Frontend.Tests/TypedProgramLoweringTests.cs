@@ -313,7 +313,9 @@ public sealed class TypedProgramLoweringTests
     }
 
     [TestCase("int Target(int x) => x is int k ? k : 0;")]
-    public async Task TypeAndDeclarationPatternsRemainOutsideExactLowering(string members)
+    [TestCase("int Target(int x) => x is { } k ? k : 0;")]
+    [TestCase("int Target(int x) => x is int k and > 0 ? k : 0;")]
+    public async Task ScalarPatternDeclarationsLowerInBodiesAndPrograms(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
 
@@ -327,8 +329,8 @@ public sealed class TypedProgramLoweringTests
         var builder = new IrProgramBuilder(subject.Factory);
         var lowered = new RoslynTotalExpressionLowerer(subject.Context, builder).LowerBodyValue(operation, builder.CreateBlock("entry"));
 
-        Assert.That(lowered.Classification.IsExact, Is.False);
-        Assert.That(subject.Lower().IsExact, Is.False);
+        Assert.That(lowered.Classification.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(subject.Lower().IsExact, Is.True);
     }
 
     [TestCase("int Target(Box x, Box y) => x & y; public sealed class Box { public static int operator &(Box x, Box y) => 1; }")]

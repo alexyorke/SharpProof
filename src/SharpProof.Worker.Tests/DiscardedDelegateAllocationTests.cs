@@ -13,6 +13,8 @@ public sealed class DiscardedDelegateAllocationTests
 {
     [TestCase(false, "discard")]
     [TestCase(true, "discard")]
+    [TestCase(false, "generic")]
+    [TestCase(true, "generic")]
     [TestCase(false, "conditional")]
     [TestCase(true, "conditional")]
     [TestCase(false, "loop")]
@@ -30,6 +32,7 @@ public sealed class DiscardedDelegateAllocationTests
         var body = shape switch
         {
             "discard" => "_ = new System.Action(Sink); return null;",
+            "generic" => "System.Action unused = new System.Action(Generic<int>); return null;",
             "conditional" => "if (value != 0) { System.Action unused = new System.Action(Sink); } return null;",
             "loop" => "while (value > 0) { System.Action unused = new System.Action(Sink); value--; } return null;",
             "try" => "try { System.Action unused = new System.Action(Sink); } finally { State++; } return null;",
@@ -41,7 +44,7 @@ public sealed class DiscardedDelegateAllocationTests
         var erased = shape == "discard" || release && shape is not ("returned-local" or "receiver-allocation");
         var source =
             "using SharpProof.Attributes; public sealed class Receiver { public void Sink() {} } "
-            + "public static class Subject { public static int State; static void Sink() {} "
+            + "public static class Subject { public static int State; static void Sink() {} static void Generic<T>() {} "
             + "static Receiver GetReceiver() { State++; return new Receiver(); } "
             + "[ZeroAllocations, System.Runtime.CompilerServices.MethodImpl("
             + "System.Runtime.CompilerServices.MethodImplOptions.NoInlining | "

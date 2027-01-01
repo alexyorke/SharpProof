@@ -104,6 +104,28 @@ public sealed class PointerSignatureLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("public static bool Target(byte* start, byte* end) => start < end;", false, false)]
+    [TestCase("public static long Target(byte* start, byte* end) => end - start;", false, false)]
+    [TestCase("public static long Target(int* p) => (long)p;", false, false)]
+    [TestCase("public static byte* Target(ulong address) => (byte*)address;", false, false)]
+    [TestCase("public static int Target(int* p) => checked((int)p);", false, true)]
+    [TestCase("public static int* Target(int* p, int n) => p + n;", true, true)]
+    [TestCase("public static int* Target(int* p, int n) => unchecked(p + n);", true, false)]
+    public async Task PointerValuesKeepTypedResultsAndOnlyPossibleOverflow(string member, bool checkOverflow, bool canOverflow)
+    {
+        var (lowered, context) = await LowerMemberAsync(member, checkOverflow);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        var resultType = context.Type(context.Target.ReturnType);
+        Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc =>
+            havoc.Origin == IrHavocOrigin.Approximation &&
+            havoc.Variables.Any(variable => context.Factory.GetVariableInfo(variable).Type == resultType)), Is.True);
+        Assert.That(instructions.OfType<IrThrowInstruction>().Select(static item => item.ExceptionKind),
+            Is.EqualTo(canOverflow ? new[] { IrExceptionKind.Overflow } : Array.Empty<IrExceptionKind>()));
+    }
+
     [TestCase("public static void Target(out int* result) { result = null; }")]
     [TestCase("public static void Target(out int* result, int* value) { result = value; }")]
     [TestCase("public static void Target(ref int* target, int* value) { target = value; }")]
@@ -273,7 +295,7 @@ public sealed class PointerSignatureLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    private static CSharpCompilation Compile(string subjectDeclaration)
+    private static CSharpCompilation Compile(string subjectDeclaration, bool checkOverflow = false)
     {
         var source = SupportingTypes + "\n" + subjectDeclaration;
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "pointer-subject.cs");
@@ -281,15 +303,16 @@ public sealed class PointerSignatureLoweringTests
             "PointerSignatureSubject",
             [tree],
             TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: checkOverflow, allowUnsafe: true)
         );
         CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
-    private static async Task<(FrontendProgramLoweringResult Result, TotalLoweringContext Context)> LowerMemberAsync(string member)
+    private static async Task<(FrontendProgramLoweringResult Result, TotalLoweringContext Context)> LowerMemberAsync(
+        string member, bool checkOverflow = false)
     {
-        var compilation = Compile("public static unsafe class Subject { " + member + " }");
+        var compilation = Compile("public static unsafe class Subject { " + member + " }", checkOverflow);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var methodSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

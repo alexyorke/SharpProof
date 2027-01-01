@@ -4539,8 +4539,8 @@
       "declarationSha256": "42fbc0482aebdd5680478b990f17e98cd74e3d20d9a917fb16136500ef0211d9",
       "methodName": "_resize",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0066",

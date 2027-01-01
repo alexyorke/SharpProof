@@ -16,7 +16,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var backing = CSharpOperationSemantics.SetterField(property);
         var useBacking = backing != null && compound != null && !property.IsStatic &&
-            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly, simpleAssignment: true);
+            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly);
         if (backing != null && !useBacking)
         { return null; }
         var delegateUpdate = compound != null && IsDelegateUpdate(compound);
@@ -174,13 +174,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return true;
     }
 
-    internal TotalBodyValue? PinPropertyStoreTarget(IPropertyReferenceOperation target, IrBlockId block, bool readValue = false)
+    internal TotalBodyValue? PinPropertyStoreTarget(IPropertyReferenceOperation target, IrBlockId block, CoreKind use)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls && !readValue ||
+        if (use == CoreKind.Store && (!AllowOpaqueCalls || target.Arguments.IsEmpty) ||
             target.Property is not { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, SetMethod: not null } ||
-            !readValue && target.Arguments.IsEmpty || !HasPlainArguments(target.Arguments))
+            !HasPlainArguments(target.Arguments))
         { return null; }
         if (!TryPinPropertyReceiver(target, pin: true, ref block, out _, out var pinFailure))
         { return null; }
@@ -188,8 +188,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return pinFailure; }
         if (PinIndexerArguments(target, target.Arguments, ref block, 0) is { } failure)
         { return failure; }
-        return readValue ? LowerBodyValue(target, block, 1)
-            : new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
+        return new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? StoreProperty(IOperation store, IPropertyReferenceOperation target, IOperation assigned,

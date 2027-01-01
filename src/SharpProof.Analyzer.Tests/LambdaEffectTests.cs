@@ -151,7 +151,8 @@ public sealed class LambdaEffectTests
     [TestCase("", "", true)]
     [TestCase("", "", true, true)]
     [TestCase("", "Contract.Requires(x > 0);", false)]
-    [TestCase("static Helper() { System.Console.WriteLine(); }", "", false)]
+    [TestCase("static Helper() { System.Console.WriteLine(); }", "", true)]
+    [TestCase("static Helper() { System.Console.WriteLine(); }", "Contract.Requires(x > 0);", false)]
     public async Task AnUnexpandedCallInALambdaKeepsEveryEffect(string initializer, string contract, bool admitted, bool expanded = false)
     {
         ArgumentNullException.ThrowIfNull(initializer);
@@ -185,12 +186,14 @@ public sealed class LambdaEffectTests
         Assert.That(body != null, Is.EqualTo(admitted), gap);
         if (body != null)
         {
+            Assert.That(body.Lowering.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
             var instructions = body.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
             if (expanded)
             {
                 Assert.That(instructions.OfType<IrAllocationInstruction>().Any(item => item.Length != null), Is.True);
             }
             var call = instructions.OfType<IrCallInstruction>().Single();
+            Assert.That(body.Locate(call.Operation)?.SourceSpan, Is.EqualTo(lambda.Body.Span));
             Assert.That(IrOpaqueCallSite.Effects(body.Program.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(body.Program.Factory, call.Operation), Is.False);
         }
