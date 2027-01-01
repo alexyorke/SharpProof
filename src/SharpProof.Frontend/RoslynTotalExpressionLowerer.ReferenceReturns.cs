@@ -167,13 +167,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
         block = ApplyRule(access, guard, block).Continuation;
-        if (!readOnly && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(arrayType.ElementType))
-        {
-            var mismatch = _context.Temporary(_factory.BooleanType);
-            _builder!.Havoc(block, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-            block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
-        }
+        if (!readOnly)
+        { block = GuardArrayCompatibility(access, arrayType.ElementType, block); }
         return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
     }
 

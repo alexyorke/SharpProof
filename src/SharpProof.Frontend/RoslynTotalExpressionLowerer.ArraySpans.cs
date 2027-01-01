@@ -62,14 +62,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(conversion, operand.Continuation, operand.Classification.Abstention); }
         var current = operand.Continuation;
         if (arraySpan && conversion.Type is INamedTypeSymbol { Arity: 1 } span &&
-            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", compilation) &&
-            CSharpOperationSemantics.ArrayStoreNeedsCompatibility(span.TypeArguments[0]))
-        {
-            var mismatch = And(_factory.Binary(IrBinaryOperator.NotEqual, operand.Value, _factory.Null(operand.Value.Type)),
-                Unknown(conversion, current));
-            current = ApplyRule(conversion, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, mismatch)], FrontendSubsetClassification.Exact), current).Continuation;
-        }
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", compilation))
+        { current = GuardArrayCompatibility(conversion, span.TypeArguments[0], current, operand.Value); }
         return Capture(conversion, new(Unknown(conversion, current, _context.Type(conversion.Type)), current, FrontendSubsetClassification.Exact));
     }
 }
