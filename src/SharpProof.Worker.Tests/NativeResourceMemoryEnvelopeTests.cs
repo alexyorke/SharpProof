@@ -124,7 +124,10 @@ internal sealed partial class NativeResourceContractTests
             EffectsCompleteAtEntry = true,
         };
 
-        Assert.That(NativeResourceMemoryEnvelope.Admits(owner, TestContext.CurrentContext.CancellationToken), Is.False);
+        Assert.That(
+            NativeResourceMemoryEnvelope.Admits(owner, TestContext.CurrentContext.CancellationToken),
+            budget == "dominance" ? Is.True : Is.False
+        );
     }
 
     [TestCase("scalar", true)]
@@ -522,5 +525,146 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo("0"));
         Assert.That(result.ProofCore.Any(static item => item.StartsWith("resource-memory-envelope:", StringComparison.Ordinal)), Is.False);
+    }
+
+    [TestCase(5, "public static int[] Target(int n,bool flag) {int[] value; if(flag) value=new int[n]; else value=new int[1]; return value;}")]
+    [TestCase(6, "public static int[] Target(int n,bool flag) {int[] value; if(flag) value=new int[n]; else value=new int[1]; return value;}")]
+    [TestCase(5, "public static int Target(int n,bool flag) {int[] value=flag?new int[n]:new int[2]; return value.Length;}")]
+    [TestCase(6, "public static int Target(int n,bool flag) {int[] value=flag?new int[n]:new int[2]; return value.Length;}")]
+    [TestCase(5, "public static int[] Target(int n,bool flag) {int[] value=null; if(flag) value=new int[n]; return value;}")]
+    [TestCase(6, "public static int[] Target(int n,bool flag) {int[] value=null; if(flag) value=new int[n]; return value;}")]
+    public async Task BranchJoinedOwnedArrayEnvelopesVerify(int metric, string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound((ResourceMetric){metric},47,nameof(n),4)] "
+            + method
+            + " }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
+        Assert.That(result.ProofCore, Does.Contain("resource-memory-envelope:" + NativeResourceMemoryEnvelope.ModelId));
+        if (metric == 6 && method.StartsWith("public static int Target", StringComparison.Ordinal))
+        {
+            Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo("0"));
+        }
+    }
+
+    [TestCase(5, "public static int[] Target(int n,int[] input,bool flag) {var value=new int[n]; return flag?value:input;}")]
+    [TestCase(6, "public static int[] Target(int n,int[] input,bool flag) {var value=new int[n]; return flag?value:input;}")]
+    [TestCase(5, "public int[] Target(int n) {var value=new int[n]; _field=value; return value;}")]
+    [TestCase(6, "public int[] Target(int n) {var value=new int[n]; _field=value; return value;}")]
+    public async Task BranchJoinedBorrowedOrStoredOriginsRemainUnknown(int metric, string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        var source =
+            "using SharpProof.Attributes; public sealed class C { private int[] _field; "
+            + $"[ResourceUpperBound((ResourceMetric){metric},47,nameof(n),4)] "
+            + method
+            + " }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(result.ResourceBound!.InferredUpperBound, Is.Null);
+        Assert.That(result.ResourceBound.MetadataAssumptions, Is.Empty);
+    }
+
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void DiamondDataflowShrinksJoinSetsWhenOneBranchMissesAllocation(bool allocateBoth, bool admitted)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var first = builder.CreateBlock();
+        var second = builder.CreateBlock();
+        var exit = builder.CreateBlock();
+        var type = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var value = factory.CreateVariable("value", type);
+        var other = factory.CreateVariable("other", type);
+        var flag = factory.CreateVariable("flag", factory.BooleanType);
+        builder.Branch(entry, factory.CreateOperation(), factory.Variable(flag), first, second);
+        builder.Allocate(first, factory.CreateOperation(), type, value, factory.Integer(1));
+        builder.Goto(first, factory.CreateOperation(), exit);
+        builder.Allocate(second, factory.CreateOperation(), type, allocateBoth ? value : other, factory.Integer(1));
+        builder.Goto(second, factory.CreateOperation(), exit);
+        builder.Return(exit, factory.CreateOperation(), factory.Variable(value));
+        var owner = new SharpProof.CompilerArtifact.CompilerTotalCallablePreparation("owner", builder.Build(), [], value, [])
+        {
+            EffectsCompleteAtEntry = true,
+        };
+
+        Assert.That(NativeResourceMemoryEnvelope.Admits(owner, TestContext.CurrentContext.CancellationToken), Is.EqualTo(admitted));
+    }
+
+    [Test]
+    public void EnvelopeAdmitsReceiverCallableWithoutReadingReceiver()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var arrayType = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var receiver = factory.CreateVariable("this", arrayType);
+        var value = factory.CreateVariable("value", arrayType);
+        var size = factory.CreateVariable("n", factory.IntegerType);
+        builder.Allocate(entry, factory.CreateOperation(), arrayType, value, factory.Variable(size));
+        builder.Return(entry, factory.CreateOperation(), factory.Variable(value));
+        var owner = new SharpProof.CompilerArtifact.CompilerTotalCallablePreparation(
+            "owner",
+            builder.Build(),
+            [new(size, size, size), new(receiver, receiver, receiver)],
+            value,
+            []
+        )
+        {
+            EffectsCompleteAtEntry = true,
+            HasReceiver = true,
+        };
+
+        Assert.That(NativeResourceMemoryEnvelope.Admits(owner, TestContext.CurrentContext.CancellationToken), Is.True);
+    }
+
+    [Test]
+    public void EnvelopeRejectsRequeueWhenJoinSetShrinksBeforeUse()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var left = builder.CreateBlock();
+        var right = builder.CreateBlock();
+        var join = builder.CreateBlock();
+        var type = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var value = factory.CreateVariable("value", type);
+        var flag = factory.CreateVariable("flag", factory.BooleanType);
+        builder.Branch(entry, factory.CreateOperation(), factory.Variable(flag), left, right);
+        builder.Goto(left, factory.CreateOperation(), join);
+        builder.Allocate(right, factory.CreateOperation(), type, value, factory.Integer(1));
+        builder.Goto(right, factory.CreateOperation(), join);
+        builder.Return(join, factory.CreateOperation(), factory.Variable(value));
+        var owner = new SharpProof.CompilerArtifact.CompilerTotalCallablePreparation("owner", builder.Build(), [], value, [])
+        {
+            EffectsCompleteAtEntry = true,
+        };
+
+        Assert.That(NativeResourceMemoryEnvelope.Admits(owner, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 }
