@@ -2,18 +2,29 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalBodyValue? DecimalOperator(IOperation operation, IrBlockId block)
+    private TotalScalarRule? OpaqueNumericRule(IOperation operation, IrBlockId block, IrTypeId? storage = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var faults = operation switch
+        ImmutableArray<IrExceptionKind> faults = operation switch
         {
-            IBinaryOperation binary when CSharpOperationSemantics.IsDecimalBinary(binary) =>
-                CSharpOperationSemantics.DecimalFaults(binary.OperatorKind, binary.RightOperand),
-            IUnaryOperation unary when CSharpOperationSemantics.IsDecimalUnary(unary) => [],
+            IBinaryOperation binary when CSharpOperationSemantics.IsFloatingBinary(binary) =>
+                binary.LeftOperand.Type!.SpecialType == SpecialType.System_Decimal
+                    ? CSharpOperationSemantics.DecimalFaults(binary.OperatorKind, binary.RightOperand, binary.LeftOperand) : [],
+            IUnaryOperation unary when CSharpOperationSemantics.IsFloatingUnary(unary) => [],
+            IIncrementOrDecrementOperation increment when CSharpOperationSemantics.IsFloatingIncrement(increment) =>
+                increment.Type!.SpecialType == SpecialType.System_Decimal ? [IrExceptionKind.Overflow] : [],
+            ICompoundAssignmentOperation compound when CSharpOperationSemantics.FloatingCompoundType(compound, AllowOpaqueCalls) is { } type =>
+                type.SpecialType == SpecialType.System_Decimal
+                    ? CSharpOperationSemantics.DecimalFaults(compound.OperatorKind, compound.Value) : [],
+            IBinaryOperation binary when CSharpOperationSemantics.IsNativeIntegerComparison(binary) => [],
+            _ when AllowOpaqueCalls && CSharpOperationSemantics.IsNativeBitwiseOperation(operation) => [],
             _ => default(ImmutableArray<IrExceptionKind>)
         };
-        return faults.IsDefault ? null
-            : ApplyRule(operation, DecimalRule(operation, _context.Type(operation.Type), faults, block), block);
+        if (faults.IsDefault)
+        { return null; }
+        var result = storage ?? _context.Type(operation.Type);
+        return faults.IsEmpty ? new(Unknown(operation, block, result), [], FrontendSubsetClassification.Exact)
+            : DecimalRule(operation, result, faults, block);
     }
 
     private TotalScalarRule DecimalRule(IOperation operation, IrTypeId type, ImmutableArray<IrExceptionKind> faults, IrBlockId block)
