@@ -936,7 +936,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         ImmutableArray<IArgumentOperation> arguments, out TotalLoweringContext? frame, out ControlFlowGraph? graph,
         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
         bool referenceArguments = false, IMethodSymbol? dispatchSlot = null, bool readOnlyArguments = false,
-        ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
+        ImmutableArray<(int Ordinal, IrVarId Storage, bool Observable)> sharedReferences = default, bool awaited = false, bool detached = false,
         bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false,
         bool chainedConstructor = false, INamedTypeSymbol? initializedOwner = null, bool projectReferenceReturn = false,
         bool staticFreeConstruction = false)
@@ -1371,7 +1371,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         }
         frame.RefreshSourceBindingTypes();
         var represented = true;
-        foreach (var (ordinal, storage) in sharedReferences.IsDefault ? [] : sharedReferences)
+        foreach (var (ordinal, storage, observable) in sharedReferences.IsDefault ? [] : sharedReferences)
         {
             var binding = frame.Parameters.Single(item => item.Parameter.Ordinal == ordinal);
             var same = caller.Factory.GetVariableInfo(storage).Type == frame.Factory.GetVariableInfo(binding.Entry).Type;
@@ -1381,7 +1381,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             else
             { represented &= same || useCallSiteArguments && HasCompatibleStructStorage(method.Parameters[ordinal]); }
             if (same)
-            { frame.ShareReference(binding.Parameter, storage); }
+            { frame.ShareReference(binding.Parameter, storage, observable); }
         }
         if (instance != null && !extension || capturesReceiver || constructorInitializers && method.MethodKind == MethodKind.Constructor)
         { frame.ModelReceiver(); }
