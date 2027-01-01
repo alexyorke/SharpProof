@@ -83,6 +83,13 @@ public sealed class SourceConstructionCoverageTests
         {
             public float Rate = 1.5f;
         }
+        public sealed class BrokenEntry
+        {
+            public static int State;
+            public int First = ++State;
+            public volatile float Rate = 1.5f;
+            public BrokenEntry() { }
+        }
         public sealed class CachedExtension
         {
             private static readonly System.Collections.ObjectModel.ReadOnlyCollection<CachedExtension> Empty =
@@ -207,6 +214,15 @@ public sealed class SourceConstructionCoverageTests
 
         var result = await ResultAsync(member);
 
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public static object M() => new BrokenEntry();")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); BrokenEntry.State = 0; _ = new BrokenEntry(); return BrokenEntry.State; }")]
+    public async Task FailedInitializerCannotEraseAnEarlierSideEffect(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 

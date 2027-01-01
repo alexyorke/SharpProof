@@ -190,12 +190,6 @@ internal static partial class CSharpOperationSemantics
         return local.RefKind == RefKind.None && IsMixedArrayType(local.Type);
     }
 
-    internal static bool IsJaggedResultExpression(IOperation? operation)
-    {
-        return operation is IInvocationOperation { TargetMethod.Name: ContractApiMetadata.ResultMethodName, Arguments.IsEmpty: true } &&
-            IsAdmittedArray(operation.Type);
-    }
-
     internal static bool IsJaggedPatternLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));

@@ -1878,6 +1878,78 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             ? _calls?.TryTakeStorageInitializer(type) : _calls?.TryTakeUnknownInitializer(type);
     }
 
+    private void ConfigureExpressions(IrBlockId exceptionalExit, ControlFlowGraph? graph = null, bool freshReceiver = false,
+        RootParameterClosurePlan? closure = null, IrTerm? rootClosureFrame = null, ImmutableArray<IrMemberId> rootClosureFields = default,
+        ImmutableDictionary<ILocalSymbol, RoslynTotalExpressionLowerer.RefLocalBinding>? aliases = null)
+    {
+        IOperation? leading = null;
+        if (graph != null)
+        {
+            leading = LeadingOperation(graph);
+            _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
+            _leadingRefCall = LeadingBeforeFieldInitRefCall(leading);
+            _straightlineStaticCalls = StraightlineStaticCalls(graph);
+        }
+        _expressions = new(_context, _builder, exceptionalExit)
+        {
+            RootClosure = closure,
+            RootClosureFrame = rootClosureFrame,
+            RootClosureFields = rootClosureFields.IsDefault ? [] : rootClosureFields,
+            ElementAliasLocals = aliases ?? (graph == null
+                ? ImmutableDictionary<ILocalSymbol, RoslynTotalExpressionLowerer.RefLocalBinding>.Empty.WithComparers(SymbolEqualityComparer.Default)
+                : ElementAliasLocals(graph)),
+            Spend = SpendRegion,
+            Calls = _calls,
+            PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
+            SourceCall = InlineSourceCall,
+            SourceReferenceReturn = graph != null && _regionGraph == null ? InlineReferenceReturnMember : null,
+            AwaitedSourceCall = InlineAwaitedSourceCall,
+            SourceOperator = InlineSourceOperator,
+            TypeInitializationFree = IsTypeInitializationFree,
+            UnknownStaticInitializer = graph == null ? null : TakeUnknownStaticInitializer,
+            LeadingInitialization = graph == null || _context.Target.IsAsync ? null : LeadingInitialization(leading),
+            GuardedInitializations = graph == null ? [] : GuardedInitializations(graph, leading),
+            AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
+            RootBody = IsRootBody,
+            InConstructionInitializer = InConstructionInitializer,
+            InRootConstructionInitializer = graph == null ? null : InRootConstructionInitializer,
+            SourceGetter = InlineSourceGetter,
+            InitializedStatic = InitializedStaticValue,
+            ImmutableStatic = HoldsImmutableStatic,
+            SourceConstruction = InlineSourceConstruction,
+            SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
+            SourceCollectionBuilder = AdmitsSourceCollectionBuilder,
+            SourceSetter = InlineSourceSetter,
+            FreshReceiver = freshReceiver,
+            AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
+            AllowOpaqueCalls = _preserveSourceCall == null && _calls?.OpaqueCalls == true,
+            CompactIr = CompactIr,
+            ShadowCallSkeleton = _preserveSourceCall != null,
+            OpaqueEffects = _calls?.OpaqueEffects,
+            MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
+            HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
+            MetadataPreconditions = RecordMetadataCallPreconditions,
+            OutArgumentStorage = OwnedReferenceArguments,
+            ReceiverAfterArguments = ReceiverAfterArguments,
+            ApproximateElementReads = _calls?.ApproximateElementReads == true,
+            PinElementReads = _calls?.PinElementReads == true,
+            DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
+            InitializedAtEntry = _initializedCallOwner,
+            ExceptionTarget = _regionGraph == null && _frame == null ? null : ExpressionExceptionTarget
+        };
+        if (graph != null)
+        { _expressions.PlanCapturedHoles(graph); }
+    }
+
+    private IrBlockId ExpressionExceptionTarget(IrExceptionKind kind, OperationId site)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
+        if (_regionGraph == null)
+        { return _frame!.Search(kind, site, static target => target.IsDefault ? throw new ArgumentOutOfRangeException(nameof(target)) : target); }
+        return EnclosingRegionFilter(_regionSource.EnclosingRegion) is { } filter
+            ? filter.Rejected : RegionExceptionTarget(_regionSource.EnclosingRegion, Token(kind, site));
+    }
+
     private void LowerCore(ControlFlowGraph graph, Func<IrBlockId, SourceCallFrame>? createFrame = null)
     {
         _cancellationToken.ThrowIfCancellationRequested();
@@ -2023,55 +2095,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             rootClosureFrame = _context.Factory.Variable(frame);
             rootClosureFields = fields.ToImmutable();
         }
-        var leading = LeadingOperation(graph);
-        _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
-        _leadingRefCall = LeadingBeforeFieldInitRefCall(leading);
-        _straightlineStaticCalls = StraightlineStaticCalls(graph);
-        _expressions = new(_context, _builder, exceptionalExit)
-        {
-            RootClosure = closure,
-            RootClosureFrame = rootClosureFrame,
-            RootClosureFields = rootClosureFields,
-            ElementAliasLocals = ElementAliasLocals(graph),
-            Spend = SpendRegion,
-            Calls = _calls,
-            PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
-            SourceCall = InlineSourceCall,
-            SourceReferenceReturn = InlineReferenceReturnMember,
-            AwaitedSourceCall = InlineAwaitedSourceCall,
-            SourceOperator = InlineSourceOperator,
-            TypeInitializationFree = IsTypeInitializationFree,
-            UnknownStaticInitializer = TakeUnknownStaticInitializer,
-            LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
-            GuardedInitializations = GuardedInitializations(graph, leading),
-            AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
-            RootBody = IsRootBody,
-            InConstructionInitializer = InConstructionInitializer,
-            InRootConstructionInitializer = InRootConstructionInitializer,
-            SourceGetter = InlineSourceGetter,
-            InitializedStatic = InitializedStaticValue,
-            ImmutableStatic = HoldsImmutableStatic,
-            SourceConstruction = InlineSourceConstruction,
-            SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
-            SourceCollectionBuilder = AdmitsSourceCollectionBuilder,
-            SourceSetter = InlineSourceSetter,
-            FreshReceiver = freshReceiver,
-            AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
-            AllowOpaqueCalls = _preserveSourceCall == null && _calls?.OpaqueCalls == true,
-            CompactIr = CompactIr,
-            ShadowCallSkeleton = _preserveSourceCall != null,
-            OpaqueEffects = _calls?.OpaqueEffects,
-            MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
-            HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
-            MetadataPreconditions = RecordMetadataCallPreconditions,
-            OutArgumentStorage = OwnedReferenceArguments,
-            ReceiverAfterArguments = ReceiverAfterArguments,
-            ApproximateElementReads = _calls?.ApproximateElementReads == true,
-            PinElementReads = _calls?.PinElementReads == true,
-            DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
-            ExceptionTarget = _frame == null ? null : (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (_frame.Search(kind, site, static target => target.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(target)) : (target)))
-        };
-        _expressions.PlanCapturedHoles(graph);
+        ConfigureExpressions(exceptionalExit, graph, freshReceiver, closure, rootClosureFrame, rootClosureFields);
         EmitClosureFrame(entry, graph.OriginalOperation, includeAnonymous: closure == null);
         if (graph.OriginalOperation.Language != LanguageNames.VisualBasic)
         {

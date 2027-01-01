@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Ir;
@@ -90,10 +91,20 @@ public sealed class CSharpOperationSemanticsTests
     }
 
     [Test]
-    public void FrozenDecisionsCoverEveryDistinctRoslynKind()
+    public async Task InvalidOperationAbstainsBeforeItCanProduceAClauseValue()
     {
-        Assert.That(CSharpOperationSemantics.Operations.Keys, Is.EquivalentTo(Enum.GetValues<OperationKind>().Distinct()));
-        Assert.That(CSharpOperationSemantics.Operations.ContainsKey((OperationKind)int.MaxValue), Is.False);
+        var tree = CSharpSyntaxTree.ParseText("public class Subject { public int Target() => Missing(); }");
+        var compilation = CSharpCompilation.Create("InvalidCall", [tree], TestMetadataReferences.Platform);
+        var model = compilation.GetSemanticModel(tree);
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var operation = model.GetOperation(method.ExpressionBody!.Expression)!;
+        Assert.That(operation.Kind, Is.EqualTo(OperationKind.Invalid));
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method)!) { Compilation = compilation };
+        var clause = new RoslynTotalExpressionLowerer(context).LowerClause(operation);
+        Assert.That(clause.Classification.Abstention, Is.EqualTo(FrontendAbstention.InvalidOperation));
+        Assert.That(clause.SafeCondition, Is.TypeOf<IrBooleanTerm>());
+        Assert.That(((IrBooleanTerm)clause.SafeCondition).Value, Is.False);
     }
 
     [TestCase("int Target(int a, int b) => checked(a + b);", int.MaxValue, 1)]

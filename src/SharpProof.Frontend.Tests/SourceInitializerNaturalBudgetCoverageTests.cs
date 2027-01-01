@@ -8,6 +8,42 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class SourceInitializerNaturalBudgetCoverageTests
 {
+    [TestCase("")]
+    [TestCase("public Ledger() { }")]
+    public void SourceInitializerWorkIsChargedOnTheEmittedPath(string constructor)
+    {
+        ArgumentNullException.ThrowIfNull(constructor);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { var ledger = new Ledger(); return ledger.Start + ledger.Steps; }",
+            "public sealed class Ledger { public int Start = 12; public int Steps = 7; " + constructor + " }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null, token, opaqueCalls: true);
+        var start = subject.Factory.Mark();
+        var result = new RoslynTotalProgramLowerer(subject.Context, token, session).Lower(subject.Graph);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var end = subject.Factory.Mark();
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var first = subject.Source.IndexOf("12", StringComparison.Ordinal);
+        var second = subject.Source.IndexOf("7", StringComparison.Ordinal);
+        var stores = instructions.OfType<IrWriteInstruction>()
+            .Where(write => subject.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start is int offset &&
+                (offset == first || offset == second))
+            .Select(static write => write.Operation).ToArray();
+        var labels = stores.Select(id => subject.Factory.GetOperationInfo(id).Description).ToHashSet();
+        var generated = Enumerable.Range(start.Operations, end.Operations - start.Operations)
+            .Select(subject.Factory.OperationAt)
+            .Where(id => labels.Contains(subject.Factory.GetOperationInfo(id).Description)).ToArray();
+        TestContext.Out.WriteLine($"Initializer stores={generated.Length}, attached={stores.Length}, callee work={session.TotalSpent}, " +
+            $"operations={end.Operations - start.Operations}, variables={end.Variables - start.Variables}, instructions={instructions.Length}");
+        Assert.That(stores, Has.Length.EqualTo(2));
+        Assert.That(generated, Is.EquivalentTo(stores));
+        var replay = subject.Execute(result, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([])));
+    }
+
     [TestCase("public sealed class Box { public int First=2, Second=3; }")]
     [TestCase("public sealed class Box { public int First=2; public int Second=3; }")]
     public void ConstructorAndObjectInitializersCompleteAtomicallyAcrossWorkAllowances(string declaration)
