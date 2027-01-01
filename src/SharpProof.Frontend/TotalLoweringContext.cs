@@ -976,8 +976,6 @@ internal sealed partial class TotalLoweringContext
     internal bool IsThisCapture(CaptureId capture)
     { return Contains(_thisCaptures, capture); }
 
-    internal void RecordFieldCapture(CaptureId capture, IFieldReferenceOperation field)
-    { field = RepositoryParameterGuard.NotNull(field, nameof(field)); RecordCaptureStore(capture, field); }
     internal IFieldReferenceOperation? CapturedField(IOperation operation)
     { return CapturedStore<IFieldReferenceOperation>(operation); }
 

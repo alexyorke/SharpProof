@@ -2403,10 +2403,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     }
                     if (!address.Classification.IsExact)
                     { Abstain(new(_context.Site(capture.Value), address.Classification.Abstention)); }
-                    if (capture.Value is IArrayElementReferenceOperation element)
-                    { _context.RecordArrayElementCapture(capture.Id, element); }
-                    else if (capture.Value is IFieldReferenceOperation field)
-                    { _context.RecordFieldCapture(capture.Id, field); }
+                    if (capture.Value is IArrayElementReferenceOperation or IFieldReferenceOperation)
+                    { _context.RecordCaptureStore(capture.Id, capture.Value); }
                     return address.Continuation;
                 }
             case IFlowCaptureOperation referenceCapture when _context.IsReferenceReturnCapture(referenceCapture.Id):
@@ -2421,7 +2419,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when (_context.IsStoreTargetCapture(refCapture.Id) || _context.IsCompoundTargetCapture(refCapture.Id)) &&
                     _mergedCaptures?.Contains(refCapture.Id) != true &&
                     _expressions.ElementAliasLocals.ContainsKey(refLocal.Local):
-                _context.RecordRefLocalCapture(refCapture.Id, refLocal);
+                _context.RecordCaptureStore(refCapture.Id, refLocal);
                 if (_context.IsCompoundTargetCapture(refCapture.Id))
                 {
                     var old = Value(refLocal, block);
@@ -2448,7 +2446,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         Abstain(new(_context.Site(element), location.Classification.Abstention));
                         return location.Continuation;
                     }
-                    _context.RecordArrayElementCapture(arrayCapture.Id, element);
+                    _context.RecordCaptureStore(arrayCapture.Id, element);
                     return location.Continuation;
                 }
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation element } spanCapture
@@ -2457,13 +2455,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     var target = _expressions.LowerSpanElement(element, block, 0);
                     if (!target.Classification.IsExact)
                     { Abstain(new(_context.Site(element), target.Classification.Abstention)); }
-                    _context.RecordPropertyCapture(spanCapture.Id, element);
+                    _context.RecordCaptureStore(spanCapture.Id, element);
                     return target.Continuation;
                 }
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false } property } propertyCapture
                 when _context.IsStoreTargetCapture(propertyCapture.Id) &&
                     (_expressions.IsImplicitThis(property.Instance) || _expressions.IsUnmodeledStructThis(property.Instance)):
-                _context.RecordPropertyCapture(propertyCapture.Id, property);
+                _context.RecordCaptureStore(propertyCapture.Id, property);
                 return block;
             case IFlowCaptureOperation
             {
@@ -2474,7 +2472,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     var pinned = _expressions.PinStoreReceiver(propertyReceiver, block);
                     if (!pinned.Classification.IsExact)
                     { Abstain(new(_context.Site(propertyReceiver), pinned.Classification.Abstention)); }
-                    _context.RecordPropertyCapture(otherPropertyCapture.Id, otherProperty);
+                    _context.RecordCaptureStore(otherPropertyCapture.Id, otherProperty);
                     return pinned.Continuation;
                 }
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation target } spanCompoundCapture
@@ -2488,7 +2486,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         : _expressions.LowerSpanEnumeratorCurrent(target, block, 0);
                     if (!read.Classification.IsExact)
                     { Abstain(new(_context.Site(target), read.Classification.Abstention)); }
-                    _context.RecordPropertyCapture(spanCompoundCapture.Id, target);
+                    _context.RecordCaptureStore(spanCompoundCapture.Id, target);
                     _builder.Assign(read.Continuation, _context.Site(spanCompoundCapture), _context.Capture(spanCompoundCapture.Id, target.Type), read.Value);
                     return read.Continuation;
                 }
@@ -2498,7 +2496,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 {
                     if (!read.Classification.IsExact)
                     { Abstain(new(_context.Site(target), read.Classification.Abstention)); }
-                    _context.RecordPropertyCapture(compoundCapture.Id, target);
+                    _context.RecordCaptureStore(compoundCapture.Id, target);
                     _builder.Assign(read.Continuation, _context.Site(compoundCapture), _context.Capture(compoundCapture.Id, target.Type), read.Value);
                     return read.Continuation;
                 }
@@ -2508,24 +2506,24 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 {
                     if (!held.Classification.IsExact)
                     { Abstain(new(_context.Site(indexer), held.Classification.Abstention)); }
-                    _context.RecordPropertyCapture(indexerCapture.Id, indexer);
+                    _context.RecordCaptureStore(indexerCapture.Id, indexer);
                     return held.Continuation;
                 }
-            case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: false, Instance: not null } field } capture
+            case IFlowCaptureOperation { Value: IMemberReferenceOperation { Member.IsStatic: false, Instance: not null } member } capture
                 when (_context.IsStoreTargetCapture(capture.Id) || _context.IsCompoundTargetCapture(capture.Id)) &&
-                    _expressions.PinFieldStoreTarget(capture, field, block) is { } pinned:
+                    _expressions.PinMemberStoreTarget(capture, member, block) is { } pinned:
                 {
                     if (!pinned.Classification.IsExact)
-                    { Abstain(new(_context.Site(field), pinned.Classification.Abstention)); }
-                    _context.RecordFieldCapture(capture.Id, field);
+                    { Abstain(new(_context.Site(member), pinned.Classification.Abstention)); }
+                    _context.RecordCaptureStore(capture.Id, member);
                     if (_context.IsCompoundTargetCapture(capture.Id))
-                    { _builder.Assign(pinned.Continuation, _context.Site(capture), _context.Capture(capture.Id, field.Type), pinned.Value); }
+                    { _builder.Assign(pinned.Continuation, _context.Site(capture), _context.Capture(capture.Id, member.Type), pinned.Value); }
                     return pinned.Continuation;
                 }
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: true, Instance: null } staticProperty } staticPropertyCapture
                 when _context.IsStoreTargetCapture(staticPropertyCapture.Id) &&
                     _expressions.IsCapturableStaticPropertyStore(staticProperty):
-                _context.RecordPropertyCapture(staticPropertyCapture.Id, staticProperty);
+                _context.RecordCaptureStore(staticPropertyCapture.Id, staticProperty);
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } staticField } staticFieldCapture
                 when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
@@ -2536,11 +2534,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                             staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
                             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
                         _expressions.CanLowerVolatileFieldWrite(staticField.Field)):
-                _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
+                _context.RecordCaptureStore(staticFieldCapture.Id, staticField);
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: false } unmodeledField } unmodeledFieldCapture
                 when _context.IsStoreTargetCapture(unmodeledFieldCapture.Id) && _expressions.IsUnmodeledStructThis(unmodeledField.Instance):
-                _context.RecordFieldCapture(unmodeledFieldCapture.Id, unmodeledField);
+                _context.RecordCaptureStore(unmodeledFieldCapture.Id, unmodeledField);
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when ((CSharpOperationSemantics.IsSupportedFieldRead(field.Field) ||
@@ -2551,7 +2549,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.IsStoreTargetCapture(fieldCapture.Id) && CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(field.Field, field.Instance, _context.Target, _context.Target.ContainingAssembly)) &&
                     !_context.IsManagedValueReceiverCapture(fieldCapture.Id) && _mergedCaptures?.Contains(fieldCapture.Id) != true:
-                _context.RecordFieldCapture(fieldCapture.Id, field);
+                _context.RecordCaptureStore(fieldCapture.Id, field);
                 return block;
             case IFlowCaptureOperation capture:
                 {

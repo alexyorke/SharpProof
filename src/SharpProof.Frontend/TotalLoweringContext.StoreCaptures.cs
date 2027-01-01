@@ -207,23 +207,14 @@ internal sealed partial class TotalLoweringContext
     internal bool IsCompoundTargetCapture(CaptureId capture)
     { return Contains(_compoundTargetCaptures, capture); }
 
-    private void RecordCaptureStore(CaptureId capture, IOperation value)
-    { (_capturedStores ??= [])[capture] = value; }
+    internal void RecordCaptureStore(CaptureId capture, IOperation value)
+    { (_capturedStores ??= [])[capture] = RepositoryParameterGuard.NotNull(value, nameof(value)); }
 
     private TOperation? CapturedStore<TOperation>(IOperation operation) where TOperation : class, IOperation
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return operation is IFlowCaptureReferenceOperation reference &&
             TryGetStoredValue(_capturedStores, reference.Id, out var captured) ? captured as TOperation : null;
-    }
-
-    internal void RecordPropertyCapture(CaptureId capture, IPropertyReferenceOperation property)
-    { property = RepositoryParameterGuard.NotNull(property, nameof(property)); RecordCaptureStore(capture, property); }
-
-    internal void RecordArrayElementCapture(CaptureId capture, IArrayElementReferenceOperation element)
-    {
-        element = RepositoryParameterGuard.NotNull(element, nameof(element));
-        RecordCaptureStore(capture, element);
     }
 
     internal IArrayElementReferenceOperation? CapturedArrayElement(IOperation operation)
@@ -236,13 +227,10 @@ internal sealed partial class TotalLoweringContext
         return operation as IArrayElementReferenceOperation ?? CapturedArrayElement(operation);
     }
 
-    // The captured store operation behind a flow capture, in field, array
-    // element, then property order. Record sites assign each capture id
-    // exactly one kind, so this matches the per-site resolution chains.
     internal IOperation? ResolvedCapturedStore(IOperation operation)
     {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return CapturedField(operation) as IOperation ?? CapturedArrayElement(operation) as IOperation ?? CapturedProperty(operation);
+        var captured = CapturedStore<IOperation>(operation);
+        return captured is IFieldReferenceOperation or IPropertyReferenceOperation or IArrayElementReferenceOperation ? captured : null;
     }
 
     // Heap storage exposed for a plain flow capture: recorded storage first,
@@ -258,7 +246,7 @@ internal sealed partial class TotalLoweringContext
         if (IsThisCapture(capture.Id) && Receiver is { } receiver)
         { return receiver.Current; }
         return capture.Type != null && !capture.IsInitialization &&
-            CapturedField(capture) == null && CapturedArrayElement(capture) == null && CapturedProperty(capture) == null
+            ResolvedCapturedStore(capture) == null
             ? Capture(capture.Id, capture.Type) : null;
     }
 
@@ -282,12 +270,6 @@ internal sealed partial class TotalLoweringContext
 
     internal IPropertyReferenceOperation? CapturedProperty(IOperation operation)
     { return CapturedStore<IPropertyReferenceOperation>(operation); }
-
-    internal void RecordRefLocalCapture(CaptureId capture, ILocalReferenceOperation local)
-    {
-        local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        RecordCaptureStore(capture, local);
-    }
 
     internal ILocalReferenceOperation? CapturedRefLocal(IOperation operation)
     { return CapturedStore<ILocalReferenceOperation>(operation); }

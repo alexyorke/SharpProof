@@ -111,16 +111,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return MutatePlace(operation, held, block, depth, original);
         }
         var access = target as IMemberReferenceOperation ?? _context.ResolvedCapturedStore(target) as IMemberReferenceOperation;
-        var field = access switch
-        {
-            IFieldReferenceOperation direct when !direct.Field.IsReadOnly => direct.Field,
-            IPropertyReferenceOperation { Arguments.IsEmpty: true } property
-                when CSharpOperationSemantics.StructAutoPropertyField(property.Property) is { } backing &&
-                    (backing.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
-                        SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, backing.ContainingType) ||
-                        FieldInitializationFree(property, backing.ContainingType)) => backing,
-            _ => null
-        };
+        var field = StructPlaceField(access);
         var instance = access?.Instance;
         if (operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
             !_context.MutatesOwnReceiver &&
@@ -151,19 +142,33 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return place is { } address ? MutatePlace(operation, address, block, depth) : failure;
     }
 
-    internal TotalBodyValue? PinFieldStoreTarget(IFlowCaptureOperation capture, IFieldReferenceOperation target, IrBlockId block)
+    private IFieldSymbol? StructPlaceField(IMemberReferenceOperation? access)
+    {
+        return access switch
+        {
+            IFieldReferenceOperation direct when IsWritableStructField(direct) => direct.Field,
+            IPropertyReferenceOperation { Arguments.IsEmpty: true } property
+                when CSharpOperationSemantics.StructAutoPropertyField(property.Property) is { } backing &&
+                    (backing.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
+                        SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, backing.ContainingType) ||
+                        FieldInitializationFree(property, backing.ContainingType)) => backing,
+            _ => null
+        };
+    }
+
+    internal TotalBodyValue? PinMemberStoreTarget(IFlowCaptureOperation capture, IMemberReferenceOperation target, IrBlockId block)
     {
         var instance = target.Instance!;
         var compound = _context.IsCompoundTargetCapture(capture.Id);
-        if (IsWritableStructField(target))
+        if (StructPlaceField(target) is { } field)
         {
-            var place = AddressOfPlace(capture, target.Field, instance, ref block, 0, out var failure);
+            var place = AddressOfPlace(capture, field, instance, ref block, 0, out var failure);
             if (place is not { } address)
             { return failure; }
             (_capturedPlaces ??= [])[capture.Id] = address;
             return new(compound ? ReadPlace(target, address, block) : ReadRoot(address), block, FrontendSubsetClassification.Exact);
         }
-        if (instance.Type is not { IsReferenceType: true })
+        if (target is not IFieldReferenceOperation || instance.Type is not { IsReferenceType: true })
         { return null; }
         if (IsImplicitThis(instance))
         { return compound ? LowerBodyValue(target, block, 0) : null; }

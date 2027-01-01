@@ -39,6 +39,7 @@ public sealed class PropertyBackedCompoundReceiverLoweringTests
 
     [TestCase("int Target(H2[] hs, int v) { hs[0].S.N += v; return hs[0].S.N; }")]
     [TestCase("int Target(H2[] hs) { hs[0].S.N++; return hs[0].S.N; }")]
+    [TestCase("int Target(H2[] hs, bool h) { int i = 0; hs[i++].S.N += h ? 1 : 2; return i; }")]
     public void IndexedStructReceiversStoreTheContainingField(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
