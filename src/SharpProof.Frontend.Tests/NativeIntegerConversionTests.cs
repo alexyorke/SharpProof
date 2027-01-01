@@ -13,6 +13,10 @@ public sealed class NativeIntegerConversionTests
     [TestCase("ulong Target(nint x) => checked((ulong)x);", true)]
     [TestCase("long Target(nuint x) => checked((long)x);", true)]
     [TestCase("int Target(nint x) => checked((int)x);", true)]
+    [TestCase("int Target(nint x) => checked((int)(x + 1));", true)]
+    [TestCase("long Target(nint x) => (long)(x + 1);", false)]
+    [TestCase("long Target(nint x) => checked((long)unchecked(x + 1));", false)]
+    [TestCase("uint Target(nuint x, nuint y) => unchecked((uint)(x * y));", false)]
     [TestCase("uint Target(nuint x) => checked((uint)x);", true)]
     [TestCase("byte Target(nint x) => unchecked((byte)x);", false)]
     [TestCase("nint Target(int x) => checked((nint)x);", false)]
@@ -83,7 +87,6 @@ public sealed class NativeIntegerConversionTests
         }
     }
 
-    [TestCase("long Target(nint x) => (long)(x + 1);", true)]
     [TestCase("long Target(nint x) => (long)x;", false)]
     [TestCase("long Target(nint? x) => (long)(x + 1);", true)]
     [TestCase("Flags Target(nint x) => (Flags)x; public enum Flags : long { None = 0 }", false)]
