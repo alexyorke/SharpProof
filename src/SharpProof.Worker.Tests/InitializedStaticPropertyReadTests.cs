@@ -135,16 +135,23 @@ public sealed class InitializedStaticPropertyReadTests
         Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(expected == 7), result.Reason.ToString());
     }
 
-    [TestCase("offset", true)]
-    [TestCase("selected", false)]
-    public async Task ComposedSelectorsPreserveEntryValuesAndForgetInitializerResults(string returned, bool proven)
+    [TestCase("left.Length == right.Length", "offset", true)]
+    [TestCase("left.Length == right.Length", "selected", false)]
+    [TestCase("-left.Length < -right.Length", "offset", true)]
+    [TestCase("-left.Length < -right.Length", "selected", false)]
+    [TestCase("~left.Length == -1", "offset", true)]
+    [TestCase("~left.Length == -1", "selected", false)]
+    [TestCase("unchecked((byte)left.Length) == right.Length", "offset", true)]
+    [TestCase("unchecked((byte)left.Length) == right.Length", "selected", false)]
+    public async Task ComposedSelectorsPreserveEntryValuesAndForgetInitializerResults(string condition, string returned, bool proven)
     {
+        ArgumentNullException.ThrowIfNull(condition);
         ArgumentNullException.ThrowIfNull(returned);
         var result = await ResultAsync($$"""
             public static int M(string left, string right, int offset)
             {
                 Contract.Ensures(Contract.Result<int>() == offset);
-                int selected = left.Length == right.Length ? SelectorCache<int>.Value : SelectorCache<int>.Direct;
+                int selected = {{condition}} ? SelectorCache<int>.Value : SelectorCache<int>.Direct;
                 return {{returned}};
             }
             """, """
