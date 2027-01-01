@@ -222,11 +222,16 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         Assert.That(result.IsExact, Is.False);
     }
 
-    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", true)]
-    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", false, true)]
-    [TestCase("new Day(day.Year, day.Calendar.Guarded(day.Year), day.Calendar)", false)]
-    [TestCase("new Day(day.Year, Calendar.Read(day.Year), day.Calendar)", false)]
-    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", false, false, false)]
+    [TestCase("day.Calendar.Days(day.Year)", true)]
+    [TestCase("day.Calendar.Days(day.Year)", false, true)]
+    [TestCase("day.Calendar.Guarded(day.Year)", false)]
+    [TestCase("Calendar.Read(day.Year)", true)]
+    [TestCase("Calendar.Read(day.Year)", false, true)]
+    [TestCase("Calendar.Current", true)]
+    [TestCase("Calendar.Current", false, true)]
+    [TestCase("day.Calendar.DayCount", true)]
+    [TestCase("day.Calendar.DayCount", false, true)]
+    [TestCase("day.Calendar.Days(day.Year)", false, false, false)]
     public void LambdaConstructorArgumentsCanUseExplicitlyInitializedReceivers(
         string expression,
         bool admitted,
@@ -244,6 +249,8 @@ public sealed class SourceClassConstructionAndCallLoweringTests
                 {{initializer}}
                 public static Calendar Find(int year) => new Calendar();
                 public static int Read(int year) => Start + year;
+                public static int Current => Start;
+                public int DayCount => Start;
                 public int Days(int year) => Start + year;
                 public int Guarded(int year) => Start + year;
             }
@@ -255,7 +262,7 @@ public sealed class SourceClassConstructionAndCallLoweringTests
             }
             public static class Host
             {
-                public static System.Func<Day, Day> Adjust = day => {{expression}};
+                public static System.Func<Day, Day> Adjust = day => new Day(day.Year, {{expression}}, day.Calendar);
             }
             """;
         var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
@@ -291,7 +298,7 @@ public sealed class SourceClassConstructionAndCallLoweringTests
             var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
                 .OfType<IrCallInstruction>()
                 .Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
-                    source.Substring(span.Start, span.Length) == "day.Calendar.Days(day.Year)");
+                    source.Substring(span.Start, span.Length) == expression);
             Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(context.Factory, call.Operation), Is.False);
         }
@@ -299,9 +306,9 @@ public sealed class SourceClassConstructionAndCallLoweringTests
 
     [TestCase("Calendar.Ids", "Calendar.ForId(id)", true)]
     [TestCase("Calendar.Ids", "Calendar.ForId(id)", false, true)]
-    [TestCase("Calendar.Ids", "Other.ForId(id)", false)]
+    [TestCase("Calendar.Ids", "Other.ForId(id)", true)]
     [TestCase("Calendar.Ids", "Calendar.Guarded(id)", false)]
-    [TestCase("values", "Calendar.ForId(id)", false)]
+    [TestCase("values", "Calendar.ForId(id)", true)]
     public void LambdaForeachKeepsExplicitInitializationOnTheCollectionAndItsCalls(
         string collection, string lookup, bool admitted, bool implicitInitializer = false)
     {
@@ -364,11 +371,12 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
             var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
-            foreach (var expression in new[] { collection, lookup })
+            foreach (var expression in new[] { collection, lookup }.Where(value => value != "values"))
             {
                 var call = calls.Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
                     source.Substring(span.Start, span.Length) == expression &&
-                    context.Factory.GetString(context.Factory.GetMemberInfo(instruction.Member).Name).Contains("Calendar.", StringComparison.Ordinal));
+                    context.Factory.GetString(context.Factory.GetMemberInfo(instruction.Member).Name).Contains(
+                        expression.Split('.')[0] + ".", StringComparison.Ordinal));
                 Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             }
         }
@@ -513,14 +521,16 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
     }
 
-    [Test]
-    public void LambdaConstructionOverUncheckedBaseInitializerStaysRefused()
+    [TestCase("public static readonly int Seed = System.Console.Read();", false)]
+    [TestCase("public static readonly int Seed; static Base() { Seed = System.Console.Read(); }", true)]
+    public void LambdaConstructionChecksTheBaseInitializerAtTheAllocation(string initializer, bool admitted)
     {
+        ArgumentNullException.ThrowIfNull(initializer);
         var token = TestContext.CurrentContext.CancellationToken;
-        const string source = """
+        var source = $$"""
             public class Base
             {
-                public static readonly int Seed = System.Console.Read();
+                {{initializer}}
                 public string Id { get; }
                 protected Base(string id) { Id = id; }
             }
@@ -545,7 +555,11 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context)!;
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
 
-        Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        }
     }
 
     [Test]
