@@ -255,8 +255,6 @@ public sealed class ArrayResizeLoweringTests
     }
 
     [TestCase("void Target() { System.Array.Resize(ref Values, 1); } [System.ThreadStatic] static int[] Values;")]
-    [TestCase("void Target() { System.Array.Resize(ref Values, 1); } static volatile int[] Values;")]
-    [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public class B { public volatile int[] Values; }")]
     [TestCase(
         "void Target(B b) { System.Array.Resize(ref __refvalue(__makeref(b), B).Values, 1); } public class B { public int[] Values; }"
     )]
@@ -275,9 +273,11 @@ public sealed class ArrayResizeLoweringTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    [TestCase("void Target(int[] a) { System.Array.Resize(ref a, 1); }")]
-    [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public struct B { public int[] Values; }")]
-    public void UnmodeledResizesRunAsUnknownCalls(string member)
+    [TestCase("void Target(int[] a) { System.Array.Resize(ref a, 1); }", 1)]
+    [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public struct B { public int[] Values; }", 1)]
+    [TestCase("void Target() { System.Array.Resize(ref Values, 1); } static volatile int[] Values;", 0)]
+    [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public class B { public volatile int[] Values; }", 0)]
+    public void UnmodeledResizesRunAsUnknownCalls(string member, int localWrites)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -290,6 +290,6 @@ public sealed class ArrayResizeLoweringTests
             .SkipWhile(static instruction => instruction is not IrCallInstruction)
             .ToArray();
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, called[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-        Assert.That(called.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(1));
+        Assert.That(called.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(localWrites));
     }
 }
