@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -25,6 +26,7 @@ public sealed class StringSpanLoweringTests
 
     [TestCase("void Target(Sink k) { k.Send(\"a\"); }")]
     [TestCase("void Target(Sink k, string s) { k.Send(s); }")]
+    [TestCase("void Target(Sink k, string s) { k.Read(s); }")]
     [TestCase("void Target(Sink k) { k.Two(1, \"a\"); }")]
     [TestCase("void Target(Sink k) { k.Virt(\"a\"); }")]
     [TestCase("void Target() { Sink.Stat(\"a\"); }")]
@@ -56,8 +58,18 @@ public sealed class StringSpanLoweringTests
         Assert.That(Lower(subject).IsExact, Is.True);
     }
 
+    [TestCase("System.ReadOnlySpan<char> Target(string text) => text;")]
+    [TestCase("System.ReadOnlySpan<char> Target(string[] lines) => lines[0];")]
+    [TestCase("System.ReadOnlySpan<char> Target(string text) { System.ReadOnlySpan<char> view = text; return view; }")]
     [TestCase("void Target(System.IO.TextWriter w, string s) { System.ReadOnlySpan<char> x = s; w.Write(x); }")]
-    [TestCase("void Target(Sink k, string s) { k.Read(s); }")]
+    public void StringSpanValuesLower(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, Types);
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
     [TestCase("void Target(Sink k, string s) { k.Send((System.ReadOnlySpan<char>)s); }")]
     [TestCase("void Target(Sink k, int x) { k.Send(((nint)x + 1).ToString()); }")]
     public void AnotherUseKeepsItsRefusal(string member)
@@ -65,6 +77,30 @@ public sealed class StringSpanLoweringTests
         using var subject = TypedProgramSubject.Create(member, Types);
 
         Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [TestCase(0, typeof(NullReferenceException), nameof(IrExceptionKind.NullReference))]
+    [TestCase(1, typeof(IndexOutOfRangeException), nameof(IrExceptionKind.IndexOutOfRange))]
+    public void ReadChecksTheReceiverAfterBorrowingTheArgument(int index, Type expected, string kind)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(int index) { Sink sink = null; var lines = new string[1]; sink.Read(lines[index]); }", Types
+        );
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Invoke([index]), Is.TypeOf(expected));
+
+        var factory = subject.Factory;
+        var inputs = ImmutableDictionaryCapture.Create(
+            subject.Context.Parameters, binding => binding.Entry, binding => subject.Value(binding.Entry, index)
+        );
+        var options = new IrProgramReplayOptions(request =>
+            factory.GetTypeInfo(factory.GetVariableInfo(request.Variable).Type).CreateDefaultValue(factory)
+        );
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowering.Program, inputs, 1000, options, TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(replay.Exception?.Kind, Is.EqualTo(Enum.Parse<IrExceptionKind>(kind)));
     }
 
     [Test]
