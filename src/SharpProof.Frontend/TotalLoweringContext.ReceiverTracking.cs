@@ -475,8 +475,8 @@ internal sealed partial class TotalLoweringContext
 
     private bool MatchesInterface(ITypeSymbol? type, IArrayTypeSymbol? array)
     {
-        return type is INamedTypeSymbol named && array != null &&
-            Type(named.TypeArguments[0]) == Type(array.ElementType);
+        return array != null && SpecializeSourceType(type) is INamedTypeSymbol target &&
+            array.AllInterfaces.Contains(target, SymbolEqualityComparer.Default);
     }
 
     private static INamedTypeSymbol SameMember(INamedTypeSymbol owner, INamedTypeSymbol member)
@@ -697,12 +697,12 @@ internal sealed partial class TotalLoweringContext
     internal IOperation? ArrayCollectionReceiver(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (CSharpOperationSemantics.ArrayCollectionReceiver(property) is { } direct)
-        { return direct; }
-        return CSharpOperationSemantics.IsArrayCollectionDeclaration(property.Property) && property.Instance is { } receiver &&
-            ConcreteArray(receiver) is { } array &&
-            Type(array.ElementType) == Type(property.Property.ContainingType.TypeArguments[0])
-            ? receiver : null;
+        if (!CSharpOperationSemantics.IsArrayCollectionDeclaration(property.Property) || property.Instance is not { } receiver ||
+            !MatchesInterface(property.Property.ContainingType, ConcreteArray(receiver)))
+        { return null; }
+        while (receiver is IConversionOperation conversion && IsArrayInterface(conversion.Type))
+        { receiver = conversion.Operand; }
+        return receiver;
     }
 
     internal void CertifySequenceUpcast(IrTypeId source, IrTypeId target)
@@ -754,9 +754,7 @@ internal sealed partial class TotalLoweringContext
 
     internal static bool IsArrayInterface(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol named &&
-            (CSharpOperationSemantics.IsFrameworkGenericInterface(named, "IList`1", 1) ||
-                CSharpOperationSemantics.IsFrameworkGenericInterface(named, "ICollection`1", 1)) &&
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Interface, TypeArguments.Length: 1 } named &&
             named.GetMembers().OfType<IPropertySymbol>().Any(CSharpOperationSemantics.IsArrayCollectionDeclaration);
     }
 
