@@ -330,7 +330,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var noInit = bound || DelegateTypeInitializationAvoided(extOwner);
             if (noInit || AllowOpaqueCalls && !ShadowCallSkeleton)
             {
-                var receiver = LowerExtensionReceiver(extensionReceiver, block, depth + 1);
+                var receiver = LowerBodyValue(extensionReceiver, block, depth + 1);
                 if (!receiver.Classification.IsExact)
                 { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
                 if (!noInit)
@@ -359,20 +359,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return LowerInitializingMethodGroup(operation, creation, block); }
         }
         return null;
-    }
-
-    private bool _inClosedExtensionReceiver;
-
-    private TotalBodyValue LowerExtensionReceiver(IOperation receiver, IrBlockId block, int depth)
-    {
-        // Roslyn retains a closed extension receiver in the source operation
-        // instead of splitting its conditional arguments into CFG blocks.
-        var previous = _inClosedExtensionReceiver;
-        _inClosedExtensionReceiver = true;
-        try
-        { return LowerBodyValue(receiver, block, depth + 1); }
-        finally
-        { _inClosedExtensionReceiver = previous; }
     }
 
     private TotalBodyValue LowerValueTypeDelegateCreation(IOperation operation, IDelegateCreationOperation delegateCreation, IrBlockId block, int depth)
