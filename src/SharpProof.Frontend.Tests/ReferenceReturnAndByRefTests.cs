@@ -28,6 +28,10 @@ public sealed class ReferenceReturnAndByRefTests
         {
             private int _element0;
         }
+        public sealed class InlineHolder
+        {
+            public InlineFour Data;
+        }
         """;
 
     [TestCase("ref int Target() => ref F; static int F;")]
@@ -124,6 +128,20 @@ public sealed class ReferenceReturnAndByRefTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var returns = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrReturnInstruction>();
         Assert.That(returns.All(static instruction => instruction.Value == null), Is.True);
+    }
+
+    [TestCase("int Target(ref InlineFour buffer, int index) => buffer[index];", true)]
+    [TestCase("int Target(in InlineFour buffer) { int first = buffer[0]; return first; }", true)]
+    [TestCase("int Target(InlineHolder owner, int index) => owner.Data[index];", true)]
+    [TestCase("int Target(ref InlineFour buffer, int index) => ++buffer[index];", false)]
+    [TestCase("void Target(ref InlineFour buffer, int index, bool flag) { buffer[index] = flag ? 1 : 2; }", false)]
+    public void InlineArrayReadsRespectStorageUse(string members, bool expected)
+    {
+        using var subject = TypedProgramSubject.Create(members, HelperTypes);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.EqualTo(expected), lowering.Classification.Abstention.ToString());
     }
 
     [Test]
