@@ -45,12 +45,36 @@ internal sealed partial class ResourceBoundsAnalysis
             ? Size(RepeatedStringCount(creation), charged: true) : StringSize(value));
     }
 
-    private void RemoveArgumentBounds(IParameterSymbol parameter)
+    private Cost WithSourceActivation(IMethodSymbol method, IOperation? receiver,
+        ImmutableArray<IArgumentOperation> arguments, int depth, Func<Cost, Cost> body)
     {
-        parameter = ArgumentNullGuard.NotNull(parameter, nameof(parameter));
-        _scalarArguments.Remove(parameter);
-        _arrayArguments.Remove(parameter);
-        _stringArguments.Remove(parameter);
+        // Evaluate all inputs in the caller before binding the new frame.
+        // A receiver or argument can itself invoke the same member.
+        var cost = receiver is null ? Cost.Zero : Visit(receiver, depth + 1);
+        cost = cost.Add(Sequence(arguments.Select(static argument => argument.Value), depth));
+        if (_unknown is not null)
+        { return Cost.Zero; }
+        _activeMethods.Add(method);
+        try
+        {
+            foreach (var argument in arguments)
+            {
+                if (argument.Parameter is not { } formal || (uint)formal.Ordinal >= (uint)method.Parameters.Length)
+                { return Unknown(method.MethodKind == MethodKind.Constructor ? "UnboundConstructorArgument" : "UnboundCallArgument"); }
+                BindArgumentBounds(method.Parameters[formal.Ordinal], argument.Value);
+            }
+            return body(cost);
+        }
+        finally
+        {
+            _activeMethods.Remove(method);
+            foreach (var parameter in method.Parameters)
+            {
+                _scalarArguments.Remove(parameter);
+                _arrayArguments.Remove(parameter);
+                _stringArguments.Remove(parameter);
+            }
+        }
     }
 
     private Cost Call(IInvocationOperation invocation, int depth)
@@ -64,9 +88,8 @@ internal sealed partial class ResourceBoundsAnalysis
         { return Unknown("RecursiveCostUnknown"); }
         if (_compilation is null || target.DeclaringSyntaxReferences.IsEmpty)
         { return MetadataCall(invocation, depth); }
-        if ((target.IsStatic ? invocation.Instance is not null :
-                invocation.Instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
-                !target.ContainingType.IsReferenceType) || target.IsVirtual || target.IsOverride ||
+        if (invocation.IsVirtual || target.IsStatic != (invocation.Instance is null) ||
+            !target.IsStatic && !target.ContainingType.IsReferenceType ||
             target.IsAsync || target.IsAbstract || target.IsExtern ||
             target.IsGenericMethod || target.ContainingType.IsGenericType || target.ReducedFrom is not null ||
             target.MethodKind != MethodKind.Ordinary || target.ReturnsByRef || target.ReturnsByRefReadonly ||
@@ -84,29 +107,7 @@ internal sealed partial class ResourceBoundsAnalysis
             declaration.ExpressionBody is { } arrow ? model.GetOperation(arrow.Expression, _cancellation) : null;
         if (body is null)
         { return Unknown("MissingCalleeBody"); }
-        var argumentCosts = Cost.Zero;
-        foreach (var argument in invocation.Arguments)
-        {
-            argumentCosts = argumentCosts.Add(Visit(argument.Value, depth + 1));
-            if (_unknown is not null)
-            { return Cost.Zero; }
-        }
-        foreach (var argument in invocation.Arguments)
-        {
-            if (argument.Parameter is not { } parameter)
-            { return Unknown("UnboundCallArgument"); }
-            BindArgumentBounds(parameter, argument.Value);
-        }
-        _activeMethods.Add(target);
-        try
-        { return argumentCosts.Add(CallableBody(target, body, depth + 1)); }
-        finally
-        {
-            _activeMethods.Remove(target);
-            foreach (var parameter in target.Parameters)
-            {
-                RemoveArgumentBounds(parameter);
-            }
-        }
+        return WithSourceActivation(target, invocation.Instance, invocation.Arguments, depth,
+            inputs => inputs.Add(CallableBody(target, body, depth + 1)));
     }
 }
