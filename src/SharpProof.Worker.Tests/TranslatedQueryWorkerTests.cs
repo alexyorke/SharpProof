@@ -8,6 +8,37 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class TranslatedQueryWorkerTests
 {
+    [TestCase("value", true)]
+    [TestCase("value + 1", false)]
+    public async Task ALocalQueryBuilderPreservesAnIndependentInput(string returned, bool proven)
+    {
+        var source = $$"""
+            using System;
+            using System.Linq;
+            using SharpProof.Attributes;
+            public static class C
+            {
+                public static int M(IQueryable<int> rows, int n)
+                {
+                    Contract.Ensures(Contract.Result<int>() == n);
+                    static int Register(IQueryable<int> source, int value)
+                    {
+                        var filtered = from row in source where row > 0 select row;
+                        GC.KeepAlive(filtered);
+                        return {{returned}};
+                    }
+                    return Register(rows, n);
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var result = response.ClaimResults.Single();
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("from f in functions ?? throw new ArgumentNullException(nameof(functions)) select f()")]
     [TestCase("Enumerable.Select(functions ?? throw new ArgumentNullException(nameof(functions)), f => f())")]
     public async Task InlinedQueryOverWidenedArrayCompletesWithoutReplayFailure(string body)

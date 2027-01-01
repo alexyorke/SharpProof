@@ -287,6 +287,21 @@ public sealed class TypedReferenceProgramLoweringTests
     public static IEnumerable<TestCaseData> RefReassignmentCases()
     {
         yield return Case(
+            "int Target(int[] a, int i) { ref int first = ref a[i++]; ref int saved = ref first; first = ref a[1]; saved++; return a[0] * 100 + first * 10 + i; }",
+            [new[] { 2, 5 }, 0],
+            351
+        );
+        yield return Case(
+            "int Target(int x, int y) { ref int a = ref x; ref int b = ref a; a = ref y; ref int c = ref b; c += 3; return x * 10 + a; }",
+            [2, 4],
+            54
+        );
+        yield return Case(
+            "int Target(int[] a) { ref int first = ref a[0]; ref readonly int saved = ref first; first = ref a[1]; a[0]++; return saved; }",
+            [new[] { 2, 5 }],
+            3
+        );
+        yield return Case(
             "int Target(int[] a, int[] b, int i) { ref int r = ref a[0]; r++; r = ref b[i++]; b = a; r += 2; return a[0] * 100 + r * 10 + i; }",
             [new[] { 1 }, new[] { 4, 5 }, 1],
             272

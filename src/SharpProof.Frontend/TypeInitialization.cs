@@ -164,6 +164,25 @@ internal static class TypeInitialization
         return new TypeInitializerClassifier(compilation, cancellationToken).IsLoadedType(elementType);
     }
 
+    internal static bool CanEvaluateFrameworkCreation(CSharpCompilation compilation, IObjectCreationOperation creation,
+        CancellationToken cancellationToken)
+    {
+        var classifier = new TypeInitializerClassifier(compilation, cancellationToken);
+        return classifier.TryFrameworkCreation(creation, out var stored) && stored.All(IsInitializerDelegate) &&
+            creation.Type is INamedTypeSymbol type && type.TypeArguments.All(argument => classifier.IsLoadedType(argument));
+    }
+
+    private static bool IsInitializerDelegate(IOperation operation)
+    {
+        return operation is IDelegateCreationOperation
+        {
+            Target: IAnonymousFunctionOperation or IFlowAnonymousFunctionOperation or IMethodReferenceOperation
+            {
+                Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false, MethodKind: MethodKind.Ordinary }
+            }
+        };
+    }
+
     private static InitializationEffect Max(InitializationEffect left, InitializationEffect right)
     { return left >= right ? left : right; }
 
@@ -542,10 +561,7 @@ internal static class TypeInitialization
                     CSharpOperationSemantics.IsCallbackFreeImmutableStringSetCreation(invocation):
                     return InitializationEffect.FreshValues;
                 case IDelegateCreationOperation creation when constructor == null:
-                    return creation.Target is IAnonymousFunctionOperation or IMethodReferenceOperation
-                    {
-                        Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false, MethodKind: MethodKind.Ordinary }
-                    } ? InitializationEffect.FreshValues : InitializationEffect.Effectful;
+                    return IsInitializerDelegate(creation) ? InitializationEffect.FreshValues : InitializationEffect.Effectful;
                 case IFieldReferenceOperation { Field.IsStatic: true, Instance: null } field when !immutableValues &&
                     CSharpOperationSemantics.IsImmutableEmptyCollection(field, out var immutableType):
                     return immutableType!.TypeArguments.All(argument => IsLoadedType(argument))
@@ -992,18 +1008,20 @@ internal static class TypeInitialization
             return true;
         }
 
+        internal bool TryFrameworkCreation(IObjectCreationOperation creation, out ImmutableArray<IOperation> stored)
+        {
+            return CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out stored, typeOf => IsLoadedTypeOf(typeOf), _compilation) ||
+                CSharpOperationSemantics.IsFrameworkValueCreation(creation, out var framework, out stored, _compilation) &&
+                framework!.TypeArguments.All(argument => IsLoadedType(argument));
+        }
+
         private InitializationEffect Creation(IObjectCreationOperation creation, INamedTypeSymbol owner, IMethodSymbol? constructor,
             IParameterSymbol? nonNullParameter = null)
         {
             if (CSharpOperationSemantics.IsCoreObjectCreation(creation) || IsResourceManagerCreation(creation, owner))
             { return InitializationEffect.FreshValues; }
-            if (CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out var stored, typeOf => IsLoadedTypeOf(typeOf)))
+            if (TryFrameworkCreation(creation, out var stored))
             { return Stored(stored, owner, constructor); }
-            if (CSharpOperationSemantics.IsFrameworkValueCreation(creation, out var framework, out var delegates))
-            {
-                return framework!.TypeArguments.All(argument => IsLoadedType(argument)) ? Stored(delegates, owner, constructor)
-                    : InitializationEffect.Effectful;
-            }
             if (creation.Constructor is not { } created)
             { return InitializationEffect.Effectful; }
             var type = created.ContainingType;

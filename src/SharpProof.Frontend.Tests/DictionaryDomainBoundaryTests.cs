@@ -263,6 +263,23 @@ public sealed class DictionaryDomainBoundaryTests
         Assert.That(context.IsDefaultHashSetOrigin(property.Instance!), Is.EqualTo(expected));
     }
 
+    [TestCase("System.Collections.Generic.ISet<int> ids = data; return ids.Add(17) ? 1 : 0;")]
+    [TestCase("System.Collections.Generic.IReadOnlySet<int> ids = data; return ids.Contains(17) ? 1 : 0;")]
+    public void HashSetViewsUseTheTrackedMembershipState(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { var data = new System.Collections.Generic.HashSet<int>(); " + body + " }"
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(
+            lowered.Program.Blocks.Any(block => block.Name is { } name && subject.Factory.GetString(name) == "hash-set:default-comparer"),
+            Is.True
+        );
+    }
+
     [Test]
     public async Task HashSetClauseDoesNotHideReceiverAllocation()
     {

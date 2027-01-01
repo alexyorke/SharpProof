@@ -15,6 +15,10 @@ public sealed class ReferenceArrayInitializerLoweringTests
     private static readonly (int A, int B)[] Inputs = [(3, 5), (-4, 2), (6, 0)];
 
     [TestCase("int Target(int a, int b) { var x = new object[] { a++, a++, b }; return x.Length * 100 + a; }")]
+    [TestCase("int Target(int a, int b) { var x = new string[1, 2][] { { new[] { Name(a++) }, null } }; return a; }")]
+    [TestCase("int Target(int a, int b) { var x = new int[1, 2][] { { new[] { a++ }, new[] { a / b } } }; return a; }")]
+    [TestCase("int Target(int a, int b) { var x = new int[2, 1][] { { new[] { a++ } }, { new[] { a / b } } }; return a; }")]
+    [TestCase("int Target(int a, int b) { var x = new int[1, 1, 2][,] { { { new int[1, a++ & 3], new int[1, b] } } }; return a; }")]
     [TestCase("int Target(int a, int b) { var x = new[] { Name(a), Name(b) }; return x.Length * 100 + a; }")]
     [TestCase("int Target(int a, int b) { string[] x = [Name(a), Name(b), \"c\"]; return x.Length * 100 + b; }")]
     [TestCase("int Target(int a, int b) { var x = new Base[] { new Derived(), new Base(), null }; return x.Length * 10 + a; }")]
@@ -82,6 +86,8 @@ public sealed class ReferenceArrayInitializerLoweringTests
         "System.Collections.IEnumerable Target(object value) { if (value is byte[] bytes) return new[] { bytes }; return value is string s ? new[] { s } : value as System.Collections.IEnumerable ?? new[] { value }; }"
     )]
     [TestCase("System.Collections.IEnumerable Target(int[] a, int[] b) { return new[] { a, b }; }")]
+    [TestCase("System.Collections.Generic.IEnumerable<int[][]> Target(int[][] a, int[][] b) => new[] { a, b };")]
+    [TestCase("System.Collections.Generic.IReadOnlyList<string[][]> Target(string[][] a) => new[] { a, a };")]
     public void AReturnedJaggedEnumerableStoresEachRow(string member)
     {
         using var subject = TypedProgramSubject.Create(member);

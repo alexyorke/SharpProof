@@ -102,7 +102,7 @@ internal static partial class CSharpOperationSemantics
             HasDirectInt32CountProperty(named);
     }
 
-    private static bool HasDirectInt32CountProperty(INamedTypeSymbol type)
+    internal static bool HasDirectInt32CountProperty(INamedTypeSymbol type)
     {
         foreach (var member in type.GetMembers("Count"))
         {
