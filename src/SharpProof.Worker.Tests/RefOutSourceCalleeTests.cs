@@ -43,6 +43,9 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 7); T.Set(out var y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = 1; T.Keep(ref y, y = x); return y; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 7); var y = 0; T.SetAndCount(ref y); return y; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; try { T.Bump(ref y); } catch (System.Exception) { } return y; }"
+    )]
     public async Task ReferenceArgumentsAreModeled(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -55,6 +58,7 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Bump(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x / 2); return T.TryHalf(x, out var h) ? h : -1; }")]
     [TestCase("[EnforcePure] public static int M(int x) { var y = x; T.Noisy(ref y); return y; }")]
+    [TestCase("[EnforcePure] public static void M(out int n) { try { T.Set(out n); } catch { n = 0; } }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); T.Bump(ref x); return x; }")]
     public async Task WrongClaimsAreNotProven(string member)
     {
@@ -67,9 +71,6 @@ public sealed class RefOutSourceCalleeTests
         "public static int F; public static int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 0; T.Bump(ref F); return F; }"
     )]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Swap(ref y, ref y); return y; }")]
-    [TestCase(
-        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; try { T.Bump(ref y); } catch (System.Exception) { } return y; }"
-    )]
     public async Task ReferenceArgumentsWithoutReliableWritebackStayUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -99,6 +100,14 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("[EnforcePure] public static ref int[][] M(ref int[][] x, ref int[][] y) { ref int[][] r = ref x; r = ref y; return ref r; }")]
     [TestCase("[DoesNotThrow] public static ref readonly dynamic M(dynamic[] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); return ref a[i]; }")]
     [TestCase("[DoesNotThrow] public static ref int[][] M(int[][][] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); return ref a[i]; }")]
+    [TestCase(
+        "[DoesNotThrow] public static ref int[][] M(int[][][] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); " +
+        "ref int[][] rows = ref Pick(a, i); return ref rows; } static ref int[][] Pick(int[][][] a, int i) => ref a[i];"
+    )]
+    [TestCase(
+        "static int[][] data; static ref readonly int[][] Rows => ref data; " +
+        "[EnforcePure] public static ref readonly int[][] M() { ref readonly int[][] rows = ref Rows; return ref rows; }"
+    )]
     public async Task FieldAddressEffectsAreVerifiedWithoutAPointeeValue(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -125,6 +134,14 @@ public sealed class RefOutSourceCalleeTests
     )]
     [TestCase("[DoesNotThrow] public static ref int M(int[] a, int i) => ref a[i];")]
     [TestCase("[DoesNotThrow] public static ref int[][] M(int[][][] a, int i) => ref a[i];")]
+    [TestCase(
+        "[DoesNotThrow] public static ref int[][] M(int[][][] a, int i) { ref int[][] rows = ref Pick(a, i); return ref rows; } " +
+        "static ref int[][] Pick(int[][][] a, int i) => ref a[i];"
+    )]
+    [TestCase(
+        "static int[][] data; static ref readonly int[][] Rows { get { data = null; return ref data; } } " +
+        "[EnforcePure] public static ref readonly int[][] M() { ref readonly int[][] rows = ref Rows; return ref rows; }"
+    )]
     [TestCase("[EnforcePure] public static ref dynamic M(ref dynamic x) { x = null; return ref x; }")]
     [TestCase("[EnforcePure] public static ref dynamic M(ref dynamic x) => ref Helper(ref x); static ref dynamic Helper(ref dynamic x) { x = null; return ref x; }")]
     [TestCase("[EnforcePure] public static ref int[][] M(ref int[][] x, int[][] other) { x = other; return ref x; }")]

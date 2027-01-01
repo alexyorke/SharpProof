@@ -638,6 +638,69 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         }
     }
 
+    [TestCase("public Quota(int limit) { Limit = limit; }", "new Quota()", 0)]
+    [TestCase("public Quota(int limit) { Limit = limit; }", "new Quota(5)", 5)]
+    [TestCase("public Quota() { Limit++; }", "new Quota()", 13)]
+    [TestCase("public Quota(int limit) : this() { }", "new Quota(5)", 12)]
+    public void StructConstructionUsesTheBoundConstructor(string constructor, string creation, int expected)
+    {
+        var (compilation, type) = Compile($$"""
+            public struct Quota
+            {
+                public int Limit = 12;
+                {{constructor}}
+            }
+            static readonly int Initial = {{creation}}.Limit;
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void TargetTypedStructConstructionZeroesNestedFieldsAndBackingFields()
+    {
+        var (compilation, type) = Compile("""
+            public struct Quota
+            {
+                public Inner Group = new Inner { A = 5 };
+                public int Limit { get; } = 12;
+                public Quota(int limit) { Limit = limit; }
+            }
+            static readonly Quota Snapshot = new();
+            static readonly int Initial = Snapshot.Group.A + Snapshot.Limit;
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.Zero);
+    }
+
+    [TestCase("new Quota().Limit", InitializationEffect.None)]
+    [TestCase("new Quota(5).Limit", InitializationEffect.Effectful)]
+    [TestCase("new Quota().Read()", InitializationEffect.Effectful)]
+    public void DefaultConstructionSkipsInitializersUntilAnOperationRequiresThem(string expression, InitializationEffect expected)
+    {
+        var (compilation, type) = Compile($$"""
+            public struct Quota
+            {
+                public int Limit = Fail();
+                public Quota(int limit) { Limit = limit; }
+                static int Fail() => throw new System.InvalidOperationException();
+                static Quota() { System.Console.WriteLine("started"); }
+                public readonly int Read() => Limit;
+            }
+            static readonly int Initial = {{expression}};
+            """);
+        var field = type.GetMembers("Initial").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(expected));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar,
+            Is.EqualTo(expected == InitializationEffect.None ? 0 : (int?)null));
+    }
+
     [Test]
     public void ObjectWriteUsesTheReceiverEvaluatedBeforeTheRightHandSide()
     {
@@ -657,6 +720,28 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         var value = TypeInitialization.InitializedStatic(compilation, field, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(value?.Value.Scalar, Is.EqualTo(11));
+    }
+
+    [Test]
+    public void IndexerArgumentsUseSourceOrderAndParameterOrdinals()
+    {
+        var (compilation, type) = Compile("""
+            sealed class Grid
+            {
+                public int this[int row, int column] { get { return row * 10 + column; } }
+            }
+            static readonly int Position;
+            static C()
+            {
+                var grid = new Grid();
+                int next = 2;
+                Position = grid[column: next++, row: next++] + 100 * next;
+            }
+            """);
+        var field = type.GetMembers("Position").OfType<IFieldSymbol>().Single();
+        var value = TypeInitialization.InitializedStatic(compilation, field, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(value?.Value.Scalar, Is.EqualTo(432));
     }
 
     [TestCase("S", true, true)]
@@ -691,7 +776,6 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     [TestCase("var p = -System.Environment.ProcessorCount;")]
     [TestCase("var v = new Vol().V;")]
     [TestCase("var t = (1, 2); var first = t.Item1;")]
-    [TestCase("var v = new Ix()[1];")]
     [TestCase("var v = ((Holder)System.Activator.CreateInstance(typeof(Holder))).P;")]
     [TestCase("int[] a = Other.Table; a[0] += 1;")]
     [TestCase("var v = Second.One.Bump();")]
@@ -718,10 +802,32 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     }
 
     [TestCase("Num a = default; var b = a + a;")]
+    [TestCase("var v = new Ix()[1];")]
     [TestCase("var day = new System.DayOfWeek();")]
     public void TheEvaluatorFinishes(string body)
     {
         Assert.That(Finishes("static readonly int Done; static C() { " + body + " Done = 1; }"), Is.True);
+    }
+
+    [TestCase("s = default(S)")]
+    [TestCase("reset ? (s = default(S)) : s")]
+    public void IndexerCannotReadAReassignedStructReceiver(string argument)
+    {
+        Assert.That(Finishes($$"""
+            public readonly struct S
+            {
+                public readonly int X;
+                public S(int x) { X = x; }
+                public int this[S other] { get { return X; } }
+            }
+            static readonly int Done;
+            static C()
+            {
+                S s = new S(1);
+                bool reset = true;
+                Done = 1 / s[{{argument}}];
+            }
+            """), Is.False);
     }
 
     [TestCase("static readonly int Done = 1; static extern C();")]

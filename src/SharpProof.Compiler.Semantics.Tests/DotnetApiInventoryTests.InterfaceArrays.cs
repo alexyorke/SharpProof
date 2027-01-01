@@ -69,6 +69,9 @@ public sealed partial class DotnetApiInventoryTests
                 public static int F(int[] values) => (values as System.Collections.Generic.IList<int>)[0];
                 public static int G(int[] values) => ((object)values as System.Collections.Generic.IList<uint>).Count;
                 public static int H(int[] values) => (values as System.Collections.Generic.ICollection<int>).Count;
+                public static int I(int[] values) => ((System.Collections.Generic.IReadOnlyList<int>)values)[0];
+                public static int J(int[] values) => ((System.Collections.Generic.IReadOnlyCollection<int>)values).Count;
+                public static int K(string[] values) => ((System.Collections.Generic.IReadOnlyList<object>)values).Count;
             }
             """
         );
@@ -94,11 +97,12 @@ public sealed partial class DotnetApiInventoryTests
                 .OfType<MethodDeclarationSyntax>()
         )
         {
-            var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
-                model.GetOperation(method.ExpressionBody!.Expression)!;
+            var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method)!);
+            var property = (IPropertyReferenceOperation)model.GetOperation(method.ExpressionBody!.Expression)!;
             Assert.That(
-                CSharpOperationSemantics.ArrayCollectionReceiver(property) != null,
-                Is.EqualTo(method.Identifier.ValueText is "E" or "F" or "H")
+                context.ArrayCollectionReceiver(property) != null,
+                Is.EqualTo(method.Identifier.ValueText is "E" or "F" or "H" or "I" or "J"),
+                method.Identifier.ValueText
             );
         }
     }
@@ -133,11 +137,12 @@ public sealed partial class DotnetApiInventoryTests
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
             .Single();
-        var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
-            compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
+        var property = (IPropertyReferenceOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
 
         Assert.That(CSharpOperationSemantics.IsArrayCollectionDeclaration(property.Property), Is.False);
-        Assert.That(CSharpOperationSemantics.ArrayCollectionReceiver(property), Is.Null);
+        Assert.That(context.ArrayCollectionReceiver(property), Is.Null);
     }
 
     [Test]
@@ -331,8 +336,12 @@ public sealed partial class DotnetApiInventoryTests
     private static bool CheckInterfaceArrayIntrinsic(CSharpCompilation references, string api, bool wrongClaim)
     {
         global::System.ArgumentNullException.ThrowIfNull(api);
-        var actions = api.Contains("ICollection", StringComparison.Ordinal)
+        var readOnly = api.Contains("IReadOnly", StringComparison.Ordinal);
+        var list = readOnly ? "System.Collections.Generic.IReadOnlyList<int>" : "System.Collections.Generic.IList<int>";
+        var collection = readOnly ? "System.Collections.Generic.IReadOnlyCollection<int>" : "System.Collections.Generic.ICollection<int>";
+        var actions = api.EndsWith(".Count", StringComparison.Ordinal)
             ? ImmutableArray.Create("count", "inherited-count", "aliased-count")
+            : readOnly ? ImmutableArray.Create("read", "aliased-read", "caught-read", "wrong-catch")
             : ImmutableArray.Create(
                 "read",
                 "write",
@@ -351,15 +360,14 @@ public sealed partial class DotnetApiInventoryTests
         {
             var body = action switch
             {
-                "count" => "return ((System.Collections.Generic.ICollection<int>)values).Count;",
-                "inherited-count" => "return ((System.Collections.Generic.IList<int>)values).Count;",
-                "read" => "return ((System.Collections.Generic.IList<int>)values)[index];",
-                "aliased-count" =>
-                    "System.Collections.Generic.IList<int> list = values; System.Collections.Generic.ICollection<int> collection = list; return collection.Count;",
-                "aliased-read" => "System.Collections.Generic.IList<int> list = values; return list[index];",
+                "count" => $"return (({collection})values).Count;",
+                "inherited-count" => $"return (({list})values).Count;",
+                "read" => $"return (({list})values)[index];",
+                "aliased-count" => $"{list} list = values; {collection} collection = list; return collection.Count;",
+                "aliased-read" => $"{list} list = values; return list[index];",
                 "aliased-write" => "System.Collections.Generic.IList<int> list = values; list[index] = replacement; return values[index];",
                 "caught-read" =>
-                    "try { return ((System.Collections.Generic.IList<int>)values)[index]; } catch (System.ArgumentOutOfRangeException) { return 37; }",
+                    $"try {{ return (({list})values)[index]; }} catch (System.ArgumentOutOfRangeException) {{ return 37; }}",
                 "caught-write" =>
                     "try { ((System.Collections.Generic.IList<int>)values)[index] = replacement; return values[index]; } catch (System.ArgumentException) { return 37; }",
                 "post-increment" =>
@@ -371,7 +379,7 @@ public sealed partial class DotnetApiInventoryTests
                     "((System.Collections.Generic.IList<int>)values)[index] += (((System.Collections.Generic.IList<int>)values)[index] = replacement); return values[index];",
                 "checked-increment" => "return checked(++((System.Collections.Generic.IList<int>)values)[index]);",
                 "wrong-catch" =>
-                    "try { return ((System.Collections.Generic.IList<int>)values)[index]; } catch (System.IndexOutOfRangeException) { return 37; }",
+                    $"try {{ return (({list})values)[index]; }} catch (System.IndexOutOfRangeException) {{ return 37; }}",
                 _ => "((System.Collections.Generic.IList<int>)values)[index] = replacement; return values[index];",
             };
             var tree = CSharpSyntaxTree.ParseText(
@@ -418,15 +426,15 @@ public sealed partial class DotnetApiInventoryTests
                         {
                             case "aliased-count":
                             case "count":
-                                expected = ((ICollection<int>)runtime!).Count;
+                                expected = readOnly ? ((IReadOnlyCollection<int>)runtime!).Count : ((ICollection<int>)runtime!).Count;
                                 break;
                             case "inherited-count":
-                                expected = ((IList<int>)runtime!).Count;
+                                expected = readOnly ? ((IReadOnlyList<int>)runtime!).Count : ((IList<int>)runtime!).Count;
                                 break;
                             case "caught-read":
                                 try
                                 {
-                                    expected = ((IList<int>)runtime!)[index];
+                                    expected = readOnly ? ((IReadOnlyList<int>)runtime!)[index] : ((IList<int>)runtime!)[index];
                                 }
                                 catch (ArgumentOutOfRangeException)
                                 {
@@ -467,7 +475,7 @@ public sealed partial class DotnetApiInventoryTests
                             case "wrong-catch":
                                 try
                                 {
-                                    expected = ((IList<int>)runtime!)[index];
+                                    expected = readOnly ? ((IReadOnlyList<int>)runtime!)[index] : ((IList<int>)runtime!)[index];
                                 }
                                 catch (IndexOutOfRangeException)
                                 {
@@ -476,7 +484,7 @@ public sealed partial class DotnetApiInventoryTests
                                 break;
                             case "aliased-read":
                             case "read":
-                                expected = ((IList<int>)runtime!)[index];
+                                expected = readOnly ? ((IReadOnlyList<int>)runtime!)[index] : ((IList<int>)runtime!)[index];
                                 break;
                             default:
                                 ((IList<int>)runtime!)[index] = replacement;

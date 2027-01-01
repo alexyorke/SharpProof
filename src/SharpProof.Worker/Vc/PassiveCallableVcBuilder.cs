@@ -559,13 +559,12 @@ internal sealed class PassiveCallableVcBuilder
                             Spend(_facts.Count);
                             _checkpoints.Add((invariantOrdinal, reach, value, [.. _facts]));
                         }
-                        if (value is IrCastTerm { Operand: IrCastTerm { Operand: IrVariableTerm or IrEmptyArrayTerm } bridge } &&
-                            bridge.Type == _factory.ObjectType && _factory.GetTypeInfo(bridge.Operand.Type).Kind == IrTypeKind.Sequence)
-                        {
-                            SetState(assign.Target, value);
-                            break;
-                        }
-                        if (value is IrStringTerm or IrCastTerm { Operand: IrStringTerm } || HasStringConcat(value))
+                        // Preserve the original identity across an object bridge instead of introducing an unrelated model slot.
+                        if (value is IrStringTerm or IrCastTerm { Operand: IrStringTerm } ||
+                            value is IrCastTerm { Operand: IrCastTerm { Operand: IrVariableTerm or IrEmptyArrayTerm or IrStringTerm } bridge } &&
+                                bridge.Type == _factory.ObjectType &&
+                                _factory.GetTypeInfo(bridge.Operand.Type).Kind is IrTypeKind.Sequence or IrTypeKind.String ||
+                            HasStringConcat(value))
                         {
                             SetState(assign.Target, value);
                             break;

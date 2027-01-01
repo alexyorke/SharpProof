@@ -77,6 +77,22 @@ public sealed class TypedSourceCallLoweringTests
         2
     )]
     [TestCase("public record struct Box { public int Value; public Box(int x) { Value=x; } }", "var x=new Box(3); var y=x; y.Value++; return x.Value*10+y.Value;", 34)]
+    [TestCase(
+        "public readonly record struct Price(int Units, int Rate);",
+        "var p = new Price(2, 3); var q = p with { Units = 4 }; return p.Units * 100 + q.Units * 10 + q.Rate;",
+        243
+    )]
+    [TestCase(
+        "public readonly record struct Price(int Units, int Rate);",
+        "var p = new Price(2, 3); var q = (p with { Units = 4 }) with { Rate = p.Units }; return p.Rate * 100 + q.Units * 10 + q.Rate;",
+        342
+    )]
+    [TestCase(
+        "public readonly struct Price { public int Units { get; init; } public int Rate { get; init; } " +
+            "public Price(int units, int rate) { Units = units; Rate = rate; } }",
+        "var p = new Price(2, 3); var q = p with { Units = 4 }; return p.Units * 100 + q.Units * 10 + q.Rate;",
+        243
+    )]
     public void RecordStructConstructionPreservesFieldValuesAndCopySemantics(string declaration, string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -235,11 +251,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase(
-        "public sealed class Box { public int Value=7; public event System.Action Changed = () => { }; }",
-        "var box=new Box(); return box.Value;",
-        7
-    )]
-    [TestCase(
         "public sealed record Box(int X) { public int Value = X + 1; public Box() : this(3) { } }",
         "return new Box().Value;",
         4
@@ -251,7 +262,6 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
-    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed = () => { }; public Box() { } }", "return new Box().Value;", 7)]
     [TestCase(
         "public sealed partial class Box { public int Value=Seed(); static int Seed()=>7; } " +
         "public sealed partial class Box { public int Other=Seed(); }",
@@ -276,6 +286,36 @@ public sealed class TypedSourceCallLoweringTests
 
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.IsExact, Is.False);
+    }
+
+    [TestCase(
+        "public sealed class Box { public int Value=7; public event System.Action Changed = () => { }; }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed = () => { }; public Box() { } }", "return new Box().Value;", 7)]
+    public void EventInitializersExpandAtTheConstructionSite(string declaration, string body, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
+        var lowering = subject.LowerSourceCalls();
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        // The interpreter cannot replay a delegate value, so an event must
+        // behave exactly like the same initializer on a plain field.
+        using var fields = TypedProgramSubject.Create(
+            "int Target() { " + body + " }",
+            declaration.Replace("event ", "", StringComparison.Ordinal)
+        );
+        var plain = fields.LowerSourceCalls();
+        var execution = subject.Execute(lowering, []);
+
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+        Assert.That(plain.IsExact, Is.True);
+        Assert.That(execution.Status, Is.EqualTo(fields.Execute(plain, []).Status));
     }
 
     [TestCase(false, false)]
@@ -304,6 +344,24 @@ public sealed class TypedSourceCallLoweringTests
 
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+    }
+
+    [TestCase("int? Target(int? item) => Echo(item); static T Echo<T>(T value) => value;")]
+    [TestCase("int? Target() => Empty<int?>(); static T Empty<T>() => default;")]
+    [TestCase("int? Target() => Get<int?>(); static T Get<T>() => default!;")]
+    [TestCase("int? Target(bool take, int? item) => Choose(take, item, null); static T Choose<T>(bool take, T a, T b) => take ? a : b;")]
+    [TestCase("bool Target(int? item) => Missing(item); static bool Missing<T>(T value) => value is null;")]
+    [TestCase("int[,] Target(int[,] pixels) => Echo(pixels); static T Echo<T>(T value) => value;")]
+    [TestCase("int Target(int v) => Relay(v); static T Relay<T>(T x) { T Read(T y) => y; return Read(x); }")]
+    [TestCase("int? Target(int? v) => Relay(v); static T Relay<T>(T x) { T Read(T y) => y; return Read(x); }")]
+    public void ClosedTypeArgumentsDetermineTheSourceFrame(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
     [Test]
@@ -759,6 +817,27 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => y.CompareTo(y = 0);", 5, 0)]
     [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => (y + 0).CompareTo(y = 0);", 5, 1)]
     [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => y.CompareTo(y > 0 ? (y = 0) : (y = 1));", 5, 0)]
+    [TestCase(
+        "int Target(int x) { try { Bump(ref x); } catch (System.Exception) { } return x; } static void Bump(ref int value) { value = value + 1; }",
+        5,
+        6
+    )]
+    [TestCase(
+        "int Target(int x) { try { Fail(out x); } catch { return x; } return 0; } static void Fail(out int n) { throw new System.Exception(); }",
+        7,
+        7
+    )]
+    [TestCase(
+        "int Target(int x) { try { Fail(out x); } catch { return x; } return 0; } static void Fail(out int n) { n = 3; throw new System.Exception(); }",
+        7,
+        3
+    )]
+    [TestCase(
+        "int Target(int x) { try { Fail(ref x); } catch (System.Exception) when (x == 1) { return x; } return 0; } "
+            + "static void Fail(ref int n) { try { n = 1; throw new System.Exception(); } finally { n = 2; } }",
+        7,
+        2
+    )]
     public void ReferenceArgumentsReplayLikeTheRuntime(string members, int input, int expected)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -782,9 +861,6 @@ public sealed class TypedSourceCallLoweringTests
         "int Target(int x) { s_field = x; Bump(ref s_field); return s_field; } static int s_field; static void Bump(ref int value) { value = value + 1; }"
     )]
     [TestCase("int Target(int x) { Swap(ref x, ref x); return x; } static void Swap(ref int a, ref int b) { var t = a; a = b; b = t; }")]
-    [TestCase(
-        "int Target(int x) { try { Bump(ref x); } catch (System.Exception) { } return x; } static void Bump(ref int value) { value = value + 1; }"
-    )]
     public void UnadmittedReferenceArgumentsClose(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -855,7 +931,6 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(int n) { H(ref n); return n; } static void H<T>(ref T x) { x = default; }")]
     [TestCase("int Target() { H<int>(out var n); return n; } static void H<T>(out T x) { x = default; }")]
-    [TestCase("int Target(System.Guid g) { H(ref g); return 1; } static void H(ref System.Guid x) { x = default; }")]
     [TestCase("int Target(int x) { return System.Threading.Interlocked.Increment(ref x); }")]
     [TestCase("int Target(int x) { System.Threading.Volatile.Write(ref x, 1); return x; }")]
     [TestCase("string Target(string s) { return System.Threading.Interlocked.Exchange(ref s, \"a\"); }")]
@@ -882,10 +957,12 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(1));
     }
 
-    [Test]
-    public void APreciseWritebackWinsBeforeTheUnknownReferenceRetry()
+    [TestCase("int Target(int x) { H(ref x); return x; } static void H(ref int n) { n++; }")]
+    [TestCase("int Target(System.Guid g) { H(ref g); return 1; } static void H(ref System.Guid x) { x = default; }")]
+    public void APreciseWritebackWinsBeforeTheUnknownReferenceRetry(string member)
     {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { H(ref x); return x; } static void H(ref int n) { n++; }");
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
         var lowered = LowerClaim(subject);
 
         Assert.That(lowered.IsExact, Is.True);
@@ -1748,7 +1825,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("IAsyncEnumerable")]
     [TestCase("IAsyncEnumerator")]
-    public void AsyncIteratorCallsProduceUnknownValuesOnlyOnTheVerifierRetry(string type)
+    public void AsyncIteratorCallsConstructAnIteratorInBothSessions(string type)
     {
         ArgumentNullException.ThrowIfNull(type);
 
@@ -1761,16 +1838,13 @@ public sealed class TypedSourceCallLoweringTests
                 + "<T> Values<T>(T value) { await System.Threading.Tasks.Task.Yield(); yield return value; }"
         );
 
-        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
-
-        var lowered = LowerClaim(subject);
-
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-
-        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-
-        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        foreach (var lowered in new[] { subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true), LowerClaim(subject) })
+        {
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+            Assert.That(instructions.OfType<IrAllocationInstruction>().Count(), Is.EqualTo(1));
+        }
     }
 
     [Test]
@@ -1808,12 +1882,24 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Target(int x) { try { Fill(out x); } catch { return x; } return 1; }", false)]
+    [TestCase("int Target(int x) { try { Fill(out var n); return n; } finally { x++; } }", false)]
+    [TestCase("int Target() { try { Fill(out _); } catch { } return 1; }", false)]
+    [TestCase("int Target(out int n) { try { Fill(out n); } catch { n = 0; } return n; }", true)]
+    public void ProtectedSourceOutputsUseCallerStorage(string member, bool rootOutput)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member + " static void Fill(out int n) { n = 1; throw new System.Exception(); }");
+        subject.Context.AdmitsReferenceParameters = rootOutput;
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(write => write.Region == IrWriteRegion.Parameter), Is.EqualTo(rootOutput));
+    }
+
     [TestCase("int Target(int x) { try { H(ref x, out _); } catch { return x; } return 0; }")]
     [TestCase("int Target(int x) { try { G(ref x); } catch { return x; } return 0; } static void G<T>(ref T n) { n = default; }")]
-    [TestCase("int Target(int x) { try { Fill(out x); } catch { return x; } return 1; }")]
-    [TestCase("int Target(int x) { try { Fill(out var n); return n; } finally { x++; } }")]
-    [TestCase("int Target() { try { Fill(out _); } catch { } return 1; }")]
-    [TestCase("int Target(out int n) { try { Fill(out n); } catch { n = 0; } return n; }")]
     [TestCase("int Target(I s, int n) { try { s.Read(ref n, out _); } finally { n++; } return n; }")]
     [TestCase("int Target(I s) { try { s.Fill(out var n); return n; } catch { return 0; } }")]
     public void ProtectedOutputsAreOnlyAdmittedOnTheVerifierRetry(string member)
@@ -1822,7 +1908,6 @@ public sealed class TypedSourceCallLoweringTests
 
         using var subject = TypedProgramSubject.Create(
             member
-                + " static void Fill(out int n) { n = 1; throw new System.Exception(); }"
                 + " static void H(ref int n, out int v) { n++; v = 2; var a = __makeref(n); }",
             "public interface I { void Fill(out int n); void Read(ref int n, out int m); }"
         );
@@ -2211,7 +2296,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return n; } return Read(ref x);", true)]
     [TestCase("int Read(out int n) { decimal? d = 2m; d++; n = 1; return n; } return Read(out x);", true)]
     [TestCase("int Read(in int n) { decimal? d = 2m; d++; return n; } return Read(in x);", true)]
-    [TestCase("int Read(ref int n) { n++; return n; } try { return Read(ref x); } catch { return 0; }", true)]
     [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return x; } return Read(ref x);", false)]
     [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return N; } return Read(ref x);", false)]
     [TestCase("int Other() => N; int Read(ref int n) => n + Other(); return Read(ref x);", false)]
@@ -2232,6 +2316,18 @@ public sealed class TypedSourceCallLoweringTests
             var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         }
+    }
+
+    [Test]
+    public async Task ProtectedLocalFunctionWritesToItsCallersSlot()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public class B { public int Run(int x) { int Read(ref int n) { n++; return n; } try { return Read(ref x); } catch { return 0; } } }"
+        );
+        var lowered = await LowerMemberAsync(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
     [TestCase("int Read() => N; return Read();", true)]
@@ -2408,6 +2504,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Exception", "if (k != null) { n++; }")]
     [TestCase("System.Collections.Generic.IList<int>", "n += k.Count;")]
     [TestCase("Box", "n += k.Value;")]
+    [TestCase("int[][]", "if (k != null) n += k.Length;")]
+    [TestCase("string[][]", "if (k != null && k.Length > 0) n++;")]
     public void AnArrayLoopOverReferencesLowersAtTheRoot(string element, string body)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -2422,20 +2520,31 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    [TestCase("System.Collections.ArrayList data, int[][] k", "n += k.Length;")]
-    [TestCase("object[] data, int[][] k", "n += k.Length;")]
-    [TestCase("object[,] data, int[][] k", "n += k.Length;")]
-    public void AForEachCastThatCanFailKeepsItsRefusal(string loop, string body)
+    [TestCase("System.Collections.ArrayList")]
+    [TestCase("object[]")]
+    [TestCase("object[,]")]
+    public void AForEachCastRetainsInvalidCastAndNullLengthFaults(string type)
     {
-        ArgumentNullException.ThrowIfNull(loop);
-        ArgumentNullException.ThrowIfNull(body);
-
-        var parts = loop.Split(", ");
         using var subject = TypedProgramSubject.Create(
-            "int Target(" + parts[0] + ") { int n = 0; foreach (" + parts[1] + " in data) { " + body + " } return n; }"
+            "int Target(" + type + " data) { int n = 0; foreach (int[][] k in data) { n += k.Length; } return n; }"
         );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var faults = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>()
+            .Select(instruction => instruction.ExceptionKind).ToArray();
+        Assert.That(faults, Does.Contain(IrExceptionKind.InvalidCast));
+        Assert.That(faults, Does.Contain(IrExceptionKind.NullReference));
 
-        Assert.That(LowerClaim(subject).IsExact, Is.False);
+        Assert.That(subject.Invoke([Input(new object())]), Is.TypeOf<InvalidCastException>());
+        Assert.That(subject.Invoke([Input(null)]), Is.TypeOf<NullReferenceException>());
+        Assert.That(subject.Invoke([Input(new int[2][])]), Is.EqualTo(2));
+
+        object Input(object? item) => type switch
+        {
+            "System.Collections.ArrayList" => new System.Collections.ArrayList { item },
+            "object[]" => new[] { item },
+            _ => new[,] { { item } }
+        };
     }
 
     [TestCase("System.Collections.Generic.IEnumerable<int> Target() => Read<int>();")]
@@ -3960,7 +4069,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("int[] Target() => Empty<int>(); static T[] Empty<T>() => System.Array.Empty<T>();")]
-    [TestCase("int? Target() => Get<int?>(); static T Get<T>() => default!;")]
     [TestCase("System.ReadOnlySpan<int> Target() => View(1); static System.ReadOnlySpan<T> View<T>(T n) => default;")]
     public void UnknownCallsUseTheConstructedResultType(string member)
     {

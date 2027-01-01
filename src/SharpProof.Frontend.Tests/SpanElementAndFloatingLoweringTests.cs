@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -9,6 +10,11 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(System.Span<byte> s, byte b) { s[^1] = b; }")]
     [TestCase("void Target(System.Span<byte> s, byte b) { s[^1] |= b; }")]
     [TestCase("byte Target(System.Span<byte> s, byte b) => s[^1] |= b;")]
+    [TestCase("void Target(System.Span<int> s) { s[^1] = 1; }")]
+    [TestCase("void Target(System.Span<byte> s, byte b) { s[^2] = b; }")]
+    [TestCase("void Target(System.Span<byte> s, int i) { s[^i] |= 8; }")]
+    [TestCase("void Target(System.Span<int> s, int i) { s[^1] = i; }")]
+    [TestCase("void Target(System.Span<byte> s, byte b) { s[^1] += b; }")]
     [TestCase(
         "void Target(System.Span<byte> s, byte[] bytes) { System.MemoryExtensions.CopyTo(bytes, s); s[^1] = checked((byte)bytes.Length); }"
     )]
@@ -66,6 +72,22 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("string[,] Target() => new string[,] { { \"first\", null } };")]
     [TestCase("int Target(System.Span<int> s, nint x) => s[(int)x];")]
     [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)x]; }")]
+    [TestCase("int Target(System.Span<int> s, nint x) => s.Slice((int)(x + 1))[0];")]
+    [TestCase("int Target(System.Span<int> s, nint x) => s[(int)(x + 1)];")]
+    [TestCase("void Target(System.Span<int> s, nint x) { s[(int)(x + 1)] = 1; }")]
+    [TestCase("void Target(System.Span<int> s, nint x) { s[0] = (int)(x + 1); }")]
+    [TestCase("void Target(System.Span<int> s, nint x, bool b) { s[(int)(x + 1)] = b ? 1 : 2; }")]
+    [TestCase("void Target(System.Span<int> s, nint x) { s[(int)(x + 1)]++; }")]
+    [TestCase("void Target(System.Span<int> s, nint x) { s[0] += (int)(x + 1); }")]
+    [TestCase("bool Target(nint x) => (double)(int)(x + 1) is > 1;")]
+    [TestCase("double[] Target(nint x) => new double[] { 1d, (int)(x + 1) };")]
+    [TestCase("float[] Target(nint x) => new float[] { 1f, (int)(x + 1) };")]
+    [TestCase("int[,] Target(nint x) => new int[,] { { 1, 2 }, { 3, (int)(x + 1) } };")]
+    [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)(x + 1)]; }")]
+    [TestCase("void Target(System.Span<byte> s, nint n) { s[^1] = (byte)(n + 1); }")]
+    [TestCase("void Target(nint x) { System.Span<int> s = stackalloc int[] { (int)(x + 1) }; }")]
+    [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)(x + 1)]; }")]
+    [TestCase("void Target(nint x) { System.Span<int> s = stackalloc int[] { (int)(x + 1) }; }")]
     [TestCase("void Target(System.Span<int> s) { ref var r = ref s[0]; r = 1; }")]
     [TestCase("void Target(System.Span<int> s) { System.Threading.Interlocked.Increment(ref s[0]); }")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
@@ -78,35 +100,30 @@ public sealed class SpanElementAndFloatingLoweringTests
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
+    [TestCase("void Target(System.Span<int> s, int i) { s[^i] = i; }")]
+    [TestCase("int Target(System.Span<int> s, int i) => s[^i]++;")]
+    [TestCase("int Target(System.Span<int> s, System.Index index) => s[index] += 4;")]
+    [TestCase("int Target(System.Span<int> s, int i) => checked(s[^i] += 2);")]
+    public void ImplicitSpanMutationRetainsReadAndWriteEffects(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var calls = result.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>().Select(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation));
+        Assert.That(calls, Is.EqualTo(new[] { IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws, IrOpaqueCallEffects.Writes }));
+    }
+
     [TestCase("void Target(System.Span<int> s) { N(ref s[0]); } private static void N(ref int x) { x = 1; }")]
     [TestCase("string Target(System.Span<System.DateTime> s) => s[0].ToString();")]
-    [TestCase("void Target(System.Span<int> s) { s[^1] = 1; }")]
-    [TestCase("int Target(System.Span<int> s, nint x) => s.Slice((int)(x + 1))[0];")]
-    [TestCase("int Target(System.Span<int> s, nint x) => s[(int)(x + 1)];")]
-    [TestCase("void Target(System.Span<int> s, nint x) { s[(int)(x + 1)] = 1; }")]
-    [TestCase("void Target(System.Span<int> s, nint x) { s[0] = (int)(x + 1); }")]
-    [TestCase("void Target(System.Span<int> s, nint x, bool b) { s[(int)(x + 1)] = b ? 1 : 2; }")]
-    [TestCase("void Target(System.Span<int> s, nint x) { s[(int)(x + 1)]++; }")]
-    [TestCase("void Target(System.Span<int> s, nint x) { s[0] += (int)(x + 1); }")]
     [TestCase("void Target(System.Span<string> s) { s[0] += \"a\"; }")]
-    [TestCase("bool Target(nint x) => (double)(int)(x + 1) is > 1;")]
     [TestCase("bool Target(double x) => x is double v;")]
-    [TestCase("double[] Target(nint x) => new double[] { 1d, (int)(x + 1) };")]
-    [TestCase("float[] Target(nint x) => new float[] { 1f, (int)(x + 1) };")]
-    [TestCase("int[,] Target(nint x) => new int[,] { { 1, 2 }, { 3, (int)(x + 1) } };")]
     [TestCase("void Target(System.Span<int> s) { N(s[0]); } private static void N(in int x) { }")]
     [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]
     [TestCase("ref int Target(System.Span<int> s) => ref s[0];")]
     [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s) => ref s[0];")]
-    [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)(x + 1)]; }")]
-    [TestCase("void Target(System.Span<byte> s, byte b) { s[^2] = b; }")]
-    [TestCase("void Target(System.Span<byte> s, int i) { s[^i] |= 8; }")]
-    [TestCase("void Target(System.Span<int> s, int i) { s[^1] = i; }")]
-    [TestCase("void Target(System.Span<byte> s, byte b) { s[^1] += b; }")]
-    [TestCase("void Target(System.Span<byte> s, nint n) { s[^1] = (byte)(n + 1); }")]
-    [TestCase("void Target(nint x) { System.Span<int> s = stackalloc int[] { (int)(x + 1) }; }")]
-    [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)(x + 1)]; }")]
-    [TestCase("void Target(nint x) { System.Span<int> s = stackalloc int[] { (int)(x + 1) }; }")]
+    [TestCase("void Target(System.Span<int> s, nint? x) { s[(int)(x + 1)] = 1; }")]
+    [TestCase("void Target(nint? x) { System.Span<byte> s = stackalloc byte[(int)(x + 1)]; }")]
     public void OtherUsesStayUnsupported(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

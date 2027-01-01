@@ -11,7 +11,7 @@ internal sealed partial class TotalLoweringContext
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         if (!TrackingBases(graph).CapturedReceiver)
         { return; }
-        foreach (var operation in FactsOf(graph).Flow)
+        foreach (var operation in FactsOf(graph).Flow.Keys)
         {
             if (operation is IInvocationOperation { Instance: IFlowCaptureReferenceOperation capture } invocation &&
                 (IsConstrainedIntegerComparable(invocation) || CSharpOperationSemantics.IsIntegerCompareTo(invocation.TargetMethod)) &&

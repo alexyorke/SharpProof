@@ -47,6 +47,26 @@ public sealed class CapturedStoreReceiverLoweringTests
         RunsLikeTheCompiledCode(body, opaqueCalls: true);
     }
 
+    [TestCase("var a = new[] { 3 }; a[0] += h ? (a[0] = 5) : 1; return a[0];", true)]
+    [TestCase("var a = new[] { 3 }; a[0] += h ? (a[0] = 5) : 1; return a[0];", false)]
+    [TestCase("var a = new[] { 3 }; ref int slot = ref a[0]; slot += h ? (a[0] = 5) : 1; return slot;", true)]
+    [TestCase("int n = 3; ref int slot = ref n; slot += h ? (n = 5) : 1; return n;", true)]
+    [TestCase("var a = new[] { 3, 5 }; int i = 0; ref int slot = ref a[i++]; slot ^= h ? (a[0] = 5) : 1; return a[0] * 10 + i;", true)]
+    [TestCase("var a = new[] { 3, 5 }; int i = 0; ref int slot = ref a[i++]; slot ^= h ? (a[0] = 5) : 1; return a[0] * 10 + i;", false)]
+    [TestCase("var a = new[] { 8 }; int i = 0; (a[i++]) ^= h ? (a[0] = 3) : 1; return a[0] * 10 + i;", true)]
+    [TestCase("var a = new[] { 12 }; int n = 0; try { a[1] /= h ? (n = 2) : 1; } catch (System.IndexOutOfRangeException) { return n; } return -1;", true)]
+    [TestCase("var a = new[] { 12 }; int n = 0; try { a[1] = h ? (n = 2) : 1; } catch (System.IndexOutOfRangeException) { return n; } return -1;", true)]
+    public void CapturedLocationAndOldValuePrecedeOnlyTheRequiredOperandEffects(string body, bool flag)
+    {
+        using var subject = TypedProgramSubject.Create("int Target(bool h) { " + body + " }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var result = subject.Execute(lowered, [flag]);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(result.ConsumedApproximation, Is.False);
+        Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)subject.Invoke([flag])!)));
+    }
+
     private static void RunsLikeTheCompiledCode(string body, bool opaqueCalls)
     {
         ArgumentNullException.ThrowIfNull(body);
