@@ -109,7 +109,7 @@ internal static partial class CSharpOperationSemantics
             case IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } field }
                 when IsFrameworkSentinelField(field, compilation):
                 return InitializationEffect.FreshValues;
-            case IPropertyReferenceOperation when OrdinalStringComparer(value) != null:
+            case IPropertyReferenceOperation when OrdinalStringComparer(value, compilation) != null:
                 return InitializationEffect.FreshValues;
             case IObjectCreationOperation { Initializer: null, Arguments.IsEmpty: true, Constructor: { Parameters.IsEmpty: true } constructor }
                 when IsBoundFrameworkType(constructor.ContainingType, "System.Globalization.IdnMapping", compilation):
@@ -186,11 +186,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, out INamedTypeSymbol? type,
-        out ImmutableArray<IOperation> delegates)
-    { return IsFrameworkValueCreation(creation, creation.SemanticModel?.Compilation, out type, out delegates); }
-
-    internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, Compilation? compilation,
-        out INamedTypeSymbol? type, out ImmutableArray<IOperation> delegates)
+        out ImmutableArray<IOperation> delegates, Compilation? compilation = null)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         compilation ??= creation.SemanticModel?.Compilation;
@@ -218,7 +214,7 @@ internal static partial class CSharpOperationSemantics
                 if (parameter.Ordinal == 6)
                 {
                     if (argument.Value is not IFieldReferenceOperation { Instance: null, Field: { Name: "Zero" } offset } ||
-                        !IsBoundFrameworkType(offset.ContainingType, "System.TimeSpan", creation.SemanticModel?.Compilation))
+                        !IsBoundFrameworkType(offset.ContainingType, "System.TimeSpan", compilation))
                     { return false; }
                     continue;
                 }
