@@ -37,22 +37,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
     internal static bool IsWritableRefParameter(RefKind kind)
     { return kind != RefKind.None && !kind.IsReadOnlyParameter(); }
 
-    // Shared value-use classification for reference-returning reads: a use
-    // keeps its reference when an assignment, address, ref argument, ref
-    // local declaration, or ref return would consume the location itself.
+    // A tuple component inherits the use of the whole tuple. In particular,
+    // a deconstruction target consumes locations while its source reads values.
     private bool IsValueUse(IOperation read)
-    { return IsValueUse(read, rejectAnyTupleParent: true); }
-
-    private bool IsValueUse(IOperation read, bool rejectAnyTupleParent)
     {
+        while (read.Parent is ITupleOperation or IParenthesizedOperation)
+        { read = read.Parent; }
         var parent = read.Parent;
-        if (parent == null)
-        { return !ReturnsByRefOrReadonly(_context.Target); }
         return !(parent is IAssignmentOperation assignment && (assignment.Target == read || assignment is ISimpleAssignmentOperation { IsRef: true })) &&
             parent is not (IIncrementOrDecrementOperation or IAddressOfOperation or IConditionalOperation { IsRef: true }) &&
-            !(rejectAnyTupleParent && parent is ITupleOperation) &&
             !(parent is IArgumentOperation argument && argument.Parameter is not { RefKind: RefKind.None }) &&
             !(parent is IVariableInitializerOperation initializer && initializer.Parent is not IVariableDeclaratorOperation { Symbol.RefKind: RefKind.None }) &&
-            !(parent is IReturnOperation && ReturnsByRefOrReadonly(_context.Target));
+            (parent is not (null or IReturnOperation) || !ReturnsByRefOrReadonly(_context.Target));
     }
 }
