@@ -671,7 +671,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     // Only the implementation selected by the receiver can establish
                     // an initialization boundary for the declaring type.
                     (!call.IsVirtual || SymbolEqualityComparer.Default.Equals(call.TargetMethod,
-                        ExactVirtualTarget(call.TargetMethod, call.Instance, baseCall: false))) &&
+                        ExactVirtualTarget(call.TargetMethod, call.Instance, baseCall: false).Method)) &&
                     // Static calls normally require joined entry paths; the nullable
                     // branch special case covers the eager initializer before the split,
                     // and a split whose every path first observes the same type
