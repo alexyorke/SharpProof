@@ -19,6 +19,9 @@ public sealed class UnmodeledFieldStoreTests
         public struct Vector { public float X; public int Count; }
         public struct Ray { public Vector Origin; }
         public sealed class Body { public Vector Position; public Ray Aim; }
+        public struct Inner { public int X; public int Y; }
+        public struct Outer { public float Tag; public Inner M; }
+        public sealed class OuterHolder { public Outer O; }
 
         """;
 
@@ -32,6 +35,9 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("int x", "var pair = (x, x); int n = 0; pair.Item1 = ++n; return n == 1;")]
     [TestCase("(int Index, string Label) row, int value", "return (row.Index = value) == value;")]
     [TestCase("Holder h, int value", "return (h.State.Index = value) == value;")]
+    [TestCase("Outer o, int value", "return (o.M.X = value) == value;")]
+    [TestCase("Vector v, bool flag", "var n = 0; v.X = flag ? ++n : 2f; return flag ? n == 1 : n == 0;")]
+    [TestCase("Body b, bool flag", "var n = 0; try { b.Position.X = (n = 1) > 0 && flag ? 1f : 2f; } catch (System.NullReferenceException) { return n == 0; } return n == 1;")]
     public async Task TheRestOfTheBodyIsStillProven(string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -78,6 +84,12 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("Body b", "b.Aim.Origin.Count = 1; return b.Aim.Origin.Count == 1;")]
     [TestCase("int x", "var pair = (x, 0); pair.Item2 = 1; return pair.Item2 == 0;")]
     [TestCase("Holder h", "var before = h.State.Index; h.State.Index = before + 1; return h.State.Index == before;")]
+    [TestCase("Outer o", "o.M.X = 5; return o.M.X == 5;")]
+    [TestCase("Outer o", "var before = o.M.Y; o.M.X = 5; return o.M.Y == before;")]
+    [TestCase("OuterHolder h", "h.O.M.X = 5; return h.O.M.X == 5;")]
+    [TestCase("Vector v", "var before = v.Count; v.Count++; return v.Count == before;")]
+    [TestCase("((int A, int B) First, int Second) row", "row.First.B = 5; return row.First.B == 5;")]
+    [TestCase("Outer o", "var r = (o.M.X = o.M.X); o.M.X = 99; return r == o.M.X;")]
     public async Task ALaterReadIsUnknown(string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -135,6 +147,12 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("[EnforcePure]", "Holder h", "h.State.Index = 1;")]
     [TestCase("[DoesNotThrow]", "Holder h", "h.State.Index = 1;")]
     [TestCase("[DoesNotThrow]", "int n", "var pair = (0, 0); pair.Item1 = 1 / n;")]
+    [TestCase("[EnforcePure]", "OuterHolder h", "h.O.M.X = 5;")]
+    [TestCase("[DoesNotThrow]", "OuterHolder h", "h.O.M.X = 5;")]
+    [TestCase("[DoesNotThrow]", "Vector v", "checked { v.Count++; }")]
+    [TestCase("[EnforcePure]", "Body b", "b.Position.Count++;")]
+    [TestCase("[EnforcePure]", "Body b, bool flag", "b.Position.X = flag ? 1f : 2f;")]
+    [TestCase("[DoesNotThrow]", "Body b, bool flag", "b.Position.X = flag ? 1f : 2f;")]
     public async Task ItsEffectsRemain(string attribute, string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(attribute);
@@ -160,6 +178,10 @@ public sealed class UnmodeledFieldStoreTests
     }
 
     [TestCase("Vector v", "v.X = 1f;")]
+    [TestCase("Vector v", "v.Count++;")]
+    [TestCase("Vector v, bool flag", "v.X = flag ? 1f : 2f;")]
+    [TestCase("Outer o", "o.M.X = 5;")]
+    [TestCase("((int A, int B) First, int Second) row", "row.First.B = 5;")]
     [TestCase("(int Index, string Label) row", "row.Index = 4; row.Label = \"updated\";")]
     public async Task AStoreIntoALocalStructIsPure(string parameters, string body)
     {
