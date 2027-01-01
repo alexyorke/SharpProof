@@ -162,33 +162,6 @@ internal static class ContractForSymbolMatcher
                 SymbolEqualityComparer.Default.Equals(left.Target, right.Target));
     }
 
-    private sealed class ValidatedCompanionLayers
-    {
-        private ValidatedCompanionLayers(ImmutableArray<INamedTypeSymbol> layers)
-        {
-
-            RepositoryParameterGuard.RequireInitialized(layers.IsDefault, nameof(layers), "Array must be initialized.");
-            Layers = layers;
-        }
-
-        internal ImmutableArray<INamedTypeSymbol> Layers { get; }
-
-        internal static bool TryCreate(
-            INamedTypeSymbol companion,
-            (INamedTypeSymbol Target, bool IsOpen) contractTarget,
-            out ValidatedCompanionLayers? match)
-        {
-            match = null;
-            if (!TryValidateCompanionLayers(companion, contractTarget, out var layers))
-            {
-                return false;
-            }
-
-            match = new ValidatedCompanionLayers(layers);
-            return true;
-        }
-    }
-
     internal static bool CompanionTypeMatches(
         INamedTypeSymbol companion,
         (INamedTypeSymbol Target, bool IsOpen) contractTarget)
@@ -422,7 +395,7 @@ internal static class ContractForSymbolMatcher
         }
 
         var companion = matchingCompanion!;
-        if (!ValidatedCompanionLayers.TryCreate(
+        if (!TryValidateCompanionLayers(
                 companion.Type,
                 companion.ContractTarget,
                 out var companionLayers))
@@ -459,7 +432,7 @@ internal static class ContractForSymbolMatcher
                     companion,
                     matchingMethod!,
                     target,
-                    companionLayers!)
+                    companionLayers)
                 : CompanionResolution.Fail(ContractBindingFailure.AmbiguousCompanion);
         }
 
@@ -564,7 +537,7 @@ internal static class ContractForSymbolMatcher
         CompanionDescriptor companion,
         IMethodSymbol definition,
         IMethodSymbol target,
-        ValidatedCompanionLayers companionLayers)
+        ImmutableArray<INamedTypeSymbol> companionLayers)
     {
         return ContractSpecializationPolicy.TrySpecialize(
             (companion, definition, target, companionLayers),
@@ -595,10 +568,9 @@ internal static class ContractForSymbolMatcher
     }
 
     private static INamedTypeSymbol ConstructCompanionType(
-        ValidatedCompanionLayers validatedLayers,
+        ImmutableArray<INamedTypeSymbol> companionLayers,
         INamedTypeSymbol target)
     {
-        var companionLayers = validatedLayers.Layers;
         var targetLayers = GetGenericTypeLayers(target);
 
         INamedTypeSymbol? constructed = null;
@@ -670,7 +642,7 @@ internal static class ContractForSymbolMatcher
     {
         return receiver is { RefKind: RefKind.None, ScopedKind: ScopedKind.None, IsParams: false, IsOptional: false } &&
         TypesMatch(target.ContainingType.WithNullableAnnotation(NullableAnnotation.NotAnnotated),
-            receiver.Type, target, receiver.ContainingSymbol, normalizeMappedTypeParameters: true);
+            receiver.Type, target, receiver.ContainingSymbol);
     }
 
     private static bool ParametersMatch(IParameterSymbol left, IParameterSymbol right)
@@ -682,12 +654,7 @@ internal static class ContractForSymbolMatcher
         CustomModifiersMatch(left.CustomModifiers, right.CustomModifiers) &&
         ParameterRefCustomModifiersMatch(left, right) &&
         ExplicitDefaultValuesMatch(left, right) &&
-        TypesMatch(
-            left.Type,
-            right.Type,
-            left.ContainingSymbol,
-            right.ContainingSymbol,
-            normalizeMappedTypeParameters: true);
+        TypesMatch(left.Type, right.Type, left.ContainingSymbol, right.ContainingSymbol);
     }
 
     private static bool ExplicitDefaultValuesMatch(
@@ -801,12 +768,12 @@ internal static class ContractForSymbolMatcher
         ITypeParameterSymbol right)
     {
         if ((left.HasConstructorConstraint, left.HasReferenceTypeConstraint,
-                left.ReferenceTypeConstraintNullableAnnotation,
+                NormalizeAnnotation(left.ReferenceTypeConstraintNullableAnnotation),
                 left.HasValueTypeConstraint, left.HasNotNullConstraint,
                 left.HasUnmanagedTypeConstraint, left.AllowsRefLikeType,
                 left.ConstraintTypes.Length) !=
             (right.HasConstructorConstraint, right.HasReferenceTypeConstraint,
-                right.ReferenceTypeConstraintNullableAnnotation,
+                NormalizeAnnotation(right.ReferenceTypeConstraintNullableAnnotation),
                 right.HasValueTypeConstraint, right.HasNotNullConstraint,
                 right.HasUnmanagedTypeConstraint, right.AllowsRefLikeType,
                 right.ConstraintTypes.Length))
@@ -833,16 +800,15 @@ internal static class ContractForSymbolMatcher
         ITypeSymbol? left,
         ITypeSymbol? right,
         ISymbol leftScope,
-        ISymbol rightScope,
-        bool normalizeMappedTypeParameters = false)
+        ISymbol rightScope)
     {
         if (left == null || right == null)
         {
             return left is null && right is null;
         }
 
-        if ((GetAnnotation(left, normalizeMappedTypeParameters), left.TypeKind) !=
-                (GetAnnotation(right, normalizeMappedTypeParameters), right.TypeKind) ||
+        if ((NormalizeAnnotation(left.NullableAnnotation), left.TypeKind) !=
+                (NormalizeAnnotation(right.NullableAnnotation), right.TypeKind) ||
             left.TypeKind == TypeKind.Error)
         {
             return false;
@@ -868,14 +834,12 @@ internal static class ContractForSymbolMatcher
                    ArrayShapePartsMatch(
                        leftArray.LowerBounds,
                        rightArray.LowerBounds) &&
-                   TypesMatch(leftArray.ElementType, rightArray.ElementType,
-                       leftScope, rightScope, normalizeMappedTypeParameters);
+                   TypesMatch(leftArray.ElementType, rightArray.ElementType, leftScope, rightScope);
         }
 
         if (left is IPointerTypeSymbol leftPointer && right is IPointerTypeSymbol rightPointer)
         {
-            return TypesMatch(leftPointer.PointedAtType, rightPointer.PointedAtType,
-                leftScope, rightScope, normalizeMappedTypeParameters);
+            return TypesMatch(leftPointer.PointedAtType, rightPointer.PointedAtType, leftScope, rightScope);
         }
 
         if (left is IFunctionPointerTypeSymbol leftFunction &&
@@ -885,8 +849,7 @@ internal static class ContractForSymbolMatcher
                 leftFunction.Signature,
                 rightFunction.Signature,
                 leftScope,
-                rightScope,
-                normalizeMappedTypeParameters);
+                rightScope);
         }
 
         if (left is not INamedTypeSymbol leftNamed || right is not INamedTypeSymbol rightNamed)
@@ -898,8 +861,7 @@ internal static class ContractForSymbolMatcher
             leftNamed.IsTupleType != rightNamed.IsTupleType ||
             !SymbolEqualityComparer.Default.Equals(
                 leftNamed.OriginalDefinition, rightNamed.OriginalDefinition) ||
-            !TypesMatch(leftNamed.ContainingType, rightNamed.ContainingType,
-                leftScope, rightScope, normalizeMappedTypeParameters))
+            !TypesMatch(leftNamed.ContainingType, rightNamed.ContainingType, leftScope, rightScope))
         {
             return false;
         }
@@ -919,8 +881,7 @@ internal static class ContractForSymbolMatcher
                     leftNamed.TypeArguments[index],
                     rightNamed.TypeArguments[index],
                     leftScope,
-                    rightScope,
-                    normalizeMappedTypeParameters))
+                    rightScope))
             {
                 return false;
             }
@@ -956,15 +917,13 @@ internal static class ContractForSymbolMatcher
         IMethodSymbol left,
         IMethodSymbol right,
         ISymbol leftScope,
-        ISymbol rightScope,
-        bool normalizeMappedTypeParameters)
+        ISymbol rightScope)
     {
         if ((left.CallingConvention, left.ReturnsByRef,
                 left.ReturnsByRefReadonly, left.Parameters.Length) !=
             (right.CallingConvention, right.ReturnsByRef,
                 right.ReturnsByRefReadonly, right.Parameters.Length) ||
-            !TypesMatch(left.ReturnType, right.ReturnType,
-                leftScope, rightScope, normalizeMappedTypeParameters) ||
+            !TypesMatch(left.ReturnType, right.ReturnType, leftScope, rightScope) ||
             !FunctionPointerReturnCustomModifiersMatch(
                 left.ReturnTypeCustomModifiers,
                 right.ReturnTypeCustomModifiers,
@@ -985,8 +944,7 @@ internal static class ContractForSymbolMatcher
                     left.Parameters[index],
                     right.Parameters[index],
                     leftScope,
-                    rightScope,
-                    normalizeMappedTypeParameters))
+                    rightScope))
             {
                 return false;
             }
@@ -1055,15 +1013,13 @@ internal static class ContractForSymbolMatcher
         IParameterSymbol left,
         IParameterSymbol right,
         ISymbol leftScope,
-        ISymbol rightScope,
-        bool normalizeMappedTypeParameters)
+        ISymbol rightScope)
     {
         return (left.RefKind, left.ScopedKind) ==
                    (right.RefKind, right.ScopedKind) &&
                CustomModifiersMatch(left.CustomModifiers, right.CustomModifiers) &&
                CustomModifiersMatch(left.RefCustomModifiers, right.RefCustomModifiers) &&
-               TypesMatch(left.Type, right.Type,
-                   leftScope, rightScope, normalizeMappedTypeParameters);
+               TypesMatch(left.Type, right.Type, leftScope, rightScope);
     }
 
     internal static bool CustomModifiersMatch(
@@ -1134,14 +1090,10 @@ internal static class ContractForSymbolMatcher
         return -1;
     }
 
-    private static NullableAnnotation GetAnnotation(
-        ITypeSymbol type,
-        bool normalizeMappedTypeParameters)
+    private static NullableAnnotation NormalizeAnnotation(NullableAnnotation annotation)
     {
-        return type.NullableAnnotation == NullableAnnotation.None &&
-        (normalizeMappedTypeParameters ||
-         type is not ITypeParameterSymbol)
+        return annotation == NullableAnnotation.None
             ? NullableAnnotation.NotAnnotated
-            : type.NullableAnnotation;
+            : annotation;
     }
 }
