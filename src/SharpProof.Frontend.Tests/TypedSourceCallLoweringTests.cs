@@ -2439,6 +2439,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Exception", "if (k != null) { n++; }")]
     [TestCase("System.Collections.Generic.IList<int>", "n += k.Count;")]
     [TestCase("Box", "n += k.Value;")]
+    [TestCase("int[][]", "if (k != null) n += k.Length;")]
+    [TestCase("string[][]", "if (k != null && k.Length > 0) n++;")]
     public void AnArrayLoopOverReferencesLowersAtTheRoot(string element, string body)
     {
         ArgumentNullException.ThrowIfNull(element);
