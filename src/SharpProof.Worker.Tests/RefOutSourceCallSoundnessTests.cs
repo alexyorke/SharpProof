@@ -340,6 +340,43 @@ public sealed class RefOutSourceCallSoundnessTests
                 "RepeatedLocalResult", "RepeatedStaticResult", "ElementAfterProtectedInput"]);
     }
 
+    [Test]
+    public async Task NestedReferenceArgumentsEvaluateTheirRootAndForgetTheOwner()
+    {
+        const string input = "(Bucket[] a) { Contract.Requires(a != null && a.Length > 0); ";
+        const string one = "Contract.Ensures(Contract.Result<int>() == 1); ";
+        const string zero = "Contract.Ensures(Contract.Result<int>() == 0); ";
+        const string output = "int i = 0; Set(out a[i++].Value.X, 7); return i; } ";
+        const string inputOutput = "int i = 0; Update(ref a[i++].Value.X, 7); return i; } ";
+        const string missing = "Bucket[] a = null; int i = 0; try { Set(out a[i++].Value.X, i++); } "
+            + "catch (System.NullReferenceException) { return i; } return -1; } ";
+        const string empty = "var a = new Bucket[0]; int i = 0; try { Update(ref a[i++].Value.X, i++); } "
+            + "catch (System.IndexOutOfRangeException) { return i; } return -1; } ";
+        const string source = "using SharpProof.Attributes; public struct Leaf { public int X; } "
+            + "public struct Bucket { public Leaf Value; } public static class Subject { "
+            + "static void Set(out int x, int n) { var marker = __makeref(n); x = n; } "
+            + "static void Update(ref int x, int n) { var marker = __makeref(n); x = n; } "
+            + "public static int OutIndex" + input + one + output
+            + "public static int RefIndex" + input + one + inputOutput
+            + "public static int MissingRoot() { " + one + missing
+            + "public static int EmptyRoot() { " + one + empty
+            + "public static int CheckedIndex() { " + one
+            + "Bucket[] a = null; int i = 0; try { Set(out a[checked(int.MaxValue + ++i)].Value.X, i++); } "
+            + "catch (System.OverflowException) { return i; } return -1; } "
+            + "public static int CopyBeforeWrite() { " + zero
+            + "Bucket item = default; int copy = item.Value.X; Set(out item.Value.X, 7); return copy; } "
+            + "public static int StaleOutIndex" + input + zero + output
+            + "public static int StaleRefIndex" + input + zero + inputOutput
+            + "public static int StaleMissingRoot() { " + zero + missing
+            + "public static int StaleEmptyRoot() { " + zero + empty
+            + "public static int StaleOwner() { " + zero
+            + "Bucket item = default; Set(out item.Value.X, 7); return item.Value.X; } }";
+
+        await AssertPostconditions(source,
+            ["OutIndex", "RefIndex", "MissingRoot", "EmptyRoot", "CheckedIndex", "CopyBeforeWrite"],
+            ["StaleOutIndex", "StaleRefIndex", "StaleMissingRoot", "StaleEmptyRoot", "StaleOwner"]);
+    }
+
     private static async Task AssertPostconditions(string source, string[] proven, string[] stale)
     {
         using var project = await ShadowTestProject.CreateAsync(source);
