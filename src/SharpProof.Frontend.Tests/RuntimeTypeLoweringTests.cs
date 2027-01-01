@@ -9,6 +9,20 @@ public sealed class RuntimeTypeLoweringTests
     private const string Types =
         " readonly struct Span { private readonly long ticks; public Span(long ticks) { this.ticks = ticks; } public long Ticks => ticks; }";
 
+    [TestCase("int Target(int x) => Read<int>(x); static T Read<T>(object value) => (T)value;")]
+    [TestCase("int Target(int x) => (int)Read<Span>(new Span(x)).Ticks; static T Read<T>(object value) => (T)value;")]
+    [TestCase(
+        "int Target(int x) => Read<int?>(x > 0 ? (object)x : x < 0 ? (object)(long)x : null) ?? -1; "
+            + "static T Read<T>(object value) => (T)value;"
+    )]
+    public void BoundUnboxingReplaysPayloadAndFaults(string members)
+    {
+        foreach (var input in new[] { -2, 0, 1, 3 })
+        {
+            AssertAgrees(members + Types, [input]);
+        }
+    }
+
     [TestCase("int Target(int x) => x.CompareTo(0) + (x = 0);")]
     [TestCase("int Target(int x) => x.CompareTo(x = 0);")]
     [TestCase("int Target(int x) { object o = x; return o is int ? 1 : 0; }")]
