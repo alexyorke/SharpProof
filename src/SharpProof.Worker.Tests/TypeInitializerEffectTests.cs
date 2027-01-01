@@ -16,6 +16,39 @@ internal sealed class TypeInitializerEffectTests
         + "public Page(T item, string title) : this(title: title, count: 1, item: item) {} "
         + "private Page(T item, string title, int count) : base(title) { Item = item; } }";
 
+    private const string FreshEntryEffects =
+        "SharpProofEffect.Allocates | SharpProofEffect.ReadsStaticState | SharpProofEffect.WritesStaticState";
+
+    [TestCase("private static readonly int[] Cache = new int[3];", FreshEntryEffects, Body, true)]
+    [TestCase("private static int Size = 1;", FreshEntryEffects, Body, true)]
+    [TestCase("private static readonly int[] Cache = Admitted.Data;", FreshEntryEffects, Body, true)]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3];",
+        "SharpProofEffect.ReadsStaticState | SharpProofEffect.WritesStaticState", Body, false
+    )]
+    [TestCase("private static int Size = 1;", "SharpProofEffect.Allocates | SharpProofEffect.ReadsStaticState", Body, false)]
+    [TestCase(
+        "private static readonly int[] Cache = Admitted.Data;",
+        "SharpProofEffect.Allocates | SharpProofEffect.WritesStaticState", Body, false
+    )]
+    [TestCase("static C() { System.Console.WriteLine(); }", FreshEntryEffects, Body, false)]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3];", FreshEntryEffects,
+        "public static int Target(int[] a) { Contract.Requires(a != null && a.Length > 0); a[0] = 1; return 0; }", false
+    )]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3];", FreshEntryEffects,
+        "public static int Target(int x) { return 1 / x; }", false
+    )]
+    public async Task ExplicitEffectsMustCoverBothInitializationAndTheBody(string members, string effects, string body, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(effects);
+        var result = await VerifyAsync(
+            members, "[EffectContract(" + effects + ", Complete = true)]", NativeEffectSiteVerifier.VerifyEffectContractAsync, body
+        );
+        Assert.That(result.Outcome, proven ? Is.TypeOf<ProvenOutcome>() : Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+    }
+
     [TestCase("private static readonly int[] Cache = new int[3];")]
     [TestCase("private static readonly string[] Names = [\"First\", \"Second\"];")]
     [TestCase("private static readonly object Gate = new object();")]
