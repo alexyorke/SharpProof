@@ -151,6 +151,22 @@ public sealed class ReferenceReturnAndByRefTests
         }
     }
 
+    [TestCase("long")]
+    [TestCase("ulong")]
+    public void WideIndexAddressProjectionSurvivesSourceExpansion(string type)
+    {
+        using var subject = TypedProgramSubject.Create(
+            $"ref MutableCell Target(MutableCell[] a, {type} i) => ref Read(a, i); " +
+            $"static ref MutableCell Read(MutableCell[] a, {type} i) => ref a[i];", HelperTypes);
+        subject.Context.ProjectReferenceReturn();
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrThrowInstruction>().Select(static instruction => instruction.ExceptionKind),
+            Does.Contain(IrExceptionKind.Overflow).And.Contain(IrExceptionKind.NullReference).And.Contain(IrExceptionKind.IndexOutOfRange));
+    }
+
     [Test]
     public void MutableCovariantArrayReferenceEmitsCompatibilityThrowWhileReadOnlyDoesNot()
     {

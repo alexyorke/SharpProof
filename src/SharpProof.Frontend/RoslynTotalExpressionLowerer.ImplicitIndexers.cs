@@ -93,15 +93,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
-        return IsSzArrayIndexShape(access) &&
+        return RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            IsSzArrayIndexShape(access) &&
             CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation);
     }
 
     private bool IsSzArrayIndexShape(IArrayElementReferenceOperation access)
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
-        return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
-            access.Indices.Length == 1 &&
+        return AllowOpaqueCalls && access.Indices.Length == 1 &&
             access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } arrayType &&
             CSharpOperationSemantics.IsValueDomain(arrayType.ElementType);
     }
@@ -278,7 +278,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private bool IsWideVectorAccess(IArrayElementReferenceOperation access)
     {
         return IsSzArrayIndexShape(access) &&
-            access.Indices[0].Type?.SpecialType is SpecialType.System_Int64 or SpecialType.System_UInt64;
+            access.Indices[0].Type is { } type &&
+            CSharpOperationSemantics.TryGetScalarInteger(type.SpecialType, out var index) && index.BitWidth > 32;
     }
 
     private bool IsElementValueUse(IOperation access)

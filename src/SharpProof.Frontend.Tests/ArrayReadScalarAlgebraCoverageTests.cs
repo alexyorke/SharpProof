@@ -255,6 +255,19 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([])));
     }
 
+    [Test]
+    public void WideArrayReadPreservesTheValueAcrossSourceExpansion()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(long index) => Read(new[] { 17, 42 }, index); static int Read(int[] items, long i) => items[i];");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowering, [1L]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(42));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+    }
+
     [TestCase(0U, 1)]
     [TestCase(uint.MaxValue, 3)]
     [TestCase(uint.MaxValue, -2)]
