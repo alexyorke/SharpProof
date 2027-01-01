@@ -31,6 +31,27 @@ public sealed class SpanElementAndFloatingArithmeticTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("s[^(++n)] = ++n;", 2, true)]
+    [TestCase("s[^(++n)] += ++n;", 2, true)]
+    [TestCase("s[^(++n)]++;", 1, true)]
+    [TestCase("s[^(++n)] += ++n;", 1, false)]
+    public async Task ImplicitSpanMutationEvaluatesOperandsOnce(string update, int expected, bool proven)
+    {
+        var result = await ResultAsync(
+            $"public static int M(Span<int> s) {{ Contract.Ensures(Contract.Result<int>() == {expected}); " +
+            $"int n = 0; {update} return n; }}");
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public static void M(Span<int> s) { s[^2]++; }")]
+    [TestCase("[DoesNotThrow] public static void M(Span<int> s) { s[^2] = 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); int[] a = { 1, 3 }; Span<int> s = a; s[^2] = 2; return a[0]; }")]
+    public async Task ImplicitSpanMutationCannotHideWritesOrFaults(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("[DoesNotThrow] public static void M(double x) { var y = x * 1; if (y != y) { throw new InvalidOperationException(); } }")]
     [TestCase("[DoesNotThrow] public static void M(double x) { if (x + 0 < x) { throw new InvalidOperationException(); } }")]
     [TestCase(
