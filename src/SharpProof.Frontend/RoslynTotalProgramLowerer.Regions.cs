@@ -27,8 +27,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         internal ImmutableDictionary<(IrBlockId Target, OperationId Site, IrExceptionKind? Kind, bool Return), IrBlockId>.Builder Entries { get; } = ImmutableDictionary.CreateBuilder<(IrBlockId Target, OperationId Site, IrExceptionKind? Kind, bool Return), IrBlockId>();
     }
     private Dictionary<ControlFlowRegion, (ITypeSymbol? Bound, bool Generic, ImmutableArray<IrExceptionKind> Kinds)> _regionCatches = null!;
-    private Dictionary<ControlFlowRegion, IrVarId> _regionCaught = null!;
-    private Dictionary<(ControlFlowRegion Catch, int Token), IrBlockId> _regionCatchEntries = null!;
+    private Dictionary<ControlFlowRegion, (IrVarId Selector, Dictionary<RegionExceptionToken, IrBlockId> Entries)> _regionCaught = null!;
     private Dictionary<(IrExceptionKind Kind, OperationId Site), RegionExceptionToken> _regionTokens = null!;
     private Dictionary<OperationId, (INamedTypeSymbol Type, bool Exact)>? _explicitThrowTypes;
     private List<(IrBlockId Block, ControlFlowRegion Source, ControlFlowRegion Catch, OperationId Site)> _regionRethrows = null!;
@@ -47,7 +46,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         _regionGraph = graph;
         _regionCatches = [];
         _regionCaught = [];
-        _regionCatchEntries = [];
         _regionTokens = [];
         _regionRethrows = [];
         _regionLocals = [];
@@ -97,7 +95,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     !CSharpOperationSemantics.TryCatchKinds(compilation, catchType, out var kinds, out var bound))
                 { throw new RegionIncompleteException(); }
                 _regionCatches.Add(region, (bound, catchType is ITypeParameterSymbol, kinds));
-                _regionCaught.Add(region, _context.Temporary(RegionInteger));
+                _regionCaught.Add(region, (_context.Temporary(RegionInteger), []));
             }
             if (region.Kind == ControlFlowRegionKind.Finally)
             {
@@ -365,17 +363,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
         }
         else if (branch?.Semantics == ControlFlowBranchSemantics.Rethrow)
-        {
-            var caught = source.EnclosingRegion;
-            while (caught != null && caught.Kind != ControlFlowRegionKind.Catch)
-            {
-                SpendRegion();
-                caught = caught.EnclosingRegion;
-            }
-            if (caught == null)
-            { throw new RegionIncompleteException(); }
-            _regionRethrows.Add((block, source.EnclosingRegion, caught, site));
-        }
+        { QueueRegionRethrow(block, source.EnclosingRegion, site); }
         else if (branch?.Semantics == ControlFlowBranchSemantics.StructuredExceptionHandling)
         {
             var state = EnclosingRegionFinally(source.EnclosingRegion);
@@ -408,13 +396,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return EnclosingRegionFinally(source.EnclosingRegion).Dispatch; }
         if (branch.Semantics == ControlFlowBranchSemantics.Rethrow)
         {
-            var caught = source.EnclosingRegion;
-            while (caught != null && caught.Kind != ControlFlowRegionKind.Catch)
-            { SpendRegion(); caught = caught.EnclosingRegion; }
-            if (caught == null)
-            { throw new RegionIncompleteException(); }
             var rethrown = RegionBlock("rethrow:conditional");
-            _regionRethrows.Add((rethrown, source.EnclosingRegion, caught, site));
+            QueueRegionRethrow(rethrown, source.EnclosingRegion, site);
             return rethrown;
         }
         throw new RegionIncompleteException();
@@ -561,13 +544,13 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.RequireInitialized(token.Site.IsDefault, nameof(token), "Value must be initialized.");
         SpendRegion();
-        var key = (caught, token.Ordinal);
-        if (_regionCatchEntries.TryGetValue(key, out var entry))
+        var (selector, entries) = _regionCaught[caught];
+        if (entries.TryGetValue(token, out var entry))
         { return entry; }
         entry = RegionBlock("catch:entry");
-        _builder.Assign(entry, token.Site, _regionCaught[caught], _context.Factory.Integer(RegionInteger, token.Ordinal));
+        _builder.Assign(entry, token.Site, selector, _context.Factory.Integer(RegionInteger, token.Ordinal));
         _builder.Goto(entry, token.Site, _blocks[_regionGraph.Blocks[caught.FirstBlockOrdinal]]);
-        _regionCatchEntries.Add(key, entry);
+        entries.Add(token, entry);
         return entry;
     }
 
@@ -593,44 +576,43 @@ internal sealed partial class RoslynTotalProgramLowerer
         return entry;
     }
 
+    private void QueueRegionRethrow(IrBlockId block, ControlFlowRegion source, OperationId site)
+    {
+        var caught = source;
+        while (caught != null && !_regionCaught.ContainsKey(caught))
+        { SpendRegion(); caught = caught.EnclosingRegion; }
+        if (caught == null)
+        { throw new RegionIncompleteException(); }
+        _regionRethrows.Add((block, source, caught, site));
+    }
+
     private void ResolveRegionRethrows()
     {
-        var tokens = _regionTokens.Values.OrderBy(token => token.Ordinal).ToImmutableArray();
-        foreach (var token in tokens)
-        {
-            SpendRegion();
-        }
+        // A rethrow can supply a later handler, so read its entries in CFG order.
         foreach (var request in _regionRethrows)
         {
             SpendRegion();
             var block = request.Block;
-            var selected = ImmutableArray.CreateBuilder<RegionExceptionToken>();
-            foreach (var token in tokens)
-            {
-                SpendRegion();
-                if (Catches(request.Catch, token) != false)
-                {
-                    selected.Add(token);
-                }
-            }
-            for (var index = 0; index < selected.Count; index++)
+            var (selector, entries) = _regionCaught[request.Catch];
+            var selected = entries.Keys.OrderBy(token => token.Ordinal).ToImmutableArray();
+            for (var index = 0; index < selected.Length; index++)
             {
                 SpendRegion();
                 var token = selected[index];
                 var thrown = RegionBlock("rethrow:original");
                 _builder.Throw(thrown, token.Site, token.Kind, RegionExceptionTarget(request.Source, token));
-                if (index == selected.Count - 1)
+                if (index == selected.Length - 1)
                 { _builder.Goto(block, request.Site, thrown); }
                 else
                 {
                     var next = RegionBlock("rethrow:dispatch");
-                    var match = _context.Factory.Binary(IrBinaryOperator.Equal, _context.Factory.Variable(_regionCaught[request.Catch]),
+                    var match = _context.Factory.Binary(IrBinaryOperator.Equal, _context.Factory.Variable(selector),
                         _context.Factory.Integer(RegionInteger, token.Ordinal));
                     _builder.Branch(block, request.Site, match, thrown, next);
                     block = next;
                 }
             }
-            if (selected.Count == 0)
+            if (selected.IsEmpty)
             { Return(block, request.Site); }
         }
     }
