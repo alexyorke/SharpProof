@@ -83,26 +83,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation)
         {
             read = Pin(operation, read);
-            TotalBodyValue next;
-            if (operation is IIncrementOrDecrementOperation increment)
-            {
-                next = ApplyClassifiedRule(operation,
-                    IncrementRule(increment, read.Value, read.Continuation), read.Continuation);
-            }
-            else
-            {
-                var compound = (ICompoundAssignmentOperation)operation;
-                var right = LowerBodyValue(compound.Value, read.Continuation, depth + 1);
-                if (!right.Classification.IsExact)
-                { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-                next = ApplyClassifiedRule(operation,
-                    CompoundRule(compound, read.Value, right.Value, right.Continuation), right.Continuation);
-            }
+            var next = UpdateValue(operation, read.Value, read.Continuation, depth);
             if (next.Classification.IsExact)
             {
                 _builder!.ElementStore(next.Continuation, _context.Site(operation), array.Value, index.Value, next.Value);
-                if (operation is IIncrementOrDecrementOperation { IsPostfix: true })
-                { return new(read.Value, next.Continuation, next.Classification); }
+                return MutationResult(operation, read.Value, next.Value, next.Continuation);
             }
             return next;
         }

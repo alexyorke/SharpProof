@@ -5,7 +5,7 @@ internal sealed partial class TotalLoweringContext
     private HashSet<CaptureId>? _referenceReturnCaptures;
     // A location may survive a branching operand. Only an update needs both
     // its location and the value read before the branch.
-    private Dictionary<CaptureId, (IOperation Place, IrTerm? Original)>? _capturedStores;
+    private Dictionary<CaptureId, (IOperation Place, IrTerm? Original, Place? Address)>? _capturedStores;
 
     internal void TrackReferenceReturnCaptures(ControlFlowGraph graph)
     {
@@ -163,10 +163,10 @@ internal sealed partial class TotalLoweringContext
     internal bool IsCompoundTargetCapture(CaptureId capture)
     { return CaptureUse(capture) == CoreKind.Update; }
 
-    internal void RecordCapturedPlace(IFlowCaptureOperation capture, IrTerm? original = null)
-    { (_capturedStores ??= [])[capture.Id] = (capture.Value, original); }
+    internal void RecordCapturedPlace(IFlowCaptureOperation capture, IrTerm? original = null, Place? address = null)
+    { (_capturedStores ??= [])[capture.Id] = (capture.Value, original, address); }
 
-    internal (IOperation? Place, IrTerm? Original) CapturedPlace(IOperation operation)
+    internal (IOperation? Place, IrTerm? Original, Place? Address) CapturedPlace(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return operation is IFlowCaptureReferenceOperation reference &&
@@ -202,7 +202,7 @@ internal sealed partial class TotalLoweringContext
         if (IsThisCapture(capture.Id) && Receiver is { } receiver)
         { return receiver.Current; }
         return capture.Type != null && !capture.IsInitialization &&
-            CapturedField(capture) == null && CapturedArrayElement(capture) == null && CapturedProperty(capture) == null
+            ResolvedCapturedStore(capture) == null
             ? Capture(capture.Id, capture.Type) : null;
     }
 
