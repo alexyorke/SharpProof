@@ -9,6 +9,7 @@ public sealed class StringOperandLoweringTests
         "public struct P { public override string ToString() => \"p\"; } public enum C { A } public sealed class Box { public string F; }";
 
     [TestCase("string Target(string s, int i) => s + i;")]
+    [TestCase("string Target(string s, nint m) => s + (m + 1);")]
     [TestCase("string Target(string s, int i) => i + s;")]
     [TestCase("string Target(string s, char c) => s + c;")]
     [TestCase("string Target(string s, bool b) => b + s;")]
@@ -59,7 +60,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(object o, bool b) => \"a\" + o + (b ? 1 : 2);")]
     [TestCase("string Target(P? p, Box b) => \"a\" + p + b.F;")]
     [TestCase("string Target(object o, object p) => \"a\" + o + (string)p;")]
-    [TestCase("string Target(string s, nint m) => s + (m + 1);")]
+    [TestCase("string Target(string s, nint? m) => s + (m + 1);")]
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -92,6 +93,7 @@ public sealed class StringOperandLoweringTests
     }
 
     [TestCase("System.FormattableString Target(string s, int i) => $\"a/{s}/{i,4:X}\";")]
+    [TestCase("System.FormattableString Target(string s) => $\"{(nint)s.Length + 1}\";")]
     [TestCase("System.IFormattable Target(object o) => $\"{o}\";")]
     [TestCase("System.FormattableString Target() => $\"plain\";")]
     [TestCase("object Target(Box b, bool h) { System.FormattableString f = $\"{(h ? b.F : null)}\"; return f; }")]
@@ -106,7 +108,7 @@ public sealed class StringOperandLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    [TestCase("System.FormattableString Target(string s) => $\"{(nint)s.Length + 1}\";")]
+    [TestCase("System.FormattableString Target(string s) => $\"{(nint?)s.Length + 1}\";")]
     [TestCase("System.FormattableString Target(object o) => $\"{(dynamic)o}\";")]
     public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
     {
