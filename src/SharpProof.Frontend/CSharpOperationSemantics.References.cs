@@ -31,31 +31,21 @@ internal static partial class CSharpOperationSemantics
                 (IsValueDomainOrDynamic(array.ElementType));
     }
 
-    internal static IConversionOperation? ReferenceUpcast(IOperation operation)
+    internal static IConversionOperation? ReferenceConversion(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return operation is IConversionOperation
+        if (operation is not IConversionOperation
         {
-            IsTryCast: false, OperatorMethod: null,
-            Conversion: { IsReference: true, IsImplicit: true },
-            Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) },
-            Operand.Type: { } operandType
-        } conversion &&
-            (operandType is { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate, SpecialType: not SpecialType.System_String } ||
-                operandType is IArrayTypeSymbol && (IsReferenceDomain(operandType) || IsNestedVector(operandType)))
-            ? conversion : null;
-    }
+            IsTryCast: false, OperatorMethod: null, Conversion.IsReference: true,
+            Type: { SpecialType: not SpecialType.System_Object } target,
+            Operand.Type: { SpecialType: not SpecialType.System_String } source
+        } conversion || target is IArrayTypeSymbol || !IsReferenceDomain(target))
+        { return null; }
 
-    internal static IConversionOperation? ReferenceDowncast(IOperation operation)
-    {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return operation is IConversionOperation
-        {
-            IsTryCast: false, OperatorMethod: null,
-            Conversion: { IsReference: true, IsImplicit: false },
-            Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object },
-            Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_String }
-        } conversion ? conversion : null;
+        var supportedSource = source is IArrayTypeSymbol
+            ? conversion.Conversion.IsImplicit && (IsReferenceDomain(source) || IsNestedVector(source))
+            : IsReferenceDomain(source);
+        return supportedSource ? conversion : null;
     }
 
     internal static TotalScalarRule ReferenceDowncast(IrFactory factory, IrTypeId type, IrTerm operand, IrTerm fits)

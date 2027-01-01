@@ -89,7 +89,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { parent = parent.Parent; }
         return parent is not IArgumentOperation &&
             (!CSharpOperationSemantics.IsAdmittedArray(array.Type) || _context.SupportsArray(array) ||
-                array.Parent is IConversionOperation upcast && CSharpOperationSemantics.ReferenceUpcast(upcast) != null);
+                array.Parent is IConversionOperation upcast && CSharpOperationSemantics.ReferenceConversion(upcast) != null);
     }
 
     internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
@@ -646,51 +646,39 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 Operand: { Type.TypeKind: TypeKind.Dynamic } dynamicValue
             })
         { return LowerBodyValue(dynamicValue, block, depth + 1); }
-        if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation upcast &&
-            CSharpOperationSemantics.ReferenceUpcast(upcast) != null &&
-            (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast)))
-        {
-            var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
-            if (!operand.Classification.IsExact)
-            { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
-            var type = _context.Type(upcast.Type);
-            var reference = _factory.GetTypeInfo(operand.Value.Type).Kind == IrTypeKind.Sequence
-                ? _factory.Cast(_factory.ObjectType, operand.Value) : operand.Value;
-            if (_factory.CanCast(type, reference))
-            { _context.CertifySequenceUpcast(operand.Value.Type, type); }
-            return !_factory.CanCast(type, reference)
-                ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
-                : new(_factory.Cast(type, reference), operand.Continuation, operand.Classification);
-        }
         if (depth < 256 && operation is IConversionOperation covariantArray &&
             LowerCovariantArrayUpcast(covariantArray, block, depth) is { } covariantResult)
         { return covariantResult; }
         if (depth < 256 && ForEachArrayElement(operation, block, depth) is { } loopElement)
         { return loopElement; }
-        if (depth < 256 && CSharpOperationSemantics.ReferenceDowncast(operation) is { } downcast)
+        if (depth < 256 && CSharpOperationSemantics.ReferenceConversion(operation) is { } cast &&
+            (cast.Operand.Type is not IArrayTypeSymbol || (AllowObjectWidening || AllowOpaqueCalls) && CanWidenArray(cast)))
         {
-            var operand = LowerBodyValue(downcast.Operand, block, depth + 1);
+            var operand = LowerBodyValue(cast.Operand, block, depth + 1);
             if (!operand.Classification.IsExact)
             { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
-            IrTerm fits;
+            var type = _context.Type(cast.Type);
+            if (cast.Conversion.IsImplicit)
+            {
+                return _factory.CanCast(type, operand.Value)
+                    ? new(_context.BridgeValue(operand.Value, type), operand.Continuation, operand.Classification)
+                    : Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType);
+            }
+
             var current = operand.Continuation;
-            if (AsksObject(downcast.Operand, downcast.Operand.Type, downcast.Type))
+            IrTerm fits;
+            if (AsksObject(cast.Operand, cast.Operand.Type, cast.Type))
             {
                 if (!AllowOpaqueCalls)
                 { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
                 fits = AskedTest(operation, operand.Value, ref current);
             }
-            else if (downcast.Type is { IsReferenceType: true } and not ITypeParameterSymbol && downcast.Type.TypeKind != TypeKind.Dynamic &&
-                !RuntimeTypeRelationsIsOpen(downcast.Type))
-            { fits = RuntimeTest(operand.Value, downcast.Type, RuntimeTypeRelations.TestKind.Reference); }
             else
             {
-                var unknown = _context.Temporary(_factory.BooleanType);
-                _builder!.Havoc(current, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
-                fits = _factory.Variable(unknown);
+                fits = RuntimeTypeRelationsIsOpen(cast.Type!) ? Unknown(operation, current)
+                    : RuntimeTest(operand.Value, cast.Type!, RuntimeTypeRelations.TestKind.Reference);
             }
-            return ApplyRule(operation, CSharpOperationSemantics.ReferenceDowncast(_factory, _context.Type(downcast.Type), operand.Value,
-                fits), current);
+            return ApplyRule(operation, CSharpOperationSemantics.ReferenceDowncast(_factory, type, operand.Value, fits), current);
         }
         if (depth < 256 && operation is IConversionOperation extendedDowncast &&
             ReferenceDowncastBody(extendedDowncast, block, depth) is { } downcastValue)

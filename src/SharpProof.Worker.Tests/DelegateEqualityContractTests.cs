@@ -6,6 +6,35 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class DelegateEqualityContractTests
 {
+    [TestCase("System.Func<string>", "System.Func<object>")]
+    [TestCase("System.Action<object>", "System.Action<string>")]
+    [TestCase("Reader<string>", "Reader<object>")]
+    public async Task VariantDelegateViewsPreserveIdentityUntilReassignment(string source, string target)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(target);
+
+        const string declaration = "public delegate T Reader<out T>(); ";
+        const string check = "return object.ReferenceEquals(input, view);";
+        var parameters = source + " input";
+        var conversion = target + " view = input; ";
+        var identity = await VerifyAsync(
+            parameters,
+            "Contract.Ensures(Contract.Result<bool>()); " + conversion + check,
+            "bool",
+            declaration
+        );
+        Assert.That(identity.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), identity.Reason.ToString());
+
+        var mutated = await VerifyAsync(
+            parameters,
+            "Contract.Requires(input != null); Contract.Ensures(Contract.Result<bool>()); " + conversion + "input = null; " + check,
+            "bool",
+            declaration
+        );
+        Assert.That(mutated.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), mutated.Reason.ToString());
+    }
+
     [TestCase("Contract.Requires(first == second); Contract.Ensures(object.ReferenceEquals(first, second));")]
     [TestCase("Contract.Requires(!object.ReferenceEquals(first, second)); Contract.Ensures(first != second);")]
     public async Task DelegateContractsCannotAssumeReferenceIdentity(string contracts)
