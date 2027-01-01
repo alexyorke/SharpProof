@@ -100,14 +100,62 @@ public sealed class NonValueDomainSourceCallTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    private const string BatchType = """
+        public sealed class Batch
+        {
+            public int Count;
+            public Batch(int[][] rows = null, int missing = 0)
+            {
+                Count = rows == null ? missing : rows.Length;
+            }
+            public static int Replace(ref int[][] rows)
+            {
+                rows = new int[1][];
+                return rows.Length;
+            }
+        }
+        """;
+
+    [TestCase("return new Batch().Count;", 0)]
+    [TestCase("return new Batch(missing: 7).Count;", 7)]
+    [TestCase("return new Batch(missing: 7, rows: new int[2][]).Count;", 2)]
+    [TestCase("var rows = new int[2][]; return new Batch(rows: rows, missing: Batch.Replace(ref rows)).Count;", 2)]
+    public void ByValueConstructorArgumentsReplayInTheirDeclaredSlots(string body, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", BatchType);
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+        var lowered = subject.LowerSourceCalls(arrayModels: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
+    }
+
     [Test]
-    public void OmittedDefaultNullJaggedArrayArgumentReplaysNullDereference()
+    public void ALengthReadOnAnAssignmentKeepsItsOwnAdmissionCheck()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { var rows = new int[2][]; return new Batch(rows: rows, missing: (rows = new int[1][]).Length).Count; }",
+            BatchType
+        );
+        Assert.That(subject.Invoke([]), Is.EqualTo(2));
+        var lowered = subject.LowerSourceCalls(arrayModels: true);
+        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OmittedDefaultNullJaggedArrayArgumentReplaysNullDereference(bool opaqueCalls)
     {
         using var subject = TypedProgramSubject.Create(
             "int Target() => Size(); static int Size(int[][] value = null) => value.Length;",
             admitsUnknownCalls: true
         );
-        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: opaqueCalls);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, ImmutableDictionary<IrVarId, IrValue>.Empty);
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));

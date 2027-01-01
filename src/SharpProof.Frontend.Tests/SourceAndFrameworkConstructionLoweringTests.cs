@@ -590,7 +590,7 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("SafeRefStruct Target(int[] items) => new(items, 0);", true)]
     [TestCase("RefStructWithParams Target(string a, string b) => new RefStructWithParams(a, b);", true)]
     [TestCase("StructWithRef Target(double v) => new StructWithRef(ref v);", false)]
-    [TestCase("StructWithJagged Target(int[][] d) => new StructWithJagged(d);", false)]
+    [TestCase("StructWithJagged Target(int[][] d) => new StructWithJagged(d);", true)]
     [TestCase("int Target(int x) { var r = new RefStructWithIn(in x); return x; }", false)]
     [TestCase("int Target(int x) { var r = new RefStructWithRef(ref x); return x; }", false)]
     [TestCase("ModeledFallbackWithIn Target(int x) { try { return new ModeledFallbackWithIn(in x); } catch { return default; } }", false)]
