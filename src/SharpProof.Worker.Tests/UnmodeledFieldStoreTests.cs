@@ -42,13 +42,35 @@ public sealed class UnmodeledFieldStoreTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    [TestCase("Holder h", "h.N = 5; return h.N.HasValue;")]
-    [TestCase("Holder h", "h.N = 5; return !h.N.HasValue;")]
-    [TestCase("Holder h", "var had = h.N.HasValue; h.N = null; return h.N.HasValue == had;")]
-    [TestCase("Holder h", "var had = h.P.HasValue; h.P = 1; return h.P.HasValue == had;")]
+    [TestCase("Holder h", "h.N = 5; return h.N.HasValue;", "Proven")]
+    [TestCase("Holder h, bool b", "h.N = b ? 1 : 2; return h.N.HasValue;", "Proven")]
+    [TestCase("Holder h", "h.P = 5; return h.P.Value == 5;", "Proven")]
+    [TestCase("", "var h = new Holder { N = 3 }; var saved = h.N; h.N = null; return saved.Value == 3 && !h.N.HasValue;", "Proven")]
+    [TestCase("", "var h = new Holder(); return !h.N.HasValue && !h.P.HasValue;", "Proven")]
+    [TestCase("Holder h", "h.N = 5; return !h.N.HasValue;", "Refuted")]
+    [TestCase("Holder h", "var had = h.N.HasValue; h.N = null; return h.N.HasValue == had;", "Refuted")]
+    [TestCase("Holder h", "var had = h.P.HasValue; h.P = 1; return h.P.HasValue == had;", "Refuted")]
+    [TestCase("Holder a, Holder b", "a.N = 1; b.N = 2; return a.N.Value == 1;", "Refuted")]
+    [TestCase("", "var h = new Holder { P = 7 }; var alias = h; alias.P = null; return h.P.HasValue;", "Refuted")]
+    public async Task NullableFieldWritesRetainTheValueAndRespectAliasing(string parameters, string body, string outcome)
+    {
+        var claim = await VerifyAsync(parameters, body);
+
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+        Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
+    [Test]
+    public async Task AnOpaqueMutationInvalidatesTheStoredNullableField()
+    {
+        var claim = await VerifyAsync("Holder h, System.Action<Holder> mutate", "h.N = 5; mutate(h); return h.N.HasValue;");
+
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+    }
+
     [TestCase("int x", "Holder.Shared = x; return Holder.Shared.HasValue;")]
     [TestCase("Holder h", "h.G = default(System.Guid); return h.G == default(System.Guid);")]
-    [TestCase("Holder h, bool b", "h.N = b ? 1 : 2; return h.N.HasValue;")]
     [TestCase("Vector v", "var had = v.Count; v.Count = 1; return v.Count == had;")]
     [TestCase("Vector v", "v.Count = 1; return v.Count == 1;")]
     [TestCase("Ray r", "var had = r.Origin.Count; r.Origin.Count = 1; return r.Origin.Count == had;")]

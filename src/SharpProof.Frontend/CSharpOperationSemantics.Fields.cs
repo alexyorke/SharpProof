@@ -7,6 +7,14 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
+    internal static IOperation StructFieldChainRoot(IOperation value, Func<IFieldReferenceOperation, bool>? canStep = null)
+    {
+        while (value is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } field &&
+            (canStep?.Invoke(field) ?? owner.Type?.TypeKind == TypeKind.Struct))
+        { value = owner; }
+        return value;
+    }
+
     internal static bool HasIndependentFieldStorage(IFieldSymbol field)
     {
         if (field.IsStatic)

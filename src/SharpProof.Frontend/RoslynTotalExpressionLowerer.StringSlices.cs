@@ -6,49 +6,101 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalBodyValue? StringSlice(IImplicitIndexerReferenceOperation access, IrBlockId block, int depth)
+    internal static (IOperation Receiver, IOperation Argument)? SliceInputs(IOperation? access, Compilation? compilation)
+    {
+        return access switch
+        {
+            IImplicitIndexerReferenceOperation { Instance.Type.SpecialType: SpecialType.System_String, Argument: IRangeOperation range } text =>
+                (text.Instance, range),
+            IArrayElementReferenceOperation
+            {
+                Indices.Length: 1, ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } vector,
+                Type: IArrayTypeSymbol { IsSZArray: true }
+            } array when CSharpOperationSemantics.IsValueDomain(vector.ElementType) &&
+                CSharpOperationSemantics.IsBoundFrameworkType(array.Indices[0].Type, "System.Range", compilation ?? array.SemanticModel?.Compilation) =>
+                (array.ArrayReference, array.Indices[0]),
+            _ => null
+        };
+    }
+
+    private TotalBodyValue? LowerSlice(IOperation access, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            access.Instance.Type?.SpecialType != SpecialType.System_String || access.Argument is not IRangeOperation range)
+            SliceInputs(access, _context.Compilation) is not { } inputs)
         { return null; }
-        ImmutableArray<IOperation?> ends = [range.LeftOperand, range.RightOperand];
-        var written = ends.Select(StringSliceBound).ToImmutableArray();
-        if (ends.Zip(written, static (end, bound) => end != null && bound == null).Any(static unknown => unknown))
+        var array = access as IArrayElementReferenceOperation;
+        var range = inputs.Argument as IRangeOperation;
+        var left = RangeBound(range?.LeftOperand);
+        var right = RangeBound(range?.RightOperand);
+        var known = range != null && (range.LeftOperand == null || left != null) && (range.RightOperand == null || right != null);
+        if (!known && array == null)
         { return null; }
-        var receiver = LowerBodyValue(access.Instance, block, depth + 1);
+
+        var receiver = LowerBodyValue(inputs.Receiver, block, depth + 1);
         if (!receiver.Classification.IsExact)
         { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
-        receiver = Capture(access.Instance, receiver);
+        receiver = Capture(inputs.Receiver, receiver);
         block = receiver.Continuation;
-        var values = new IrTerm?[written.Length];
-        for (var position = 0; position < written.Length; position++)
+        var length = _factory.Length(receiver.Value);
+        IrTerm start = _factory.Integer(0);
+        var end = length;
+        IrTerm outside = _factory.Boolean(false);
+        if (known)
         {
-            if (written[position] is not { } bound)
-            { continue; }
-            var lowered = LowerBodyValue(bound.Value, block, depth + 1);
+            var bounds = new[] { left, right };
+            for (var position = 0; position < bounds.Length; position++)
+            {
+                if (bounds[position] is not { } bound)
+                { continue; }
+                var lowered = LowerSliceOperand(bound.Value, array, block, depth + 1);
+                if (!lowered.Classification.IsExact)
+                { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
+                lowered = Capture(bound.Value, lowered);
+                block = lowered.Continuation;
+                outside = Or(outside, Outside(lowered.Value, _factory.Integer(0), length));
+                var offset = Offset(lowered.Value, bound.FromEnd, length);
+                if (position == 0)
+                { start = offset; }
+                else
+                { end = offset; }
+            }
+            outside = Or(outside, _factory.Binary(IrBinaryOperator.GreaterThan, start, end));
+        }
+        else
+        {
+            var lowered = LowerBodyValue(inputs.Argument, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
-            lowered = Capture(bound.Value, lowered);
-            values[position] = lowered.Value;
             block = lowered.Continuation;
+            outside = Unknown(access, block);
         }
-        var length = _factory.Length(receiver.Value);
+
         var isNull = _factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type));
-        IrTerm outside = _factory.Boolean(false);
-        foreach (var value in values)
-        {
-            if (value != null)
-            { outside = Or(outside, Outside(value, _factory.Integer(0), length)); }
-        }
-        var start = values[0] is { } first ? Offset(first, written[0]!.Value.FromEnd, length) : _factory.Integer(0);
-        var end = values[1] is { } last ? Offset(last, written[1]!.Value.FromEnd, length) : length;
-        outside = Or(outside, _factory.Binary(IrBinaryOperator.GreaterThan, start, end));
         block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
-            [new(IrExceptionKind.NullReference, isNull), new(IrExceptionKind.ArgumentOutOfRange, outside)],
-            FrontendSubsetClassification.Exact), block).Continuation;
-        var text = SliceAllocation(access, access.IndexerSymbol, receiver.Value, start, end, block);
-        return Capture(access, new(text, block, FrontendSubsetClassification.Exact));
+            [new(array == null ? IrExceptionKind.NullReference : IrExceptionKind.Unknown, isNull),
+                new(IrExceptionKind.ArgumentOutOfRange, outside)], FrontendSubsetClassification.Exact), block).Continuation;
+        if (access is IImplicitIndexerReferenceOperation text)
+        {
+            var value = SliceAllocation(text, text.IndexerSymbol, receiver.Value, start, end, block);
+            return Capture(access, new(value, block, FrontendSubsetClassification.Exact));
+        }
+        AllocationMayHappen(access, block, "array-slice");
+        return Capture(access, new(NonNullSequence(access, _context.Type(access.Type), block), block, FrontendSubsetClassification.Exact));
+    }
+
+    internal TotalBodyValue LowerSliceOperand(IOperation operand, IArrayElementReferenceOperation? array, IrBlockId block, int depth)
+    {
+        var value = LowerBodyValue(operand, block, depth);
+        // Array ranges construct each Index before the next operand runs. String slicing checks
+        // the offsets together after both operands. A projected capture was checked at its definition.
+        if (!value.Classification.IsExact || array == null ||
+            operand is IFlowCaptureReferenceOperation capture && _context.SliceCapture(capture.Id) != null)
+        { return value; }
+        var current = ApplyRule(array, new TotalScalarRule(_factory.Boolean(true),
+            [new(IrExceptionKind.ArgumentOutOfRange, _factory.Binary(IrBinaryOperator.LessThan, value.Value, _factory.Integer(0)))],
+            FrontendSubsetClassification.Exact), value.Continuation).Continuation;
+        return new(value.Value, current, value.Classification);
     }
 
     private IrTerm SliceAllocation(IOperation access, ISymbol indexer, IrTerm receiver, IrTerm start, IrTerm end, IrBlockId block)
@@ -73,9 +125,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return fromEnd ? _factory.Binary(IrBinaryOperator.Subtract, length, value) : value;
     }
 
-    private (IOperation Value, bool FromEnd)? StringSliceBound(IOperation? end)
+    private (IOperation Value, bool FromEnd)? RangeBound(IOperation? end)
     {
-        return end is IFlowCaptureReferenceOperation reference && _context.StringSliceCapture(reference.Id) is { } bound
+        return end is IFlowCaptureReferenceOperation reference && _context.SliceCapture(reference.Id) is { } bound
             ? (reference, bound.FromEnd)
             : SliceBound(end);
     }

@@ -28,6 +28,10 @@ public sealed class CollectionInitializerTests
             + "HashSet<string> Reserved = new(System.StringComparer.Ordinal) { \"class\", \"end\", \"class\" };"
     )]
     [TestCase("private static readonly " + Generic + "HashSet<string> Reserved = [\"class\", \"end\", \"class\"];")]
+    [TestCase("private static readonly " + Generic + "HashSet<int> Codes = [17, 23, 17];")]
+    [TestCase("private static readonly " + Generic + "HashSet<Shade> Colors = [Shade.Red, Shade.Dark];")]
+    [TestCase("private static readonly " + Generic + "HashSet<System.Type> Known = [typeof(int), typeof(string)];")]
+    [TestCase("private const string Word = \"class\"; private static readonly " + Generic + "HashSet<string> Reserved = [Word, \"end\"];")]
     [TestCase(
         "private static readonly "
             + Generic
@@ -103,6 +107,14 @@ public sealed class CollectionInitializerTests
     [TestCase("private static readonly " + Generic + "Dictionary<Key, int> Map = new() { { new Key(), 1 } };")]
     [TestCase("private static readonly " + Generic + "HashSet<Key> Seen = new() { new Key() };")]
     [TestCase("private static readonly " + Generic + "HashSet<Key> Seen = [new Key()];")]
+    [TestCase(
+        "private static int Count; private static int Next() => ++Count; private static readonly " + Generic + "HashSet<int> Codes = [Next()];"
+    )]
+    [TestCase(
+        "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] "
+            + "private struct Packed { [System.Runtime.InteropServices.FieldOffset(0)] public int Value; } "
+            + "private static readonly " + Generic + "HashSet<System.Type> Known = [typeof(Packed)];"
+    )]
     [TestCase(
         "private static readonly "
             + Generic
