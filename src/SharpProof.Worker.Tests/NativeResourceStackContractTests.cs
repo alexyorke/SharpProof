@@ -69,6 +69,64 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.ResourceBound.MetadataAssumptions, Is.Empty);
     }
 
+    [TestCase(7, 2, WorkerClaimOutcome.Proven)]
+    [TestCase(7, 1, WorkerClaimOutcome.Unknown)]
+    [TestCase(8, 48, WorkerClaimOutcome.Proven)]
+    [TestCase(8, 47, WorkerClaimOutcome.Unknown)]
+    public async Task FixedInstanceDispatchCountsBothFrames(int metric, int limit, WorkerClaimOutcome expected)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Buffer { public void Leaf() {} }
+            public static class C
+            {
+                [ResourceUpperBound((ResourceMetric){{metric}}, {{limit}})]
+                public static void Target(Buffer peer) { peer.Leaf(); }
+            }
+            """;
+        var target = Read(CreateArtifact(source));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason);
+        Assert.That(result.ResourceBound!.InferredUpperBound,
+            Is.EqualTo(expected == WorkerClaimOutcome.Proven ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) : null));
+    }
+
+    [TestCase(56, WorkerClaimOutcome.Proven)]
+    [TestCase(55, WorkerClaimOutcome.Unknown)]
+    public async Task ReceiverGetterAndCalleeStackFramesAreSequential(int limit, WorkerClaimOutcome expected)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Buffer { public void Leaf() {} }
+            public sealed class Holder { public Buffer Current { get; set; } }
+            public static class C
+            {
+                [ResourceUpperBound(ResourceMetric.SourceStackBytes, {{limit}})]
+                public static void Target(Holder holder) { holder.Current.Leaf(); }
+            }
+            """;
+        var target = Read(CreateArtifact(source));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason);
+        Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo(expected == WorkerClaimOutcome.Proven ? "56" : null));
+    }
+
     [TestCase(7, 1)]
     [TestCase(8, 24)]
     public async Task RecursiveSourceStackContractsCheckTheirRankingProgram(int metric, int scale)

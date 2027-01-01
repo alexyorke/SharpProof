@@ -98,19 +98,7 @@ internal sealed partial class ResourceBoundsAnalysis
                 { AddFieldInitializer(compilation, value, initializers); }
             }
         }
-        var arguments = Cost.Zero;
-        foreach (var argument in creation.Arguments)
-        {
-            arguments = arguments.Add(Visit(argument.Value, depth + 1));
-        }
-        foreach (var argument in creation.Arguments)
-        {
-            if (argument.Parameter is not { } parameter)
-            { return Unknown("UnboundConstructorArgument"); }
-            BindArgumentBounds(parameter, argument.Value);
-        }
-        _activeMethods.Add(constructor);
-        try
+        return WithSourceActivation(constructor, null, creation.Arguments, depth, arguments =>
         {
             var allocation = Cost.ProgramOnly(ResourceProgram.Managed(ResourceAllocationShape.Object(fields.ToImmutable())));
             var effects = Sequence(initializers, depth + 1);
@@ -134,16 +122,7 @@ internal sealed partial class ResourceBoundsAnalysis
             if (creation.Initializer is { } objectInitializer)
             { effects = effects.Add(Sequence(objectInitializer.Initializers, depth + 1)); }
             return arguments.Add(allocation).Add(effects);
-        }
-        finally
-        {
-            _activeMethods.Remove(constructor);
-            foreach (var parameter in constructor.Parameters)
-            {
-                RemoveArgumentBounds(parameter);
-            }
-        }
-
+        });
     }
 
     private void AddFieldInitializer(Compilation compilation, ExpressionSyntax value, List<IOperation> initializers)
