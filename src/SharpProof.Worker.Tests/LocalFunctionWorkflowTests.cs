@@ -71,6 +71,42 @@ internal sealed class LocalFunctionWorkflowTests
         Assert.That(outcome, Is.EqualTo(expected), reason);
     }
 
+    [TestCase(3749, WorkerClaimOutcome.Proven)]
+    [TestCase(3748, WorkerClaimOutcome.Refuted)]
+    [TestCase(3826, WorkerClaimOutcome.Refuted)]
+    public async Task SiblingLocalCallsShareTheReceiverAndUpdatedCell(int expected, WorkerClaimOutcome outcome)
+    {
+        using var project = await ShadowTestProject.CreateAsync($$"""
+            using SharpProof.Attributes;
+            public sealed class Counter
+            {
+                int current;
+                public int Run(int step)
+                {
+                    int Add() => current += step;
+                    int Next() { step++; return Add(); }
+                    return Next() * 10 + Next();
+                }
+            }
+            public static class Subject
+            {
+                public static int Target()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    var first = new Counter();
+                    var second = new Counter();
+                    return first.Run(2) * 100 + second.Run(3);
+                }
+            }
+            """, cacheEnabled: false);
+        using var worker = SharpProofWorker.Create(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.DeclaredClaims().Single();
+
+        Assert.That(claim.Outcome, Is.EqualTo(outcome), claim.Reason.ToString());
+    }
+
     [TestCase("int Shift(int a) => a + input; return Shift(0);", 5)]
     [TestCase("var offset = 2; int Shift(int a) => a + offset; return Shift(0);", 2)]
     [TestCase("var count = 0; void Bump() { count++; } void Run() { Bump(); } Run(); return count + 1;", 2)]
