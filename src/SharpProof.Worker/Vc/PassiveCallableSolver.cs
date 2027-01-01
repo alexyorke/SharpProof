@@ -256,7 +256,7 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
             allocationPrefixObserver: (allocation, approximation) =>
             {
                 System.ArgumentNullException.ThrowIfNull(allocation);
-                if (!approximation)
+                if (!approximation && !_plan.Factory.IsValueStructType(allocation.AllocatedType))
                 { site ??= allocation.Operation; }
             });
         cancellationToken.ThrowIfCancellationRequested();

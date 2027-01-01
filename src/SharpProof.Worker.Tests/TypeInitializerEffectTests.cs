@@ -23,7 +23,6 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("public static System.Func<int, int> Twice { get; } = x => x * 2;")]
     [TestCase("private static readonly System.Func<int, int> Same = Identity; private static int Identity(int x) => x;")]
     [TestCase("private static readonly Era Common = new Era(\"CE\");")]
-    [TestCase("private static readonly Point Origin = new Point(0);")]
     [TestCase(
         "private static readonly Page Default = new Page { Count = 3 }; "
             + "private sealed class Page { public int Count; public Page() : this(2) {} private Page(int count) { Count = count; } }"
@@ -47,6 +46,11 @@ internal sealed class TypeInitializerEffectTests
     )]
     [TestCase("private static readonly Page<int> Default = new Page<int>(7, \"first\"); " + ForwardedPage)]
     [TestCase("private static readonly object Gate; static C() { Gate = new object(); }")]
+    [TestCase(
+        "private static readonly int Cached = Load(); static int Load() { int x = Data.Value.Number; return x; } "
+            + "private static class Data { public static readonly Cell Value; } "
+            + "private readonly struct Cell { public readonly int Number; public readonly object Reference; }"
+    )]
     [TestCase(
         "private sealed class Prices { private readonly int[] values = { 7, 12, 20 }; "
             + "public int this[int index] { get { return values[index]; } } } "
@@ -137,6 +141,12 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly string Name = \"CE\";")]
     [TestCase("static C() { }")]
     [TestCase("private static readonly int Limit; static C() { Limit = 3; }")]
+    [TestCase("private static readonly Point Origin = new Point(0);")]
+    [TestCase(
+        "private static readonly int Cached = Load(); static int Load() { int x = Data.Value.Number; return x; } "
+            + "private static class Data { public static readonly Cell Value; } "
+            + "private readonly struct Cell { public readonly int Number; }"
+    )]
     [TestCase("private static readonly string Empty = string.Empty;")]
     [TestCase("private static readonly string Separator = System.Environment.NewLine;")]
     [TestCase("private static readonly int Count; static C() { byte n = 250; n += 10; Count = n; }")]

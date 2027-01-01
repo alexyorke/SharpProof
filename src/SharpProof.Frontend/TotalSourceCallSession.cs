@@ -28,9 +28,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private readonly ImmutableHashSet<string>.Builder _activeIl = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
     private readonly ImmutableDictionary<IMethodSymbol, bool>.Builder _iterators = ImmutableDictionary.CreateBuilder<IMethodSymbol, bool>(SymbolEqualityComparer.Default);
     private readonly Dictionary<IMethodSymbol, ImmutableArray<ISymbol>> _capturedStorage = new(SymbolEqualityComparer.Default);
-    private readonly ImmutableDictionary<INamedTypeSymbol, bool>.Builder _typeInitialization = ImmutableDictionary.CreateBuilder<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, InitializationEffect> _typeInitialization = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<IMethodSymbol, bool> _beforeFieldInitStaticFree = new(SymbolEqualityComparer.Default);
-    private readonly HashSet<INamedTypeSymbol> _allocatingInitialization = new(SymbolEqualityComparer.Default);
     private readonly LoweringWorkBudget _budget = new(cancellationToken);
 
     internal bool HasUncheckedStaticInitializer { get; private set; }
@@ -1876,48 +1875,36 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         var effect = TypeInitialization.Classify(compilation, type, cancellationToken, includeContainingTypes: false,
             admitThreadStaticFields: true);
-        if (effect == InitializationEffect.FreshValues)
-        { SourceInitializationAllocates = true; }
+        SourceInitializationAllocates |= effect == InitializationEffect.FreshValues;
         return effect != InitializationEffect.Effectful;
     }
 
     internal bool HasNoTypeInitialization(INamedTypeSymbol type)
     {
-        if (_typeInitialization.TryGetValue(type, out var eligible))
+        if (!_typeInitialization.TryGetValue(type, out var effect))
         {
-            if (eligible && _allocatingInitialization.Contains(type))
-            { SourceInitializationAllocates = true; }
-            return Spend() && eligible;
+            if (!TryCheckTypeInitialization(type, out effect))
+            { return false; }
+            if (effect == InitializationEffect.Effectful && _compilation is CSharpCompilation compilation)
+            { effect = TypeInitialization.Classify(compilation, type, cancellationToken); }
+            _typeInitialization[type] = effect;
+            _unrepeatable++;
         }
-        if (!TryCheckTypeInitialization(type, out eligible))
+        else if (!Spend())
         { return false; }
-        if (eligible && _allocatingInitialization.Contains(type))
-        { SourceInitializationAllocates = true; }
-        if (!eligible && _compilation is CSharpCompilation compilation &&
-            TypeInitialization.Classify(compilation, type, cancellationToken) is var effect && effect != InitializationEffect.Effectful)
-        {
-            eligible = true;
-            if (effect == InitializationEffect.FreshValues)
-            {
-                _allocatingInitialization.Add(type);
-                SourceInitializationAllocates = true;
-            }
-        }
-        _typeInitialization[type] = eligible;
-        _unrepeatable++;
-        return eligible;
+        SourceInitializationAllocates |= effect == InitializationEffect.FreshValues;
+        return effect != InitializationEffect.Effectful;
     }
 
-    private bool TryCheckTypeInitialization(INamedTypeSymbol type, out bool eligible)
+    private bool TryCheckTypeInitialization(INamedTypeSymbol type, out InitializationEffect effect)
     {
-        eligible = false;
+        effect = InitializationEffect.None;
         for (var current = type; current != null; current = current.ContainingType)
         {
             if (current.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared))
             {
-                if (!Spend())
-                { return false; }
-                return true;
+                effect = InitializationEffect.Effectful;
+                return Spend();
             }
             foreach (var member in current.GetMembers())
             {
@@ -1925,6 +1912,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 { return false; }
                 if (!member.IsStatic || member is IFieldSymbol { IsConst: true })
                 { continue; }
+                if (TypeInitialization.IsBoxedStatic(member))
+                { effect = InitializationEffect.FreshValues; }
                 foreach (var reference in member.DeclaringSyntaxReferences)
                 {
                     if (!Spend())
@@ -1933,7 +1922,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     var value = InstanceInitializerClauses.MemberInitializerClause(syntax)?.Value;
                     if (value != null && (!CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree).GetConstantValue(value, cancellationToken).HasValue ||
                         !CSharpOperationSemantics.IsScalar(member is IFieldSymbol field ? field.Type : (member as IPropertySymbol)?.Type)))
-                    { return true; }
+                    { effect = InitializationEffect.Effectful; return true; }
                     if (value == null)
                     { continue; }
                     if (member is IFieldSymbol perThread && CSharpOperationSemantics.HasThreadStaticAttribute(perThread) ||
@@ -1944,11 +1933,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                             CSharpOperationSemantics.HasThreadStaticAttribute(backing))
                     { MarkInitializerTaken(markUnchecked: false); }
                     else if (member is IFieldSymbol { IsReadOnly: false } or IPropertySymbol { SetMethod: not null })
-                    { _allocatingInitialization.Add(type); }
+                    { effect = InitializationEffect.FreshValues; }
                 }
             }
         }
-        eligible = true;
         return true;
     }
 }
