@@ -139,13 +139,20 @@ public sealed class RecursiveRefSourceCallLoweringTests
     }
 
     [Test]
-    public void RecursiveRefInsideTryStaysRefused()
+    public void RecursiveRefInsideTryForgetsTheSlotBeforeAnExceptionalExit()
     {
         using var subject = TypedProgramSubject.Create("""
             void Target(int x) { try { Helper(x, ref x); } catch (System.Exception) { } }
             static void Helper(int n, ref int x) { if (n <= 0) return; x++; Helper(n - 1, ref x); }
             """);
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerExact(subject);
+        var block = lowered.Program.Blocks.Single(block => block.Instructions.OfType<IrCallInstruction>().Any());
+        var call = block.Instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var after = block.Instructions.SkipWhile(instruction => instruction != call).Skip(1).ToArray();
+        var unknowns = after.OfType<IrHavocInstruction>().SelectMany(havoc => havoc.Variables).ToHashSet();
+        Assert.That(after.OfType<IrAssignInstruction>().Any(assign => assign.Target == subject.Context.Parameters[0].Current &&
+            assign.Value is IrVariableTerm value && unknowns.Contains(value.Variable)), Is.True);
     }
 
     [Test]

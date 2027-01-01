@@ -618,7 +618,7 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("SafeRefStruct Target(int[] items) => new(items, 0);", true)]
     [TestCase("RefStructWithParams Target(string a, string b) => new RefStructWithParams(a, b);", true)]
     [TestCase("StructWithRef Target(double v) => new StructWithRef(ref v);", false)]
-    [TestCase("StructWithJagged Target(int[][] d) => new StructWithJagged(d);", false)]
+    [TestCase("StructWithJagged Target(int[][] d) => new StructWithJagged(d);", true)]
     [TestCase("int Target(int x) { var r = new RefStructWithIn(in x); return x; }", false)]
     [TestCase("int Target(int x) { var r = new RefStructWithRef(ref x); return x; }", false)]
     [TestCase("ModeledFallbackWithIn Target(int x) { try { return new ModeledFallbackWithIn(in x); } catch { return default; } }", false)]
@@ -639,12 +639,12 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         }
     }
 
-    [TestCase("PointSequence Target(Point value) => new PointSequence(value);", true)]
-    [TestCase("PointSequence Target() => new PointSequence(0x1F600);", true)]
-    [TestCase("PointSequence Target() => new PointSequence(0x1F600, 0x1F601);", true)]
-    [TestCase("PointSequence Target(uint value) => new PointSequence(value);", true)]
-    [TestCase("PointSequence Target(Point[] values) => new PointSequence(values);", false)]
-    public void StructConstructorWithPointArguments(string member, bool expanded)
+    [TestCase("PointSequence Target(Point value) => new PointSequence(value);", 1)]
+    [TestCase("PointSequence Target() => new PointSequence(0x1F600);", 1)]
+    [TestCase("PointSequence Target() => new PointSequence(0x1F600, 0x1F601);", 2)]
+    [TestCase("PointSequence Target(uint value) => new PointSequence(value);", 1)]
+    [TestCase("PointSequence Target(Point[] values) => new PointSequence(values);", 0)]
+    public void StructConstructorWithPointArguments(string member, int elementCount)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -653,12 +653,15 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
 
-        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
-
-        Assert.That(
-            calls.Any(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All),
-            Is.EqualTo(expanded)
-        );
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>()
+            .Any(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.False);
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static write => write.IsElementStore)
+            .OrderBy(static write => write.Id.Value).ToArray();
+        Assert.That(stores, Has.Length.EqualTo(elementCount));
+        Assert.That(stores.All(write => !IrWriteSites.IsObservable(subject.Factory, write)), Is.True);
+        Assert.That(stores.Select(static write => write.Index).OfType<IrIntegerTerm>().Select(static index => index.Value),
+            Is.EqualTo(Enumerable.Range(0, elementCount)));
     }
 
     [Test]

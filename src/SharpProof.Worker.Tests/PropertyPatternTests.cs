@@ -91,6 +91,10 @@ public sealed class PropertyPatternTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("[DoesNotThrow] public static int M(string s) { return s is { Length: int n and >= 0 } ? 10 / n : 0; }")]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 3 }; return w is { Seen: int n and > 0 } ? w.Sink.Reads : 0; }"
+    )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = new Node { Count = 3 }; return n is { Count: 4 } ? 1 : 0; }"
     )]
@@ -123,6 +127,13 @@ public sealed class PropertyPatternTests
     )]
     [TestCase(
         "public static int M(string s) { Contract.Ensures(Contract.Result<int>() >= -1); return s is { Length: > 0 } t ? t.Length : -1; }"
+    )]
+    [TestCase("[DoesNotThrow] public static int M(string s) { return s is { Length: int n and > 0 } ? 10 / n : 0; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == (x > 0 ? x : 0)); var n = new Node { Count = x }; return n is { Count: > 0 and int c } ? c : 0; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var w = new Watched { Sink = new Log(), Count = 3 }; return w is { Seen: int n and > 0 } ? w.Sink.Reads : 0; }"
     )]
     public async Task AParameterOrAGetterHoldsForEitherAnswer(string member)
     {

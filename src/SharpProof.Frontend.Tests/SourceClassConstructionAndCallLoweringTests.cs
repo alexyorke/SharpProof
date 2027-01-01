@@ -72,9 +72,11 @@ public sealed class SourceClassConstructionAndCallLoweringTests
     [TestCase("int Target(Box b) { var x = b.GetRef(); return x; }", true)]
     [TestCase("int Target(Box b) { var x = b.GetReadOnlyRef(); return x; }", true)]
     [TestCase("int Target(Box b) => b.GetReadOnlyRef() + 1;", true)]
+    [TestCase("int Target(Box b) { var snapshot = new[] { b.GetReadOnlyRef() }; return snapshot.Length; }", true)]
+    [TestCase("int Target(Box b) { int total = 0; total += b.GetReadOnlyRef(); return total; }", true)]
     [TestCase("int Target(Box b) => b.RefValue + b.ReadOnlyRefValue;", true)]
     [TestCase("int Target(VirtualRefHost h) => h.RefSlot + h.ReadOnlyRefSlot + h.GetRefSlot();", true)]
-    [TestCase("int Target(Box b) => b.GetReadOnlyRef();", false)]
+    [TestCase("int Target(Box b) => b.GetReadOnlyRef();", true)]
     [TestCase("void Target(Box b) { b.RefValue = 1; }", false)]
     [TestCase("void Target(Box b) { b.GetRef() = 1; }", false)]
     [TestCase("void Target(Box b) { b.GetRef(); }", false)]
@@ -107,6 +109,85 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         );
 
         Assert.That(result.IsExact, Is.EqualTo(expected), result.Classification.Abstention.ToString());
+    }
+
+    private const string HeaderType = """
+        public sealed class Header
+        {
+            public int Size;
+            public int Code { get; init; }
+            public int Width { set { Size = value; } }
+            public Header(int seed) { Size = seed; }
+        }
+        """;
+
+    [TestCase("Code = 4", 24)]
+    [TestCase("Size = 3, Code = 4", 34)]
+    [TestCase("Size = 3, Width = 7, Code = 4", 74)]
+    [TestCase("Width = 7, Size = 3, Code = 4", 34)]
+    public void NestedObjectAssignmentsUseTheirConstructedReceiverInOrder(string assignments, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(assignments);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { var packet = new Packet(); return packet.H.Size * 10 + packet.H.Code; }",
+            HeaderType + " public sealed class Packet { public readonly Header H = new Header(2) { " + assignments + " }; }"
+        );
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ASecondInitializerRestoresTheReceiverBeforeTheSetterMutatesItsChild()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => Read(new Packet().Data); static int Read(Pair p) => p.Child.Value;",
+            """
+            public sealed class Node { public int Value { get; set; } }
+            public sealed class Pair
+            {
+                public Node Child { get; init; }
+                public int Replace { set { Child.Value = value; } }
+            }
+            public sealed class Packet
+            {
+                public readonly Pair Data = new Pair { Child = new Node { Value = 1 }, Replace = 2 };
+            }
+            """
+        );
+        Assert.That(subject.Invoke([]), Is.EqualTo(2));
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void AThrowingNestedObjectAssignmentStopsTheInitializer()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => new Packet().H.Size;",
+            HeaderType + """
+                public sealed class Packet
+                {
+                    static int Zero() => 0;
+                    public readonly Header H = new Header(2) { Code = 10 / Zero(), Width = 7 };
+                }
+                """
+        );
+        Assert.That(subject.Invoke([]), Is.TypeOf<DivideByZeroException>());
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+        Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.That(replay.ConsumedApproximation, Is.False);
     }
 
     [Test]
@@ -222,11 +303,16 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         Assert.That(result.IsExact, Is.False);
     }
 
-    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", true)]
-    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", false, true)]
-    [TestCase("new Day(day.Year, day.Calendar.Guarded(day.Year), day.Calendar)", false)]
-    [TestCase("new Day(day.Year, Calendar.Read(day.Year), day.Calendar)", false)]
-    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", false, false, false)]
+    [TestCase("day.Calendar.Days(day.Year)", true)]
+    [TestCase("day.Calendar.Days(day.Year)", false, true)]
+    [TestCase("day.Calendar.Guarded(day.Year)", false)]
+    [TestCase("Calendar.Read(day.Year)", true)]
+    [TestCase("Calendar.Read(day.Year)", false, true)]
+    [TestCase("Calendar.Current", true)]
+    [TestCase("Calendar.Current", false, true)]
+    [TestCase("day.Calendar.DayCount", true)]
+    [TestCase("day.Calendar.DayCount", false, true)]
+    [TestCase("day.Calendar.Days(day.Year)", false, false, false)]
     public void LambdaConstructorArgumentsCanUseExplicitlyInitializedReceivers(
         string expression,
         bool admitted,
@@ -244,6 +330,8 @@ public sealed class SourceClassConstructionAndCallLoweringTests
                 {{initializer}}
                 public static Calendar Find(int year) => new Calendar();
                 public static int Read(int year) => Start + year;
+                public static int Current => Start;
+                public int DayCount => Start;
                 public int Days(int year) => Start + year;
                 public int Guarded(int year) => Start + year;
             }
@@ -255,7 +343,7 @@ public sealed class SourceClassConstructionAndCallLoweringTests
             }
             public static class Host
             {
-                public static System.Func<Day, Day> Adjust = day => {{expression}};
+                public static System.Func<Day, Day> Adjust = day => new Day(day.Year, {{expression}}, day.Calendar);
             }
             """;
         var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
@@ -291,7 +379,7 @@ public sealed class SourceClassConstructionAndCallLoweringTests
             var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
                 .OfType<IrCallInstruction>()
                 .Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
-                    source.Substring(span.Start, span.Length) == "day.Calendar.Days(day.Year)");
+                    source.Substring(span.Start, span.Length) == expression);
             Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(context.Factory, call.Operation), Is.False);
         }
@@ -299,9 +387,9 @@ public sealed class SourceClassConstructionAndCallLoweringTests
 
     [TestCase("Calendar.Ids", "Calendar.ForId(id)", true)]
     [TestCase("Calendar.Ids", "Calendar.ForId(id)", false, true)]
-    [TestCase("Calendar.Ids", "Other.ForId(id)", false)]
+    [TestCase("Calendar.Ids", "Other.ForId(id)", true)]
     [TestCase("Calendar.Ids", "Calendar.Guarded(id)", false)]
-    [TestCase("values", "Calendar.ForId(id)", false)]
+    [TestCase("values", "Calendar.ForId(id)", true)]
     public void LambdaForeachKeepsExplicitInitializationOnTheCollectionAndItsCalls(
         string collection, string lookup, bool admitted, bool implicitInitializer = false)
     {
@@ -364,11 +452,12 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
             var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
-            foreach (var expression in new[] { collection, lookup })
+            foreach (var expression in new[] { collection, lookup }.Where(value => value != "values"))
             {
                 var call = calls.Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
                     source.Substring(span.Start, span.Length) == expression &&
-                    context.Factory.GetString(context.Factory.GetMemberInfo(instruction.Member).Name).Contains("Calendar.", StringComparison.Ordinal));
+                    context.Factory.GetString(context.Factory.GetMemberInfo(instruction.Member).Name).Contains(
+                        expression.Split('.')[0] + ".", StringComparison.Ordinal));
                 Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             }
         }
@@ -513,14 +602,16 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
     }
 
-    [Test]
-    public void LambdaConstructionOverUncheckedBaseInitializerStaysRefused()
+    [TestCase("public static readonly int Seed = System.Console.Read();", false)]
+    [TestCase("public static readonly int Seed; static Base() { Seed = System.Console.Read(); }", true)]
+    public void LambdaConstructionChecksTheBaseInitializerAtTheAllocation(string initializer, bool admitted)
     {
+        ArgumentNullException.ThrowIfNull(initializer);
         var token = TestContext.CurrentContext.CancellationToken;
-        const string source = """
+        var source = $$"""
             public class Base
             {
-                public static readonly int Seed = System.Console.Read();
+                {{initializer}}
                 public string Id { get; }
                 protected Base(string id) { Id = id; }
             }
@@ -545,7 +636,17 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context)!;
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
 
-        Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var allocation = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
+                .Single(call => context.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
+                    source.Substring(span.Start, span.Length) == "new Derived(id)");
+            Assert.That(IrOpaqueCallSite.Effects(context.Factory, allocation.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(context.Factory, allocation.Operation), Is.False);
+        }
     }
 
     [Test]

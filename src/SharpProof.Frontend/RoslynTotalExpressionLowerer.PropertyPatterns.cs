@@ -114,12 +114,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var join = _builder.CreateBlock("pattern:join");
         _builder.Assign(skipped, site, result, _factory.Boolean(false));
         _builder.Goto(skipped, site, join);
-        if (hasValue != null)
+        foreach (var child in recursive.DescendantsAndSelf())
         {
-            if (recursive.DeclaredSymbol is ILocalSymbol declared)
-            { BindPatternLocal(operation, declared, CSharpOperationSemantics.DefaultValue(_factory, _context.Type(inputType)), current); }
-            current = BranchOnSubpattern(hasValue, current, skipped, site);
+            Spend?.Invoke();
+            var symbol = (child as IDeclarationPatternOperation)?.DeclaredSymbol ?? (child as IRecursivePatternOperation)?.DeclaredSymbol;
+            if (symbol is ILocalSymbol local)
+            { BindPatternLocal(child, local, CSharpOperationSemantics.DefaultValue(_factory, _context.Type(local.Type)), current); }
         }
+        if (hasValue != null)
+        { current = BranchOnSubpattern(hasValue, current, skipped, site); }
         var outcome = MatchRecursivePattern(operation, recursive, input, inputType, value, current, skipped, depth);
         if (!outcome.Classification.IsExact)
         {
@@ -191,8 +194,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var test = EvaluatePatternTypeTest(operation, inputOperation, inputType, matched, inputValue, ref current);
             if (test == null)
             { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
-            if (declared != null)
-            { BindPatternLocal(operation, declared, CSharpOperationSemantics.DefaultValue(_factory, _context.Type(matched)), current); }
             current = BranchOnSubpattern(test, current, skipped, site);
             projected = NarrowPatternValue(operation, inputType, matched, inputValue, _factory.Boolean(true), current);
         }
@@ -292,16 +293,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { BindPatternLocal(operation, declared, value, current); }
             return new(_factory.Boolean(true), current, FrontendSubsetClassification.Exact);
         }
-        if (BuiltInPattern(subpattern, valueType, value, depth + 1) is { } builtIn)
-        { return new(builtIn, current, FrontendSubsetClassification.Exact); }
-        if (IsReferenceInput(valueType) && TryExtractTypePattern(subpattern, out var matched, out var declaredLocal, out var negated) &&
-            CanMatchPatternType(valueType, matched, declaredLocal) &&
-            EvaluatePatternTypeTest(operation, null, valueType, matched, value, ref current) is { } test)
+        var test = BuiltInPattern(subpattern, valueType, value, depth + 1);
+        if (test == null && (IsReferenceInput(valueType) || CSharpOperationSemantics.IsScalar(valueType)) &&
+            IsTypeTestPattern(valueType, subpattern, depth))
         {
-            if (declaredLocal != null)
-            { BindNarrowedPatternLocal(operation, valueType, matched, declaredLocal, value, test, ref current); }
-            return new(negated ? Not(test) : test, current, FrontendSubsetClassification.Exact);
+            var held = Capture(subpattern, new(value, current, FrontendSubsetClassification.Exact)).Value;
+            test = TypeTestPattern(subpattern, subpattern, valueType, held, ref current, depth + 1);
         }
+        if (test != null)
+        { return new(test, current, FrontendSubsetClassification.Exact); }
         if (subpattern is IRecursivePatternOperation nested && IsRecursivePatternCandidate(valueType, nested))
         { return MatchRecursivePattern(operation, nested, null, valueType, value, current, skipped, depth + 1); }
         return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind);

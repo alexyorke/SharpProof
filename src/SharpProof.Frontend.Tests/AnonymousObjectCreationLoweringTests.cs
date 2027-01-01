@@ -7,6 +7,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class AnonymousObjectCreationLoweringTests
 {
     [TestCase("var o = new { A = x, B = x + 1 }; return x * 10;", 3, 30)]
+    [TestCase("var o = new { A = (nint)x + 1 }; return x;", 3, 3)]
     [TestCase("var o = new { A = x++, B = x }; return x * 10;", 3, 40)]
     [TestCase("var o = new { A = new { B = x }, C = x }; return x;", 3, 3)]
     [TestCase("var o = new { x, Name = \"a\" }; return x + 1;", 3, 4)]
@@ -64,7 +65,7 @@ public sealed class AnonymousObjectCreationLoweringTests
     [Test]
     public void AValueTheModelCannotLowerLeavesTheCreationUnlowered()
     {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { var o = new { A = (nint)x + 1 }; return x; }");
+        using var subject = TypedProgramSubject.Create("int Target(int x) { var o = new { A = (nint?)x + 1 }; return x; }");
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }

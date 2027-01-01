@@ -191,6 +191,29 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.Assumptions.All(assumption => !assumption.Used), Is.True);
     }
 
+    [TestCase(5, WorkerClaimOutcome.Proven)]
+    [TestCase(4, WorkerClaimOutcome.Refuted)]
+    public async Task FixedInstanceDispatchChargesTheReceiverAndCalleeOnce(int bound, WorkerClaimOutcome expected)
+    {
+        var source = Source(
+            $"[ResourceUpperBound(ResourceMetric.AllocatedElements, {bound})]",
+            "new Buffer(new int[3]).Expand(2);"
+        ) + "public sealed class Buffer { public Buffer(int[] scratch) {} public void Expand(int size) { var data=new int[size]; } }";
+        var target = Read(CreateArtifact(source));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason);
+        Assert.That(expected == WorkerClaimOutcome.Proven
+            ? result.ResourceBound!.InferredUpperBound : result.ResourceBound!.ObservedLowerBound, Is.EqualTo("5"));
+    }
+
     [Test]
     public async Task EachMetricHasAnIndependentClaimOutcome()
     {
@@ -216,8 +239,57 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(results[1].ResourceBound!.InferredUpperBound, Is.Null);
     }
 
+    [TestCase(7, WorkerClaimOutcome.Proven)]
+    [TestCase(6, WorkerClaimOutcome.Refuted)]
+    public async Task InitializedArrayArgumentsChargeEveryEvaluationOnce(int bound, WorkerClaimOutcome expected)
+    {
+        var preparation = Prepare(
+            Source(
+                $"[ResourceUpperBound(ResourceMetric.AllocatedElements, {bound})]",
+                "Copies.Expand(new int[] { Copies.Make(), 2 });"
+            )
+                + "public static class Copies { public static int Make() { var scratch = new int[3]; return 1; } "
+                + "public static void Expand(int[] data) { var output = new int[data.Length]; } }"
+        );
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                preparation,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason ?? preparation.ResourceUnknownReason);
+        Assert.That(expected == WorkerClaimOutcome.Proven
+            ? result.ResourceBound!.InferredUpperBound : result.ResourceBound!.ObservedLowerBound, Is.EqualTo("7"));
+    }
+
+    [Test]
+    public async Task OmittedParamsArraysDoNotInventAnAllocationWitness()
+    {
+        var preparation = Prepare(
+            Source("[ResourceUpperBound(ResourceMetric.ArrayAllocations, 0)]", "Copies.Expand();")
+                + "public static class Copies { public static void Expand(params int[] data) {} }"
+        );
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                preparation,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(result.ResourceBound?.ObservedLowerBound, Is.Null);
+    }
+
     [TestCase("while(true) {}")]
     [TestCase("System.Console.WriteLine(n);")]
+    [TestCase("var data = new[] { System.Environment.TickCount, 2 };")]
+    [TestCase("var data = new[] { n++, 2 };")]
+    [TestCase("for (int i = 0; i < new[] { 1, 2 }.Length; i++) {}")]
     public async Task UnsupportedBodiesRemainExplicitUnknown(string body)
     {
         ArgumentNullException.ThrowIfNull(body);

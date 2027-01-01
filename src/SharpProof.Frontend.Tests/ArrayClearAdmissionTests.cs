@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.Frontend.Host;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -44,6 +45,10 @@ public sealed class ArrayClearAdmissionTests
     [TestCase("int[,] data", "data", false)]
     [TestCase("object data", "(int[])data", true)]
     [TestCase("decimal[] data", "data", true)]
+    [TestCase("int[][][] data", "data", true)]
+    [TestCase("object data", "(int[][][])data", true)]
+    [TestCase("int[][][] data", "(System.Array)(object)data", false)]
+    [TestCase("dynamic[] data", "data", true)]
     public async Task ClearRequiresTypedSzStorageAndRetainsCheckedDowncasts(string parameters, string value, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -69,9 +74,29 @@ public sealed class ArrayClearAdmissionTests
         var operand = CSharpOperationSemantics.TypedArrayClearReceiver(invocation);
 
         Assert.That(operand != null, Is.EqualTo(admitted));
-        if (value == "(int[])data")
+        if (parameters == "object data")
         {
             Assert.That(operand, Is.InstanceOf<IConversionOperation>());
         }
+    }
+
+    [TestCase("int[][][]")]
+    [TestCase("dynamic[]")]
+    public void ClearStoresTypedNullsInTheSelectedRange(string arrayType)
+    {
+        using var subject = TypedProgramSubject.Create($"void Target({arrayType} data) {{ System.Array.Clear(data, 0, 1); }}");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var nonempty = lowered.Program.Blocks.Single(block =>
+            block.Name is { } name && subject.Factory.GetString(name) == "array-clear:nonempty"
+        );
+        var write = nonempty.Instructions.OfType<IrWriteInstruction>().Single();
+
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Element));
+        Assert.That(write.IsStore, Is.True);
+        Assert.That(write.Length, Is.Not.Null);
+        Assert.That(write.Value, Is.InstanceOf<IrNullTerm>());
+        Assert.That(write.Value!.Type, Is.EqualTo(subject.Factory.GetTypeInfo(write.Target!.Type).ElementType));
     }
 }

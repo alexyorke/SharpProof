@@ -19,12 +19,30 @@ public sealed class AnonymousStaticLocalFunctionTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("[EnforcePure] public static System.Func<int> M(int n) { int Read() => n; return () => Read(); }")]
+    [TestCase("[DoesNotThrow] public static System.Func<System.Func<int>> M(int n) { int Read() => n; return () => Read; }")]
+    [TestCase("[EnforcePure] public static System.Func<int> M(int n) { int Read() => n; int Wrap() => Read(); return Wrap; }")]
+    [TestCase("[EnforcePure] public static System.Action M(int n) { void Store() => field = n; return () => Store(); }")]
+    public async Task CreatingADelegateCanCaptureAStableCellThroughALocalFunction(string member)
+    {
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase(
         "[DoesNotThrow] public static void M() { static void Local() { throw new System.Exception(); } System.Action f = () => Local(); f(); }"
     )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); int x = 0; static void Bump(ref int y) { y++; } System.Action f = () => Bump(ref x); f(); return x; }"
     )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); int x = 0; int Read() => x; System.Func<int> f = () => Read(); x++; return f(); }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); int x = 0; int Read() => ++x; int Wrap() => Read(); System.Func<int> f = Wrap; return f(); }"
+    )]
+    [TestCase("[EnforcePure] public static void M(int n) { void Store() => field = n; System.Action f = () => Store(); f(); }")]
     public async Task InvocationAndMutableCapturesAreNotAssumedSafe(string member)
     {
         var result = await ResultAsync(member);

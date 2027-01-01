@@ -1,4 +1,8 @@
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -7,6 +11,35 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class EventLoweringTests
 {
+    [TestCase("class", "bool Has(Box other) => other.E != null;", true)]
+    [TestCase("struct", "bool Has() => E != null;", false)]
+    [TestCase("struct", "bool Has(Box other) => other.E != null;", false)]
+    [TestCase("struct", "bool Has(Box[] values) => values[0].E != null;", true)]
+    public void EventReadsKeepTheReceiverFaultsAndStateRead(string kind, string member, bool nullFault)
+    {
+        var tree = CSharpSyntaxTree.ParseText(
+            "public " + kind + " Box { public event System.Action E; public " + member + " }");
+        var compilation = CSharpCompilation.Create("EventReceiver", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method)!)
+        {
+            AdmitsReferenceParameters = true
+        };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model)!, context,
+            static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+        var read = instructions.OfType<IrHavocInstruction>().Single(instruction =>
+            IrOperationSites.ReadsState(context.Factory, instruction.Operation));
+        Assert.That(read.Origin, Is.EqualTo(IrHavocOrigin.Approximation));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(thrown => thrown.ExceptionKind == IrExceptionKind.NullReference),
+            Is.EqualTo(nullFault));
+    }
+
     [TestCase("void Target() { S?.Invoke(); } public static event System.Action S;")]
     [TestCase("void Target() { S(); } public static event System.Action S;")]
     [TestCase("void Target() { var h = S; if (h != null) h(); } public static event System.Action S;")]

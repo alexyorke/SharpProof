@@ -22,6 +22,17 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { object o = x; return ((o = (object)(x++)) is int?) ? x : -1; }")]
     [TestCase("int Target(int x) { object o = x; return (int)o + 1; }")]
     [TestCase("int Target(int x) { object o = x; return o is int i ? i * 2 : -1; }")]
+    [TestCase("int Target(int x) => x is int n and > 0 ? n : 0;")]
+    [TestCase("int Target(int x) => x is > 0 and int n ? n : 0;")]
+    [TestCase("int Target(int x) => x is { } n and > 0 ? n : 0;")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : (object)(long)x; return o is not int n ? 0 : n; }")]
+    [TestCase("int Target(int x) => (x++ is int n and > 0 ? n : 0) + x;")]
+    [TestCase("int Target(int x) { object o = x; return o is int n and > 0 ? n : 0; }")]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is int n and (> 0 and < 3) ? n : -1; }"
+    )]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : null; return o is not (int and > 0) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { string s = x > 0 ? \"s\" : null; return s is string and { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x; return (long)o > 0 ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? (object)x : null; return (int)o; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? (object)x : null; int? n = (int?)o; return n ?? -1; }")]
@@ -77,6 +88,9 @@ public sealed class RuntimeTypeLoweringTests
     )]
     [TestCase(
         "int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not B ? 1 : 0; } class A { } class B : A { } class D : A { }"
+    )]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new A() : null; return o is A a and not B && a == o ? 1 : 0; } class A { } class B : A { }"
     )]
     [TestCase(
         "int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not D ? 1 : 0; } interface I { } class A { } class B : A, I { } class D : A, I { }"
@@ -142,6 +156,9 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is { Next: { Count: 1 } } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Next: Node } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Count: var c } ? c : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: int c } ? c : -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: int c and > 0 } ? 10 / c : 0; }")]
+    [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : x < 0 ? null : \"\"; return s is { Length: > 0 and int n } ? 10 / n : 0; }")]
     public void PropertyPatternsReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -2, 0, 1, 3 })
@@ -179,8 +196,8 @@ public sealed class RuntimeTypeLoweringTests
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.ConversionMayChangeValue));
     }
 
-    [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string and { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string and { Length: > 0 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) => x is int n and > 0 ? ((System.Func<int>)(() => n))() : 0;")]
     [TestCase("int Target(int x) { return Check<int>(x); } static int Check<T>(object o) => o is T or string ? 1 : 0;")]
     public void ACombinedPatternOfOtherTestsKeepsItsRefusal(string members)
     {
@@ -200,12 +217,13 @@ public sealed class RuntimeTypeLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
-    [Test]
-    public void AParameterHasNoKnownRuntimeType()
+    [TestCase("int Target(int x) { return Check(\"s\"); } static int Check(object o) => o is string ? 1 : 0;")]
+    [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string and { } ? 1 : 0; }")]
+    public void AnUntrackedRuntimeTypeConsumesApproximation(string members)
     {
-        using var subject = TypedProgramSubject.Create(
-            "int Target(int x) { return Check(\"s\"); } static int Check(object o) => o is string ? 1 : 0;"
-        );
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.LowerSourceCalls();
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
