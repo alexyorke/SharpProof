@@ -25,6 +25,12 @@ public sealed class RuntimeTypeTests
         "public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = (System.DayOfWeek)x; return o is int?; }"
     )]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object o = null; return o is int?; }")]
+    [TestCase(
+        "public static bool M(string text) { Contract.Ensures(Contract.Result<bool>()); System.IComparable view = text; return object.ReferenceEquals(view, text); }"
+    )]
+    [TestCase(
+        "public static bool M(string text) { Contract.Ensures(Contract.Result<bool>() == (text == null)); System.Collections.Generic.IEnumerable<char> view = text; return view == null; }"
+    )]
     [TestCase("[EnforcePure] public static bool M(object o) { return o is System.Nullable<System.DateTime>; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return (int)o; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return o is int i ? i : 0; }")]
@@ -61,6 +67,9 @@ public sealed class RuntimeTypeTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase(
+        "public static bool M(string text) { Contract.Requires(text != null); Contract.Ensures(Contract.Result<bool>()); System.IConvertible view = (System.IConvertible)text; return object.ReferenceEquals(view, null); }"
+    )]
     [TestCase("[DoesNotThrow] public static long M(int x) { object o = x; return (long)o; }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return o is int k ? 10 / k : 0; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long; }")]

@@ -668,19 +668,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return new(_factory.Null(_factory.ObjectType), block, FrontendSubsetClassification.Exact); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation
             {
-                IsTryCast: false, OperatorMethod: null, Conversion.IsImplicit: true,
-                Operand.Type.TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Array
-            } widening &&
-            (widening.Type?.SpecialType == SpecialType.System_Object && widening.Conversion.IsReference ||
-                widening.Type?.TypeKind == TypeKind.Dynamic &&
-                (widening.Conversion.IsReference || widening.Conversion.IsIdentity)))
+                IsTryCast: false, OperatorMethod: null, Conversion: { IsImplicit: true, IsUserDefined: false },
+                Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Dynamic } destination,
+                Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Array } source
+            } upcast &&
+            (upcast.Conversion.IsReference || destination.TypeKind == TypeKind.Dynamic && upcast.Conversion.IsIdentity) &&
+            (source is not IArrayTypeSymbol || destination.SpecialType == SpecialType.System_Object ||
+                destination.TypeKind == TypeKind.Dynamic || IsDirectJaggedReturn(upcast) ||
+                (CSharpOperationSemantics.IsReferenceDomain(source) || CSharpOperationSemantics.IsNestedVector(source)) &&
+                    CanWidenArray(upcast)))
         {
-            var operand = LowerBodyValue(widening.Operand, block, depth + 1);
-            return !operand.Classification.IsExact
-                ? Approximate(operation, operand.Continuation, operand.Classification.Abstention)
-                : !_factory.CanCast(_factory.ObjectType, operand.Value)
-                    ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
-                    : new(_factory.Cast(_factory.ObjectType, operand.Value), operand.Continuation, operand.Classification);
+            var operand = upcast.Operand is IArrayCreationOperation array && IsDirectJaggedReturn(upcast)
+                ? LowerReferenceArrayInitializer(array, block, depth + 1)
+                : LowerBodyValue(upcast.Operand, block, depth + 1);
+            return operand.Classification.IsExact
+                ? new(_context.BridgeValue(operand.Value, _context.Type(destination)), operand.Continuation, operand.Classification)
+                : Approximate(operation, operand.Continuation, operand.Classification.Abstention);
         }
         if (depth < 256 && operation is IConversionOperation
             {
@@ -688,24 +691,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 Operand: { Type.TypeKind: TypeKind.Dynamic } dynamicValue
             })
         { return LowerBodyValue(dynamicValue, block, depth + 1); }
-        if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation upcast &&
-            (IsDirectJaggedReturn(upcast) || CSharpOperationSemantics.ReferenceUpcast(upcast) != null &&
-                (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast))))
-        {
-            var operand = upcast.Operand is IArrayCreationOperation array && CSharpOperationSemantics.IsJaggedVector(array.Type)
-                ? LowerReferenceArrayInitializer(array, block, depth + 1)
-                : LowerBodyValue(upcast.Operand, block, depth + 1);
-            if (!operand.Classification.IsExact)
-            { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
-            var type = _context.Type(upcast.Type);
-            var reference = _factory.GetTypeInfo(operand.Value.Type).Kind == IrTypeKind.Sequence
-                ? _factory.Cast(_factory.ObjectType, operand.Value) : operand.Value;
-            if (_factory.CanCast(type, reference))
-            { _context.CertifySequenceUpcast(operand.Value.Type, type); }
-            return !_factory.CanCast(type, reference)
-                ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
-                : new(_factory.Cast(type, reference), operand.Continuation, operand.Classification);
-        }
         if (depth < 256 && operation is IConversionOperation covariantArray &&
             LowerCovariantArrayUpcast(covariantArray, block, depth) is { } covariantResult)
         { return covariantResult; }
