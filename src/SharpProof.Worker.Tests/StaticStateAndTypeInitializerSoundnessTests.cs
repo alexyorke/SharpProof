@@ -284,6 +284,66 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
         Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }", 2, true)]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }", 1, false)]
+    [TestCase("new[] { new System.Guid(\"00000000-0000-0000-0000-000000000001\") }", 1, true)]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2023, 2, 29) }", 2, false)]
+    [TestCase("new[] { new System.DateTime(2024, 1, 1), Fail() }", 2, false)]
+    public async Task ClosedVectorLengthRequiresAValidInitializer(string expression, int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public static class Defaults
+            {
+                static System.DateTime Fail() => throw new System.InvalidOperationException();
+                public static readonly int Count = ({{expression}}).Length;
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Count;
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase(221, true)]
+    [TestCase(212, false)]
+    public async Task ClosedVectorInitializerRetainsThePreviousArrayAndElementEffects(int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public static class Defaults
+            {
+                public static readonly int Count;
+                static Defaults()
+                {
+                    int count = 0;
+                    var starts = new[]
+                    {
+                        ++count == 1 ? new System.DateTime(2024, 1, 1) : new System.DateTime(2024, 4, 31),
+                        ++count == 2 ? new System.DateTime(2024, 4, 1) : new System.DateTime(2024, 4, 31)
+                    };
+                    var alias = starts;
+                    starts = new[] { new System.DateTime(2024, 7, 1) };
+                    Count = count * 100 + alias.Length * 10 + starts.Length;
+                }
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Count;
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     private static Task<WorkerClaimResult> VerifyAsync(string member)
     {
         return VerifySourceAsync(
