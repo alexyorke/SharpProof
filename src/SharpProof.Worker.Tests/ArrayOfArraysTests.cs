@@ -88,7 +88,7 @@ public sealed class ArrayOfArraysTests
     [TestCase("public static bool M(int[][,] v) { Contract.Requires(v != null); Contract.Ensures(Contract.Result<bool>()); int[][,] before = v; System.Array.Resize(ref v, 5); return v == before; }")]
     public async Task VolatileAndResizedArraysOfArraysAreNotProven(string member)
     {
-        await AssertOutcomeAsync("public static class C { " + member + " }", static outcome => outcome != WorkerClaimOutcome.Proven);
+        await AssertOutcomeAsync("public static class C { " + member + " }", static outcome => outcome != WorkerClaimOutcome.Proven, lowered: false);
     }
 
     [Test]
@@ -97,7 +97,7 @@ public sealed class ArrayOfArraysTests
         await AssertOutcomeAsync("", static outcome => outcome == WorkerClaimOutcome.Proven, "Board.M");
     }
 
-    private static async Task AssertOutcomeAsync(string members, Func<WorkerClaimOutcome, bool> expected, string callable = "C.M", bool lowered = false)
+    private static async Task AssertOutcomeAsync(string members, Func<WorkerClaimOutcome, bool> expected, string callable = "C.M", bool lowered = true)
     {
         using var project = await ShadowTestProject.CreateAsync(Types + "\n" + members + "\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
@@ -112,6 +112,11 @@ public sealed class ArrayOfArraysTests
             if (lowered)
             {
                 Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+                if (claim.EffectContractKind != WorkerEffectContractKind.ZeroAllocations)
+                {
+                    var target = project.Snapshot.Callables.Single(entry => entry.Entry.CallableId == claim.CallableId);
+                    Assert.That(target.Total?.IsBodyAbstraction, Is.False, $"{target.FailureReason} {target.Diagnostic?.Code}");
+                }
             }
             Assert.That(expected(result.Outcome), Is.True, claim.Kind + "/" + result.Outcome + "/" + result.Reason);
         }
