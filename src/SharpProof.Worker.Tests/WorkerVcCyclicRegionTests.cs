@@ -63,6 +63,47 @@ public sealed class WorkerVcCyclicRegionTests
         } }
         """;
 
+    [TestCase("", "n", nameof(WorkerClaimOutcome.Proven))]
+    [TestCase("if (n == 1) throw;", "n", nameof(WorkerClaimOutcome.Proven))]
+    [TestCase("i++;", "n", nameof(WorkerClaimOutcome.Refuted))]
+    [TestCase("", "0", nameof(WorkerClaimOutcome.Refuted))]
+    public async Task ContinuingAfterHandledDivisionUsesTheCounterInvariant(string recovery, string expectedValue, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(recovery);
+        ArgumentNullException.ThrowIfNull(expectedValue);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static int Target(int n, int d) {
+                    Contract.Requires(n >= 0);
+                    Contract.Ensures(Contract.Result<int>() == {{expectedValue}});
+                    int i = 0;
+                    while (i < n) {
+                        try { int quotient = 10 / d; }
+                        catch (System.DivideByZeroException) { {{recovery}} }
+                        i++;
+                    }
+                    return i;
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.DeclaredClaims().Single();
+        Assert.That(claim.Outcome.ToString(), Is.EqualTo(outcome), claim.Reason.ToString());
+        Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
+
+        if (claim.Outcome == WorkerClaimOutcome.Proven)
+        {
+            var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!;
+            var loop = PassiveLoopCutter.Loops(candidate, TestContext.CurrentContext.CancellationToken).Single();
+            Assert.That(loop.Blocks.Any(block => candidate.Program.GetBlock(block).Terminator is IrThrowInstruction), Is.True);
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task GuardedRethrowKeepsItsNormalCompletionAndConcreteRefutation(bool feasibility)
