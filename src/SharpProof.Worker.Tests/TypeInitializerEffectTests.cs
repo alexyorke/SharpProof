@@ -33,6 +33,7 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly Era[] NoEras = System.Array.Empty<Era>();")]
     [TestCase("private static readonly Era[] NoEras = [];")]
     [TestCase("private static readonly System.Type Key = typeof(Era);")]
+    [TestCase("private static readonly int Months = new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }.Length;")]
     [TestCase("private static readonly System.Type[] NoTypes = System.Type.EmptyTypes;")]
     [TestCase("private static readonly System.Collections.Generic.IEqualityComparer<string> Names = System.StringComparer.Ordinal;")]
     [TestCase("private static readonly object Half = 0.5m;")]
