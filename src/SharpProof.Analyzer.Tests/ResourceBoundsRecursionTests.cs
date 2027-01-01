@@ -42,6 +42,45 @@ public sealed partial class ResourceBoundsTests
         Assert.That(result.Bounds.Elements.Text, Is.EqualTo("15"));
     }
 
+    [TestCase("public void Root(int n) { if(n<=0) return; var a = new int[2]; Root(n-1); }")]
+    [TestCase("public static int Root(int n) { if(n<=0) return 0; var a = new int[2]; return Root(n-1); }")]
+    [TestCase("public int Root(int n) { if(n<=0) { return 0; } var a = new int[2]; return Root(n-1); }")]
+    public void FixedTailDispatchChargesTheRecursivePrefix(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        var result = AnalyzeSource("public sealed class C { " + method + " }");
+
+        Assert.That(result.Proven, Is.True, result.UnknownReason);
+        Assert.That(result.Bounds!.Arrays.Text, Is.EqualTo("max(0, n)"));
+        Assert.That(result.Bounds.Elements.Text, Is.EqualTo("(max(0, n) * 2)"));
+    }
+
+    [Test]
+    public void ReceiverEvaluationRepeatsWithTheRecursiveCall()
+    {
+        var result = AnalyzeSource(
+            "public sealed class C { public int Root(int n) { if(n<=0) return 0; var a=new int[2]; return Next().Root(n-1); } "
+                + "private C Next() { var scratch=new int[3]; return this; } }"
+        );
+
+        Assert.That(result.Proven, Is.True, result.UnknownReason);
+        Assert.That(result.Bounds!.Arrays.Text, Is.EqualTo("(max(0, n) * 2)"));
+        Assert.That(result.Bounds.Elements.Text, Is.EqualTo("(max(0, n) * 5)"));
+    }
+
+    [TestCase("public int Root(int n) { if(n<=0) return new int[1].Length; return Root(n-1); }")]
+    [TestCase("public int Root(int n) { if(n<=0) return 0; n++; return Root(n-1); }")]
+    [TestCase("public int Root(int n) { if(n<=0) return 0; return Root(n+1); }")]
+    [TestCase("public virtual int Root(int n) { if(n<=0) return 0; return Root(n-1); }")]
+    public void RecursiveProofRequiresStableProgressAndAResourceFreeExit(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        var result = AnalyzeSource("public class C { " + method + " }");
+
+        Assert.That(result.Proven, Is.False);
+        Assert.That(result.Bounds, Is.Null);
+    }
+
     [TestCase("n-1, width, data", true)]
     [TestCase("n-1, width+1, data", false)]
     [TestCase("n-1, width, new int[3]", false)]
