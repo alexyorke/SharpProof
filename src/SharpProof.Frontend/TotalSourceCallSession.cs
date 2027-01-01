@@ -1430,27 +1430,31 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (unexpanded || method.MethodKind == MethodKind.Constructor);
         if (sharesOwner || capturesReceiver)
         { frame.CaptureOwner = caller; }
+        ImmutableHashSet<ITypeParameterSymbol>? collectionSlots = null;
         ImmutableHashSet<ITypeParameterSymbol>? valueSlots = null;
         void BindTypeArguments(TotalLoweringContext boundFrame, ImmutableArray<ITypeParameterSymbol> parameters, ImmutableArray<ITypeSymbol> arguments)
         {
             for (var ordinal = 0; ordinal < arguments.Length; ordinal++)
             {
-                boundFrame.BindRuntimeTypeArgument(parameters[ordinal], caller.RuntimeType(arguments[ordinal]));
+                var parameter = parameters[ordinal];
+                boundFrame.BindRuntimeTypeArgument(parameter, caller.RuntimeType(arguments[ordinal]));
                 if (caller.KnownSourceSpecialization(arguments[ordinal]) is not { } value)
                 { continue; }
-                // Share symbolic domains for values and collection cells, preserving the
-                // declaration-side identity of other open reference wrappers.
-                if (value is ITypeParameterSymbol)
+                // A reference bridge already represents the call unless the frame needs
+                // the caller's storage identity for a collection cell or a symbolic value.
+                if (CSharpOperationSemantics.SharesValueDomain(value, parameter))
                 {
-                    valueSlots ??= method.OriginalDefinition.Parameters.SelectMany(static parameter =>
-                            parameter.Type is INamedTypeSymbol receiver && TotalLoweringContext.IsCollectionReceiverType(receiver)
-                                ? receiver.TypeArguments : [parameter.Type])
+                    collectionSlots ??= method.OriginalDefinition.Parameters.Select(static p => p.Type)
+                        .OfType<INamedTypeSymbol>().Where(TotalLoweringContext.IsCollectionReceiverType)
+                        .SelectMany(static receiver => receiver.TypeArguments).OfType<ITypeParameterSymbol>()
+                        .ToImmutableHashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default);
+                    valueSlots ??= method.OriginalDefinition.Parameters.Select(static p => p.Type)
                         .Append(method.OriginalDefinition.ReturnType).OfType<ITypeParameterSymbol>()
                         .ToImmutableHashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default);
-                    if (!valueSlots.Contains(parameters[ordinal]))
+                    if (!collectionSlots.Contains(parameter) && (value is not ITypeParameterSymbol || !valueSlots.Contains(parameter)))
                     { continue; }
                 }
-                boundFrame.SpecializeTypeParameter(parameters[ordinal], value);
+                boundFrame.SpecializeTypeParameter(parameter, value);
             }
         }
         for (IMethodSymbol? scope = method; scope != null; scope = scope.ContainingSymbol as IMethodSymbol)

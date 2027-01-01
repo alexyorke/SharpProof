@@ -29,6 +29,11 @@ public sealed class GenericValueSpecializationCallTests
             public static T Id<T>(T x) { return x; }
             public static T Relay<T>(T x) { T Read(T y) => y; return Read(x); }
             public static T Def<T>() { return default(T); }
+            public static T Require<T>(T value, string name) where T : class
+            {
+                if (value is null) throw new ArgumentNullException(name);
+                return value;
+            }
             public static object Box<T>(T x) { return x; }
             public static object BoxDef<T>() { return (object)default(T); }
             public static bool Eq<T>(T a, T b) { return System.Collections.Generic.EqualityComparer<T>.Default.Equals(a, b); }
@@ -75,6 +80,9 @@ public sealed class GenericValueSpecializationCallTests
     }
 
     [TestCase("[DoesNotThrow] public static string M(string s) { return H.Fail(s); }")]
+    [TestCase("[EnforcePure] public static void M(Holder<int> item) { H.Require(item, nameof(item)); }")]
+    [TestCase("[EnforcePure] public static void M(IDisposable item) { H.Require(item, nameof(item)); }")]
+    [TestCase("[EnforcePure] public static void M(Func<int, bool> filter) { H.Require(filter, nameof(filter)); }")]
     [TestCase(
         "public static string M(string a, string b) { Contract.Ensures(Contract.Result<string>() == a); return H.Pick(false, a, b); }"
     )]
