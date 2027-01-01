@@ -27,7 +27,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 !SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, valueType)) ||
             !extension && !method.IsReadOnly && CSharpOperationSemantics.IsMutableModeledStruct(receiverType))
         { return null; }
-        var targets = ImmutableArray.CreateBuilder<(IOperation Target, bool AddressFirst)>(tuple.Elements.Length);
+        var targets = ImmutableArray.CreateBuilder<TupleTarget>(tuple.Elements.Length);
         for (var index = 0; index < tuple.Elements.Length; index++)
         {
             if (method.Parameters[index + first] is not { RefKind: RefKind.Out, Type: var type } ||

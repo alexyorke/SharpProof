@@ -4,12 +4,14 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
+    private readonly record struct TupleTarget(IOperation Target, IrVarId Slot, IFieldSymbol? Field, bool AddressFirst);
+
     private TotalBodyValue? Deconstruction(IDeconstructionAssignmentOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (operation.Value.Type is not { IsTupleType: true } tupleType)
         { return DeconstructCall(operation, block, depth); }
-        var leaves = ImmutableArray.CreateBuilder<(IOperation Target, bool AddressFirst)>();
+        var leaves = ImmutableArray.CreateBuilder<TupleTarget>();
         var literal = CSharpOperationSemantics.TupleLiteral(operation.Value);
         if (!TryCollectTupleTargets(operation.Target, tupleType, leaves, depth, literal))
         { return null; }
@@ -25,12 +27,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var hasLocations = targets.Any(static leaf => leaf.Target is IMemberReferenceOperation or IArrayElementReferenceOperation);
         if (hasLocations && (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation))
         { return null; }
-        foreach (var (target, addressFirst) in targets)
+        foreach (var leaf in targets)
         {
-            if (target is not IArrayElementReferenceOperation element)
+            if (leaf.Target is not IArrayElementReferenceOperation element)
             { continue; }
             var location = PinArrayElementTarget(element, block);
-            if (location.Classification.IsExact && addressFirst)
+            if (location.Classification.IsExact && leaf.AddressFirst)
             { location = ElementAccess(element, null, location.Continuation, depth + 1, addressOnly: true); }
             if (!location.Classification.IsExact)
             { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
@@ -47,7 +49,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalBodyValue LowerTupleLiteral(ITupleOperation tuple, IrBlockId block, int depth,
-        ImmutableArray<(IOperation Target, bool AddressFirst)> targets = default, bool discardResult = false)
+        ImmutableArray<TupleTarget> targets = default, bool discardResult = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var values = targets.IsDefault ? null : new IrTerm[targets.Length];
@@ -72,29 +74,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(Unknown(tuple, block, _context.Type(tuple.Type)), block, FrontendSubsetClassification.Exact);
     }
 
-    private bool CanStoreTupleField(IOperation target)
-    {
-        if (TupleTargetField(target) is not { } field)
-        { return false; }
-        field = BoundField(field);
-        return CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly) ||
-            target is IFieldReferenceOperation reference &&
-            _context.Target is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
-            CSharpOperationSemantics.IsConstructorReadOnlyStore(field, reference.Instance, _context.Target, _context.Target.ContainingAssembly);
-    }
-
-    private IFieldSymbol? TupleTargetField(IOperation target)
-    {
-        return target switch
-        {
-            IFieldReferenceOperation field when IsImplicitThis(field.Instance) => field.Field,
-            IPropertyReferenceOperation property when IsImplicitThis(property.Instance) => CSharpOperationSemantics.SetterField(property.Property),
-            _ => null
-        };
-    }
-
-    private bool TryCollectTupleTargets(IOperation target, ITypeSymbol type,
-        ImmutableArray<(IOperation Target, bool AddressFirst)>.Builder targets, int depth, ITupleOperation? literal = null)
+    private bool TryCollectTupleTargets(IOperation target, ITypeSymbol type, ImmutableArray<TupleTarget>.Builder targets,
+        int depth, ITupleOperation? literal = null)
     {
         if (depth >= 256 || !CSharpOperationSemantics.IsValueDomain(type))
         { return false; }
@@ -124,13 +105,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (target is not IDiscardOperation { Type: null } && !SymbolEqualityComparer.Default.Equals(target.Type, type))
         { return false; }
+        var slot = default(IrVarId);
+        var field = target switch
+        {
+            IFieldReferenceOperation { Field.IsStatic: false, Instance: IInstanceReferenceOperation receiver } direct
+                when IsImplicitThis(receiver) => direct.Field,
+            IPropertyReferenceOperation { Property.IsStatic: false, Instance: IInstanceReferenceOperation receiver } property
+                when IsImplicitThis(receiver) => CSharpOperationSemantics.SetterField(property.Property),
+            _ => null
+        };
+        if (field != null)
+        { field = BoundField(field); }
         var supported = target switch
         {
             IDiscardOperation => true,
             ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } or
-            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } => TryStorage(target, out _),
-            IFieldReferenceOperation { Field.IsStatic: false, Instance: IInstanceReferenceOperation } or
-            IPropertyReferenceOperation { Property.IsStatic: false, Instance: IInstanceReferenceOperation } => CanStoreTupleField(target),
+            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } => TryStorage(target, out slot),
+            IMemberReferenceOperation member when field != null =>
+                CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly) ||
+                member is IFieldReferenceOperation &&
+                _context.Target is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
+                CSharpOperationSemantics.IsConstructorReadOnlyStore(field, member.Instance, _context.Target, _context.Target.ContainingAssembly),
             IArrayElementReferenceOperation
             {
                 ArrayReference: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
@@ -143,16 +138,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!supported)
         { return false; }
         // The compiler takes the address of a sealed element before evaluating the tuple.
-        targets.Add((target, target is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { ElementType.IsSealed: true } }));
+        targets.Add(new(target, slot, field,
+            target is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { ElementType.IsSealed: true } }));
         return true;
     }
 
-    private TotalBodyValue StoreTupleElements(ImmutableArray<(IOperation Target, bool AddressFirst)> targets, TotalBodyValue source, int depth,
+    private TotalBodyValue StoreTupleElements(ImmutableArray<TupleTarget> targets, TotalBodyValue source, int depth,
         (ITupleOperation Tuple, IrTerm[] Values)? literal = null, bool byCall = false)
     {
         for (var index = 0; index < targets.Length; index++)
         {
-            var (target, addressFirst) = targets[index];
+            var (target, slot, field, addressFirst) = targets[index];
             if (target is IDiscardOperation)
             { continue; }
             var block = source.Continuation;
@@ -165,16 +161,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return source; }
                 continue;
             }
-            if (target is IMemberReferenceOperation member && TupleTargetField(member) is { } field)
+            if (field != null && target is IMemberReferenceOperation member)
             {
                 Store(block, ReceiverWriteSite(target, member.Instance), IrWriteRegion.Field, field, _context.ReceiverValue(), value);
                 continue;
             }
-            if (!TryStorage(target, out var storage))
-            { continue; }
-            StoreLocal(target, target, storage, new(value, block, FrontendSubsetClassification.Exact));
+            StoreLocal(target, target, slot, new(value, block, FrontendSubsetClassification.Exact));
             if (byCall)
-            { _builder!.CallWritten.Add(storage); }
+            { _builder!.CallWritten.Add(slot); }
         }
         return source;
     }
