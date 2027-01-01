@@ -148,6 +148,28 @@ public sealed class ConversionAndUserOperatorLoweringTests
         }
     }
 
+    [TestCase("int[][] Target(Grid grid) => grid;")]
+    [TestCase("int[][] Target(Grid grid) => -grid;")]
+    public void SourceOperatorsReturnJaggedArraysThroughTheCallFrame(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public readonly struct Grid
+            {
+                public readonly int Height;
+                public static implicit operator int[][](Grid grid) => new int[grid.Height][];
+                public static int[][] operator -(Grid grid) => new int[grid.Height][];
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, declarations);
+        var lowered = subject.LowerSourceCalls();
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrAllocationInstruction>().Count(static allocation => allocation.Length != null), Is.EqualTo(1));
+    }
+
     [TestCase("bool Target(Value v) => v;")]
     [TestCase("bool Target() { Value local = default; return local; }")]
     [TestCase("bool Target(Box b) => b.Field;")]
@@ -227,6 +249,36 @@ public sealed class ConversionAndUserOperatorLoweringTests
             .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name))
             .ToArray();
         Assert.That(calls.Count(static name => name.Contains("op_", StringComparison.Ordinal)), Is.EqualTo(1));
+    }
+
+    [TestCase("int[][] Target(Grid grid) => grid;", "op_Implicit")]
+    [TestCase("int[][] Target(Grid grid) => -grid;", "op_UnaryNegation")]
+    public void MetadataOperatorsReturningJaggedArraysRetainOpaqueEffects(string member, string expectedOperator)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declaration = """
+            public readonly struct Grid
+            {
+                public static implicit operator int[][](Grid grid) => new int[2][];
+                public static int[][] operator -(in Grid grid) => new int[3][];
+            }
+            """;
+        var library = CSharpCompilation.Create(
+            "ExternalGridLibrary",
+            [CSharpSyntaxTree.ParseText(declaration)],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        using var image = new MemoryStream();
+        Assert.That(library.Emit(image).Success, Is.True);
+        var references = TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(image.ToArray()));
+        using var subject = TypedProgramSubject.Create(member, references: references);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain(expectedOperator));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
     [Test]
