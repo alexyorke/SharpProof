@@ -324,12 +324,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var location = PinStoreReceiver(element.ArrayReference, block);
+        var array = PinStoreReceiver(element.ArrayReference, block);
+        var location = array;
         foreach (var index in element.Indices)
         {
             if (!location.Classification.IsExact)
             { return location; }
-            location = PinStoreReceiver(index, location.Continuation);
+            _context.ReleaseOperand(index);
+            location = LowerElementIndex(element, index, array.Value, location.Continuation, 0);
+            if (!location.Classification.IsExact)
+            { return location; }
+            location = Pin(index, location);
+            _context.PinOperand(index, location.Value);
         }
         return location;
     }
@@ -901,14 +907,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IInlineArrayAccessOperation inline &&
             InlineArrayRead(inline, block, depth) is { } inlineElement)
         { return inlineElement; }
-        if (depth < 256 && operation is IArrayElementReferenceOperation arrayIndex &&
-            ArrayIndexRead(arrayIndex, block, depth) is { } arrayIndexed)
-        { return arrayIndexed; }
         if (depth < 256 && operation is IArrayElementReferenceOperation arrayRange &&
             ArrayRangeSlice(arrayRange, block, depth) is { } arraySliced)
         { return arraySliced; }
         if (depth < 256 && operation is IArrayElementReferenceOperation element &&
-            (IsWideVectorAccess(element) && IsValueUse(element) &&
+            (IsAdmittedArrayIndexAccess(element) && IsElementValueUse(element) ||
+             IsWideVectorAccess(element) && IsValueUse(element) &&
                 !(element.Parent is IFlowCaptureOperation capture &&
                     (_context.IsStoreTargetCapture(capture.Id) || _context.IsCompoundTargetCapture(capture.Id))) ||
             CSharpOperationSemantics.IsModeledElementAccess(element) &&
@@ -921,39 +925,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 ? new(capturedValue, block, FrontendSubsetClassification.Exact)
                 : ElementAccess(capturedElement, null, block, depth);
         }
-        if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false } indexStore &&
-            _context.ResolvedArrayElement(indexStore.Target) is { } indexedTarget &&
-            ArrayIndexStore(indexStore, indexedTarget, block, depth) is { } indexStored)
-        { return indexStored; }
-        if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false } store &&
-            _context.ResolvedArrayElement(store.Target) is { } stored &&
-            CSharpOperationSemantics.IsModeledElementAccess(stored))
-        { return ElementAccess(stored, store, block, depth); }
-        if (depth < 256 && AllowOpaqueCalls && core is { Kind: CoreKind.Update, First: { } target } &&
-            _context.ResolvedArrayElement(target) is { } updated && CSharpOperationSemantics.IsModeledElementAccess(updated) &&
-            (updated.Type?.IsValueType == true || operation is ICompoundAssignmentOperation && updated.Type?.SpecialType == SpecialType.System_String))
+        if (depth < 256 && place != null && _context.ResolvedArrayElement(place) is { } target &&
+            CanMutateElement(target, core.Kind))
         {
-            var original = _context.CapturedPlace(target).Original;
-            if (target is IFlowCaptureReferenceOperation && original == null)
+            var original = _context.CapturedPlace(place).Original;
+            if (core.Kind == CoreKind.Update && place is IFlowCaptureReferenceOperation && original == null)
             { return Approximate(operation, block, FrontendAbstention.UnsupportedMutation); }
-            return ElementAccess(updated, operation, block, depth, alreadyChecked: original != null, original: original);
+            return ElementAccess(target, operation, block, depth, alreadyChecked: original != null, original: original);
         }
-        if (depth < 256 && AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
-            operation is ICompoundAssignmentOperation { Target: IArrayElementReferenceOperation last } addition &&
-            (CSharpOperationSemantics.IsStringAppend(addition) || addition is
-            {
-                OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null, IsLifted: false,
-                Type.SpecialType: SpecialType.System_Int32, Target.Type.SpecialType: SpecialType.System_Int32,
-                Value.Type.SpecialType: SpecialType.System_Int32, InConversion.IsIdentity: true, OutConversion.IsIdentity: true
-            }) && last.ArrayReference.Type is IArrayTypeSymbol
-            {
-                IsSZArray: true, ElementType.SpecialType: SpecialType.System_String or SpecialType.System_Int32
-            } && last.Indices.Length == 1 && last.Indices[0] is IUnaryOperation
-            {
-                OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
-                Operand.ConstantValue: { HasValue: true, Value: 1 }
-            } lastIndex && CSharpOperationSemantics.IsBoundFrameworkType(lastIndex.Type, "System.Index", _context.Compilation ?? last.SemanticModel?.Compilation))
-        { return ElementAccess(last, addition, block, depth, lastIndex: true); }
         return null;
     }
 
@@ -2605,7 +2584,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
         bool addressOnly = false, (IOperation Source, IrTerm Value)? tupleElement = null,
-        bool lastIndex = false, bool readOnlyAddress = false, bool alreadyChecked = false, IrTerm? original = null)
+        bool readOnlyAddress = false, bool alreadyChecked = false, IrTerm? original = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -2614,21 +2593,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var managedReceiver = addressOnly || mutation == null && _context.NeedsManagedValueLocation(access);
         var appends = mutation != null && AdmitStringAppend(mutation);
         var wide = mutation == null && (!addressOnly || _context.ProjectsReferenceAddress) && IsWideVectorAccess(access);
-        if (managedReceiver || appends || lastIndex || wide)
+        var indexed = IsAdmittedArrayIndexAccess(access);
+        if (managedReceiver || appends || indexed || wide)
         { array = Pin(access.ArrayReference, array); }
         block = array.Continuation;
         var indices = ImmutableArray.CreateBuilder<IrTerm>();
         foreach (var index in access.Indices)
         {
-            if (lastIndex)
-            {
-                indices.Add(_factory.Binary(IrBinaryOperator.Subtract, _factory.Length(array.Value), _factory.Integer(1)));
-                continue;
-            }
-            var lowered = LowerBodyValue(index, block, depth + 1);
+            var lowered = LowerElementIndex(access, index, array.Value, block, depth);
             if (!lowered.Classification.IsExact)
             { return Approximate(mutation ?? access, lowered.Continuation, lowered.Classification.Abstention); }
-            if (managedReceiver || appends)
+            if (managedReceiver || appends || indexed)
             { lowered = Pin(index, lowered); }
             indices.Add(lowered.Value);
             block = lowered.Continuation;
@@ -2645,7 +2620,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(mutation, stored.Value.Continuation, stored.Value.Classification.Abstention); }
             block = stored.Value.Continuation;
         }
-        var vector = indices.Count == 1 && access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true };
+        var vector = indices.Count == 1 && access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } &&
+            (!indexed || SliceBound(access.Indices[0]) != null);
         IrTerm? outside = null;
         if (!vector)
         {

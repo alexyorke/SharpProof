@@ -59,18 +59,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private bool CapturesElement(IFlowCaptureOperation capture, IArrayElementReferenceOperation element)
     {
-        if (!_expressions.AllowOpaqueCalls || !IsRootBody() || _mergedCaptures?.Contains(capture.Id) == true)
-        { return false; }
         var use = _context.CaptureUse(capture.Id);
-        if (use == CoreKind.Update)
-        {
-            return (element.Type?.IsValueType == true || element.Type?.SpecialType == SpecialType.System_String) &&
-                CSharpOperationSemantics.IsModeledElementAccess(element);
-        }
-        if (use != CoreKind.Store ||
-            !CSharpOperationSemantics.IsModeledElementAccess(element) && !_expressions.IsAdmittedArrayIndexAccess(element))
+        if (!IsRootBody() || _mergedCaptures?.Contains(capture.Id) == true || !_expressions.CanMutateElement(element, use))
         { return false; }
-        if (!_context.ReadsCapturedStore(capture.Id))
+        if (use == CoreKind.Update || !_context.ReadsCapturedStore(capture.Id))
         { return true; }
         var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type);
         return element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } &&
