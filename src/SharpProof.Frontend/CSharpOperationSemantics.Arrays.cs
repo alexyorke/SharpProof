@@ -245,7 +245,7 @@ internal static partial class CSharpOperationSemantics
         while (receiver is IConversionOperation { OperatorMethod: null } conversion &&
             (conversion.Conversion.IsIdentity || conversion.Conversion is { IsReference: true, IsImplicit: true }))
         { receiver = conversion.Operand; }
-        return receiver.Type is IArrayTypeSymbol { IsSZArray: true } array && IsValueDomain(array.ElementType) ? receiver : null;
+        return IsVectorValue(receiver.Type) ? receiver : null;
     }
 
     internal static TotalScalarRule ElementGuard(IrFactory factory, IrTerm receiver, IrTerm? index, IrTerm? outside)
