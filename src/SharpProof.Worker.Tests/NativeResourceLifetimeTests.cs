@@ -244,4 +244,36 @@ internal sealed partial class NativeResourceContractTests
             Assert.That(result.ResourceBound.MetadataAssumptions, Is.Empty);
         }
     }
+
+    [TestCase("int a = 1; int b = 2; int n = a + b; return new int[n];", 40, true)]
+    [TestCase("bool a = true; bool b = false; if (a && !b) return new int[1]; return new int[3];", 32, true)]
+    [TestCase("int a = 2; int b = 3; if (a + b > 4) return new int[1]; return new int[3];", 32, true)]
+    [TestCase("int a = 1; int b = 2; int n = a + b; return new int[n];", 39, false)]
+    [TestCase("int a = 1; if (a + input > 0) return new int[1]; return new int[3];", 32, false)]
+    public async Task ConstantArithmeticAndCompoundBooleanGuardsVerifyLifetimeBounds(string body, int limit, bool expectedProven)
+    {
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound(ResourceMetric.RetainedBytes,{limit})] "
+            + $"public static int[] Target(int input) {{ {body} }} }}";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        if (expectedProven)
+        {
+            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
+            Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo(limit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        else
+        {
+            Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        }
+    }
 }
