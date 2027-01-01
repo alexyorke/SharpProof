@@ -174,17 +174,26 @@ public sealed class MethodGroupRefusalRegressionTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }
 
-    [TestCase("System.Action Target(string s) { return s.Bump; }", true)]
-    [TestCase("System.Action Target<T>(T s) where T : class { return s.Bump; }", false)]
-    [TestCase("System.Action Target<T>(T s) where T : class { return new System.Action(s.Bump); }", false)]
-    public void ClosedExtensionGroupRequiresAModeledReceiverType(string members, bool exact)
+    [TestCase("System.Action Target(string s) { return s.Bump; }")]
+    [TestCase("System.Action Target<T>(T s) where T : class { return s.Bump; }")]
+    [TestCase("System.Action Target<T>(T s) where T : class { return new System.Action(s.Bump); }")]
+    [TestCase("System.Action Target(int[][] rows) => rows.Bump;")]
+    [TestCase("System.Action Target(int[][] rows) => new System.Action(rows.Bump);")]
+    public void ClosedExtensionGroupsCaptureReferenceReceiversWithoutANullCheck(string members)
     {
         using var subject = TypedProgramSubject.Create(
             members,
             "public static class Ext { public static void Bump<T>(this T s) where T : class { } }"
         );
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrThrowInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        var captures = instructions.OfType<IrWriteInstruction>()
+            .Where(store => store.Field is { } field && IrDelegateCaptureSite.IsTargetField(subject.Factory, field));
+        Assert.That(captures.Count(), Is.EqualTo(1));
     }
 
     [TestCase("ref")]
