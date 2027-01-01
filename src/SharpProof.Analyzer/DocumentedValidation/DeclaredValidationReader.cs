@@ -184,62 +184,16 @@ internal sealed class DeclaredValidationReader
             return DeclaredValidation.None;
         }
 
-        switch (Strip(condition))
+        if (Strip(condition) is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And } conjunction)
         {
-            case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And } conjunction:
-                return ReadCondition(conjunction.LeftOperand, isSubject, type)
-                    .And(ReadCondition(conjunction.RightOperand, isSubject, type));
-
-            case IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals, OperatorMethod: null } notEquals
-                when IsNullTest(notEquals, isSubject):
-                return new(NonNull: true, Lower: null, Upper: null, Unknown: false);
-
-            case IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: IConstantPatternOperation constant } } pattern
-                when isSubject(pattern.Value) && IsNullLiteral(constant.Value):
-                return new(NonNull: true, Lower: null, Upper: null, Unknown: false);
-
-            case IBinaryOperation { OperatorMethod: null } comparison when Bounds(comparison, isSubject, type) is { } bounds:
-                return bounds;
-
-            default:
-                return DeclaredValidation.Opaque;
-        }
-    }
-
-    private static DeclaredValidation? Bounds(
-        IBinaryOperation comparison,
-        Predicate<IOperation> isSubject,
-        ITypeSymbol type)
-    {
-        if (!IntegralDomain.TryGet(type, out _, out _))
-        {
-            return null;
+            return ReadCondition(conjunction.LeftOperand, isSubject, type)
+                .And(ReadCondition(conjunction.RightOperand, isSubject, type));
         }
 
-        var subjectOnLeft = isSubject(comparison.LeftOperand);
-        if (subjectOnLeft == isSubject(comparison.RightOperand))
-        {
-            return null;
-        }
-
-        var constantOperand = subjectOnLeft ? comparison.RightOperand : comparison.LeftOperand;
-        if (!TryConstant(constantOperand, out var constant))
-        {
-            return null;
-        }
-
-        var kind = subjectOnLeft ? comparison.OperatorKind : Mirror(comparison.OperatorKind);
-        return kind switch
-        {
-            BinaryOperatorKind.Equals => DeclaredValidation.Between(constant, constant),
-            BinaryOperatorKind.GreaterThanOrEqual => DeclaredValidation.Between(constant, null),
-            BinaryOperatorKind.GreaterThan when constant < long.MaxValue =>
-                DeclaredValidation.Between(constant + 1, null),
-            BinaryOperatorKind.LessThanOrEqual => DeclaredValidation.Between(null, constant),
-            BinaryOperatorKind.LessThan when constant > long.MinValue =>
-                DeclaredValidation.Between(null, constant - 1),
-            _ => null
-        };
+        return RuntimeGuardReader.TryRead(condition, operation => isSubject(operation) ? type : null, out _, out var atom) &&
+            RuntimeGuardReader.TypeFits(type, atom)
+            ? atom.Negate().Accepted()
+            : DeclaredValidation.Opaque;
     }
 
     internal static BinaryOperatorKind Mirror(BinaryOperatorKind kind)
@@ -269,12 +223,6 @@ internal sealed class DeclaredValidationReader
             default:
                 return false;
         }
-    }
-
-    private static bool IsNullTest(IBinaryOperation comparison, Predicate<IOperation> isSubject)
-    {
-        return isSubject(comparison.LeftOperand) && IsNullLiteral(comparison.RightOperand) ||
-            isSubject(comparison.RightOperand) && IsNullLiteral(comparison.LeftOperand);
     }
 
     internal static bool IsNullLiteral(IOperation operand)
