@@ -1284,25 +1284,48 @@ public sealed class CallPreconditionClaimTests
         Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
     }
 
-    [TestCase("T[]", "string[]")]
-    [TestCase("System.ArraySegment<T>", "System.ArraySegment<int>")]
-    public void AnUnrepresentableArgumentNeverSilentlyDropsARequires(string declared, string actual)
+    [Test]
+    public void AnUnrepresentableArgumentNeverSilentlyDropsARequires()
     {
-        ArgumentNullException.ThrowIfNull(declared);
-        ArgumentNullException.ThrowIfNull(actual);
-
         var (_, artifact) = Census(
-            "using SharpProof.Attributes; public class C { "
-                + "static int Read<T>("
-                + declared
-                + " data, int n) { Contract.Requires(n > 0); return n; } "
-                + "public static int Caller("
-                + actual
-                + " data) => Read(data, 0); }"
+            """
+            using SharpProof.Attributes;
+            public class C {
+                static int Read<T>(T[] data, int n) { Contract.Requires(n > 0); return n; }
+                public static int Caller(string[] data) => Read(data, 0);
+            }
+            """
         );
 
         Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
         Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [TestCase(0, "Refuted")]
+    [TestCase(1, "Proven")]
+    public async Task AConstructedValueArgumentPreservesItsCallPrecondition(int n, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+
+        var call = $"Read(data, {n})";
+        var source = $$"""
+            using SharpProof.Attributes;
+            public class C {
+                static int Read<T>(System.ArraySegment<T> data, int n) { Contract.Requires(n > 0); return n; }
+                public static int Caller(System.ArraySegment<int> data) => {{call}};
+            }
+            """;
+        var response = await VerifyAsync(source);
+        var (claim, result) = SingleCallClaim(response, "C.Caller");
+        var condition = claim.CallPrecondition!;
+        var clause = condition.ClauseLocation!;
+
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+        Assert.That(source.Substring(claim.Location.Start, claim.Location.Length), Is.EqualTo(call));
+        Assert.That(condition.Callee, Does.Contain("C.Read"));
+        Assert.That(condition.ClauseOrdinal, Is.Zero);
+        Assert.That(source.Substring(clause.Start, clause.Length), Does.Contain("n > 0"));
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(expected)), result.Reason.ToString());
     }
 
     [Test]
