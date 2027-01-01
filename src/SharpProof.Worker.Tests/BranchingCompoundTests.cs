@@ -123,6 +123,17 @@ public sealed class BranchingCompoundTests
     [TestCase(
         "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 8 : 4)); var a = new int[1]; a[0] = 3; a[0] += h ? (a[0] = 5) : 1; return a[0]; }"
     )]
+    [TestCase(
+        "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 9 : 5)); int? n = 4; n += h ? (n = 5) : 1; return n ?? -1; }"
+    )]
+    [TestCase(
+        "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 9 : 5)); int? n = 4; ref int? r = ref n; r += h ? (n = 5) : 1; return n ?? -1; }"
+    )]
+    [TestCase(
+        "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == -1); int? n = null; n += h ? (n = 5) : 1; return n ?? -1; }"
+    )]
+    [TestCase("[DoesNotThrow] public void M(bool h) { int? n = null; checked { n += h ? int.MaxValue : 1; } }")]
+    [TestCase("[DoesNotThrow] public int M(bool h, ref int? n) { n = 4; n += h ? 1 : 2; return 1 / (n.HasValue ? 1 : 0); }")]
     public async Task ABranchingCompoundAssignmentStoresWhatTheOperatorComputed(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -228,6 +239,16 @@ public sealed class BranchingCompoundTests
     [TestCase(
         "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 10 : 4)); var a = new int[1]; a[0] = 3; a[0] += h ? (a[0] = 5) : 1; return a[0]; }"
     )]
+    [TestCase(
+        "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 10 : 5)); int? n = 4; n += h ? (n = 5) : 1; return n ?? -1; }"
+    )]
+    [TestCase(
+        "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 10 : 5)); int? n = 4; ref int? r = ref n; r += h ? (n = 5) : 1; return n ?? -1; }"
+    )]
+    [TestCase("[DoesNotThrow] public void M(bool h) { int? n = int.MaxValue; checked { n += h ? 1 : 0; } }")]
+    [TestCase("[DoesNotThrow] public void M(bool h, int divisor) { int? n = null; n += h ? 1 / divisor : 0; }")]
+    [TestCase("[DoesNotThrow] public int M(bool h, ref int? n) { n = 4; n += h ? (int?)null : 2; return 1 / (n.HasValue ? 1 : 0); }")]
+    [TestCase("[EnforcePure] public void M(bool h, ref int? n) { n += h ? 1 : 2; }")]
     public async Task ABranchingCompoundAssignmentIsNotMoreThanItIs(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -235,6 +256,14 @@ public sealed class BranchingCompoundTests
         var result = await ResultAsync(member);
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ARefWriteCanLeaveTheNullablePayloadUnknown()
+    {
+        var result = await ResultAsync("[DoesNotThrow] public int M(bool h, ref int? n) { n = 4; n += h ? 1 : 2; return 1 / (n ?? 0); }");
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
