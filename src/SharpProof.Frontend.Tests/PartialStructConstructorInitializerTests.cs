@@ -78,12 +78,14 @@ public sealed class PartialStructConstructorInitializerTests
         AssertFinalFieldValues(context, lowered, source, ("= Seed()", 1), ("= 2", 2));
     }
 
-    [Test]
-    public async Task TwoEffectfulPartsStillAbstain()
+    [TestCase("Seed()")]
+    [TestCase("default(dynamic)")]
+    public async Task TwoEffectfulPartsStillAbstain(string secondInitializer)
     {
-        const string source =
+        ArgumentNullException.ThrowIfNull(secondInitializer);
+        var source =
             "public partial struct C { public int A = Seed(); public static int Seed() => 1; } "
-            + "public partial struct C { public int B = Seed(); public C() { } }";
+            + "public partial struct C { public int B = " + secondInitializer + "; public C() { } }";
 
         var (_, lowered) = await LowerConstructorAsync(source);
 

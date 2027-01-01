@@ -1372,7 +1372,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 {
                     OperatorMethod: null, IsTryCast: false, IsChecked: false,
                     Conversion: { Exists: true, IsImplicit: true, IsUserDefined: false }
-                } conversion && !Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsBoxing)
+                } conversion && Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion) is
+                    { IsBoxing: false, IsDynamic: false })
             { value = conversion.Operand; }
             return value is IDefaultValueOperation || value.ConstantValue.HasValue;
         }
