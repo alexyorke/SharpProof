@@ -28,6 +28,18 @@ public sealed class DeconstructionAssignmentTests
         "public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); int a = 1, b = 2; (a, b) = (b, a); return x + 1; }"
     )]
     [TestCase(
+        "public static int M(int key) { Contract.Ensures(Contract.Result<int>() == 1); int count = 0; var (id, (_, value)) = (key, (count++, 2)); return count; }"
+    )]
+    [TestCase(
+        "public static int M(int key) { Contract.Ensures(Contract.Result<int>() == 1); int count = 0; var (a, b, c, d, e, f, g, _) = (key, 1, 2, 3, 4, 5, 6, count++); return count; }"
+    )]
+    [TestCase(
+        "public static int M((int, (int, int)) row, int key) { Contract.Ensures(Contract.Result<int>() == key); var (id, (_, value)) = row; return key; }"
+    )]
+    [TestCase(
+        "public static int M(int id) { Contract.Ensures(Contract.Result<int>() == 8); (id, _, _, _, _, _, _, id) = (1, 2, 3, 4, 5, 6, 7, 8); return id; }"
+    )]
+    [TestCase(
         "public static int M(int[] a) { Contract.Requires(a != null && a.Length > 1); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; (a[i++], a[1]) = (a[1], a[0]); return i; }"
     )]
     [TestCase(
@@ -71,6 +83,22 @@ public sealed class DeconstructionAssignmentTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var (a, b) = Globals.Pair(x); return a; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); int a = 1, b = 2; (a, b) = (b, a); return a; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 2); int a = 1, b = 2; (a, b) = (b, a); return b; }")]
+    [TestCase(
+        "public static int M(int key) { Contract.Ensures(Contract.Result<int>() == 0); int count = 0; var (id, (_, value)) = (key, (count++, 2)); return count; }"
+    )]
+    [TestCase(
+        "public static int M(int key) { Contract.Ensures(Contract.Result<int>() == 1); int value = 1; (_, (_, value)) = (key, (1, 2)); return value; }"
+    )]
+    [TestCase(
+        "public static int M((int, (int, int)) row) { Contract.Ensures(Contract.Result<int>() == 1); int value = 1; (_, (_, value)) = row; return value; }"
+    )]
+    [TestCase(
+        "public static int M(int id) { Contract.Ensures(Contract.Result<int>() == 1); (id, _, _, _, _, _, _, id) = (1, 2, 3, 4, 5, 6, 7, 8); return id; }"
+    )]
+    [TestCase(
+        "public readonly struct Color { public static implicit operator int(Color value) => throw new System.InvalidOperationException(); } "
+            + "[DoesNotThrow] public static void M(Color color) { (int id, (int _, int code)) = (1, (color, 2)); }"
+    )]
     [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; var (a, b) = Globals.Counted(); return Globals.Count - before; }"
     )]
