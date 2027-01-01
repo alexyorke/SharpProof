@@ -201,13 +201,8 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsJaggedObjectCast(IConversionOperation conversion)
     {
         conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
-        return conversion is
-        {
-            Operand.Type.SpecialType: SpecialType.System_Object,
-            OperatorMethod: null,
-            Conversion: { IsReference: true, IsImplicit: false },
-            Parent: IPropertyReferenceOperation { Property.MetadataName: "Length" or "LongLength" } or IIsNullOperation or IIsPatternOperation
-        } && IsJaggedVector(conversion.Type);
+        return conversion is { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: false } } &&
+            IsNestedVector(conversion.Type);
     }
 
     internal static bool IsJaggedReference(IOperation? operation)
