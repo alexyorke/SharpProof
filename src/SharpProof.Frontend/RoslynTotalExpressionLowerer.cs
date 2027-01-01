@@ -662,10 +662,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && (AllowOpaqueCalls || ShadowCallSkeleton) && operation is IConversionOperation opaqueBoxing &&
             IsOpaqueBoxing(opaqueBoxing))
         { return LowerOpaqueBoxing(operation, opaqueBoxing, block, depth); }
-        if (depth < 256 && operation is IConversionOperation spanned && StringSpanArgument(spanned, block, depth) is { } span)
+        if (depth < 256 && operation is IConversionOperation spanned && SpanConversion(spanned, block, depth) is { } span)
         { return span; }
-        if (depth < 256 && operation is IConversionOperation arraySpanned && ArrayOrSpanConversion(arraySpanned, block, depth) is { } arraySpan)
-        { return arraySpan; }
         if (depth < 256 && operation.Kind == OperationKind.None &&
             (StackAllocation(operation, block, depth) ?? PointerRead(operation, block, depth)) is { } stackSpan)
         { return stackSpan; }
