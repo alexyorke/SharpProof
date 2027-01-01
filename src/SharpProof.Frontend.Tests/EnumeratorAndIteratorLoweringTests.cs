@@ -273,13 +273,16 @@ public sealed class EnumeratorAndIteratorLoweringTests
 
     [TestCase("int Read() { xs = null; return 1; } yield return Read();")]
     [TestCase("Func<int> read = () => { xs = null; return 1; }; yield return read();")]
-    public void LocalIteratorWithADeferredWriteToAnEnclosingCellStaysUnsupported(string body)
+    [TestCase("int Read() { xs = null; return 1; } await Task.Yield(); yield return Read();", true)]
+    [TestCase("Func<int> read = () => { xs = null; return 1; }; await Task.Yield(); yield return read();", true)]
+    public void LocalIteratorWithADeferredWriteToAnEnclosingCellStaysUnsupported(string body, bool asynchronous = false)
     {
         ArgumentNullException.ThrowIfNull(body);
 
+        var type = asynchronous ? "IAsyncEnumerable<int>" : "IEnumerable<int>";
         var result = Lower(
-            "public class C { public static IEnumerable<int> M(int[] xs) { return Items(); IEnumerable<int> Items() { "
-            + body + " } } }"
+            "public class C { public static " + type + " M(int[] xs) { return Items(); "
+            + (asynchronous ? "async " : "") + type + " Items() { " + body + " } } }"
         );
 
         Assert.That(result.IsExact, Is.False);
