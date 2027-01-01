@@ -93,14 +93,14 @@ internal static partial class CSharpOperationSemantics
                     HasSynchronizedEntry(method.PartialImplementationPart ?? method)))).Value;
     }
 
-    internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false, bool initializing = false)
+    internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool initializing = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return HasIndependentStorageInAssembly(field, sourceAssembly) &&
             (field.IsStatic ? HasClassOrStructOwner(field) : field.ContainingType.IsReferenceType) &&
             !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
-            IsSupportedFieldWriteType(field.Type, simpleAssignment) &&
+            IsSupportedFieldWriteType(field.Type) &&
             (!field.IsStatic || HasNoStaticConstructors(field));
     }
 
@@ -131,11 +131,11 @@ internal static partial class CSharpOperationSemantics
         return HasIndependentFieldStorage(field) && IsInSourceAssembly(field, sourceAssembly);
     }
 
-    private static bool IsSupportedFieldWriteType(ITypeSymbol type, bool simpleAssignment)
+    private static bool IsSupportedFieldWriteType(ITypeSymbol type)
     {
         return IsScalar(type) || IsReferenceDomain(type) || IsFloatingPoint(type) ||
-            simpleAssignment && (type.TypeKind == TypeKind.Dynamic || IsNestedVector(type) ||
-                IsPointerType(type) || IsStructFieldType(type) || type is ITypeParameterSymbol { AllowsRefLikeType: false });
+            type.TypeKind == TypeKind.Dynamic || IsNestedVector(type) ||
+            IsPointerType(type) || IsStructFieldType(type) || type is ITypeParameterSymbol { AllowsRefLikeType: false };
     }
 
     private static bool IsStructFieldType(ITypeSymbol type)
@@ -290,13 +290,13 @@ internal static partial class CSharpOperationSemantics
     private static bool IsStaticDynamicFieldValue(IFieldSymbol field)
     { return IsStoredStaticField(field) && field.Type.TypeKind == TypeKind.Dynamic; }
 
-    internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false)
+    internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return field is { IsStatic: true, IsVolatile: false, IsReadOnly: false, IsConst: false } &&
             IsInSourceAssembly(field, sourceAssembly) &&
-            IsSupportedFieldWriteType(field.Type, simpleAssignment) &&
+            IsSupportedFieldWriteType(field.Type) &&
             HasClassOrStructOwner(field) &&
             !HasThreadStaticAttribute(field);
     }
