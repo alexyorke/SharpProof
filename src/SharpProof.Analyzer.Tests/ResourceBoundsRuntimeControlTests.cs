@@ -154,7 +154,6 @@ public sealed partial class ResourceBoundsTests
 
     [TestCase("for(int i=0;i<new int[1000].Length;i++) { }", 1001 * 4024L, "UnsupportedLoopBound")]
     [TestCase("for(long i=0;i<new int[1000].Length;i++) { }", 1001 * 4024L, "UnsupportedLoopBound")]
-    [TestCase("for(int i=new int[1000].Length;i>0;i--) { }", 4024L, "UnsupportedLoopStart")]
     [TestCase("int i=0; while(i<new int[1000].Length) { i++; }", 1001 * 4024L, "UnsupportedLoopBound")]
     [TestCase("for(int i=0;i<new object[1000].Length;i++) { }", 1001 * 8024L, "UnsupportedLoopBound")]
     [TestCase("for(int i=0;i<new string('x',1000).Length;i++) { }", 1001 * 2022L, "UnsupportedLoopBound")]
@@ -180,6 +179,15 @@ public sealed partial class ResourceBoundsTests
     }
 
     [Test]
+    public void StringAllocationInALoopStartCannotUseOnlyArrayCounts()
+    {
+        var result = Analyze("for(int i=new string('x',4).Length;i>1;i--) { }");
+
+        Assert.That(result.Bounds, Is.Null);
+        Assert.That(result.UnknownReason, Is.EqualTo("UnprovedLoopProgress"));
+    }
+
+    [Test]
     public void AnAllocatingDimensionInsideAChargedArgumentStaysUnknown()
     {
         var result = AnalyzeSource(
@@ -197,6 +205,8 @@ public sealed partial class ResourceBoundsTests
     }
 
     [TestCase("int k=new int[5].Length; while(k>0) { k--; }", "5", "1", "5", 48L)]
+    [TestCase("for(int i=new int[1000].Length;i>0;i--) { }", "1000", "1", "1000", 4024L)]
+    [TestCase("for(int i=0,j=new int[1000].Length;i<3;i++) { var a=new int[2]; }", "3", "4", "1006", 4024L + 3 * 32L)]
     [TestCase("var a=new string(count:new int[3].Length, c:'x');", "0", "1", "3", 72L)]
     [TestCase("for(int i=0;i<\"abc\".Length;i++) { }", "3", "0", "0", 0L)]
     [TestCase("for(int i=0;i<3;i++) { var a=new int[2]; }", "3", "3", "6", 3 * 32L)]

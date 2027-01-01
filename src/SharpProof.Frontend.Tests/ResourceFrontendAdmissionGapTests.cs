@@ -414,14 +414,17 @@ public sealed class ResourceFrontendAdmissionGapTests
         }
     }
 
-    [TestCase(-2, 0)]
-    [TestCase(0, 0)]
-    [TestCase(3, 6)]
-    public void ParenthesizedDisjunctionCountsEachActualLoopBodyEntryOnce(int input, int expected)
+    [TestCase("while (((i < n || j < n)))", -2, 0)]
+    [TestCase("while (((i < n || j < n)))", 0, 0)]
+    [TestCase("while (((i < n || j < n)))", 3, 6)]
+    [TestCase("for (; ((i < n || j < n));)", 0, 0)]
+    [TestCase("for (; ((i < n || j < n));)", 3, 6)]
+    public void ParenthesizedDisjunctionCountsEachActualLoopBodyEntryOnce(string loop, int input, int expected)
     {
+        ArgumentNullException.ThrowIfNull(loop);
         using var subject = TypedProgramSubject.Create(
             "int Target(int n) { int i = 0, j = 0, entries = 0; "
-                + "while (((i < n || j < n))) { if (i < n) i++; else j++; entries++; } return entries; }"
+                + loop + " { if (i < n) i++; else j++; entries++; } return entries; }"
         );
 
         Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
