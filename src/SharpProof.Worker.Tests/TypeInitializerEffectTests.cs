@@ -37,6 +37,7 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly System.Collections.Generic.IEqualityComparer<string> Names = System.StringComparer.Ordinal;")]
     [TestCase("private static readonly object Half = 0.5m;")]
     [TestCase("private static readonly System.Globalization.IdnMapping Mapping = new();")]
+    [TestCase("private static readonly int Mask = (int)(((System.Numerics.BigInteger.One << 70) | 9) & 15);")]
     [TestCase("private static readonly System.Buffers.SearchValues<char> Chars = System.Buffers.SearchValues.Create(\"<>&\");")]
     [TestCase("private static readonly System.TimeSpan Window = System.TimeSpan.FromSeconds(30);")]
     [TestCase("private static readonly System.Threading.AsyncLocal<Era> Current = new();")]
