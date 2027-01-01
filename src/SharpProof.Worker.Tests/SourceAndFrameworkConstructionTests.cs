@@ -6,6 +6,66 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class SourceAndFrameworkConstructionTests
 {
+    [TestCase("null", "default", true)]
+    [TestCase("\"user\"", "user", true)]
+    [TestCase("null", "user", false)]
+    [TestCase("\"user\"", "default", false)]
+    public async Task AConstructedFieldUsesItsSelectedValue(string primary, string expected, bool proven)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Box
+            {
+                static string Primary() => {{primary}};
+                public string Name = Primary() ?? "default";
+                public Box() { }
+            }
+            public static class Subject
+            {
+                public static string Target()
+                {
+                    Contract.Ensures(Contract.Result<string>() == "{{expected}}");
+                    return new Box().Name;
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        Assert.That(project.Snapshot.Callables.Single().Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
+    [TestCase("null", false)]
+    [TestCase("\"user\"", true)]
+    public async Task AConstructedFieldUsesItsSelectedValueForEffects(string primary, bool proven)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Box
+            {
+                static int calls;
+                static string Primary() => {{primary}};
+                static string Fallback() { calls++; return "default"; }
+                public string Name = Primary() ?? Fallback();
+                public Box() { }
+            }
+            public static class Subject
+            {
+                [EnforcePure] public static string Target() => new Box().Name;
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        Assert.That(project.Snapshot.Callables.Single().Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
     private const string Types = """
         using SharpProof.Attributes;
 
