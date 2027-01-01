@@ -356,9 +356,12 @@ internal sealed partial class ResourceBoundsAnalysis
             case IPropertyReferenceOperation property when IsArrayLength(property) || IsStringLength(property):
                 result = Visit(property.Instance!, depth + 1);
                 break;
-            case IPropertyReferenceOperation property when !property.Property.IsStatic && property.Instance != null && property.Arguments.IsEmpty &&
-                CSharpOperationSemantics.GetterField(property.Property) is { AssociatedSymbol: IPropertySymbol }:
-                result = Visit(property.Instance, depth + 1);
+            case IPropertyReferenceOperation
+                {
+                    Instance: { } instance, Arguments.IsEmpty: true,
+                    Property: { IsStatic: false, GetMethod: { IsExtern: false, RefKind: RefKind.None } getter }
+                } property when CSharpOperationSemantics.GetterField(property.Property) != null:
+                result = Visit(instance, depth + 1).Add(WithActivation(getter, null, Cost.Zero));
                 break;
             case ILocalReferenceOperation local when SupportedType(local.Local.Type):
             case IParameterReferenceOperation parameter when SupportedType(parameter.Parameter.Type):
