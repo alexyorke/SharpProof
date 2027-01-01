@@ -5,15 +5,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private enum BclGuardKind
     {
         ThrowIfNull,
-        ThrowIfZero,
-        ThrowIfNegative,
-        ThrowIfNegativeOrZero,
-        ThrowIfLessThan,
-        ThrowIfLessThanOrEqual,
-        ThrowIfGreaterThan,
-        ThrowIfGreaterThanOrEqual,
-        ThrowIfEqual,
-        ThrowIfNotEqual,
+        ValueComparison,
         ThrowIfNullOrEmpty,
         ThrowIfNullOrWhiteSpace,
         ObjectDisposedThrowIf
@@ -26,7 +18,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _context.Compilation is not { } compilation ||
             invocation.Arguments.Length != method.Parameters.Length ||
             method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
-            TryMatchBclGuard(method, compilation) is not { } guardKind)
+            TryMatchBclGuard(method, compilation, out var comparison) is not { } guardKind)
         { return null; }
 
         if (guardKind == BclGuardKind.ThrowIfNull && !IsReferenceGuardArgument(invocation))
@@ -46,14 +38,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             var lowered = _expressions.LowerBodyValue(argument.Value, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return lowered; }
-            bound[ordinal] = lowered.Value;
             block = lowered.Continuation;
-            if (preconditions != null)
-            {
-                var captured = _context.Temporary(lowered.Value.Type);
-                _builder.Assign(block, _context.Site(argument), captured, lowered.Value);
-                bound[ordinal] = _context.Factory.Variable(captured);
-            }
+            var captured = _context.Temporary(lowered.Value.Type);
+            _builder.Assign(block, _context.Site(argument), captured, lowered.Value);
+            bound[ordinal] = _context.Factory.Variable(captured);
         }
 
         var values = bound.MoveToImmutable();
@@ -68,50 +56,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                     factory.Binary(IrBinaryOperator.Equal, values[0], factory.Null(values[0].Type)),
                     core.GetTypeByMetadataName("System.ArgumentNullException")!, block);
                 break;
-            case BclGuardKind.ThrowIfZero:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.Equal, values[0], factory.Integer(values[0].Type, 0)),
-                    core.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!, block);
-                break;
-            case BclGuardKind.ThrowIfNegative:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.LessThan, values[0], factory.Integer(values[0].Type, 0)),
-                    core.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!, block);
-                break;
-            case BclGuardKind.ThrowIfNegativeOrZero:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.LessThanOrEqual, values[0], factory.Integer(values[0].Type, 0)),
-                    core.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!, block);
-                break;
-            case BclGuardKind.ThrowIfLessThan:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.LessThan, values[0], values[1]),
-                    core.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!, block);
-                break;
-            case BclGuardKind.ThrowIfLessThanOrEqual:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.LessThanOrEqual, values[0], values[1]),
-                    core.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!, block);
-                break;
-            case BclGuardKind.ThrowIfGreaterThan:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.GreaterThan, values[0], values[1]),
-                    core.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!, block);
-                break;
-            case BclGuardKind.ThrowIfGreaterThanOrEqual:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.GreaterThanOrEqual, values[0], values[1]),
-                    core.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!, block);
-                break;
-            case BclGuardKind.ThrowIfEqual:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.Equal, values[0], values[1]),
-                    core.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!, block);
-                break;
-            case BclGuardKind.ThrowIfNotEqual:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.NotEqual, values[0], values[1]),
-                    core.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!, block);
+            case BclGuardKind.ValueComparison:
+                var left = values[0];
+                var right = values.Length == 2 ? factory.Integer(left.Type, 0) : values[1];
+                var negate = comparison == IrBinaryOperator.NotEqual;
+                var relation = negate ? IrBinaryOperator.Equal : comparison;
+                var failure = factory.Binary(left.Type == factory.StringType ? IrBinaryOperator.StringEquals : relation, left, right);
+                if (negate)
+                { failure = factory.Unary(IrUnaryOperator.Not, failure); }
+                block = EmitBclGuardThrow(invocation, values, failure, method.ContainingType, block);
                 break;
             case BclGuardKind.ThrowIfNullOrEmpty:
                 block = EmitBclGuardThrow(invocation, values,
@@ -160,8 +113,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         return guarded.Type is null || guarded.Type.IsReferenceType;
     }
 
-    private static BclGuardKind? TryMatchBclGuard(IMethodSymbol method, Compilation compilation)
+    private static BclGuardKind? TryMatchBclGuard(IMethodSymbol method, Compilation compilation, out IrBinaryOperator comparison)
     {
+        comparison = default;
         if (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.ArgumentNullException", compilation) &&
             method.Name == "ThrowIfNull" && method.Arity == 0 && method.Parameters.Length == 2 &&
             method.Parameters[0].Type.SpecialType == SpecialType.System_Object &&
@@ -172,22 +126,25 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.Arity == 1 && method.Parameters.Length is 2 or 3 &&
             method.Parameters[method.Parameters.Length - 1].Type.SpecialType == SpecialType.System_String)
         {
-            var typeArg = method.TypeArguments[0];
-            var isInteger = CSharpOperationSemantics.IsComparisonIntegerType(typeArg);
-            var isEqualityScalar = isInteger || typeArg.SpecialType == SpecialType.System_Boolean;
-            return (method.Parameters.Length, method.Name) switch
+            var relation = (method.Parameters.Length, method.Name) switch
             {
-                (2, "ThrowIfZero") when isInteger => BclGuardKind.ThrowIfZero,
-                (2, "ThrowIfNegative") when isInteger => BclGuardKind.ThrowIfNegative,
-                (2, "ThrowIfNegativeOrZero") when isInteger => BclGuardKind.ThrowIfNegativeOrZero,
-                (3, "ThrowIfLessThan") when isInteger => BclGuardKind.ThrowIfLessThan,
-                (3, "ThrowIfLessThanOrEqual") when isInteger => BclGuardKind.ThrowIfLessThanOrEqual,
-                (3, "ThrowIfGreaterThan") when isInteger => BclGuardKind.ThrowIfGreaterThan,
-                (3, "ThrowIfGreaterThanOrEqual") when isInteger => BclGuardKind.ThrowIfGreaterThanOrEqual,
-                (3, "ThrowIfEqual") when isEqualityScalar => BclGuardKind.ThrowIfEqual,
-                (3, "ThrowIfNotEqual") when isEqualityScalar => BclGuardKind.ThrowIfNotEqual,
-                _ => null
+                (2, "ThrowIfZero") or (3, "ThrowIfEqual") => IrBinaryOperator.Equal,
+                (2, "ThrowIfNegative") or (3, "ThrowIfLessThan") => IrBinaryOperator.LessThan,
+                (2, "ThrowIfNegativeOrZero") or (3, "ThrowIfLessThanOrEqual") => IrBinaryOperator.LessThanOrEqual,
+                (3, "ThrowIfGreaterThan") => IrBinaryOperator.GreaterThan,
+                (3, "ThrowIfGreaterThanOrEqual") => IrBinaryOperator.GreaterThanOrEqual,
+                (3, "ThrowIfNotEqual") => IrBinaryOperator.NotEqual,
+                _ => (IrBinaryOperator?)null
             };
+            var type = method.TypeArguments[0];
+            var equality = method.Parameters.Length == 3 && relation is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual;
+            if (relation is not { } operation ||
+                method.Parameters.Take(method.Parameters.Length - 1).Any(parameter => !SymbolEqualityComparer.Default.Equals(parameter.Type, type)) ||
+                !CSharpOperationSemantics.IsComparisonIntegerType(type) &&
+                    !(equality && type.SpecialType is SpecialType.System_Boolean or SpecialType.System_String))
+            { return null; }
+            comparison = operation;
+            return BclGuardKind.ValueComparison;
         }
 
         if (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.ArgumentException", compilation) &&

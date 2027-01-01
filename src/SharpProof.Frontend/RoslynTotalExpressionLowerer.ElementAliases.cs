@@ -2,14 +2,10 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    internal sealed class RefLocalBinding(IOperation initial, Dictionary<ILocalReferenceOperation, IOperation>? targets = null)
+    internal sealed class RefLocalBinding(Dictionary<ILocalReferenceOperation, IOperation> targets)
     {
-        internal IOperation? TargetOf(ILocalReferenceOperation reference)
-        {
-            if (targets == null)
-            { return initial; }
-            return targets.TryGetValue(reference, out var target) ? target : null;
-        }
+        internal IOperation? TargetOf(ILocalReferenceOperation reference) =>
+            targets.TryGetValue(reference, out var target) ? target : null;
     }
 
     private readonly record struct RefLocalAccess(BasicBlock Block, ILocalReferenceOperation Reference, IOperation? Binding);
@@ -165,23 +161,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private static RefLocalBinding? PlanRefLocal(List<RefLocalAccess> uses, Action spend)
     {
-        var initial = uses.FirstOrDefault(static access => access.Binding != null).Binding;
-        if (initial == null)
+        var bindings = uses.Where(static access => access.Binding != null).ToArray();
+        if (bindings.Length == 0)
         { return null; }
-        if (uses.Count(static access => access.Binding != null) == 1)
-        { return new(initial); }
-
-        // A failed address evaluation leaves the previous binding in place. A
-        // handler can observe it without a normal edge from the assigning block.
-        var region = EnclosingRegion(uses[0].Block);
-        var exits = new Dictionary<BasicBlock, IOperation>();
-        foreach (var access in uses)
+        var soleBinding = bindings.Length == 1 ? bindings[0].Binding : null;
+        var exits = new Dictionary<int, IOperation>();
+        foreach (var binding in bindings)
         {
             spend();
-            if (EnclosingRegion(access.Block) != region)
-            { return null; }
-            if (access.Binding is { } target)
-            { exits[access.Block] = target; }
+            exits[binding.Block.Ordinal] = binding.Binding!;
         }
 
         var targets = new Dictionary<ILocalReferenceOperation, IOperation>();
@@ -192,30 +180,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (access.Block != current)
             {
                 current = access.Block;
-                active = null;
+                active = soleBinding;
             }
-            if (access.Binding is { } target)
-            { active = target; }
-            else
-            {
-                active ??= ReachingBinding(access.Block, exits, spend);
-                if (active == null)
-                { return null; }
-                targets.Add(access.Reference, active);
-            }
+            active = access.Binding ?? active ?? ReachingBinding(access.Block, exits, spend);
+            if (active == null)
+            { return null; }
+            targets.Add(access.Reference, active);
         }
-        return new(initial, targets);
-
-        static ControlFlowRegion EnclosingRegion(BasicBlock block)
-        {
-            var region = block.EnclosingRegion;
-            while (region.Kind == ControlFlowRegionKind.LocalLifetime && region.EnclosingRegion is { } parent)
-            { region = parent; }
-            return region;
-        }
+        return new(targets);
     }
 
-    private static IOperation? ReachingBinding(BasicBlock block, Dictionary<BasicBlock, IOperation> exits, Action spend)
+    private static IOperation? ReachingBinding(BasicBlock block, Dictionary<int, IOperation> exits, Action spend)
     {
         // Stop at the last binding on each incoming path, including loop back edges.
         IOperation? result = null;
@@ -229,10 +204,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { continue; }
             if (current.Predecessors.IsEmpty)
             { return null; }
+            // A back edge into a handler does not account for its first entry.
+            for (var region = current.EnclosingRegion; region != null && region.FirstBlockOrdinal == current.Ordinal; region = region.EnclosingRegion)
+            {
+                spend();
+                if (region.Kind is ControlFlowRegionKind.Catch or ControlFlowRegionKind.Filter or ControlFlowRegionKind.Finally)
+                { return null; }
+            }
             foreach (var predecessor in current.Predecessors)
             {
                 spend();
-                if (exits.TryGetValue(predecessor.Source, out var target))
+                // A normal edge skips the blocks that execute its cleanup.
+                foreach (var cleanup in predecessor.FinallyRegions)
+                {
+                    for (var ordinal = cleanup.FirstBlockOrdinal; ordinal <= cleanup.LastBlockOrdinal; ordinal++)
+                    {
+                        spend();
+                        if (exits.ContainsKey(ordinal))
+                        { return null; }
+                    }
+                }
+                if (exits.TryGetValue(predecessor.Source.Ordinal, out var target))
                 {
                     if (result != null && result != target)
                     { return null; }

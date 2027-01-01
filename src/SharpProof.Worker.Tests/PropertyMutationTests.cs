@@ -69,6 +69,51 @@ public sealed class PropertyMutationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase(4733, nameof(WorkerClaimOutcome.Proven))]
+    [TestCase(5733, nameof(WorkerClaimOutcome.Refuted))]
+    [TestCase(4723, nameof(WorkerClaimOutcome.Refuted))]
+    [TestCase(4732, nameof(WorkerClaimOutcome.Refuted))]
+    public async Task ASourceCallPreservesThePostfixValueAndCountsEachAccessor(int expected, string outcome)
+    {
+        var result = await ResultAsync($$"""
+            int data, reads, writes;
+            public int Count { get { reads++; return data; } set { writes++; data = value; } }
+            int Advance() { var before = Count++; Count += 2; return before; }
+            public int M()
+            {
+                Contract.Ensures(Contract.Result<int>() == {{expected}});
+                reads = 0;
+                writes = 0;
+                Count = 4;
+                var old = Advance();
+                return old * 1000 + Count * 100 + reads * 10 + writes;
+            }
+            """);
+
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
+    [TestCase(322, nameof(WorkerClaimOutcome.Proven))]
+    [TestCase(131, nameof(WorkerClaimOutcome.Refuted))]
+    public async Task ASourceCallStoresThroughTheReceiverBeforeReassignment(int expected, string outcome)
+    {
+        var result = await ResultAsync($$"""
+            static void Add(Meter a, Meter b) { var p = a; p.Level += (p = b).Level; }
+            public int M()
+            {
+                Contract.Ensures(Contract.Result<int>() == {{expected}});
+                var a = new Meter();
+                var b = new Meter();
+                a.Level = 1;
+                b.Level = 2;
+                Add(a, b);
+                return a.Level * 100 + b.Level * 10 + a.Ups;
+            }
+            """);
+
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
     [TestCase(
         "public bool M(Meter m) { Contract.Requires(m != null); Contract.Ensures(Contract.Result<bool>()); var o = m.Open; m.Open += 1; return m.Open == o + 1; }"
     )]

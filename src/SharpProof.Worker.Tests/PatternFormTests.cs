@@ -44,6 +44,15 @@ public sealed class PatternFormTests
         "public static bool M(int[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length == 2 && a[0] == 1 && a[1] == 3)); return a is [1, 3]; }"
     )]
     [TestCase("[DoesNotThrow] public static bool M(int[] a) { return a is [var first, ..] && first == 1; }")]
+    [TestCase("[DoesNotThrow] public static int M(int[] a) { return a is [> 0 and var first, ..] ? 10 / first : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(int[] a) { return a is [.., int last and not 0] ? 10 / last : 0; }")]
+    [TestCase(
+        "public static bool M(int[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length > 0 && a[0] == 1)); return a is [var first, ..] and [1, ..] && first == 1; }"
+    )]
+    [TestCase(
+        "public static bool M(int[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length >= 2 && a[0] == a[a.Length - 1])); return a is [var first, .., _] and [.., var last] && first == last; }"
+    )]
+    [TestCase("[DoesNotThrow] public static bool M(string s) { return s is [> 'a' and var first, ..] && first == 'z'; }")]
     [TestCase(
         "public static bool M(int[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length > 0 && a[0] == 1)); return a is [var first, ..] && first == 1; }"
     )]
@@ -109,6 +118,13 @@ public sealed class PatternFormTests
         "public static bool M(byte[] data) { Contract.Ensures(Contract.Result<bool>() == (data != null && data.Length >= 2 && data[0] == 0xCA && data[1] == 0xFF)); return data is [0xCA, 0xFE, ..]; }"
     )]
     [TestCase("public static bool M<T>(T x) where T : class { Contract.Ensures(Contract.Result<bool>()); return x is null; }")]
+    [TestCase("[DoesNotThrow] public static int M(int[] a) { return a is [>= 0 and var first, ..] ? 10 / first : 0; }")]
+    [TestCase(
+        "public static bool M(int[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length > 0 && a[0] == 2)); return a is [var first, ..] and [1, ..] && first == 1; }"
+    )]
+    [TestCase(
+        "public static bool M(int[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length >= 2)); return a is [var first, .., _] and [.., var last] && first == last; }"
+    )]
     [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>()); return s is \".\"; }")]
     [TestCase("[DoesNotThrow] public static int M(Block b) { if (b is not { } x) { return b.Parent == null ? 0 : 1; } return 2; }")]
     [TestCase("[DoesNotThrow] public static int M(Block b) { return b.Parent is not { } parent ? 0 : 1; }")]
