@@ -38,10 +38,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
         { return completed; }
-        // A custom task's GetResult can differ from the type passed to its builder's
-        // SetResult. Lower the invocation and await separately using the actual await type.
+        // A custom task's GetResult can differ from its builder's SetResult type.
+        // An iterator's awaiter belongs to the returned sequence, outside its body.
         if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
-            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target))
+            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target) && !TotalLoweringContext.IsAsyncIterator(target))
         {
             // Async source callees need separate result binding for a dynamic return.
             if (operation.Type.TypeKind == TypeKind.Dynamic)

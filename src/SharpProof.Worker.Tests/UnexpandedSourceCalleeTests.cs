@@ -756,11 +756,11 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("int i = 0; Values(i++); return i == 1;", "Proven")]
-    [TestCase("int i = 0; Values(i++); return i == 0;", "Unknown", true)]
+    [TestCase("int i = 0; Values(i++); return i == 0;", "Refuted")]
     [TestCase("N = 0; Values(1); return N == 1;", "Unknown")]
-    [TestCase("return Values(1) == null;", "Unknown")]
-    [TestCase("return Values(1) != null;", "Unknown")]
-    public async Task CallingAnAsyncIteratorEvaluatesArgumentsWithoutExecutingTheBody(string body, string outcome, bool needsReplay = false)
+    [TestCase("return Values(1) == null;", "Refuted")]
+    [TestCase("return Values(1) != null;", "Proven")]
+    public async Task CallingAnAsyncIteratorEvaluatesArgumentsWithoutExecutingTheBody(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
@@ -775,10 +775,6 @@ public sealed class UnexpandedSourceCalleeTests
         );
 
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
-        if (needsReplay)
-        {
-            Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
-        }
     }
 
     [TestCase("", "int n = 0; try { Change(ref n); } catch { return n == 0; } return true;", "Unknown")]

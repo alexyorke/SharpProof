@@ -1745,7 +1745,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("IAsyncEnumerable")]
     [TestCase("IAsyncEnumerator")]
-    public void AsyncIteratorCallsProduceUnknownValuesOnlyOnTheVerifierRetry(string type)
+    public void AsyncIteratorCallsConstructAnIteratorInBothSessions(string type)
     {
         ArgumentNullException.ThrowIfNull(type);
 
@@ -1758,16 +1758,13 @@ public sealed class TypedSourceCallLoweringTests
                 + "<T> Values<T>(T value) { await System.Threading.Tasks.Task.Yield(); yield return value; }"
         );
 
-        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
-
-        var lowered = LowerClaim(subject);
-
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-
-        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-
-        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        foreach (var lowered in new[] { subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true), LowerClaim(subject) })
+        {
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+            Assert.That(instructions.OfType<IrAllocationInstruction>().Count(), Is.EqualTo(1));
+        }
     }
 
     [Test]

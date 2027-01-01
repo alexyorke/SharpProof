@@ -383,11 +383,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (method.ReturnsVoid && (!TotalLoweringContext.HasMethodBuilder(method) ||
                 TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true)) ||
                 TotalLoweringContext.IsCustomTaskLike(method) ||
-                method.ReturnType is INamedTypeSymbol
-                {
-                    TypeKind: TypeKind.Interface, Arity: 1, ContainingType: null,
-                    Name: "IAsyncEnumerable" or "IAsyncEnumerator"
-                } sequence && MetadataTypeName.IsNamespace(sequence.ContainingNamespace, "System.Collections.Generic") ||
+                TotalLoweringContext.IsAsyncIterator(method) ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
                 type.DeclaringSyntaxReferences.IsEmpty &&
                 TotalLoweringContext.HasSupportedTaskBuilder(method, allowPooling: true) &&
@@ -1061,12 +1057,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         var effectiveMethod = method.PartialImplementationPart ?? method;
-        var opaqueAsync = contractOnly && (unexpanded || unknownInitializer) && (detached || awaited) && effectiveMethod.IsAsync &&
+        var asyncIterator = TotalLoweringContext.IsAsyncIterator(effectiveMethod);
+        var opaqueAsync = contractOnly && (unexpanded || unknownInitializer) && (detached || awaited || asyncIterator) && effectiveMethod.IsAsync &&
             (CanBindOpaqueAsync(effectiveMethod) || opaqueTask && (awaited || detached) && CanBindOpaqueTask(effectiveMethod) ||
                 (!awaited || opaqueTask) && effectiveMethod.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(effectiveMethod, allowPooling: awaited && opaqueTask) ||
                 unknownInitializer && TotalLoweringContext.IsAdmittedAsync(effectiveMethod.OriginalDefinition));
         var opaqueAwait = opaqueAsync && awaited;
-        var asyncLocalIterator = !contractOnly && !awaited && !detached && TotalLoweringContext.IsStaticLocalAsyncIterator(method);
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
         detached = asynchronous && !awaited;
         awaited = asynchronous && awaited;
@@ -1172,7 +1168,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                      contractOnly && (unexpanded || unknownInitializer && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet) &&
                          CanOmitStructReceiver(method, instance, caller))) ||
             !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract ||
-            method.IsAsync && !asynchronous && !unknownInitializer && !opaqueAsync && !asyncLocalIterator ||
+            method.IsAsync && !asynchronous && !unknownInitializer && !opaqueAsync && !asyncIterator ||
             method.IsExtern && !nativeImport ||
             method.ReducedFrom != null || !(referenceCopy || projectedReferenceReturn) && (method.ReturnsByRef || method.ReturnsByRefReadonly) ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart is { } implementation &&
@@ -1297,9 +1293,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 useCallSiteArguments = true;
             }
         }
-        method = method.PartialImplementationPart ?? method;
-        opaqueAsync |= contractOnly && unexpanded && method.IsAsync &&
-            TotalLoweringContext.IsAsyncIterator(method) && CanBindOpaqueAsync(method);
+        method = effectiveMethod;
+        var canYield = asyncIterator || method.ReturnType.OriginalDefinition.SpecialType is
+            SpecialType.System_Collections_IEnumerable or SpecialType.System_Collections_IEnumerator or
+            SpecialType.System_Collections_Generic_IEnumerable_T or SpecialType.System_Collections_Generic_IEnumerator_T;
         var reference = method.DeclaringSyntaxReferences[0];
         var declaration = reference.GetSyntax(cancellationToken);
         var primaryConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
@@ -1354,10 +1351,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 {
                     capturesReceiver = true;
                 }
-                if (!sharesOwner && !capturesReceiver && !method.IsStatic && !method.IsAsync &&
+                if (!sharesOwner && !capturesReceiver && !method.IsStatic &&
                     OpaqueCalls && UnknownInitializerCalls && caller.Target.MethodKind == MethodKind.Ordinary &&
                     caller.Target.ContainingType.TypeKind == TypeKind.Class && SymbolEqualityComparer.Default.Equals(caller.Target, Root) &&
-                    CanBeIterator(method) && TryCheckOwnBodyIterator(method, declaration, out var deferred) && deferred &&
+                    canYield && TryCheckOwnBodyIterator(method, declaration, out var deferred) && deferred &&
                     caller.OwnerCapturedStorage(() => Spend(), this) is { IsDefault: false } captures)
                 {
                     // Constructing the iterator does not execute its nested functions. A later
@@ -1371,14 +1368,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return false; }
         }
         var iterator = false;
-        if (primaryConstructor || autoAccessor || unexpanded && !CanBeIterator(method))
+        if (primaryConstructor || autoAccessor || unexpanded && !canYield)
         {
             if (!Spend())
             { return false; }
         }
         else if (!TryCheckOwnBodyIterator(method, declaration, out iterator))
         { return false; }
-        if ((asyncLocalIterator || opaqueAsync && method.ReturnType.TypeKind == TypeKind.Interface) && !iterator ||
+        if (asyncIterator && !iterator ||
             contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
                 method.MethodKind != MethodKind.Constructor)
         { return false; }
@@ -2127,20 +2124,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         _typeInitialization[type] = eligible;
         _unrepeatable++;
         return eligible;
-    }
-
-    private static bool CanBeIterator(IMethodSymbol method)
-    {
-        if (method.ReturnsVoid || method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.LocalFunction) ||
-            method.ReturnType is not INamedTypeSymbol { TypeKind: TypeKind.Interface } returnType)
-        { return false; }
-        return returnType.OriginalDefinition.SpecialType is
-            SpecialType.System_Collections_IEnumerable or
-            SpecialType.System_Collections_IEnumerator or
-            SpecialType.System_Collections_Generic_IEnumerable_T or
-            SpecialType.System_Collections_Generic_IEnumerator_T ||
-            returnType.Arity == 1 && returnType.Name is "IAsyncEnumerable" or "IAsyncEnumerator" &&
-            MetadataTypeName.IsNamespace(returnType.ContainingNamespace, "System.Collections.Generic");
     }
 
     private bool TryCheckTypeInitialization(INamedTypeSymbol type, out bool eligible)
