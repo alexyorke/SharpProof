@@ -142,6 +142,11 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n.Equals(null) ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "int? m = 3; return n.Equals(m) ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "int? m = null; return n.Equals(m) ? 1 : 0; }")]
+    [TestCase("bool Target(int x) { int? n = x; return n.Equals(3L); }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)(long)x) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n.Equals((short)x) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n.Equals((long)x++) ? -1 : x; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n.Equals((long?)(n = null)) ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n.GetHashCode(); }")]
     [TestCase("int Target(int x) { uint? u = x < 0 ? null : (uint)x * 1000000000u; return u.GetHashCode(); }")]
     [TestCase("int Target(int x) { bool? b = x < 0 ? null : x > 5; return b.GetHashCode(); }")]
@@ -221,6 +226,8 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n switch { int v when v > 2 => 1, int => 2, null => 3 }; }")]
     [TestCase("int Target(int x) { " + Maybe + "if (n is int v) { int F() => v; return F(); } return -1; }")]
     [TestCase("int Target(int x) { Small? m = (Small)x; m |= Small.B; return (int)(m ?? Small.A); } enum Small : byte { A, B }")]
+    [TestCase("int Target(int x) { Small? s = (Small)x; s++; return (int)(s ?? 0); } enum Small : byte { A }")]
+    [TestCase("int Target(int x) { var s = (Small)x; return (int)(s + 1); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { var n = x; var values = new int?[] { n++, null, n++ }; return values.Length * 10 + n; }")]
     [TestCase("int Target(int x) { var n = x; int?[] values = [n++, null, n++]; return values.Length * 10 + n; }")]
     [TestCase("int Target(int x) { var values = new int?[] { 10 / x, null }; return values.Length; }")]
@@ -248,6 +255,7 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x, int y) { " + Pair + "return (a ?? b) ?? -1; }")]
     [TestCase("int Target(int x, int y) { " + Pair + "a += b; return a ?? -1; }")]
     [TestCase("int Target(int x, int y) { " + Pair + "return a.Equals((object)b) ? 1 : 0; }")]
+    [TestCase("int Target(int x, int y) { " + Maybe + "long? other = y < 0 ? null : y; return n.Equals(other) ? 1 : 0; }")]
     [TestCase("int Target(int x, int y) { " + Bools + "var r = p & q; return r == true ? 1 : r == false ? 0 : -1; }")]
     [TestCase("int Target(int x, int y) { " + Bools + "var r = p | q; return r == true ? 1 : r == false ? 0 : -1; }")]
     [TestCase("int Target(int x, int y) { " + Bools + "var r = p ^ q; return r == true ? 1 : r == false ? 0 : -1; }")]
@@ -267,6 +275,8 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { int? n = x < 0 ? null : x * 100; byte? b = checked((byte?)n); return b ?? -1; }")]
     [TestCase("int Target(int x) { int? n = x < 0 ? null : x * 100; return x < 0 ? -1 : checked((byte)n); }")]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)(int.MaxValue - x); return (int)checked(d + 1); }")]
+    [TestCase("int Target(int x) { Port? p = x < 0 ? null : (Port)(255 - x); checked { p++; } return (int)(p ?? 0); } enum Port : byte { First = 1 }")]
+    [TestCase("int Target(int x) { Port? p = x < 0 ? null : (Port)(255 - x); return (int)(checked(p + 1) ?? 0); } enum Port : byte { First = 1 }")]
     public void CheckedNullablesFaultLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -1, 0, 1, 2, 3 })
@@ -366,11 +376,8 @@ public sealed class NullableValueLoweringTests
         );
     }
 
-    [TestCase("bool Target(int x) { int? n = x; return n.Equals(3L); }")]
     [TestCase("int Target(int x) { long? n = x; return n.GetHashCode(); }")]
     [TestCase("int Target(int x) { int? n = x; System.DayOfWeek? d = (System.DayOfWeek?)n; return (int)(d ?? 0); }")]
-    [TestCase("int Target(int x) { Small? s = (Small)x; s++; return (int)(s ?? 0); } enum Small : byte { A }")]
-    [TestCase("int Target(int x) { var s = (Small)x; return (int)(s + 1); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { decimal? n = x; return n > 1 ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } v and > 2 ? v : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is System.ValueType { } ? 1 : 0; }")]
@@ -385,7 +392,6 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "n += System.Environment.TickCount * 0; return n ?? -1; }")]
     [TestCase("int Target(int x) { F = x < 0 ? null : x; F += 1; return F ?? -1; } static int? F;")]
     [TestCase("int Target(int x) { F = x < 0 ? null : x; F++; return F ?? -1; } static int? F;")]
-    [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)(long)x) ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "long? w = n; double? d = n; return d > 1 ? 1 : 0; }")]
     [TestCase("System.Guid? Target() => new System.Guid?();")]
     [TestCase("System.Guid? Target(System.Guid value) => new System.Guid?(value);")]

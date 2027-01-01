@@ -76,30 +76,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
         { return null; }
-        var fromEnd = operation switch
-        {
-            ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation store } => store,
-            ICompoundAssignmentOperation { Target: IImplicitIndexerReferenceOperation append } compound
-                when CSharpOperationSemantics.IsStringAppend(compound) => append,
-            IIncrementOrDecrementOperation
-            {
-                OperatorMethod: null, IsLifted: false, Type.SpecialType: SpecialType.System_Int32,
-                Target: IImplicitIndexerReferenceOperation { Type.SpecialType: SpecialType.System_Int32 } increment
-            } => increment,
-            IImplicitIndexerReferenceOperation read when IsElementValueUse(read) => read,
-            _ => null
-        };
-        if (fromEnd is { } target && (target.Type?.TypeKind is TypeKind.Class or TypeKind.Struct) &&
-            AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
-            target.Argument is IUnaryOperation
-            {
-                OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
-                Operand.ConstantValue: { HasValue: true, Value: int offset }
-            } && offset >= 0 && (operation is not (ICompoundAssignmentOperation or IIncrementOrDecrementOperation) || offset == 1) &&
-            target.LengthSymbol is IPropertySymbol { GetMethod: { } length } &&
-            target.IndexerSymbol is IPropertySymbol { GetMethod: { } getter, SetMethod: not null } item &&
-            CSharpOperationSemantics.IsConcreteListStateMember(length) && CSharpOperationSemantics.IsConcreteListStateMember(getter))
-        { return ListFromEnd(operation, target, item, offset, block, depth); }
         if (CSharpOperationSemantics.IsEmptyListCreation(operation))
         {
             var constructor = CSharpOperationSemantics.EmptyCreationConstructor(operation)!;
@@ -107,25 +83,51 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return AllocateValue(operation, block);
         }
         var assigned = compoundTarget != null ? operation : (operation as ISimpleAssignmentOperation)?.Value;
-        var access = compoundTarget ?? (operation is ISimpleAssignmentOperation assignment ? assignment.Target : operation);
+        var access = compoundTarget ?? operation switch
+        {
+            ISimpleAssignmentOperation { IsRef: false } assignment => assignment.Target,
+            IIncrementOrDecrementOperation { Target: IImplicitIndexerReferenceOperation target } => target,
+            ICompoundAssignmentOperation { Target: IImplicitIndexerReferenceOperation target } => target,
+            _ => operation
+        };
+        var fromEnd = access as IImplicitIndexerReferenceOperation;
         var invocation = access as IInvocationOperation;
         var property = access as IPropertyReferenceOperation;
-        var method = invocation?.TargetMethod ?? (assigned == null ? property?.Property.GetMethod : property?.Property.SetMethod);
-        var instance = invocation?.Instance ?? property?.Instance;
+        var item = property?.Property ?? fromEnd?.IndexerSymbol as IPropertySymbol;
+        var method = invocation?.TargetMethod ?? (assigned == null ? item?.GetMethod : item?.SetMethod);
+        var instance = invocation?.Instance ?? property?.Instance ?? fromEnd?.Instance;
         if (method == null || instance == null)
         { return null; }
         var knownElement = _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault());
         if (!CSharpOperationSemantics.IsListStateMember(method, knownElement) ||
             !CSharpOperationSemantics.IsConcreteListStateMember(method, knownElement) && !_context.IsExactList(instance))
         { return null; }
+        var offset = SliceBound(fromEnd?.Argument);
+        if (fromEnd != null && (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            offset is not { FromEnd: true } || fromEnd.LengthSymbol is not IPropertySymbol { GetMethod: { } length } ||
+            !CSharpOperationSemantics.IsListStateMember(length) || operation == fromEnd && !IsElementValueUse(fromEnd) ||
+            operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
+                !IsLanguageOperator(operation as IIncrementOrDecrementOperation, operation as ICompoundAssignmentOperation)))
+        { return null; }
         var receiver = LowerBodyValue(instance, block, depth + 1);
         if (!receiver.Classification.IsExact)
         { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
         receiver = Pin(operation, receiver);
         block = receiver.Continuation;
-        var arguments = invocation?.Arguments ?? property!.Arguments;
-        var valueBuffer = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (assigned == null ? 0 : 1));
+        var owner = AsObject(receiver.Value);
+        var count = ListCount(owner);
+        var arguments = invocation?.Arguments ?? property?.Arguments ?? [];
+        var valueBuffer = ImmutableArray.CreateBuilder<IrTerm>(method.Parameters.Length);
         valueBuffer.Count = valueBuffer.Capacity;
+        if (offset is { } bound)
+        {
+            var value = LowerBodyValue(bound.Value, block, depth + 1);
+            if (!value.Classification.IsExact)
+            { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+            // ^n reads Count before the RHS. The setter checks the pinned index against the current count.
+            block = CheckReceiver(access, receiver.Value, value.Continuation);
+            valueBuffer[0] = Pin(access, Offset(value.Value, bound.FromEnd, count), block);
+        }
         foreach (var argument in arguments.OrderBy(argument => argument.Syntax.SpanStart))
         {
             var value = LowerBodyValue(argument.Value, block, depth + 1);
@@ -144,13 +146,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = value.Continuation;
         }
         var values = valueBuffer.MoveToImmutable();
-        block = CheckReceiver(operation, receiver.Value, block);
+        if (fromEnd == null)
+        { block = CheckReceiver(operation, receiver.Value, block); }
         var asksObject = CollectionStoreAsksObject(method, assigned, arguments);
         if (asksObject && !AllowOpaqueCalls)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-        var owner = AsObject(receiver.Value);
         var countField = ListField("count", _factory.IntegerType);
-        var count = ListCount(owner);
         var member = ClassifyListMember(method);
         if (member == ListMember.Count)
         { return new(count, block, FrontendSubsetClassification.Exact); }
@@ -174,49 +175,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (member != ListMember.Indexer)
         { return null; }
-        var itemResult = ListItem(property!.Property, operation, owner, values[0], count, contents, assigned == null ? null : values[1], block);
+        var itemResult = ListItem(item!, operation, owner, values[0], count, contents, assigned == null ? null : values[1], block);
+        if (fromEnd != null && operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation)
+        {
+            var old = Pin(access, itemResult.Value, itemResult.Continuation);
+            var next = operation is IIncrementOrDecrementOperation increment
+                ? ApplyClassifiedRule(increment, IncrementRule(increment, old, itemResult.Continuation), itemResult.Continuation)
+                : AdmitStringAppend(operation)
+                    ? AppendString((ICompoundAssignmentOperation)operation, old, itemResult.Continuation, depth)
+                    : ApplyListCompound((ICompoundAssignmentOperation)operation, old, itemResult.Continuation, depth);
+            if (!next.Classification.IsExact)
+            { return next; }
+            var write = ListItem(item!, operation, owner, values[0], count, contents, Pin(operation, next.Value, next.Continuation), next.Continuation);
+            return operation is IIncrementOrDecrementOperation { IsPostfix: true } ? new(old, write.Continuation, write.Classification) : write;
+        }
         return asksObject ? new(itemResult.Value, AskObject(operation, values[1], itemResult.Continuation), itemResult.Classification) : itemResult;
     }
 
-    private TotalBodyValue ListFromEnd(IOperation operation, IImplicitIndexerReferenceOperation target,
-        IPropertySymbol property, int offset, IrBlockId block, int depth)
+    private TotalBodyValue ApplyListCompound(ICompoundAssignmentOperation operation, IrTerm old, IrBlockId block, int depth)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(offset < 0, nameof(offset));
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var receiver = LowerBodyValue(target.Instance, block, depth + 1);
-        if (!receiver.Classification.IsExact)
-        { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
-        receiver = Pin(target.Instance, receiver);
-        block = CheckReceiver(target, receiver.Value, receiver.Continuation);
-        var owner = AsObject(receiver.Value);
-        var count = ListCount(owner);
-        var index = Pin(target.Argument, _factory.Binary(IrBinaryOperator.Subtract, count, _factory.Integer(offset)), block);
-        var contents = ListField("value", _context.Type(property.Type));
-        IrTerm? postfix = null;
-        TotalBodyValue next;
-        if (operation is ISimpleAssignmentOperation assignment)
-        { next = LowerBodyValue(assignment.Value, block, depth + 1); }
-        else
-        {
-            var read = ListItem(property, target, owner, index, count, contents, null, block);
-            if (operation is IImplicitIndexerReferenceOperation)
-            { return read; }
-            var old = Pin(target, read.Value, read.Continuation);
-            if (operation is IIncrementOrDecrementOperation increment)
-            {
-                var rule = IncrementRule(increment, old, read.Continuation);
-                next = ApplyClassifiedRule(increment, rule, read.Continuation);
-                if (increment.IsPostfix)
-                { postfix = old; }
-            }
-            else
-            { next = AppendString((ICompoundAssignmentOperation)operation, old, read.Continuation, depth); }
-        }
-        if (!next.Classification.IsExact)
-        { return Approximate(operation, next.Continuation, next.Classification.Abstention); }
-        var stored = Pin(operation, next.Value, next.Continuation);
-        var write = ListItem(property, operation, owner, index, ListCount(owner), contents, stored, next.Continuation);
-        return postfix == null ? write : new(postfix, write.Continuation, write.Classification);
+        var right = LowerBodyValue(operation.Value, block, depth + 1);
+        return right.Classification.IsExact
+            ? ApplyClassifiedRule(operation, CompoundRule(operation, old, right.Value, right.Continuation), right.Continuation)
+            : Approximate(operation, right.Continuation, right.Classification.Abstention);
     }
 
     private TotalBodyValue ListItem(IPropertySymbol property, IOperation operation, IrTerm owner, IrTerm index,

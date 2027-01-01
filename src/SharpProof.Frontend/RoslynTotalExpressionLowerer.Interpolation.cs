@@ -160,34 +160,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
         IrBlockId block, int depth, bool format, IrTerm? argument = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var compilation = _context.Compilation ?? hole.SemanticModel?.Compilation;
         var shaped = CSharpOperationSemantics.IsShapedHole(hole);
-        IMethodSymbol? method = null;
-        if (kind is InterpolationPart.Integer or InterpolationPart.OptionalFormatted or InterpolationPart.CharSpan ||
-            shaped && kind is InterpolationPart.Character or InterpolationPart.Boolean)
-        { method = ParameterlessToString(hole.Expression.Type!); }
-        else if (kind == InterpolationPart.Formatted)
-        { method = FormattedToString(hole.Expression.Type!, compilation); }
-        else if (kind is InterpolationPart.Reference or InterpolationPart.Value || shaped && kind == InterpolationPart.String)
-        { method = compilation == null ? null : ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Object)); }
+        var (method, effects) = shaped || IsFormatting(kind)
+            ? FormattingCall(kind, hole.Expression.Type!, _context.Compilation ?? hole.SemanticModel?.Compilation, shaped)
+            : default;
         var value = argument == null ? LowerBodyValue(CSharpOperationSemantics.InterpolationValue(hole), block, depth + 1)
             : new TotalBodyValue(argument, block, FrontendSubsetClassification.Exact);
-        var missing = method == null && (IsFormatting(kind) || shaped);
+        var missing = method == null && effects != IrOpaqueCallEffects.None;
         if (missing || !value.Classification.IsExact)
         {
             return new(value.Value, value.Continuation, FrontendSubsetClassification.Abstain(
                 missing ? FrontendAbstention.UnsupportedInvocationShape : value.Classification.Abstention));
         }
         block = value.Continuation;
-        var effects = IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates;
         switch (kind)
         {
             case InterpolationPart.String:
                 if (shaped)
-                {
-                    text.Unbounded = true;
-                    effects = IrOpaqueCallEffects.Allocates;
-                }
+                { text.Unbounded = true; }
                 else
                 {
                     text.Lengths.Add(value.Value);
@@ -211,10 +201,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     text.Nonempty = true;
                 }
                 break;
-            case InterpolationPart.CharSpan:
-                text.Unbounded = true;
-                effects = IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Allocates;
-                break;
             case InterpolationPart.Integer:
                 text.Reserved += MaximumFormattedIntegerLength;
                 text.Nonempty |= !shaped;
@@ -224,16 +210,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 text.Unbounded = true;
                 text.Nonempty |= !shaped;
                 break;
-            case InterpolationPart.OptionalFormatted:
-                text.Unbounded = true;
-                break;
             default:
                 text.Unbounded = true;
-                effects = IrOpaqueCallEffects.All;
                 break;
         }
-        if (format && method != null)
-        { block = FormatHole(hole, method, value.Value, block, effects); }
+        if (format && method != null && !ShadowCallSkeleton)
+        { block = EmitOpaqueCall(hole, method, [value.Value], block, null, effects).Continuation; }
         return new(value.Value, block, FrontendSubsetClassification.Exact);
     }
 
@@ -458,27 +440,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return IsFormatting(parts[index]) || CSharpOperationSemantics.IsShapedHole(operation.Parts[index]);
     }
 
-    private IrBlockId FormatHole(IInterpolationOperation hole, IMethodSymbol format, IrTerm value, IrBlockId block,
-        IrOpaqueCallEffects effects)
+    private static (IMethodSymbol? Method, IrOpaqueCallEffects Effects) FormattingCall(
+        InterpolationPart kind, ITypeSymbol type, Compilation? compilation, bool shaped = false)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (ShadowCallSkeleton)
-        { return block; }
-        return EmitOpaqueCall(hole, format, [value], block, null, effects).Continuation;
+        var receiver = kind is InterpolationPart.Reference or InterpolationPart.Value or InterpolationPart.String
+            ? compilation?.GetSpecialType(SpecialType.System_Object) : type;
+        var effects = kind switch
+        {
+            InterpolationPart.Reference or InterpolationPart.Value => IrOpaqueCallEffects.All,
+            InterpolationPart.String => IrOpaqueCallEffects.Allocates,
+            InterpolationPart.Character when !shaped => IrOpaqueCallEffects.Allocates,
+            InterpolationPart.CharSpan => IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Allocates,
+            _ => IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates
+        };
+        return (receiver == null ? null : FormattedToString(receiver, compilation), effects);
     }
 
     private static IMethodSymbol? FormattedToString(ITypeSymbol type, Compilation? compilation)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        if (type.TypeKind != TypeKind.Enum)
-        { return ParameterlessToString(type); }
-        return compilation == null ? null : ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Enum));
-    }
-
-    private static IMethodSymbol? ParameterlessToString(ITypeSymbol type)
-    {
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type.GetMembers().OfType<IMethodSymbol>()
+        var receiver = type.TypeKind == TypeKind.Enum ? compilation?.GetSpecialType(SpecialType.System_Enum) : type;
+        return receiver?.GetMembers().OfType<IMethodSymbol>()
             .FirstOrDefault(static method => method.Parameters.IsEmpty && !method.IsStatic && !method.IsGenericMethod &&
                 method.ReturnType.SpecialType == SpecialType.System_String && OverridesObjectToString(method));
 

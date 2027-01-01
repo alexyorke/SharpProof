@@ -925,8 +925,8 @@ public sealed class UnexpandedSourceCalleeTests
 
     [TestCase("int i = 0; B b = new Holder()[i++]; return i == 1;", "Proven")]
     [TestCase("N = 0; B b = new Holder()[0]; return N == 0;", "Unknown")]
-    [TestCase("try { B b = new Holder()[0]; } catch { return false; } return true;", "Unknown")]
-    public async Task ConversionOfAPropertyTemporaryPreservesEvaluationAndUnknownEffects(string body, string outcome)
+    [TestCase("try { B b = new Holder()[0]; } catch { return false; } return true;", "Proven")]
+    public async Task ConversionOfAPropertyTemporaryPreservesEvaluationAndStaticWrites(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
@@ -944,8 +944,8 @@ public sealed class UnexpandedSourceCalleeTests
 
     [TestCase("", "int i = 0; B b = Make(i++); return i == 1;", "Proven")]
     [TestCase("", "N = 0; B b = Make(0); return N == 0;", "Unknown")]
-    [TestCase("", "B b = Make(0); return b != null;", "Unknown")]
-    [TestCase("", "try { B b = Make(0); } catch { return false; } return true;", "Unknown")]
+    [TestCase("", "B b = Make(0); return b != null;", "Refuted")]
+    [TestCase("", "try { B b = Make(0); } catch { return false; } return true;", "Proven")]
     [TestCase("Contract.Requires(false);", "B b = Make(0); return true;", "Unknown")]
     public async Task AConversionFromAStructPreservesEffects(string requires, string body, string outcome)
     {
@@ -1011,9 +1011,9 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("", "int i = 0; B b = a[i++]; return i == 1;", "Proven")]
-    [TestCase("", "B b = x; return b != null;", "Unknown")]
-    [TestCase("", "x.N = 0; B b = x; return x.N == 0;", "Unknown")]
-    [TestCase("", "try { B b = x; } catch { return false; } return true;", "Unknown")]
+    [TestCase("", "B b = x; return b != null;", "Refuted")]
+    [TestCase("", "x.N = 0; B b = x; return x.N == 0;", "Refuted")]
+    [TestCase("", "try { B b = x; } catch { return false; } return true;", "Refuted")]
     [TestCase("Contract.Requires(x != null);", "B b = x; return true;", "Unknown")]
     public async Task AnImplicitClassConversionRunsOnceWithAllEffects(string requires, string body, string outcome)
     {

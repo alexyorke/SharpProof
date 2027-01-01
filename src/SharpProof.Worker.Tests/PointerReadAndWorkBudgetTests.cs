@@ -23,6 +23,10 @@ public sealed class PointerReadAndWorkBudgetTests
             public int X;
             public int Y;
         }
+        public static unsafe class Addresses
+        {
+            public static int* Select(int* p) => p;
+        }
         """;
 
     [TestCase("[DoesNotThrow] public static unsafe byte M(Packet p) => p.Bytes[0];")]
@@ -59,6 +63,15 @@ public sealed class PointerReadAndWorkBudgetTests
         "public static unsafe int M(int* p, int i) { Contract.Ensures(Contract.Result<int>() == 1); p[i] = 3; return 1; }"
     )]
     [TestCase(
+        "public static unsafe int M(int* p) { Contract.Ensures(Contract.Result<int>() == 1); var data = *Addresses.Select(p); return 1; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int** rows, int i) { Contract.Ensures(Contract.Result<int>() == 1); *rows[i] = 3; return 1; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int* p, int* q) { Contract.Ensures(Contract.Result<int>() == 1); var data = *(p = q); return p == q ? 1 : 0; }"
+    )]
+    [TestCase(
         "public static unsafe int M(Point* p) { Contract.Ensures(Contract.Result<int>() == 1); p->X = 3; return 1; }"
     )]
     [TestCase(
@@ -92,6 +105,13 @@ public sealed class PointerReadAndWorkBudgetTests
     [TestCase(
         "public static unsafe int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); *&x = 2; return x; }"
     )]
+    [TestCase(
+        "public static unsafe int M(int[] a, int* p) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; *Addresses.Select(p) = 2; return a[0]; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int* p, int* q) { Contract.Ensures(Contract.Result<int>() == 1); var data = *(p = q); return p != q ? 1 : 0; }"
+    )]
+    [TestCase("[DoesNotThrow] public static unsafe int M(int** rows, int i) => *rows[i];")]
     [TestCase(
         "public static unsafe long M(int* p) { Contract.Ensures(Contract.Result<long>() == 0); return (long)p; }"
     )]

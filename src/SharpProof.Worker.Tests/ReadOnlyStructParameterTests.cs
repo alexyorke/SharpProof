@@ -13,6 +13,9 @@ public sealed class ReadOnlyStructParameterTests
             public readonly Holder Owner;
             public Cell(int number, Holder owner) { Number = number; Owner = owner; }
             public int Read => Number;
+            public int GetNumber() => Number;
+            public int ReadAfter(Cell replacement) => Number;
+            public int ReplaceThenRead(ref Cell other) { other = new Cell(1, null); return Number; }
             public int Changing { get { Owner.Change(); return Number; } }
         }
         public sealed class Holder { public void Change() { System.Console.WriteLine(this); } }
@@ -23,6 +26,9 @@ public sealed class ReadOnlyStructParameterTests
     [TestCase("in Cell p", "p.Number == 0", "return p.Read;")]
     [TestCase("ref readonly Cell p", "p.Number == 0", "return p.Number;")]
     [TestCase("ref readonly Cell p", "p.Number == 0", "return p.Read;")]
+    [TestCase("in Cell p", "p.Number == 0", "return p.GetNumber();")]
+    [TestCase("ref readonly Cell p", "p.Number == 0", "return p.GetNumber();")]
+    [TestCase("ref Cell p", "p.Number == 0", "return p.GetNumber();")]
     [TestCase("in System.DateTime d, int x", "x == 0", "return x;")]
     [TestCase("in System.DateTime d, int x", "x == 0", "var copy = d; return x;")]
     public async Task ItsValueIsRead(string parameters, string requires, string body)
@@ -38,6 +44,8 @@ public sealed class ReadOnlyStructParameterTests
     [TestCase("in Cell p", "p.Number == 0", "return p.Changing;")]
     [TestCase("ref readonly Cell p", "p.Number == 0", "return p.Changing;")]
     [TestCase("ref readonly Cell p, ref int field", "p.Number == 0", "field = 1; return p.Number;")]
+    [TestCase("in Cell p, ref Cell other", "p.Number == 0", "return p.ReadAfter(other = new Cell(1, null));")]
+    [TestCase("ref readonly Cell p, ref Cell other", "p.Number == 0", "return p.ReplaceThenRead(ref other);")]
     public async Task AWriteOrCallMayChangeIt(string parameters, string requires, string body)
     {
         var result = await VerifyAsync(parameters, requires, body);

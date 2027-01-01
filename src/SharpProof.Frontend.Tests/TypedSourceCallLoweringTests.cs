@@ -147,6 +147,9 @@ public sealed class TypedSourceCallLoweringTests
         34
     )]
     [TestCase("public sealed class Box { public int Value; }", "var box=new Box(); return box.Value;", 0)]
+    [TestCase("public sealed class Box { public System.Guid Key; public Box Next; }", "return new Box().Next == null ? 1 : 0;", 1)]
+    [TestCase("public sealed record Box { public string Value { get; init; } }", "return new Box().Value == null ? 1 : 0;", 1)]
+    [TestCase("public sealed class Box<T> { public Box<T> Next; }", "return new Box<int>().Next == null ? 1 : 0;", 1)]
     [TestCase("public sealed class Box { public int Value { get; set; } }", "var box=new Box { Value=7 }; return box.Value;", 7)]
     [TestCase(
         "public sealed class Box { public int Value=7; public event System.Action Changed; }",
@@ -994,7 +997,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("var p = (A: x, B: (x, x++)); return p.A;", true)]
     [TestCase("var p = (x, __refvalue(__makeref(x), int)); return x;", false)]
     [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", true)]
-    [TestCase("var p = (x, x); p.Item1 = 7; return x;", false)]
+    [TestCase("var p = (x, x); p.Item1 = 7; return x;", true)]
     [TestCase("(x, _) = (1, 2); return x;", true)]
     public void TupleLiteralsRequireSupportedElementsAndValueUses(string body, bool exact)
     {
@@ -1464,6 +1467,26 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    private const string CounterTypes =
+        "public struct Counter { public int Count; public void Bump() { Count++; } "
+        + "public void Reset() { this = default; } public readonly int Peek() => Count; "
+        + "public int Prop { get { this = default; return Count; } } "
+        + "public readonly int ReadOnlyProp => Count + 1; } "
+        + "public struct Pair { public Counter Left; } public sealed class Holder { public Counter Field; }";
+
+    [TestCase("int Target(in Counter c) => c.Peek();", typeof(IrConditionalTerm))]
+    [TestCase("int Target(in Counter c) => c.ReadOnlyProp;", typeof(IrBinaryTerm))]
+    public void ReadOnlyMembersOnBorrowedReceiversUseTheSourceValue(string member, Type expected)
+    {
+        using var subject = TypedProgramSubject.Create(member, CounterTypes);
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrAssignInstruction>().Select(static assign => assign.Value), Has.Some.InstanceOf(expected));
+    }
+
     [TestCase("int Target() { var c = new Counter(); c.Reset(); return c.Count; }")]
     [TestCase("int Target() { var c = new Counter(); try { c.Bump(); } catch { } return c.Count; }")]
     [TestCase("int Target() { var p = new Pair(); p.Left.Bump(); return p.Left.Count; }")]
@@ -1471,20 +1494,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(Counter[] a) { a[0].Bump(); return a[0].Count; }")]
     [TestCase("int Target(ref Counter c) { c.Bump(); return c.Count; }")]
     [TestCase("int Target(ref Counter c) => c.Prop;")]
-    [TestCase("int Target(in Counter c) => c.Peek();")]
-    [TestCase("int Target(in Counter c) => c.ReadOnlyProp;")]
     [TestCase("int Target() { new Counter().Reset(); return 0; }")]
     public void ModeledStructOpaqueFallbackLowersWithReceiverInvalidation(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        const string types =
-            "public struct Counter { public int Count; public void Bump() { Count++; } "
-            + "public void Reset() { this = default; } public readonly int Peek() => Count; "
-            + "public int Prop { get { this = default; return Count; } } "
-            + "public readonly int ReadOnlyProp => Count + 1; } "
-            + "public struct Pair { public Counter Left; } public sealed class Holder { public Counter Field; }";
-        using var subject = TypedProgramSubject.Create(member, types);
+        using var subject = TypedProgramSubject.Create(member, CounterTypes);
         subject.Context.AdmitsReferenceParameters = true;
         var lowered = LowerClaim(subject);
 
@@ -2299,9 +2314,19 @@ public sealed class TypedSourceCallLoweringTests
         if (admitted)
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            if (initializer.Length == 0)
+            {
+                Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+                Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+                Assert.That(instructions.OfType<IrAssignInstruction>().Any(static assignment => assignment.Value is IrNullTerm), Is.True);
+            }
+            else
+            {
+                var call = instructions.OfType<IrCallInstruction>().Single();
+                Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+                Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+            }
         }
         if (initializer.Length != 0)
         {
@@ -2480,7 +2505,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("B<T> Target<T>(A<T> x) => x;", "", true)]
     [TestCase("B<int> Target(A<int> x) => x;", "static int n = System.Environment.TickCount;", false)]
     [TestCase("B<int> Target(A<int> x) => x;", "static B() { System.Console.WriteLine(); }", true)]
-    public void SourceClassConversionHasUnknownEffects(string member, string initializer, bool admitted)
+    public void SourceClassConversionPreservesAllocationAndInitializerEffects(string member, string initializer, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(initializer);
@@ -2495,9 +2520,18 @@ public sealed class TypedSourceCallLoweringTests
         if (admitted)
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            if (initializer.Length == 0)
+            {
+                Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+                Assert.That(instructions.OfType<IrAllocationInstruction>(), Has.Exactly(1).Items);
+            }
+            else
+            {
+                var call = instructions.OfType<IrCallInstruction>().Single();
+                Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+                Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+            }
         }
         if (initializer.Length != 0)
         {

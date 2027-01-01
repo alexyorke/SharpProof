@@ -26,8 +26,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         internal ImmutableArray<(IrBlockId Entry, IrBlockId Target, OperationId Site, RegionExceptionToken? Exception)>.Builder Transfers { get; } = ImmutableArray.CreateBuilder<(IrBlockId Entry, IrBlockId Target, OperationId Site, RegionExceptionToken? Exception)>();
         internal ImmutableDictionary<(IrBlockId Target, OperationId Site, IrExceptionKind? Kind, bool Return), IrBlockId>.Builder Entries { get; } = ImmutableDictionary.CreateBuilder<(IrBlockId Target, OperationId Site, IrExceptionKind? Kind, bool Return), IrBlockId>();
     }
-    private Dictionary<ControlFlowRegion, ImmutableArray<IrExceptionKind>> _regionCatchKinds = null!;
-    private Dictionary<ControlFlowRegion, ITypeSymbol?> _regionCatchTypes = null!;
+    private Dictionary<ControlFlowRegion, (ITypeSymbol? Bound, bool Generic, ImmutableArray<IrExceptionKind> Kinds)> _regionCatches = null!;
     private Dictionary<ControlFlowRegion, IrVarId> _regionCaught = null!;
     private Dictionary<(ControlFlowRegion Catch, int Token), IrBlockId> _regionCatchEntries = null!;
     private Dictionary<(IrExceptionKind Kind, OperationId Site), RegionExceptionToken> _regionTokens = null!;
@@ -46,8 +45,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
         _regionGraph = graph;
-        _regionCatchKinds = [];
-        _regionCatchTypes = [];
+        _regionCatches = [];
         _regionCaught = [];
         _regionCatchEntries = [];
         _regionTokens = [];
@@ -96,10 +94,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 var catchType = region.ExceptionType is { } declared ? _context.RuntimeType(declared) : null;
                 if (graph.OriginalOperation.SemanticModel?.Compilation is not { } compilation ||
-                    !CSharpOperationSemantics.TryCatchKinds(compilation, catchType, out var kinds))
+                    !CSharpOperationSemantics.TryCatchKinds(compilation, catchType, out var kinds, out var bound))
                 { throw new RegionIncompleteException(); }
-                _regionCatchKinds.Add(region, kinds);
-                _regionCatchTypes.Add(region, catchType);
+                _regionCatches.Add(region, (bound, catchType is ITypeParameterSymbol, kinds));
                 _regionCaught.Add(region, _context.Temporary(RegionInteger));
             }
             if (region.Kind == ControlFlowRegionKind.Finally)
@@ -153,7 +150,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             SourceCall = InlineSourceCall,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
-            SourceConvertedOperator = InlineSourceConvertedOperator,
             TypeInitializationFree = IsTypeInitializationFree,
             UnknownStaticInitializer = TakeUnknownStaticInitializer,
             LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
@@ -499,31 +495,9 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private bool? Catches(ControlFlowRegion handler, RegionExceptionToken token)
     {
-        var kinds = _regionCatchKinds[handler];
-        var caught = _regionCatchTypes[handler];
-        if (caught is ITypeParameterSymbol typeParameter)
-        {
-            var compilation = _regionGraph.OriginalOperation.SemanticModel?.Compilation;
-            var core = compilation?.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
-            var systemException = core == null ? null : core.GetTypeByMetadataName("System.Exception") ?? core.ResolveForwardedType("System.Exception");
-            var bound = CSharpOperationSemantics.EffectiveExceptionConstraint(typeParameter, systemException);
-            if (bound == null)
-            { return null; }
-            if (token.Kind == IrExceptionKind.Explicit && _explicitThrowTypes != null && _explicitThrowTypes.TryGetValue(token.Site, out var explicitGenericThrow))
-            {
-                var thrown = explicitGenericThrow.Type;
-                var derives = CompilerIdentityBridge.DerivesAtRuntime(thrown, bound);
-                if (derives == false &&
-                    CompilerIdentityBridge.IsClosedReferenceType(thrown, _cancellationToken) &&
-                    CompilerIdentityBridge.IsClosedReferenceType(bound, _cancellationToken) &&
-                    (explicitGenericThrow.Exact || CompilerIdentityBridge.DerivesAtRuntime(bound, thrown) == false))
-                { return false; }
-                return null;
-            }
-            if (token.Kind is IrExceptionKind.Unknown or IrExceptionKind.Explicit)
-            { return null; }
-            return kinds.Contains(token.Kind) ? null : false;
-        }
+        var (caught, generic, kinds) = _regionCatches[handler];
+        // A generic handler can be narrower than its bound even when the thrown type fits it.
+        bool? match = generic ? null : true;
         if (token.Kind == IrExceptionKind.Explicit && _explicitThrowTypes != null && _explicitThrowTypes.TryGetValue(token.Site, out var explicitThrow))
         {
             var thrown = explicitThrow.Type;
@@ -531,7 +505,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return true; }
             var derives = CompilerIdentityBridge.DerivesAtRuntime(thrown, caught);
             if (derives == true)
-            { return true; }
+            { return match; }
             if (derives == null || !CompilerIdentityBridge.IsClosedReferenceType(thrown, _cancellationToken) ||
                 !CompilerIdentityBridge.IsClosedReferenceType(caught, _cancellationToken))
             { return null; }
@@ -539,9 +513,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return null; }
             return false;
         }
-        if (token.Kind is IrExceptionKind.Unknown or IrExceptionKind.Explicit && !kinds.Contains(IrExceptionKind.Unknown))
+        if (token.Kind is IrExceptionKind.Unknown or IrExceptionKind.Explicit && (generic || !kinds.Contains(IrExceptionKind.Unknown)))
         { return null; }
-        return kinds.Contains(token.Kind);
+        return kinds.Contains(token.Kind) ? match : false;
     }
 
     private ControlFlowRegion? EnclosingRegionOfKind(ControlFlowRegion? region, ControlFlowRegionKind kind)
