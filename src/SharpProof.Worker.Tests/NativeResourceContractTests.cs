@@ -153,6 +153,9 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("AllocatedElements", 0, "n", 2, "int i=0; while(i<n) { var a=new int[2]; i++; }")]
     [TestCase("LoopBodyEntries", 0, "n", 1, "Contract.Requires(n>=0); for(int i=0;i<n;i++) {}")]
     [TestCase("LoopBodyEntries", 0, "n", 1, "for(int i=0;i<n;i++) {}")]
+    [TestCase("LoopBodyEntries", 0, "n", 1, "int i=0; for(;i<n;i++) {}")]
+    [TestCase("AllocatedElements", 3, "n", 2, "for(int i=0,j=new int[3].Length;i<n;) { var a=new int[2]; i++; }")]
+    [TestCase("LoopBodyEntries", 0, "n", 2, "for(int left=n,right=n;left>0||right>0;) { if(left>0) left--; else right--; }")]
     [TestCase("ArrayAllocations", 0, "n", 1, "for(int i=0;i<n;i++) { var a = new int[2]; }")]
     [TestCase("AllocatedElements", 0, "n", 2, "for(int i=0;i<n;i++) { var a = new int[2]; }")]
     [TestCase("AllocatedElements", 4, "n", 3, "var before=new int[4]; for(int i=0;i<n;i++) { var a = new int[3]; }")]
@@ -186,6 +189,29 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.ResourceBound.UnknownReason, Is.Null);
         Assert.That(result.ProofCore, Has.Some.StartsWith("native-resource:"));
         Assert.That(result.Assumptions.All(assumption => !assumption.Used), Is.True);
+    }
+
+    [TestCase(5, WorkerClaimOutcome.Proven)]
+    [TestCase(4, WorkerClaimOutcome.Refuted)]
+    public async Task FixedInstanceDispatchChargesTheReceiverAndCalleeOnce(int bound, WorkerClaimOutcome expected)
+    {
+        var source = Source(
+            $"[ResourceUpperBound(ResourceMetric.AllocatedElements, {bound})]",
+            "new Buffer(new int[3]).Expand(2);"
+        ) + "public sealed class Buffer { public Buffer(int[] scratch) {} public void Expand(int size) { var data=new int[size]; } }";
+        var target = Read(CreateArtifact(source));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason);
+        Assert.That(expected == WorkerClaimOutcome.Proven
+            ? result.ResourceBound!.InferredUpperBound : result.ResourceBound!.ObservedLowerBound, Is.EqualTo("5"));
     }
 
     [Test]
@@ -782,6 +808,7 @@ internal sealed partial class NativeResourceContractTests
     }
 
     [TestCase("ArrayAllocations", 1, "var a=new int[0]; var b=new int[0];", "2")]
+    [TestCase("ArrayAllocations", 0, "for(int i=0,j=new int[3].Length;i<4;i++) {}", "1")]
     [TestCase("AllocatedElements", 2, "var a=new int[3];", "3")]
     [TestCase("AllocatedElements", 2, "Contract.Requires(n>=3); var a=new int[n];", "3")]
     [TestCase("AllocatedElements", 2, "var a=new int[3]; int denominator=0; int q=1/denominator;", "3")]
@@ -900,6 +927,9 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("int remaining=7; while(remaining>1) { remaining-=2; }", 1, "2")]
     [TestCase("checked { int i=2147483646; while(i<2147483647) { i+=2; } }", 0, "1")]
     [TestCase("for(int i=0;i<4;i++) {}", 2, "3")]
+    [TestCase("int i=0; for(;i<4;i++) {}", 2, "3")]
+    [TestCase("for(int i=0;i<4;) { i++; }", 2, "3")]
+    [TestCase("for(int left=2,right=3;left>0||right>0;) { if(left>0) left--; else right--; }", 4, "5")]
     [TestCase("for(int i=0;(i<4);i++) {}", 2, "3")]
     [TestCase("for(long i=0;i<4;i++) {}", 2, "3")]
     [TestCase("for(int i=1;i<17;i*=2) {}", 2, "3")]

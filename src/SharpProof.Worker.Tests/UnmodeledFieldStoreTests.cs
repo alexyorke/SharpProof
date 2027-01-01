@@ -11,6 +11,7 @@ public sealed class UnmodeledFieldStoreTests
         {
             public int? N;
             public System.Guid G;
+            public (int Index, string Label) State;
             public int? P { get; set; }
             public static int? Shared;
         }
@@ -28,6 +29,9 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("float f", "Vector v; v.X = f; v.Count = 2; var x = 1; return x == 1;")]
     [TestCase("Ray r", "r.Origin.X = 1f; return true;")]
     [TestCase("Body b, int n", "var x = n; b.Position.X = 1f; return x == n;")]
+    [TestCase("int x", "var pair = (x, x); int n = 0; pair.Item1 = ++n; return n == 1;")]
+    [TestCase("(int Index, string Label) row, int value", "return (row.Index = value) == value;")]
+    [TestCase("Holder h, int value", "return (h.State.Index = value) == value;")]
     public async Task TheRestOfTheBodyIsStillProven(string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -50,6 +54,8 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("Ray r", "var had = r.Origin.Count; r.Origin.Count = 1; return r.Origin.Count == had;")]
     [TestCase("Body b", "var had = b.Position.Count; b.Position.Count = 1; return b.Position.Count == had;")]
     [TestCase("Body b", "b.Aim.Origin.Count = 1; return b.Aim.Origin.Count == 1;")]
+    [TestCase("int x", "var pair = (x, 0); pair.Item2 = 1; return pair.Item2 == 0;")]
+    [TestCase("Holder h", "var before = h.State.Index; h.State.Index = before + 1; return h.State.Index == before;")]
     public async Task ALaterReadIsUnknown(string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -104,6 +110,9 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("[EnforcePure]", "Body b", "b.Position.X = 1f;")]
     [TestCase("[DoesNotThrow]", "Body b", "b.Position.X = 1f;")]
     [TestCase("[DoesNotThrow]", "int n", "var v = new Vector(); v.Count = 1 / n;")]
+    [TestCase("[EnforcePure]", "Holder h", "h.State.Index = 1;")]
+    [TestCase("[DoesNotThrow]", "Holder h", "h.State.Index = 1;")]
+    [TestCase("[DoesNotThrow]", "int n", "var pair = (0, 0); pair.Item1 = 1 / n;")]
     public async Task ItsEffectsRemain(string attribute, string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(attribute);
@@ -128,13 +137,14 @@ public sealed class UnmodeledFieldStoreTests
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    [Test]
-    public async Task AStoreIntoALocalStructIsPure()
+    [TestCase("Vector v", "v.X = 1f;")]
+    [TestCase("(int Index, string Label) row", "row.Index = 4; row.Label = \"updated\";")]
+    public async Task AStoreIntoALocalStructIsPure(string parameters, string body)
     {
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; "
                 + Types
-                + "public static class Subject { [EnforcePure] public static void Target(Vector v) { v.X = 1f; } }"
+                + "public static class Subject { [EnforcePure] public static void Target(" + parameters + ") { " + body + " } }"
         );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -4,13 +4,11 @@ namespace SharpProof.Compiler.Semantics;
 
 internal sealed partial class ResourceBoundsAnalysis
 {
-    private Cost? CreditLoop(IOperation body, ResourceLoopRank rank, Bound count, int depth)
+    private Cost? CreditLoop(ImmutableArray<IOperation> body, ResourceLoopRank rank, Bound count, int depth)
     {
-        body = ArgumentNullGuard.NotNull(body, nameof(body));
         rank = ArgumentNullGuard.NotNull(rank, nameof(rank));
         count = ArgumentNullGuard.NotNull(count, nameof(count));
-        if (body is not IBlockOperation { Operations.Length: >= 2 } block ||
-            block.Operations[0] is not IExpressionStatementOperation deposit)
+        if (body.Length < 2 || body[0] is not IExpressionStatementOperation deposit)
         { return null; }
         ILocalSymbol? credit = null;
         BigInteger amount = 0;
@@ -25,7 +23,7 @@ internal sealed partial class ResourceBoundsAnalysis
         if (credit is null || credit.RefKind != RefKind.None || !IsCounterInteger(credit.Type.SpecialType) ||
             _counters.ContainsKey(credit) || !_localInitialConstants.TryGetValue(credit, out var initial) || initial < 0)
         { return null; }
-        IOperation last = block.Operations[block.Operations.Length - 1];
+        IOperation last = body[body.Length - 1];
         IOperation? condition = null;
         if (last is IConditionalOperation { WhenFalse: null } optional)
         {
@@ -56,7 +54,7 @@ internal sealed partial class ResourceBoundsAnalysis
         _counters.Add(credit, CounterEnvelope(budget));
         try
         {
-            var prefix = Sequence(block.Operations.Skip(1).Take(block.Operations.Length - 2), depth + 1);
+            var prefix = Sequence(body.Skip(1).Take(body.Length - 2), depth + 1);
             if (condition != null)
             { prefix = prefix.Add(Visit(condition, depth + 1)); }
             var spending = Sequence(operations.Take(operations.Length - 1), depth + 1);

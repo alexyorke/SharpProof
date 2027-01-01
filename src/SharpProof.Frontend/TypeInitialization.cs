@@ -164,6 +164,25 @@ internal static class TypeInitialization
         return new TypeInitializerClassifier(compilation, cancellationToken).IsLoadedType(elementType);
     }
 
+    internal static bool CanEvaluateFrameworkCreation(CSharpCompilation compilation, IObjectCreationOperation creation,
+        CancellationToken cancellationToken)
+    {
+        var classifier = new TypeInitializerClassifier(compilation, cancellationToken);
+        return classifier.TryFrameworkCreation(creation, out var stored) && stored.All(IsInitializerDelegate) &&
+            creation.Type is INamedTypeSymbol type && type.TypeArguments.All(argument => classifier.IsLoadedType(argument));
+    }
+
+    private static bool IsInitializerDelegate(IOperation operation)
+    {
+        return operation is IDelegateCreationOperation
+        {
+            Target: IAnonymousFunctionOperation or IFlowAnonymousFunctionOperation or IMethodReferenceOperation
+            {
+                Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false, MethodKind: MethodKind.Ordinary }
+            }
+        };
+    }
+
     private static InitializationEffect Max(InitializationEffect left, InitializationEffect right)
     { return left >= right ? left : right; }
 
@@ -171,6 +190,7 @@ internal static class TypeInitialization
         bool admitThreadStaticFields = false)
     {
         private const long MaximumArrayLength = 1 << 16;
+        private const int MaximumCallDepth = 64;
 
         // System.Runtime.InteropServices.LayoutKind values pinned from the
         // runtime definition (LayoutKind.Sequential = 0, Explicit = 1,
@@ -183,7 +203,8 @@ internal static class TypeInitialization
         private readonly ClosedInitializerEvaluator _evaluator = new(compilation, cancellationToken);
         private readonly Dictionary<INamedTypeSymbol, InitializationEffect> _types = new(SymbolEqualityComparer.Default);
         private readonly HashSet<INamedTypeSymbol> _activeTypes = new(SymbolEqualityComparer.Default);
-        private readonly HashSet<IMethodSymbol> _activeConstructors = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<IMethodSymbol> _activeCalls = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<IParameterSymbol> _nonNullParameters = new(SymbolEqualityComparer.Default);
         private int _baseConstructors;
         private int _remaining = MaximumWork;
 
@@ -472,22 +493,21 @@ internal static class TypeInitialization
                     CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
                     return Elements(collection.Elements, owner, constructor);
                 case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null } collection
-                    when !immutableValues && collection.Elements.Length <= MaximumArrayLength && CanCreateArray(arrayType, owner, constructor):
+                    when !immutableValues && collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType, owner, constructor):
                     return Elements(collection.Elements, owner, constructor);
-                case ITypeOfOperation typeOf when !immutableValues && IsAdmittedTypeOf(typeOf, owner, constructor):
+                case ITypeOfOperation typeOf when !immutableValues && IsLoadedTypeOf(typeOf, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, LeftOperand: ITypeOfOperation leftType, RightOperand: ITypeOfOperation rightType } typeCompare
                     when !immutableValues &&
                         (typeCompare.OperatorMethod == null || CSharpOperationSemantics.IsBoundFrameworkType(typeCompare.OperatorMethod.ContainingType, "System.Type", _compilation)) &&
-                        IsAdmittedTypeOf(leftType, owner, constructor) && IsAdmittedTypeOf(rightType, owner, constructor):
+                        IsLoadedTypeOf(leftType, owner, constructor) && IsLoadedTypeOf(rightType, owner, constructor):
                     return InitializationEffect.FreshValues;
-                case IConditionalOperation
-                {
-                    Type.SpecialType: SpecialType.System_String,
-                    Condition: IBinaryOperation { LeftOperand: ITypeOfOperation, RightOperand: ITypeOfOperation } condition
-                } choice when !immutableValues:
-                    return Max(Value(condition, owner, constructor),
+                case IConditionalOperation { IsRef: false } choice when !immutableValues:
+                    return Max(Value(choice.Condition, owner, constructor),
                         Max(Value(choice.WhenTrue, owner, constructor), Value(choice.WhenFalse, owner, constructor)));
+                case ICoalesceOperation { ValueConversion.IsIdentity: true } coalesce when !immutableValues:
+                    var preferred = Value(coalesce.Value, owner, constructor);
+                    return IsNonNull(coalesce.Value) ? preferred : Max(preferred, Value(coalesce.WhenNull, owner, constructor));
                 // Bound System.Type instance queries taking a System.Type
                 // argument and returning bool (IsAssignableFrom, IsSubclassOf,
                 // IsEquivalentTo, Equals(Type), and IsAssignableTo where the
@@ -502,14 +522,14 @@ internal static class TypeInitialization
                     CSharpOperationSemantics.IsBoundFrameworkType(assignable.ContainingType, "System.Type", _compilation) &&
                     SymbolEqualityComparer.Default.Equals(assignable.Parameters[0].Type, assignable.ContainingType) &&
                     assignCall.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, Value: ITypeOfOperation argType } &&
-                    IsAdmittedTypeOf(targetType, owner, constructor) && IsAdmittedTypeOf(argType, owner, constructor):
+                    IsLoadedTypeOf(targetType, owner, constructor) && IsLoadedTypeOf(argType, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IPropertyReferenceOperation
                 {
                     Instance: ITypeOfOperation named, Arguments.IsEmpty: true, Property: { IsStatic: false } nameProperty
                 } when !immutableValues &&
                     CSharpOperationSemantics.IsTypeNameProperty(nameProperty, _compilation) &&
-                    IsAdmittedTypeOf(named, owner, constructor):
+                    IsLoadedTypeOf(named, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IInvocationOperation
                 {
@@ -517,22 +537,16 @@ internal static class TypeInitialization
                     TargetMethod: { IsStatic: true, ReturnType.SpecialType: SpecialType.System_Boolean, IsGenericMethod: true, TypeArguments.Length: 1, Parameters.IsEmpty: true } isRefMethod
                 } when !immutableValues &&
                     CSharpOperationSemantics.IsBoundFrameworkType(isRefMethod.ContainingType, "System.Runtime.CompilerServices.RuntimeHelpers", _compilation) &&
-                    (IsOwnTypeParameter(isRefMethod.TypeArguments[0], owner, constructor) || IsLoadedType(isRefMethod.TypeArguments[0])):
+                    IsLoadedType(isRefMethod.TypeArguments[0], owner, constructor):
                     return InitializationEffect.None;
                 case IObjectCreationOperation creation when !immutableValues:
                     return Creation(creation, owner, constructor);
-                case IInvocationOperation invocation when !immutableValues && constructor == null &&
-                    DirectFactory(invocation, owner, out var nonNullParameter) is { } created:
-                    return Creation(created, owner, invocation.TargetMethod, nonNullParameter);
-                case IInvocationOperation invocation when !immutableValues && constructor == null &&
-                    DirectDelegateFactory(invocation, owner):
-                    return InitializationEffect.FreshValues;
                 case IInvocationOperation
                 {
                     Instance: null, Arguments.IsEmpty: true,
                     TargetMethod: { IsStatic: true, IsGenericMethod: true, Parameters.IsEmpty: true, ContainingType.SpecialType: SpecialType.System_Array },
                     Type: IArrayTypeSymbol emptyArray
-                } when !immutableValues && CanCreateArray(emptyArray, owner, constructor):
+                } when !immutableValues && IsLoadedType(emptyArray.ElementType, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IInvocationOperation invocation when !immutableValues &&
                     CSharpOperationSemantics.IsUninitializedArrayAllocation(invocation, out var elementType) &&
@@ -541,11 +555,10 @@ internal static class TypeInitialization
                 case IInvocationOperation invocation when !immutableValues &&
                     CSharpOperationSemantics.IsCallbackFreeImmutableStringSetCreation(invocation):
                     return InitializationEffect.FreshValues;
-                case IDelegateCreationOperation creation when constructor == null:
-                    return creation.Target is IAnonymousFunctionOperation or IMethodReferenceOperation
-                    {
-                        Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false, MethodKind: MethodKind.Ordinary }
-                    } ? InitializationEffect.FreshValues : InitializationEffect.Effectful;
+                case IInvocationOperation invocation when !immutableValues:
+                    return Factory(invocation, owner, constructor);
+                case IDelegateCreationOperation creation when constructor == null || !immutableValues:
+                    return IsInitializerDelegate(creation) ? InitializationEffect.FreshValues : InitializationEffect.Effectful;
                 case IFieldReferenceOperation { Field.IsStatic: true, Instance: null } field when !immutableValues &&
                     CSharpOperationSemantics.IsImmutableEmptyCollection(field, out var immutableType):
                     return immutableType!.TypeArguments.All(argument => IsLoadedType(argument))
@@ -576,62 +589,61 @@ internal static class TypeInitialization
                 .GetOperation(node, cancellationToken);
         }
 
-        // The guard prefix shared by DirectFactory and DirectDelegateFactory:
-        // a source, ordinary, static, non-async, non-abstract, non-virtual,
-        // non-extern method with a single declaration. DirectFactory's extra
-        // non-generic-method / non-generic-containing-type / class-or-struct
-        // checks stay at its call site.
-        private MethodDeclarationSyntax? SourceFactoryDeclaration(IInvocationOperation invocation)
+        // A call to a source method that only returns a value has the effects of
+        // the declaring type's initializer, the arguments and that value.
+        private InitializationEffect Factory(IInvocationOperation invocation, INamedTypeSymbol owner, IMethodSymbol? constructor)
         {
-            var method = invocation.TargetMethod;
-            return invocation.Instance == null && method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
-                !method.IsAsync && !method.IsAbstract && !method.IsVirtual && !method.IsExtern &&
-                method.RefKind == RefKind.None && IsSource(method.ContainingType) &&
-                !CSharpOperationSemantics.HasSynchronizedEntry(method) && method.DeclaringSyntaxReferences.Length == 1 &&
-                method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is MethodDeclarationSyntax declaration
-                ? declaration : null;
+            var type = invocation.TargetMethod.ContainingType;
+            var method = invocation.TargetMethod.OriginalDefinition;
+            if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
+                method.IsAsync || method.IsAbstract || method.IsVirtual || method.IsExtern || method.RefKind != RefKind.None ||
+                !IsSource(type) || CSharpOperationSemantics.HasSynchronizedEntry(method) || method.DeclaringSyntaxReferences.Length != 1 ||
+                SemanticOperation(method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken), method.DeclaringSyntaxReferences[0].SyntaxTree)
+                    is not IMethodBodyOperation body ||
+                (body.BlockBody ?? body.ExpressionBody) is not { Operations.Length: 1 } block ||
+                block.Operations[0] is not IReturnOperation { Kind: OperationKind.Return } returned)
+            { return InitializationEffect.Effectful; }
+            var effect = SymbolEqualityComparer.Default.Equals(type, owner) ? InitializationEffect.None : Classify(type);
+            foreach (var argument in invocation.Arguments)
+            { effect = Max(effect, Argument(argument, owner, constructor)); }
+            if (effect == InitializationEffect.Effectful || !EnterCall(method, invocation.Arguments))
+            { return InitializationEffect.Effectful; }
+            try
+            { return Max(effect, Value(returned.ReturnedValue, method.ContainingType, method)); }
+            finally
+            { ExitCall(method); }
         }
 
-        // A direct factory may allocate a separate wrapper and return it through a reference conversion.
-        // A forwarded delegate literal proves only its corresponding constructor argument non-null.
-        private IObjectCreationOperation? DirectFactory(IInvocationOperation invocation, INamedTypeSymbol owner,
-            out IParameterSymbol? nonNullParameter)
+        // Admitted code never assigns a parameter, so a value that is not null
+        // on entry stays so. The fact ends with the call that passed the value.
+        private bool EnterCall(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments)
         {
-            nonNullParameter = null;
-            var method = invocation.TargetMethod;
-            if (method.IsGenericMethod || method.ContainingType.IsGenericType ||
-                method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
-                SourceFactoryDeclaration(invocation) is not { } declaration)
-            { return null; }
-            IParameterSymbol? delegateParameter = null;
-            foreach (var input in invocation.Arguments)
+            if (_activeCalls.Count >= MaximumCallDepth || !_activeCalls.Add(method))
+            { return false; }
+            foreach (var argument in arguments)
             {
-                if (!Spend() || input.Parameter?.RefKind != RefKind.None ||
-                    input.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue))
-                { return null; }
-                if (input.Value is IDelegateCreationOperation { Target: IAnonymousFunctionOperation })
-                { delegateParameter = input.Parameter; }
-                else if (!input.Value.ConstantValue.HasValue)
-                { return null; }
+                if (IsNonNull(argument.Value))
+                { _nonNullParameters.Add(argument.Parameter!.OriginalDefinition); }
             }
-            var expression = SingleReturnedExpression(declaration);
-            if (expression == null || SemanticOperation(expression, declaration.SyntaxTree)
-                is not IObjectCreationOperation { Initializer: null, Type: { } createdType } creation ||
-                _compilation.ClassifyConversion(createdType, method.ReturnType) is not { IsImplicit: true } conversion ||
-                !conversion.IsIdentity && !conversion.IsReference)
-            { return null; }
-            if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, owner) &&
-                Classify(method.ContainingType) == InitializationEffect.Effectful)
-            { return null; }
-            foreach (var argument in creation.Arguments)
+            return true;
+        }
+
+        private void ExitCall(IMethodSymbol method)
+        {
+            _nonNullParameters.ExceptWith(method.Parameters);
+            _activeCalls.Remove(method);
+        }
+
+        private bool IsNonNull(IOperation value)
+        {
+            return value.ConstantValue.HasValue ? value.ConstantValue.Value != null : value switch
             {
-                if (!Spend() || !argument.Value.ConstantValue.HasValue && argument.Value is not IParameterReferenceOperation)
-                { return null; }
-                if (argument.Value is IParameterReferenceOperation forwarded &&
-                    SymbolEqualityComparer.Default.Equals(delegateParameter, forwarded.Parameter))
-                { nonNullParameter = argument.Parameter; }
-            }
-            return creation;
+                IDelegateCreationOperation => true,
+                IObjectCreationOperation or IArrayCreationOperation => value.Type?.IsReferenceType == true,
+                IParameterReferenceOperation reference => _nonNullParameters.Contains(reference.Parameter),
+                IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion => IsNonNull(conversion.Operand),
+                _ => false
+            };
         }
 
         // Shared prefix of StaticFieldReturningProperty and
@@ -645,38 +657,11 @@ internal static class TypeInitialization
                 !definition.IsVirtual && !definition.IsOverride ? definition : null;
         }
 
-        private static ExpressionSyntax? SingleReturnedExpression(MethodDeclarationSyntax declaration)
-        {
-            return declaration.ExpressionBody?.Expression ??
-                (declaration.Body is { Statements.Count: 1 } body ? (body.Statements[0] as ReturnStatementSyntax)?.Expression : null);
-        }
-
         private IFieldSymbol? StaticFieldReturningProperty(IPropertySymbol property)
         {
             if (SourcePropertyDefinition(property) is not { } definition || definition.IsAbstract || definition.IsExtern)
             { return null; }
             return CSharpOperationSemantics.GetterField(definition, admits: IsInitializedOnly);
-        }
-
-        // A source helper that only returns a closure delegate over its arguments
-        // allocates the closure and delegate without executing the lambda body.
-        private bool DirectDelegateFactory(IInvocationOperation invocation, INamedTypeSymbol owner)
-        {
-            var method = invocation.TargetMethod;
-            if (SourceFactoryDeclaration(invocation) is not { } declaration)
-            { return false; }
-            if (!SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, owner) &&
-                Classify(method.ContainingType) == InitializationEffect.Effectful)
-            { return false; }
-            foreach (var input in invocation.Arguments)
-            {
-                if (!Spend() || Argument(input, owner, constructor: null) == InitializationEffect.Effectful)
-                { return false; }
-            }
-            var expression = SingleReturnedExpression(declaration);
-            var returned = expression == null ? null
-                : SemanticOperation(expression, declaration.SyntaxTree);
-            return returned is IAnonymousFunctionOperation or IDelegateCreationOperation { Target: IAnonymousFunctionOperation };
         }
 
         private IFieldSymbol? AutoPropertyBackingField(IPropertySymbol property)
@@ -686,26 +671,9 @@ internal static class TypeInitialization
             return CSharpOperationSemantics.StaticGetOnlyAutoPropertyField(definition);
         }
 
-        private static bool IsOwnTypeParameter(ITypeSymbol type, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        private bool IsLoadedTypeOf(ITypeOfOperation typeOf, INamedTypeSymbol? owner = null, IMethodSymbol? constructor = null)
         {
-            return type is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter &&
-                (Declares(owner, parameter) || constructor != null && Declares(constructor.ContainingType, parameter));
-
-            static bool Declares(INamedTypeSymbol type, ITypeParameterSymbol parameter)
-            {
-                var current = type.OriginalDefinition;
-                while (current != null && !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, current))
-                { current = current.ContainingType; }
-                return current != null;
-            }
-        }
-
-        private bool IsAdmittedTypeOf(ITypeOfOperation typeOf, INamedTypeSymbol owner, IMethodSymbol? constructor)
-        { return IsOwnTypeParameter(typeOf.TypeOperand, owner, constructor) || IsLoadedTypeOf(typeOf); }
-
-        private bool IsLoadedTypeOf(ITypeOfOperation typeOf)
-        {
-            return IsLoadedType(typeOf.TypeOperand) ||
+            return IsLoadedType(typeOf.TypeOperand, owner, constructor) ||
                 typeOf.TypeOperand is INamedTypeSymbol structure && IsSingleLongBuffer(structure);
         }
 
@@ -734,44 +702,42 @@ internal static class TypeInitialization
                 offset.ConstructorArguments.Length == 1 && offset.ConstructorArguments[0].Value is 0 && offset.NamedArguments.IsEmpty;
         }
 
-        internal bool IsLoadedType(ITypeSymbol type)
+        internal bool IsLoadedType(ITypeSymbol type, INamedTypeSymbol? owner = null, IMethodSymbol? constructor = null)
         {
             type = RepositoryParameterGuard.NotNull(type, nameof(type));
-            return !ContainsTypeParameter(type) && IsLoadedType(type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
+            return IsLoadedType(type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default), owner, constructor?.ContainingType);
         }
 
-        private static bool ContainsTypeParameter(ITypeSymbol type)
+        private static bool Declares(INamedTypeSymbol? type, ITypeParameterSymbol parameter)
         {
-            return type switch
-            {
-                ITypeParameterSymbol => true,
-                IArrayTypeSymbol array => ContainsTypeParameter(array.ElementType),
-                INamedTypeSymbol named => !named.IsUnboundGenericType && named.TypeArguments.Any(ContainsTypeParameter) ||
-                    named.ContainingType != null && ContainsTypeParameter(named.ContainingType),
-                _ => false
-            };
+            var current = type?.OriginalDefinition;
+            while (current != null && !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, current))
+            { current = current.ContainingType; }
+            return current != null;
         }
 
-        private bool IsLoadedType(ITypeSymbol type, HashSet<ITypeSymbol> visited)
+        private bool IsLoadedType(ITypeSymbol type, HashSet<ITypeSymbol> visited, INamedTypeSymbol? owner, INamedTypeSymbol? constructorType = null)
         {
             if (!Spend())
             { return false; }
             switch (type)
             {
+                case ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter:
+                    return Declares(owner, parameter) || Declares(constructorType, parameter);
                 case IArrayTypeSymbol array:
-                    return IsLoadedType(array.ElementType, visited);
+                    return IsLoadedType(array.ElementType, visited, owner, constructorType);
                 case INamedTypeSymbol { TypeKind: not TypeKind.Error } named:
-                    var definition = named.OriginalDefinition;
+                    if (named.ContainingType != null && !IsLoadedType(named.ContainingType, visited, owner, constructorType) ||
+                        !named.IsUnboundGenericType && (!MeetsConstraints(named) ||
+                            !named.TypeArguments.All(argument => IsLoadedType(argument, visited, owner, constructorType))))
+                    { return false; }
                     if (!visited.Add(named))
                     { return true; }
-                    if (!named.IsUnboundGenericType && (!MeetsConstraints(named) || !named.TypeArguments.All(argument => IsLoadedType(argument, visited))))
-                    { return false; }
+                    var definition = named.OriginalDefinition;
                     if (SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly,
                         _compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly))
                     { return true; }
                     return IsSource(definition) && IsLoadableSourceDefinition(definition, visited);
-                case ITypeParameterSymbol:
-                    return true;
                 default:
                     return false;
             }
@@ -800,16 +766,15 @@ internal static class TypeInitialization
                 definition.TypeKind == TypeKind.Class && definition.BaseType is { } baseType &&
                     (baseType.IsSealed || baseType.IsStatic || baseType.TypeKind != TypeKind.Class) ||
                 definition.TypeKind == TypeKind.Struct && !HasAcyclicLayout(definition, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)) ||
-                definition.ContainingType != null && !IsLoadedType(definition.ContainingType, visited) ||
-                definition.BaseType != null && !IsLoadedType(definition.BaseType, visited) ||
-                !definition.Interfaces.All(face => IsLoadedType(face, visited)))
+                definition.BaseType != null && !IsLoadedType(definition.BaseType, visited, definition) ||
+                !definition.Interfaces.All(face => IsLoadedType(face, visited, definition)))
             { return false; }
             foreach (var member in definition.GetMembers())
             {
                 if (member is IFieldSymbol { IsConst: false } field &&
                     (field.GetAttributes().Any(attribute => CSharpOperationSemantics.IsBoundFrameworkType(
                         attribute.AttributeClass, "System.Runtime.InteropServices.FieldOffsetAttribute", _compilation)) ||
-                        field.IsFixedSizeBuffer || field.Type.IsValueType && !IsLoadedType(field.Type, visited)))
+                        field.IsFixedSizeBuffer || field.Type.IsValueType && !IsLoadedType(field.Type, visited, definition)))
                 { return false; }
             }
             return true;
@@ -855,14 +820,9 @@ internal static class TypeInitialization
                 type.SpecialType is SpecialType.System_Char or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_String);
         }
 
-        private bool CanCreateArray(IArrayTypeSymbol array, INamedTypeSymbol owner, IMethodSymbol? constructor)
-        {
-            return IsOwnTypeParameter(array.ElementType, owner, constructor) || IsLoadedType(array.ElementType);
-        }
-
         private InitializationEffect Array(IArrayCreationOperation array, INamedTypeSymbol owner, IMethodSymbol? constructor)
         {
-            if (array.Type is not IArrayTypeSymbol arrayType || !CanCreateArray(arrayType, owner, constructor) ||
+            if (array.Type is not IArrayTypeSymbol arrayType || !IsLoadedType(arrayType.ElementType, owner, constructor) ||
                 array.DimensionSizes.Length != 1 || array.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: { } size } ||
                 size is not (int or long or uint or ulong or short or ushort or byte or sbyte) ||
                 Convert.ToDecimal(size, CultureInfo.InvariantCulture) is var length && (length < 0 || length > MaximumArrayLength))
@@ -919,7 +879,7 @@ internal static class TypeInitialization
                 if (Argument(argument, owner, constructor: null, immutableValues: true) == InitializationEffect.Effectful)
                 { return false; }
             }
-            return Constructor(created.OriginalDefinition, owner, immutableValues: true) != InitializationEffect.Effectful &&
+            return Constructor(created.OriginalDefinition, owner, creation.Arguments, immutableValues: true) != InitializationEffect.Effectful &&
                 HasNoReferenceAliases(definition) &&
                 (SymbolEqualityComparer.Default.Equals(definition, owner) || HasNoReferenceAliases(owner));
         }
@@ -1017,22 +977,23 @@ internal static class TypeInitialization
             return true;
         }
 
-        private InitializationEffect Creation(IObjectCreationOperation creation, INamedTypeSymbol owner, IMethodSymbol? constructor,
-            IParameterSymbol? nonNullParameter = null)
+        internal bool TryFrameworkCreation(IObjectCreationOperation creation, out ImmutableArray<IOperation> stored)
+        {
+            return CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out stored, typeOf => IsLoadedTypeOf(typeOf), _compilation) ||
+                CSharpOperationSemantics.IsFrameworkValueCreation(creation, out var framework, out stored, _compilation) &&
+                framework!.TypeArguments.All(argument => IsLoadedType(argument));
+        }
+
+        private InitializationEffect Creation(IObjectCreationOperation creation, INamedTypeSymbol owner, IMethodSymbol? constructor)
         {
             if (CSharpOperationSemantics.IsCoreObjectCreation(creation) || IsResourceManagerCreation(creation, owner))
             { return InitializationEffect.FreshValues; }
-            if (CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out var stored, IsLoadedTypeOf))
+            if (TryFrameworkCreation(creation, out var stored))
             { return Stored(stored, owner, constructor); }
-            if (CSharpOperationSemantics.IsFrameworkValueCreation(creation, out var framework, out var delegates))
-            {
-                return framework!.TypeArguments.All(argument => IsLoadedType(argument)) ? Stored(delegates, owner, constructor)
-                    : InitializationEffect.Effectful;
-            }
             if (creation.Constructor is not { } created)
             { return InitializationEffect.Effectful; }
             var type = created.ContainingType;
-            var effect = SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, owner) && constructor == null
+            var effect = SymbolEqualityComparer.Default.Equals(type, owner)
                 ? InitializationEffect.FreshValues : Max(InitializationEffect.FreshValues, Classify(type));
             foreach (var argument in creation.Arguments)
             {
@@ -1042,7 +1003,7 @@ internal static class TypeInitialization
             }
             if (effect == InitializationEffect.Effectful)
             { return effect; }
-            effect = Max(effect, Constructor(created.OriginalDefinition, owner, nonNullParameter: nonNullParameter));
+            effect = Max(effect, Constructor(created.OriginalDefinition, owner, creation.Arguments));
             if (effect == InitializationEffect.Effectful || creation.Initializer == null)
             { return effect; }
             return ObjectInitializer(creation.Initializer, type, owner, constructor, effect);
@@ -1113,8 +1074,8 @@ internal static class TypeInitialization
                 ? Value(argument.Value, owner, constructor, immutableValues) : InitializationEffect.Effectful;
         }
 
-        private InitializationEffect Constructor(IMethodSymbol constructor, INamedTypeSymbol owner, bool immutableValues = false,
-            bool asBase = false, IParameterSymbol? nonNullParameter = null)
+        private InitializationEffect Constructor(IMethodSymbol constructor, INamedTypeSymbol owner,
+            ImmutableArray<IArgumentOperation> arguments, bool immutableValues = false, bool asBase = false)
         {
             var type = constructor.ContainingType;
             var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
@@ -1122,7 +1083,7 @@ internal static class TypeInitialization
                 type.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
                 sourceBase && (immutableValues || !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken)) ||
                 type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }) ||
-                CSharpOperationSemantics.HasSynchronizedEntry(constructor) || !_activeConstructors.Add(constructor))
+                CSharpOperationSemantics.HasSynchronizedEntry(constructor) || !EnterCall(constructor, arguments))
             { return InitializationEffect.Effectful; }
             if (asBase)
             { _baseConstructors++; }
@@ -1148,13 +1109,14 @@ internal static class TypeInitialization
 
                 // A this-chain runs the type's initializers at its terminal constructor.
                 var delegates = predecessor != null && SymbolEqualityComparer.Default.Equals(predecessor.ContainingType.OriginalDefinition, type);
-                var effect = delegates ? InitializationEffect.None : InstanceInitializers(type, constructor, immutableValues, nonNullParameter);
+                var effect = delegates ? InitializationEffect.None : InstanceInitializers(type, constructor, immutableValues);
                 if (predecessor != null && effect != InitializationEffect.Effectful)
                 {
                     var target = predecessor.OriginalDefinition;
                     if (!delegates && !SymbolEqualityComparer.Default.Equals(target.ContainingType, owner))
                     { effect = Max(effect, Classify(target.ContainingType)); }
-                    foreach (var argument in call?.Arguments ?? [])
+                    var forwarded = call?.Arguments ?? [];
+                    foreach (var argument in forwarded)
                     {
                         if (effect == InitializationEffect.Effectful)
                         { return effect; }
@@ -1162,8 +1124,7 @@ internal static class TypeInitialization
                     }
                     if (effect == InitializationEffect.Effectful)
                     { return effect; }
-                    effect = Max(effect, RemainingStack.Run(() =>
-                        Constructor(target, owner, immutableValues, asBase: asBase || !delegates)));
+                    effect = Max(effect, Constructor(target, owner, forwarded, immutableValues, asBase: asBase || !delegates));
                 }
                 return body == null || effect == InitializationEffect.Effectful ? effect
                     : Max(effect, Statements(body, type, constructor, immutableValues));
@@ -1172,12 +1133,11 @@ internal static class TypeInitialization
             {
                 if (asBase)
                 { _baseConstructors--; }
-                _activeConstructors.Remove(constructor);
+                ExitCall(constructor);
             }
         }
 
-        private InitializationEffect InstanceInitializers(INamedTypeSymbol type, IMethodSymbol constructor, bool immutableValues,
-            IParameterSymbol? nonNullParameter)
+        private InitializationEffect InstanceInitializers(INamedTypeSymbol type, IMethodSymbol constructor, bool immutableValues)
         {
             var effect = InitializationEffect.None;
             foreach (var member in type.GetMembers())
@@ -1195,11 +1155,7 @@ internal static class TypeInitialization
                         { return InitializationEffect.Effectful; }
                         continue;
                     }
-                    var value = initializer.Value;
-                    if (value is ICoalesceOperation { Value: IParameterReferenceOperation input, ValueConversion.IsIdentity: true } &&
-                        SymbolEqualityComparer.Default.Equals(input.Parameter, nonNullParameter))
-                    { value = input; }
-                    effect = Max(effect, Value(value, type, constructor, immutableValues));
+                    effect = Max(effect, Value(initializer.Value, type, constructor, immutableValues));
                     if (effect == InitializationEffect.Effectful)
                     { return effect; }
                 }
