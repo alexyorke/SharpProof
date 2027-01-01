@@ -288,7 +288,7 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     }
 
     [Test]
-    public void SourceEventInitializerHarvestRejectsBeforePublishingConstructorEvidence()
+    public void SourceEventInitializerHarvestPublishesConstructorEvidence()
     {
         using var control = TypedProgramSubject.Create(
             "int Target() { var item=new Box(); return item.Before; }",
@@ -313,8 +313,12 @@ public sealed class OwnedBoundaryFrontendCoverageTests
 
         var lowering = subject.LowerSourceCalls();
 
-        Assert.That(lowering.IsExact, Is.False);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
+        Assert.That(
+            lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>().Count(static write => write.IsFieldStore),
+            Is.GreaterThanOrEqualTo(2)
+        );
     }
 
     [Test]

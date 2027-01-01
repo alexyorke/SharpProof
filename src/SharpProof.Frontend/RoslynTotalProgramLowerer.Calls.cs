@@ -1194,7 +1194,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!CSharpOperationSemantics.CanLowerOpenStructConstructor(target) &&
             CSharpOperationSemantics.IsUnmodeledStructConstructor(target, _cancellationToken))
         { return LowerUnmodeledStructInitializers(target, entry); }
-        if (!TryConstructionInitializers(target, out var initializers, allowMetadataBase: true, allowEventInitializers: true))
+        if (!TryConstructionInitializers(target, out var initializers, allowMetadataBase: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
         { return entry; }
@@ -1310,7 +1310,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
-        bool allowMetadataBase = false, bool allowEventInitializers = false)
+        bool allowMetadataBase = false)
     {
         initializers = [];
         // A user-defined record copy constructor runs its base call and body without member initializers.
@@ -1324,11 +1324,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             !openStruct && (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase: true, allowMetadataBase: allowMetadataBase) ||
             !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase)))
         { return true; }
-        return TryHarvestConstructionInitializers(constructor, openStruct, out initializers, allowEventInitializers);
+        return TryHarvestConstructionInitializers(constructor, openStruct, out initializers);
     }
 
     private bool TryHarvestConstructionInitializers(IMethodSymbol constructor, bool rejectPrimaryParameterList,
-        out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers, bool allowEventInitializers = false)
+        out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers)
     {
         initializers = [];
         var type = constructor.ContainingType;
@@ -1387,7 +1387,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _cancellationToken.ThrowIfCancellationRequested();
                 if (!calls.Spend())
                 { throw new ConstructionInitializerHarvestRejectedException(); }
-                if (member is Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field &&
+                if (member is Microsoft.CodeAnalysis.CSharp.Syntax.BaseFieldDeclarationSyntax field &&
                     !field.Modifiers.Any(static modifier => modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) || modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ConstKeyword)))
                 {
                     foreach (var variable in field.Declaration.Variables)
@@ -1405,20 +1405,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                     var symbol = model.GetDeclaredSymbol(property, _cancellationToken) as IPropertySymbol;
                     var operation = symbol == null ? null : model.GetOperation(value, _cancellationToken);
                     yield return (false, operation, symbol);
-                }
-                else if (member is Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField &&
-                    !eventField.Modifiers.Any(static modifier => modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword)))
-                {
-                    foreach (var variable in eventField.Declaration.Variables)
-                    {
-                        if (!calls.Spend())
-                        { throw new ConstructionInitializerHarvestRejectedException(); }
-                        if (variable.Initializer == null)
-                        { continue; }
-                        if (!allowEventInitializers)
-                        { throw new ConstructionInitializerHarvestRejectedException(); }
-                        yield return (true, model.GetOperation(variable.Initializer, _cancellationToken), null);
-                    }
                 }
             }
         }
