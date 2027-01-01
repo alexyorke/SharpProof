@@ -171,6 +171,31 @@ public sealed class ReferenceReturnAndByRefTests
             Does.Contain(IrExceptionKind.Overflow).And.Contain(IrExceptionKind.NullReference).And.Contain(IrExceptionKind.IndexOutOfRange));
     }
 
+    [TestCase("values[0] = null;")]
+    [TestCase("values[^1] = null;")]
+    public void ClearingAReferenceArrayCannotFailTheCovarianceCheck(string body)
+    {
+        using var subject = TypedProgramSubject.Create("void Target(object[] values) { " + body + " }");
+        object[] values = new string[] { "held" };
+        Assert.That(subject.Invoke([values]), Is.Null);
+        Assert.That(values[0], Is.Null);
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var factory = subject.Factory;
+        var entry = subject.Context.Parameters.Single().Entry;
+        var arrayType = factory.GetVariableInfo(entry).Type;
+        var array = factory.CreateSequenceValue(arrayType, [factory.CreateReferenceValue(factory.ObjectType, new object())]);
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, array);
+        var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(true));
+        var result = new IrProgramInterpreter(factory).Execute(
+            lowering.Program, inputs, 1000, options, TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        var write = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+            .Single(instruction => instruction.Region == IrWriteRegion.Element);
+        Assert.That(write.Target, Is.Not.Null);
+    }
+
     [Test]
     public void MutableCovariantArrayReferenceEmitsCompatibilityThrowWhileReadOnlyDoesNot()
     {
