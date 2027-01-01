@@ -423,7 +423,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             call.Arguments.Any(static argument => !IsIdentityByValueArgument(argument) ||
                 !IsEntryInput(argument.Value)))
         { return false; }
-        if (TryMatchBclGuard(method, compilation) == BclGuardKind.ThrowIfNull)
+        if (TryMatchBclGuard(method, compilation, out _) == BclGuardKind.ThrowIfNull)
         { return IsReferenceGuardArgument(call); }
         if (method.DeclaringSyntaxReferences.Length != 1 || !method.ContainingType.StaticConstructors.IsEmpty ||
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly))
