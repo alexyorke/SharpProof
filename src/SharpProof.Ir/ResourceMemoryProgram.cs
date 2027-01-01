@@ -380,9 +380,9 @@ internal static class ResourceMemoryProgram
         references = ArgumentNullGuard.NotNull(references, nameof(references));
         fields = ArgumentNullGuard.NotNull(fields, nameof(fields));
         scalarFields = ArgumentNullGuard.NotNull(scalarFields, nameof(scalarFields));
-        term = ResolveConstant(term, constants);
         if (depth > 32)
         { return term; }
+        term = ResolveConstant(term, constants);
         if (term is IrCastTerm cast && factory.GetTypeInfo(cast.Type) is { Kind: IrTypeKind.Integer } target &&
             ResolveValue(cast.Operand, constants, factory, references, fields, scalarFields, depth + 1) is IrIntegerTerm integer)
         {
@@ -396,7 +396,46 @@ internal static class ResourceMemoryProgram
             TryReference(owner, factory, references, out var receiver, fields: fields) && receiver != 0 &&
             scalarFields.TryGetValue((receiver, read.Member), out var literal))
         { return literal; }
-        return term;
+        if (term is IrUnaryTerm unary)
+        {
+            var operand = ResolveValue(unary.Operand, constants, factory, references, fields, scalarFields, depth + 1);
+            return (unary.Operator, operand) switch
+            {
+                (IrUnaryOperator.Not, IrBooleanTerm flag) => factory.Boolean(!flag.Value),
+                (IrUnaryOperator.Negate, IrIntegerTerm number) =>
+                    factory.IntegerBits(number.Type, unchecked(0UL - number.Integer.Bits) & IrInteger.Mask(number.Integer.Width)),
+                _ => term
+            };
+        }
+        if (term is not IrBinaryTerm binary)
+        { return term; }
+        var isEqual = binary.Operator is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual;
+        var equal = binary.Operator == IrBinaryOperator.Equal;
+        if (isEqual &&
+            (binary.Left.Type != factory.StringType && binary.Right.Type != factory.StringType ||
+             ResolveConstant(binary.Left, constants) is IrNullTerm || ResolveConstant(binary.Right, constants) is IrNullTerm) &&
+            TryReference(ResolveConstant(binary.Left, constants)!, factory, references, out var leftRef, fields: fields) &&
+            TryReference(ResolveConstant(binary.Right, constants)!, factory, references, out var rightRef, fields: fields))
+        { return factory.Boolean(equal == (leftRef == rightRef)); }
+        var left = ResolveValue(binary.Left, constants, factory, references, fields, scalarFields, depth + 1);
+        if (binary.Operator is IrBinaryOperator.AndAlso or IrBinaryOperator.OrElse && left is IrBooleanTerm guard)
+        { return guard.Value == (binary.Operator == IrBinaryOperator.OrElse) ? guard : ResolveValue(binary.Right, constants, factory, references, fields, scalarFields, depth + 1); }
+        var right = ResolveValue(binary.Right, constants, factory, references, fields, scalarFields, depth + 1);
+        if (isEqual && left is IrBooleanTerm leftFlag && right is IrBooleanTerm rightFlag)
+        { return factory.Boolean(equal == (leftFlag.Value == rightFlag.Value)); }
+        if (left is not IrIntegerTerm leftNumber || right is not IrIntegerTerm rightNumber || leftNumber.Type != rightNumber.Type)
+        { return term; }
+        if (isEqual)
+        { return factory.Boolean(equal == (leftNumber.Integer.Bits == rightNumber.Integer.Bits)); }
+        if (binary.Operator is IrBinaryOperator.Divide or IrBinaryOperator.Remainder && rightNumber.Integer.Bits == 0)
+        { return term; }
+        var evaluated = IrBitVectorOperations.Evaluate(binary.Operator, leftNumber.Integer, rightNumber.Integer);
+        return evaluated.Kind switch
+        {
+            IrScalarResultKind.Integer => factory.IntegerBits(leftNumber.Type, evaluated.Bits),
+            IrScalarResultKind.Boolean => factory.Boolean(evaluated.Bits != 0),
+            _ => term
+        };
     }
 
     private static void UpdateConstants(IrInstruction instruction, Dictionary<IrVarId, IrTerm> constants,
@@ -410,9 +449,6 @@ internal static class ResourceMemoryProgram
         fields = ArgumentNullGuard.NotNull(fields, nameof(fields));
         scalarFields = ArgumentNullGuard.NotNull(scalarFields, nameof(scalarFields));
         var value = instruction is IrAssignInstruction assignment ? ResolveValue(assignment.Value, constants, factory, references, fields, scalarFields) : null;
-        if (instruction is IrAssignInstruction { Value.Type: var type } condition && type == factory.BooleanType &&
-            TryConstantCondition(condition.Value, constants, factory, references, fields, scalarFields, out var known))
-        { value = factory.Boolean(known); }
         foreach (var variable in IrInstructionFacts.WrittenVariables(instruction))
         { constants.Remove(variable); }
         if (instruction is IrAssignInstruction assigned && value is IrIntegerTerm or IrBooleanTerm or IrNullTerm)
@@ -423,64 +459,10 @@ internal static class ResourceMemoryProgram
         IrFactory factory, Dictionary<IrVarId, int> references, Dictionary<(int Receiver, IrMemberId Field), int> fields,
         Dictionary<(int Receiver, IrMemberId Field), IrTerm> scalarFields, out bool value, int depth = 0)
     {
-        condition = ArgumentNullGuard.NotNull(condition, nameof(condition));
-        factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
-        references = ArgumentNullGuard.NotNull(references, nameof(references));
-        fields = ArgumentNullGuard.NotNull(fields, nameof(fields));
-        constants = ArgumentNullGuard.NotNull(constants, nameof(constants));
-        scalarFields = ArgumentNullGuard.NotNull(scalarFields, nameof(scalarFields));
-        condition = ResolveValue(condition, constants, factory, references, fields, scalarFields)!;
-        value = false;
-        if (depth > 32)
-        { return false; }
-        if (condition is IrBooleanTerm literal)
+        if (ResolveValue(condition, constants, factory, references, fields, scalarFields, depth) is IrBooleanTerm literal)
         { value = literal.Value; return true; }
-        if (condition is IrUnaryTerm { Operator: IrUnaryOperator.Not } negated &&
-            TryConstantCondition(negated.Operand, constants, factory, references, fields, scalarFields, out var operand, depth + 1))
-        { value = !operand; return true; }
-        if (condition is IrBinaryTerm referenceComparison && referenceComparison.Operator is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual &&
-            (referenceComparison.Left.Type != factory.StringType && referenceComparison.Right.Type != factory.StringType ||
-             ResolveConstant(referenceComparison.Left, constants) is IrNullTerm || ResolveConstant(referenceComparison.Right, constants) is IrNullTerm) &&
-            TryReference(ResolveConstant(referenceComparison.Left, constants)!, factory, references, out var leftReference, fields: fields) &&
-            TryReference(ResolveConstant(referenceComparison.Right, constants)!, factory, references, out var rightReference, fields: fields))
-        {
-            value = referenceComparison.Operator == IrBinaryOperator.Equal ? leftReference == rightReference : leftReference != rightReference;
-            return true;
-        }
-        if (condition is IrBinaryTerm booleanComparison && booleanComparison.Operator is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual &&
-            ResolveValue(booleanComparison.Left, constants, factory, references, fields, scalarFields) is IrBooleanTerm leftBoolean &&
-            ResolveValue(booleanComparison.Right, constants, factory, references, fields, scalarFields) is IrBooleanTerm rightBoolean)
-        {
-            value = booleanComparison.Operator == IrBinaryOperator.Equal ? leftBoolean.Value == rightBoolean.Value : leftBoolean.Value != rightBoolean.Value;
-            return true;
-        }
-        if (condition is not IrBinaryTerm comparison ||
-            ResolveValue(comparison.Left, constants, factory, references, fields, scalarFields) is not IrIntegerTerm left ||
-            ResolveValue(comparison.Right, constants, factory, references, fields, scalarFields) is not IrIntegerTerm right)
-        { return false; }
-        switch (comparison.Operator)
-        {
-            case IrBinaryOperator.Equal:
-                value = left.Integer.NumericValue == right.Integer.NumericValue;
-                return true;
-            case IrBinaryOperator.NotEqual:
-                value = left.Integer.NumericValue != right.Integer.NumericValue;
-                return true;
-            case IrBinaryOperator.LessThan:
-                value = left.Integer.NumericValue < right.Integer.NumericValue;
-                return true;
-            case IrBinaryOperator.LessThanOrEqual:
-                value = left.Integer.NumericValue <= right.Integer.NumericValue;
-                return true;
-            case IrBinaryOperator.GreaterThan:
-                value = left.Integer.NumericValue > right.Integer.NumericValue;
-                return true;
-            case IrBinaryOperator.GreaterThanOrEqual:
-                value = left.Integer.NumericValue >= right.Integer.NumericValue;
-                return true;
-            default:
-                return false;
-        }
+        value = false;
+        return false;
     }
 
     internal static bool TryReference(IrTerm term, IrFactory factory, Dictionary<IrVarId, int> values, out int identity, int depth = 0,
