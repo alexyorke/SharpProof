@@ -139,6 +139,7 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly int Limit; static C() { Limit = 3; }")]
     [TestCase("private static readonly string Empty = string.Empty;")]
     [TestCase("private static readonly string Separator = System.Environment.NewLine;")]
+    [TestCase("private static readonly int Count; static C() { byte n = 250; n += 10; Count = n; }")]
     [TestCase(
         "private static readonly double Scale = 3 / 1024.0; private static readonly long Bits = (long)System.Math.Ceiling(-Scale * 8);"
     )]
