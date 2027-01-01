@@ -1224,7 +1224,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("object Target(bool flag) => flag ? new Plain(7) : null;", new[] { "new Plain(7)", "Value = value" })]
     [TestCase("object Target(int x) { System.Console.WriteLine(); return new Plain(x); }", new[] { "new Plain(x)", "Value = value" })]
     [TestCase("object Target(int x) { var first = new Plain(x); return new Plain(x + 1); }", new[] { "new Plain(x + 1)", "Value = value" })]
-    [TestCase("object Target(bool flag) => flag ? new Plain(7) { Value = 8 } : null;", new[] { "new Plain(7)", "Value = value", "8" })]
+    [TestCase("object Target(bool flag) => flag ? new Plain(7) { Value = 8 } : null;", new[] { "new Plain(7)", "Value = value", "Value = 8" })]
     [TestCase("object Target(bool flag) => flag ? new Implicit() : null;", new string[0])]
     public void NonLeadingConstructionWithoutStaticReadsKeepsUnknownInitialization(string member, string[] expectedSites)
     {
