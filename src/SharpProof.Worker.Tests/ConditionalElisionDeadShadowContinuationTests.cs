@@ -15,6 +15,45 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ConditionalElisionDeadShadowContinuationTests
 {
+    [TestCase(7)]
+    [TestCase(8)]
+    public async Task CallerUsesBodyWithElidedInitializerArms(int expected)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            using System.Collections.Generic;
+            public static class Subject {
+                public static int Callee(bool flag) {
+                    Contract.Requires(true);
+                    Contract.Ensures(flag ? new List<int> { 1 }.Count > 0 : new List<int> { 2 }.Count > 0);
+                    return 7;
+                }
+                public static int Target(bool flag) {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Callee(flag);
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var callee = response.Manifest.Claims.Single(claim =>
+            claim.Kind == WorkerClaimKind.Postcondition && claim.CallableId.Contains("Subject.Callee", StringComparison.Ordinal)
+        );
+        var result = response.DeclaredClaims().Single(claim => claim.ClaimId == callee.ClaimId);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+        var caller = response.DeclaredClaims().Single(claim => claim.ClaimId != callee.ClaimId);
+        if (expected == 7)
+        {
+            Assert.That(caller.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), caller.Reason.ToString());
+        }
+        else
+        {
+            Assert.That(caller.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), caller.Reason.ToString());
+        }
+    }
+
     [TestCase(8)]
     [TestCase(7)]
     public async Task AdjacentElidedCallsPreserveLiveIncrement(int expected)
