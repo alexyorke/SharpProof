@@ -32,6 +32,14 @@ public sealed class CSharpConstructLoweringTests
     [TestCase("int Target(int x) => x switch { 0 => 10, var v => v + 1 };")]
     [TestCase("int Target(int x) { object o = x > 0 ? new Box() : null; return o is System.DateTime ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? new Box() : null; return o is System.DateTime dt ? 1 : 0; }")]
+    [TestCase(
+        "int Target(int x) { var h = new ObjHolder { Value = x > 0 ? (object)x : x < 0 ? (object)(long)x : null }; "
+            + "return h is { Value: int n and > 0 } ? n : -1; }"
+    )]
+    [TestCase(
+        "int Target(int x) { var w = new Watch { Count = x }; return w is { Next: int n and > 0 } ? n + w.Count : w.Count; } "
+            + "public sealed class Watch { public int Count; public int Next { get { return ++Count; } } }"
+    )]
     [TestCase("int Target(int x) { object o = x > 0 ? new Box() : null; return o is System.DateTime or System.DateTimeOffset ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? new Box() : null; return o is double or float or decimal ? 1 : 0; }")]
     public void StringCastsAndPatternsReplayLikeTheRuntime(string member)
@@ -103,6 +111,8 @@ public sealed class CSharpConstructLoweringTests
     [TestCase("int Target(bool a, int b) => (a, b) switch { (true, > 0) => 1, (_, 0) => 2, _ => 3 };")]
     [TestCase("int Target((bool, int) t) => t switch { (true, var n) => n, _ => 0 };")]
     [TestCase("int Target((int, int) t) => t is (1, > 0) pair ? 1 : 0;")]
+    [TestCase("int Target((int, int) t) => t is (int n and > 0, _) ? n : 0;")]
+    [TestCase("int Target(Pair p) => p is (> 0 and int n, _) ? n : 0;")]
     [TestCase(
         "int Target((Choice<int, string>, Choice<int, string>) t) => t switch { (Choice<int, string>.Right(var a), Choice<int, string>.Right(var b)) => a.Length + b.Length, _ => 0 };"
     )]

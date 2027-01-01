@@ -151,7 +151,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return VarPattern(operation, varDeclaration, varInput, block, depth);
             case IIsPatternOperation { Value: var input } pattern when
                 PatternInputType(input.Type) is { } inputType && NullPatternPolarity(pattern.Pattern) == null &&
-                (input.Type?.TypeKind != TypeKind.Dynamic || TryExtractTypePattern(pattern.Pattern, out _, out _, out _)) &&
+                (input.Type?.TypeKind != TypeKind.Dynamic || TryExtractTypePattern(pattern.Pattern, out _, out _)) &&
                 (inputType.IsReferenceType || CSharpOperationSemantics.IsScalar(inputType) ||
                     IsOpenPatternParameter(inputType) && CSharpOperationSemantics.OpaqueTypeTestOperand(operation) == null) &&
                 IsTypeTestPattern(inputType, pattern.Pattern, 0):
@@ -349,10 +349,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         _builder.Write(block, mutation.Operation, IrWriteRegion.Local);
     }
 
-    private static bool TryExtractTypePattern(IPatternOperation pattern, out ITypeSymbol matched, out ILocalSymbol? declared, out bool negated)
+    private static bool TryExtractTypePattern(IPatternOperation pattern, out ITypeSymbol matched, out ILocalSymbol? declared)
     {
         var core = pattern is INegatedPatternOperation not ? not.Pattern : pattern;
-        negated = core != pattern;
         (matched, declared) = core switch
         {
             IDeclarationPatternOperation { MatchesNull: false } declaration =>
@@ -493,7 +492,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return IsTypeTestPattern(inputType, binary.LeftPattern, depth + 1) &&
                 IsTypeTestPattern(inputType, binary.RightPattern, depth + 1);
         }
-        if (TryExtractTypePattern(pattern, out var matched, out var declared, out _))
+        if (TryExtractTypePattern(pattern, out var matched, out var declared))
         {
             return (matched is not ITypeParameterSymbol || IsOpenPatternParameter(matched)) &&
                 (!CSharpOperationSemantics.IsScalar(inputType) || SymbolEqualityComparer.Default.Equals(inputType, matched)) &&
@@ -520,7 +519,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsFloatingPoint(constantType) && constant.Value.ConstantValue.HasValue);
     }
 
-    private IrTerm? TypeTestPattern(IIsPatternOperation operation, IPatternOperation pattern, ITypeSymbol inputType, IrTerm value,
+    private IrTerm? TypeTestPattern(IOperation operation, IPatternOperation pattern, ITypeSymbol inputType, IrTerm value,
         ref IrBlockId block, int depth)
     {
         if (pattern is INegatedPatternOperation negated)
@@ -558,9 +557,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 _factory.Binary(IrBinaryOperator.Equal, BoxRead(value, constantType, _factory.Boolean(true)), literal),
                 _factory.Boolean(false));
         }
-        var typed = TryExtractTypePattern(pattern, out var matched, out var declared, out _);
+        var typed = TryExtractTypePattern(pattern, out var matched, out var declared);
         var target = typed ? matched : pattern.InputType;
-        var test = EvaluatePatternTypeTest(operation, operation.Value, inputType, target, value, ref block);
+        var test = EvaluatePatternTypeTest(operation, (operation as IIsPatternOperation)?.Value, inputType, target, value, ref block);
         if (test == null)
         { return null; }
         if (declared != null)
