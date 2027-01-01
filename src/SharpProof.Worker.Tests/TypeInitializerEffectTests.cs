@@ -20,6 +20,11 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly Point Origin = new Point(0);")]
     [TestCase("private static readonly object Gate; static C() { Gate = new object(); }")]
     [TestCase(
+        "private sealed class Prices { private readonly int[] values = { 7, 12, 20 }; "
+            + "public int this[int index] { get { return values[index]; } } } "
+            + "private static readonly int Standard = new Prices()[1];"
+    )]
+    [TestCase(
         "private sealed class Settings { public int Size { get; set; } } private static readonly int Limit; "
             + "static C() { var options = new Settings(); options.Size = 4; options.Size += 2; Limit = options.Size; }"
     )]
@@ -127,6 +132,15 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("public static readonly object Gate = Cycle.Back;")]
     [TestCase("private static readonly int Limit; static C() { if (System.Environment.ProcessorCount > 1) { Limit = 1; } }")]
     [TestCase("private static readonly Counter Instance = new Counter();")]
+    [TestCase(
+        "private sealed class Prices { private readonly int[] values = { 7, 12, 20 }; "
+            + "public int this[int index] { get { return values[index]; } } } "
+            + "private static readonly int Standard = new Prices()[3];"
+    )]
+    [TestCase(
+        "private sealed class Prices { public int this[int index] { get { Counter.Count++; return index; } } } "
+            + "private static readonly int Standard = new Prices()[1];"
+    )]
     [TestCase(
         "private sealed class Settings { public int Size { get; set; } } "
             + "private static class Cache { public static readonly Settings Shared = new Settings(); } "

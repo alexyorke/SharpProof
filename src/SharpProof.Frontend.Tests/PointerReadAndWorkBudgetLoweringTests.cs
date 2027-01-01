@@ -115,6 +115,21 @@ public sealed class PointerReadAndWorkBudgetLoweringTests
         Assert.That(result.ConstructionLimitExceeded, Is.False);
     }
 
+    [TestCase("public static unsafe void Target(Packet p, int i) { p.Bytes[i] = 1; }", nameof(IrWriteRegion.Local))]
+    [TestCase("public static unsafe void Target(Packet p, ulong i) { p.Ints[i] = 1; }", nameof(IrWriteRegion.Local))]
+    [TestCase("public static unsafe void Target(Holder h, uint i) { h.Header.Bytes[i] = 1; }", nameof(IrWriteRegion.Field))]
+    public void DynamicFixedBufferStoresGuardTheTrackedWrite(string member, string region)
+    {
+        var result = LowerUnsafe(UnsafeFixtures + "\npublic static class C { " + member + " }", "Target");
+
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(write =>
+            write.Region.ToString() == region && (write.Region == IrWriteRegion.Local || write.Target != null)), Is.True);
+        Assert.That(instructions.OfType<IrCallInstruction>().Any(call =>
+            IrOpaqueCallSite.Effects(result.Program.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
     [TestCase("public static unsafe void Target(Packet p) { p.Bytes[16] = 1; }")]
     [TestCase("public static unsafe void Target(Packet p) { p.Bytes[-1] = 1; }")]
     [TestCase("public static unsafe void Target(int* p) { *p += 1; }")]

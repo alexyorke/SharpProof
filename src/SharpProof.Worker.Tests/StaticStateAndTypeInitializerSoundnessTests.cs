@@ -152,6 +152,35 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("new Quota()", 0, true)]
+    [TestCase("new Quota()", 12, false)]
+    [TestCase("new Quota(5)", 5, true)]
+    [TestCase("new Quota(5)", 0, false)]
+    public async Task StructDefaultConstructionUsesClrFieldValues(string creation, int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public struct Quota
+            {
+                public int Limit = 12;
+                public Quota(int limit) { Limit = limit; }
+            }
+            public static class Defaults
+            {
+                public static readonly int Initial = {{creation}}.Limit;
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Initial;
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("Defaults.Limit", 7, true)]
     [TestCase("Defaults.Limit", 5, false)]
     [TestCase("Defaults.Shared.Size", 7, false)]
@@ -179,6 +208,33 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
                 {
                     Contract.Ensures(Contract.Result<int>() == {{expected}});
                     return {{expression}};
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase(12, true)]
+    [TestCase(7, false)]
+    public async Task IndexerComputesAStaticPrice(int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public sealed class Prices
+            {
+                private readonly int[] values = { 7, 12, 20 };
+                public int this[int index] { get { return values[index]; } }
+            }
+            public static class Defaults
+            {
+                public static readonly int Standard = new Prices()[1];
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Defaults.Standard;
                 }
             }
             """);

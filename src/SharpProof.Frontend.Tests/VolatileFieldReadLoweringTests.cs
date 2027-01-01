@@ -13,6 +13,7 @@ public sealed class VolatileFieldReadLoweringTests
         + "public static class Started { public static volatile int S; public static Cell Instance; static Started() { System.Console.WriteLine(); } }";
 
     [TestCase("int Target(Cell c) { return c.V; }", 1)]
+    [TestCase("(int, int) Target(Cell c, int n) => (c.V, n);", 1)]
     [TestCase("int Target() { return Cell.S; }", 1)]
     [TestCase("int Target(Cell c) { return c.V + c.V; }", 2)]
     [TestCase("string Target(Cell c) { return c.Name; }", 1)]

@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -56,7 +57,6 @@ public sealed class SourceConstructionFallbackTests
     [TestCase("int Target<T>(Pair<T> p) { var g = new GenericStructArg<T>(p); return 1; }", true)]
     [TestCase("int Target<T>(T[] data) { var g = new GenericArrayArg<T>(data); return 1; }", true)]
     [TestCase("int Target(System.Collections.Generic.IEnumerable<int> xs) { var p = new ParamsCollectionCtor(xs); return 1; }", true)]
-    [TestCase("int Target(int x) { var o = new OmittedDefaultsCtor(); return x; }", true)]
     [TestCase("int Target(int x) { var f = new FloatInitializerDeclared(x); return x; }", true)]
     [TestCase("int Target(int x) { var u = new UnlowerableInitializerDeclared(x); return x; }", true)]
     [TestCase("int Target(int x) { var f = new FloatInitializerImplicit(); return x; }", true)]
@@ -99,5 +99,22 @@ public sealed class SourceConstructionFallbackTests
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
         Assert.That(subject.LowerSourceCalls(false).IsExact, Is.True);
+    }
+
+    [Test]
+    public void OmittedConstructorReferencesBindWithoutAnOpaqueCall()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { var o = new OmittedDefaultsCtor(); return x; }",
+            Types,
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13
+        );
+        var lowered = subject.LowerSourceCalls(false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        var nulls = instructions.OfType<IrAssignInstruction>().Select(static assign => assign.Value).OfType<IrNullTerm>();
+        Assert.That(nulls.Any(value => value.Type == subject.Factory.ObjectType), Is.True);
+        Assert.That(nulls.Any(value => subject.Factory.GetTypeInfo(value.Type).Kind == IrTypeKind.Sequence), Is.True);
     }
 }
