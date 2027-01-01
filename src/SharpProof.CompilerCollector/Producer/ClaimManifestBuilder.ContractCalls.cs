@@ -213,7 +213,7 @@ internal sealed partial class ClaimManifestBuilder
             CreateSeed(method).Declaration is MethodDeclarationSyntax or ConstructorDeclarationSyntax &&
             CreateSeed(method).Declaration is BaseMethodDeclarationSyntax { } declaration &&
             (declaration.Body != null || declaration.ExpressionBody != null) &&
-            CallableSubset.IsSupported(method, declaration, allowAsync: true, allowRefLikeInputs: true) &&
+            CallableSubset.IsSupported(method, declaration, allowOutParameter: true, allowAsync: true, allowRefLikeInputs: true) &&
             !ContractForSymbolMatcher.IsCompanionType(_contractSources.Companions, method.ContainingType);
     }
 
