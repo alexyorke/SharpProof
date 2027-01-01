@@ -392,15 +392,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return LiftedUnary(unary, block, depth);
             case IUnaryOperation { IsLifted: true, OperatorMethod: { } liftedUnaryOperator } liftedUnary when AllowOpaqueCalls:
                 return EmitLiftedMetadataOperator(liftedUnary, liftedUnaryOperator, [liftedUnary.Operand], block, depth);
-            case IIncrementOrDecrementOperation increment when IsLiftedIncrement(increment):
-                return LiftedIncrement(operation, increment, block, depth);
-            case ICompoundAssignmentOperation { IsLifted: true, OperatorMethod: null } compound when
-                CSharpOperationSemantics.ModeledNullableUnderlying(compound.Target.Type) is { } targetType &&
-                CSharpOperationSemantics.ModeledNullableUnderlying(compound.Value.Type) is { } valueType &&
-                (!compound.InConversion.Exists || compound.InConversion.IsIdentity) &&
-                (!compound.OutConversion.Exists || compound.OutConversion.IsIdentity) &&
-                IsLiftedScalar(compound.OperatorKind, targetType, valueType, targetType):
-                return LiftedStore(operation, compound.Target, compound, block, depth, null, returnsOld: false);
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false } } boxing when
                 (boxing.Type?.SpecialType == SpecialType.System_Object || boxing.Type?.TypeKind == TypeKind.Dynamic) &&
                 CSharpOperationSemantics.ModeledNullableUnderlying(boxing.Operand.Type) is { } boxed && IsBoxableValue(boxed):
@@ -501,78 +492,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             NullablePatternValue(operation, isPattern, input.Type!, underlying, parts, current, depth));
     }
 
-    private static bool IsLiftedIncrement(IIncrementOrDecrementOperation increment)
-    {
-        return increment is { IsLifted: true, OperatorMethod: null } &&
-            CSharpOperationSemantics.ModeledNullableUnderlying(increment.Target.Type) is { } stepped &&
-            CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(stepped), out _);
-    }
-
-    private (IrTerm HasValue, TotalScalarRule Rule) LiftedIncrementRule(IIncrementOrDecrementOperation increment, IrTerm current)
-    {
-        var parts = ReferenceParts(increment.Target.Type!, current);
-        return (parts.HasValue, CSharpOperationSemantics.IntegerArithmetic(_factory,
-            increment.Kind == OperationKind.Increment ? IrBinaryOperator.Add : IrBinaryOperator.Subtract,
-            parts.Value, _factory.Integer(parts.Value.Type, 1L), increment.IsChecked));
-    }
-
-    private TotalBodyValue LiftedMemberIncrement(IIncrementOrDecrementOperation increment, IrTerm old, IrBlockId block)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var (hasValue, rule) = LiftedIncrementRule(increment, old);
-        return MaterializeNullable(increment, increment.Target.Type!, hasValue, present => ApplyRule(increment, rule, present), block);
-    }
-
-    private TotalBodyValue? LiftedIncrement(IOperation operation, IIncrementOrDecrementOperation increment, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return LiftedStore(operation, increment.Target, null, block, depth, current => LiftedIncrementRule(increment, current),
-            returnsOld: increment.IsPostfix);
-    }
-
     private TotalBodyValue? BoxedNullable(IOperation operation, IOperation operand, ITypeSymbol boxed, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         return WithParts(operation, operand, block, depth, (parts, current) => BoxNullable(operation, parts, current, boxed));
-    }
-
-    private TotalBodyValue? LiftedStore(IOperation operation, IOperation target, ICompoundAssignmentOperation? compound, IrBlockId block, int depth,
-        Func<IrTerm, (IrTerm HasValue, TotalScalarRule Rule)>? step, bool returnsOld)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var symbol = target switch
-        {
-            ILocalReferenceOperation local => (ISymbol)local.Local,
-            IParameterReferenceOperation parameter => parameter.Parameter,
-            _ => null
-        };
-        if (symbol == null || RootClosure?.Captures.Contains(symbol, SymbolEqualityComparer.Default) == true ||
-            !TryStorage(target, out var variable) || target.Type is not { } nullable)
-        { return null; }
-        var site = _context.Site(operation);
-        var old = _context.Temporary(_factory.GetVariableInfo(variable).Type);
-        _builder!.Assign(block, site, old, _factory.Variable(variable));
-        IrTerm hasValue;
-        TotalScalarRule rule;
-        if (compound != null)
-        {
-            var lowered = BodyParts(compound.Value, block, depth + 1);
-            if (lowered is not { Lowered.Classification.IsExact: true } right)
-            {
-                return Approximate(operation, lowered?.Lowered.Continuation ?? block,
-                    lowered?.Lowered.Classification.Abstention ?? FrontendAbstention.UnsupportedOperationKind);
-            }
-            block = right.Lowered.Continuation;
-            (hasValue, rule) = LiftedValue(compound.OperatorKind, compound.IsChecked, ReferenceParts(nullable, _factory.Variable(old)), right.Parts);
-        }
-        else
-        { (hasValue, rule) = RepositoryParameterGuard.NotNull(step, nameof(step))(_factory.Variable(old)); }
-        var updated = rule.Classification.IsExact
-            ? MaterializeNullable(operation, nullable, hasValue, present => ApplyRule(operation, rule, present), block)
-            : Approximate(operation, block, rule.Classification.Abstention);
-        var mutation = _builder.Assign(updated.Continuation, site, variable, _context.BridgeValue(updated.Value, _factory.GetVariableInfo(variable).Type));
-        _builder.Write(updated.Continuation, mutation.Operation, IrWriteRegion.Local);
-        return new(returnsOld ? _factory.Variable(old) : updated.Value, updated.Continuation, updated.Classification);
     }
 
     private TotalBodyValue BoxNullable(IOperation operation, NullableParts parts, IrBlockId block, ITypeSymbol? boxed = null)

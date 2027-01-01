@@ -175,15 +175,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         bool admitStringAppend)
     {
         if (operation is IIncrementOrDecrementOperation increment)
-        { return ApplyClassifiedRule(operation, IncrementRule(increment, oldValue, block), block); }
+        { return ApplyIncrementUpdate(increment, oldValue, block); }
         if (admitStringAppend)
         { return AppendString((ICompoundAssignmentOperation)operation, oldValue, block, depth); }
         var compound = (ICompoundAssignmentOperation)operation;
         var right = LowerBodyValue(compound.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-        var rule = CompoundRule(compound, oldValue, right.Value, right.Continuation);
-        return ApplyClassifiedRule(operation, rule, right.Continuation);
+        return ApplyCompoundUpdate(compound, oldValue, right);
     }
 
     private static TotalBodyValue StructMutationResultValue(IOperation operation, IrTerm oldValue, TotalBodyValue next)
@@ -444,16 +443,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var outermost = StructPlaceRead(outermostLink.Field, owner!);
         var old = Pin(operation, new TotalBodyValue(ReadStructPlaceLeaf(operation, chain, outermost, current), current,
             FrontendSubsetClassification.Exact)).Value;
-        TotalBodyValue next;
-        if (operation is IIncrementOrDecrementOperation { IsLifted: true } lifted)
-        { next = LiftedMemberIncrement(lifted, old, current); }
-        else if (operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation)
-        {
-            next = StructMutationNextValue(operation, old, current, depth,
-                (!captured || IsImplicitThis(outermostLink.Instance)) && AdmitStringAppend(operation));
-        }
-        else
+        if (operation is not (IIncrementOrDecrementOperation or ICompoundAssignmentOperation))
         { return null; }
+        var next = StructMutationNextValue(operation, old, current, depth,
+            (!captured || IsImplicitThis(outermostLink.Instance)) && AdmitStringAppend(operation));
         if (!next.Classification.IsExact)
         { return next; }
         current = next.Continuation;

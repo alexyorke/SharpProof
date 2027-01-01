@@ -2435,12 +2435,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
                 Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
                 return block;
-            case IFlowCaptureOperation { Value: ILocalReferenceOperation { Local.RefKind: not RefKind.None } refLocal } refCapture
-                when (_context.IsStoreTargetCapture(refCapture.Id) || _context.IsCompoundTargetCapture(refCapture.Id)) &&
-                    _mergedCaptures?.Contains(refCapture.Id) != true &&
-                    _expressions.ElementAliasLocals.ContainsKey(refLocal.Local):
-                _context.RecordRefLocalCapture(refCapture.Id, refLocal);
-                return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
                 when (_expressions.IsImplicitThis(thisCapture.Value) || _expressions.IsUnmodeledStructThis(thisCapture.Value)) &&
                     _mergedCaptures?.Contains(thisCapture.Id) != true:
@@ -2593,6 +2587,19 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IFlowCaptureOperation capture:
                 {
+                    if (capture.Value is ILocalReferenceOperation { Local.RefKind: not RefKind.None } refLocal &&
+                        (_context.IsStoreTargetCapture(capture.Id) || _context.IsCompoundTargetCapture(capture.Id)) &&
+                        _mergedCaptures?.Contains(capture.Id) != true && _expressions.ElementAliasLocals.ContainsKey(refLocal.Local))
+                    {
+                        // A compound update needs the value at address evaluation, before a branching RHS can write through an alias.
+                        if (_context.IsCompoundTargetCapture(capture.Id) && _expressions.AliasedLocalStorage(refLocal) is { } slot)
+                        { _context.RecordStorageCapture(capture.Id, slot); }
+                        else
+                        {
+                            _context.RecordRefLocalCapture(capture.Id, refLocal);
+                            return block;
+                        }
+                    }
                     var operand = _context.StringSliceCapture(capture.Id)?.Value ?? capture.Value;
                     var value = _expressions.LowerReceiverValue(operand, block, 0);
                     if (!value.Classification.IsExact)

@@ -35,7 +35,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return null;
     }
 
-    private ISymbol? AliasedLocalStorage(ILocalReferenceOperation local)
+    internal ISymbol? AliasedLocalStorage(ILocalReferenceOperation local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
         if (local.Local.RefKind != RefKind.Ref)
