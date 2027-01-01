@@ -15,6 +15,42 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ConditionalElisionDeadShadowContinuationTests
 {
+    [TestCase(8)]
+    [TestCase(7)]
+    public async Task AdjacentElidedCallsPreserveLiveIncrement(int expected)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Sink {
+                [System.Diagnostics.Conditional("ABSENT")] public void Log(bool value) { }
+            }
+            public static class Subject {
+                [System.Diagnostics.Conditional("ABSENT")] static void Log(bool value) { }
+                public static int Target(string value) {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    int result = 7;
+                    (value == null ? throw new System.NullReferenceException() : new Sink())?.Log(value.Length > 0);
+                    Log(value != null && value.Length > 0);
+                    result++;
+                    return result;
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.DeclaredClaims().Single();
+        if (expected == 8)
+        {
+            Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+        }
+        else
+        {
+            Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+        }
+    }
+
     [TestCase(false, false, false)]
     [TestCase(true, false, false)]
     [TestCase(false, true, false)]
