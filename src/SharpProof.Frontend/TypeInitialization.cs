@@ -487,13 +487,9 @@ internal static class TypeInitialization
                 case ITupleOperation tuple when !immutableValues && CSharpOperationSemantics.TupleLiteral(tuple) != null:
                     return Tuple(tuple, owner, constructor);
                 case ICollectionExpressionOperation collection when !immutableValues &&
-                    CSharpOperationSemantics.IsCallbackFreeEmptyCollectionExpression(collection):
-                    return InitializationEffect.FreshValues;
-                case ICollectionExpressionOperation collection when !immutableValues &&
-                    CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
-                    return Elements(collection.Elements, owner, constructor);
-                case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null } collection
-                    when !immutableValues && collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType, owner, constructor):
+                    (collection is { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null }
+                        ? collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType, owner, constructor)
+                        : CSharpOperationSemantics.IsCallbackFreeCollectionExpression(collection, typeOf => IsLoadedTypeOf(typeOf, owner, constructor))):
                     return Elements(collection.Elements, owner, constructor);
                 case ITypeOfOperation typeOf when !immutableValues && IsLoadedTypeOf(typeOf, owner, constructor):
                     return InitializationEffect.FreshValues;
@@ -1079,59 +1075,55 @@ internal static class TypeInitialization
         {
             var type = constructor.ContainingType;
             var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
-            if (!IsSource(type) || type.IsAbstract && !asBase || type.IsStatic || type.IsRecord && immutableValues ||
+            if (!Spend() || !IsSource(type) || type.IsAbstract && !asBase || type.IsStatic || type.IsRecord && immutableValues ||
                 type.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
                 sourceBase && (immutableValues || !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken)) ||
                 type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }) ||
-                !EnterCall(constructor, arguments))
+                CSharpOperationSemantics.HasSynchronizedEntry(constructor) || !EnterCall(constructor, arguments))
             { return InitializationEffect.Effectful; }
             if (asBase)
             { _baseConstructors++; }
             try
             {
-                var effect = InstanceInitializers(type, constructor, immutableValues);
-                if (effect == InitializationEffect.Effectful)
-                { return effect; }
-                if (constructor.IsImplicitlyDeclared)
+                var body = Body(constructor);
+                var call = (body?.Initializer as IExpressionStatementOperation)?.Operation as IInvocationOperation;
+                IMethodSymbol? predecessor = null;
+                if (call != null && CSharpOperationSemantics.IsChainedConstructorCall(call, constructor))
+                { predecessor = call.TargetMethod; }
+                else if (body == null)
                 {
-                    return !constructor.Parameters.IsEmpty ? InitializationEffect.Effectful
-                        : ImplicitBaseEffect(effect, sourceBase, mayUseImplicitBase: true, type, owner, constructor);
+                    var implicitCall = constructor.IsImplicitlyDeclared ? constructor.Parameters.IsEmpty
+                        : constructor.DeclaringSyntaxReferences.Length == 1 &&
+                            constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is TypeDeclarationSyntax { ParameterList: not null } primary &&
+                            (!sourceBase || primary.BaseList?.Types.OfType<PrimaryConstructorBaseTypeSyntax>().Any() != true);
+                    if (!implicitCall || sourceBase &&
+                        (!CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out predecessor) || predecessor == null))
+                    { return InitializationEffect.Effectful; }
                 }
-                var syntax = constructor.DeclaringSyntaxReferences.Length == 1
-                    ? constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) : null;
-                if (syntax is TypeDeclarationSyntax { ParameterList: not null } primary)
-                {
-                    return ImplicitBaseEffect(effect, sourceBase,
-                        mayUseImplicitBase: primary.BaseList?.Types.OfType<PrimaryConstructorBaseTypeSyntax>().Any() != true,
-                        type, owner, constructor);
-                }
-                if (syntax is not ConstructorDeclarationSyntax declaration ||
-                    declaration.Initializer is { } chained && (!CSharpOperationSemantics.HasBaseConstructorInitializer(declaration) ||
-                        !sourceBase && chained.ArgumentList.Arguments.Count != 0) ||
-                    Body(constructor) is not { } body)
+                else if (sourceBase || body.Initializer != null && !CSharpOperationSemantics.IsObjectConstructorCall(call))
                 { return InitializationEffect.Effectful; }
-                if (!sourceBase)
+
+                // A this-chain runs the type's initializers at its terminal constructor.
+                var delegates = predecessor != null && SymbolEqualityComparer.Default.Equals(predecessor.ContainingType.OriginalDefinition, type);
+                var effect = delegates ? InitializationEffect.None : InstanceInitializers(type, constructor, immutableValues);
+                if (predecessor != null && effect != InitializationEffect.Effectful)
                 {
-                    return body.Initializer is not (null or IExpressionStatementOperation
+                    var target = predecessor.OriginalDefinition;
+                    if (!delegates && !SymbolEqualityComparer.Default.Equals(target.ContainingType, owner))
+                    { effect = Max(effect, Classify(target.ContainingType)); }
+                    var forwarded = call?.Arguments ?? [];
+                    foreach (var argument in forwarded)
                     {
-                        Operation: IInvocationOperation
-                        {
-                            Arguments.IsEmpty: true, TargetMethod: { MethodKind: MethodKind.Constructor, ContainingType.SpecialType: SpecialType.System_Object }
-                        }
-                    })
-                        ? InitializationEffect.Effectful : Max(effect, Statements(body, type, constructor, immutableValues));
+                        if (effect == InitializationEffect.Effectful)
+                        { return effect; }
+                        effect = Max(effect, Argument(argument, type, constructor, immutableValues));
+                    }
+                    if (effect == InitializationEffect.Effectful)
+                    { return effect; }
+                    effect = Max(effect, Constructor(target, owner, forwarded, immutableValues, asBase: asBase || !delegates));
                 }
-                if (body.Initializer is not IExpressionStatementOperation
-                    {
-                        Operation: IInvocationOperation
-                        {
-                            Instance: IInstanceReferenceOperation, TargetMethod: { MethodKind: MethodKind.Constructor } chainedBase
-                        } call
-                    } ||
-                    !SymbolEqualityComparer.Default.Equals(chainedBase.ContainingType.OriginalDefinition, type.BaseType!.OriginalDefinition))
-                { return InitializationEffect.Effectful; }
-                effect = Max(effect, BaseConstructor(chainedBase, type, owner, call.Arguments, constructor));
-                return effect == InitializationEffect.Effectful ? effect : Max(effect, Statements(body, type, constructor, immutableValues));
+                return body == null || effect == InitializationEffect.Effectful ? effect
+                    : Max(effect, Statements(body, type, constructor, immutableValues));
             }
             finally
             {
@@ -1139,35 +1131,6 @@ internal static class TypeInitialization
                 { _baseConstructors--; }
                 ExitCall(constructor);
             }
-        }
-
-        // Shared implicit-base step of the implicitly declared and primary
-        // constructor paths in Constructor: without a source base the
-        // collected effect stands, with an admitted implicit base it is
-        // widened by that base constructor, and otherwise it is effectful.
-        private InitializationEffect ImplicitBaseEffect(InitializationEffect effect, bool sourceBase, bool mayUseImplicitBase,
-            INamedTypeSymbol type, INamedTypeSymbol owner, IMethodSymbol constructor)
-        {
-            return !sourceBase ? effect
-                : mayUseImplicitBase &&
-                    CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out var implicitBase) && implicitBase != null
-                ? Max(effect, BaseConstructor(implicitBase, type, owner, [], constructor))
-                : InitializationEffect.Effectful;
-        }
-
-        private InitializationEffect BaseConstructor(IMethodSymbol baseConstructor, INamedTypeSymbol derived, INamedTypeSymbol owner,
-            ImmutableArray<IArgumentOperation> arguments, IMethodSymbol constructor)
-        {
-            var baseType = baseConstructor.ContainingType.OriginalDefinition;
-            var effect = SymbolEqualityComparer.Default.Equals(baseType, owner) ? InitializationEffect.None : Classify(baseType);
-            foreach (var argument in arguments)
-            {
-                if (effect == InitializationEffect.Effectful)
-                { return effect; }
-                effect = Max(effect, Argument(argument, derived, constructor));
-            }
-            return effect == InitializationEffect.Effectful ? effect
-                : Max(effect, Constructor(baseConstructor.OriginalDefinition, owner, arguments, asBase: true));
         }
 
         private InitializationEffect InstanceInitializers(INamedTypeSymbol type, IMethodSymbol constructor, bool immutableValues)

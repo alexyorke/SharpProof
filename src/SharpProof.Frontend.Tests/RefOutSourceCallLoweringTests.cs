@@ -266,6 +266,31 @@ public sealed class RefOutSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [TestCase("Bucket[] a = null; int i = 0; try { Set(out a[i++].Value.X, i++); } catch (System.NullReferenceException) { return i; } return -1;")]
+    [TestCase("var a = new Bucket[0]; int i = 0; try { Update(ref a[i++].Value.X, i++); } catch (System.IndexOutOfRangeException) { return i; } return -1;")]
+    [TestCase("Bucket[] a = null; int i = 0; try { Set(out a[checked(int.MaxValue + ++i)].Value.X, i++); } catch (System.OverflowException) { return i; } return -1;")]
+    [TestCase("var a = new Bucket[1]; int i = 0; try { Set(out a[i++].Value.X, a[i++].Value.X); } catch (System.IndexOutOfRangeException) { return i; } return -1;")]
+    public void NestedArrayAddressesFaultBeforeLaterArguments(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { " + body + " } "
+            + "static void Set(out int x, int n) { var marker = __makeref(n); x = n; } "
+            + "static void Update(ref int x, int n) { var marker = __makeref(n); x = n; }",
+            "public struct Leaf { public int X; } public struct Bucket { public Leaf Value; }", admitsUnknownCalls: true);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+
+        var expected = subject.Invoke([]);
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)expected!)));
+    }
+
     [TestCase("int Target(int x) { int n = x; return Copy(n, out n); }")]
     [TestCase("int Target(int x) => Copy(in x, out x);")]
     [TestCase("int Target(int x) => Copy(output: out x, input: x);")]

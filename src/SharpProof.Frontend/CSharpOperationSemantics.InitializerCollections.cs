@@ -57,19 +57,6 @@ internal static partial class CSharpOperationSemantics
         "System.Collections.Immutable.ImmutableQueue`1",
         "System.Collections.Immutable.ImmutableStack`1");
 
-    internal static bool IsCallbackFreeEmptyCollectionExpression(ICollectionExpressionOperation collection)
-    {
-        collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
-        return collection is
-        {
-            Elements.IsEmpty: true,
-            Type: INamedTypeSymbol { TypeArguments.IsEmpty: false } type,
-            ConstructMethod: { MethodKind: MethodKind.Constructor, Parameters.IsEmpty: true } constructor
-        } &&
-            IsFrameworkInitializerCollectionConstructor(constructor) &&
-            IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), collection.SemanticModel?.Compilation);
-    }
-
     internal static bool IsImmutableEmptyCollection(IFieldReferenceOperation reference, out INamedTypeSymbol? type)
     {
         reference = RepositoryParameterGuard.NotNull(reference, nameof(reference));
@@ -146,26 +133,21 @@ internal static partial class CSharpOperationSemantics
             IsBoundNamedType(type, metadataName, compilation, IsFrameworkOrObjectModelSymbol);
     }
 
-    internal static bool IsCallbackFreeStringSetExpression(ICollectionExpressionOperation collection)
+    internal static bool IsCallbackFreeCollectionExpression(ICollectionExpressionOperation collection, Func<ITypeOfOperation, bool> loadedType)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
         if (collection is not
             {
-                Type: INamedTypeSymbol { TypeArguments.Length: 1 } type,
-                ConstructMethod: { MethodKind: MethodKind.Constructor, Parameters.IsEmpty: true } constructor,
-                Elements.Length: > 0 and <= MaximumInitializerCollectionSize
-            } || type.TypeArguments[0].SpecialType != SpecialType.System_String ||
-            !IsFrameworkSetType(type) ||
-            !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), collection.SemanticModel?.Compilation) ||
-            !IsInitializerCollectionMember(constructor) ||
-            !type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method) && IsHashSetStateDeclaration(method)) ||
-            !HasSafeEnsureCapacity(type, collection))
+                Type: INamedTypeSymbol { TypeArguments.IsEmpty: false } type,
+                ConstructMethod: { Parameters.IsEmpty: true } constructor,
+                Elements.Length: <= MaximumInitializerCollectionSize
+            } || !IsFrameworkInitializerCollectionConstructor(constructor) ||
+            !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), collection.SemanticModel?.Compilation))
         { return false; }
-        return collection.Elements.All(static element => element is ILiteralOperation
-        {
-            Type.SpecialType: SpecialType.System_String,
-            ConstantValue: { HasValue: true, Value: string }
-        });
+        return collection.Elements.IsEmpty || IsFrameworkSetType(type) &&
+            type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method) && IsHashSetStateDeclaration(method)) &&
+            HasSafeEnsureCapacity(type, collection) &&
+            collection.Elements.All(element => Key(element, type.TypeArguments[0], KeyComparison.Default, loadedType) != null);
 
         static bool HasSafeEnsureCapacity(INamedTypeSymbol setType, ICollectionExpressionOperation expression)
         {

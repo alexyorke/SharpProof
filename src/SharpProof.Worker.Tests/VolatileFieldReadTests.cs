@@ -18,6 +18,7 @@ public sealed class VolatileFieldReadTests
             public volatile bool Stop;
             public volatile object Item;
             public static volatile int Total;
+            [System.ThreadStatic] public static volatile bool LocalFlag;
             public bool Stopped => Stop;
         }
         """;
@@ -83,6 +84,11 @@ public sealed class VolatileFieldReadTests
     )]
     [TestCase("[DoesNotThrow] public static void M(Cell c) { Contract.Requires(c != null); c.Shared = 1; }", "Proven")]
     [TestCase("[DoesNotThrow] public static void M(Cell c) { c.Shared = 1; }", "Refuted")]
+    [TestCase("[DoesNotThrow] public static void M(Cell c) { Contract.Requires(c != null); c.Stop = (c = null) == null; }", "Proven")]
+    [TestCase(
+        "[DoesNotThrow] public static void M(Cell c, Cell next) { Contract.Requires(c == null && next != null); c.Stop = (c = next) != null; }",
+        "Refuted"
+    )]
     [TestCase("[DoesNotThrow] public static void M(Cell c) { Contract.Requires(c != null); c.Shared++; }", "Unknown")]
     public async Task AVolatileReadIsAFreshSynchronizedValue(string member, string outcome)
     {
@@ -90,6 +96,26 @@ public sealed class VolatileFieldReadTests
         ArgumentNullException.ThrowIfNull(outcome);
 
         var expected = Enum.Parse<WorkerClaimOutcome>(outcome);
+        var result = await VerifyAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
+    }
+
+    [TestCase("n", true)]
+    [TestCase("c.Value", false)]
+    public async Task ThreadStaticVolatileWriteKeepsTheInputAndForgetsHeapFacts(string returned, bool proven)
+    {
+        var result = await VerifyAsync(
+            "public static int M(Cell c, int n) { Contract.Requires(c != null); Contract.Ensures(Contract.Result<int>() == n); "
+            + "c.Value = n; Cell.LocalFlag = n > 0; return " + returned + "; }"
+        );
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody), result.Diagnostic?.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> VerifyAsync(string member)
+    {
         using var project = await ShadowTestProject.CreateAsync(Header + "\n" + Types + "\npublic sealed class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -100,8 +126,6 @@ public sealed class VolatileFieldReadTests
             claim.CallableId.Contains("C.M", StringComparison.Ordinal)
             && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
         );
-        var result = response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
-
-        Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

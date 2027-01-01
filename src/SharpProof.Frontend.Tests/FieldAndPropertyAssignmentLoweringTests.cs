@@ -145,6 +145,8 @@ public sealed class FieldAndPropertyAssignmentLoweringTests
 
     [TestCase("void Target(VolatileCell c, bool v) { c.Flag = v; }", 1, false)]
     [TestCase("void Target(bool v) { VolatileCell.GlobalFlag = v; }", 1, true)]
+    [TestCase("void Target(bool v) { VolatileCell.ThreadLocalFlag = v; }", 1, true)]
+    [TestCase("void Target(bool pick, bool v) { VolatileCell.ThreadLocalFlag = pick ? v : !v; }", 1, true)]
     [TestCase("void Target(VolatileCell c, bool a, bool b) { c.Flag = a; c.Flag = b; }", 2, false)]
     public void VolatileFieldWritesEmitSynchronizationMemoryHavocAndWriteEffect(
         string member,
@@ -187,6 +189,7 @@ public sealed class FieldAndPropertyAssignmentLoweringTests
 
     [TestCase("void Target(VolatileCell c, bool v) { c.Flag = v; }")]
     [TestCase("void Target(bool v) { VolatileCell.GlobalFlag = v; }")]
+    [TestCase("void Target(bool v) { VolatileCell.ThreadLocalFlag = v; }")]
     public void VolatileFieldWritesRequireOpaqueCalls(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -194,13 +197,5 @@ public sealed class FieldAndPropertyAssignmentLoweringTests
         using var subject = TypedProgramSubject.Create(member, Types);
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
-    }
-
-    [Test]
-    public void ThreadStaticVolatileFieldWriteStaysRefused()
-    {
-        using var subject = TypedProgramSubject.Create("void Target(bool v) { VolatileCell.ThreadLocalFlag = v; }", Types);
-
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 }

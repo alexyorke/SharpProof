@@ -6,6 +6,76 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class RefOutSourceCallSoundnessTests
 {
+    [Test]
+    public async Task ProtectedCallsExposeWritesAtThePointTheyOccur()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class C
+            {
+                static void Fail(out int n) { throw new System.Exception(); }
+                static void Publish(out int n) { n = 3; throw new System.Exception(); }
+                static void Update(ref int n)
+                {
+                    try { n = 1; throw new System.Exception(); }
+                    finally { n = 2; }
+                }
+                static void Recurse(int depth, ref int n)
+                {
+                    if (depth == 0) { n = 1; throw new System.Exception(); }
+                    Recurse(depth - 1, ref n);
+                }
+
+                public static int BeforeWrite()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    int n = 7;
+                    try { Fail(out n); } catch { return n; }
+                    return 0;
+                }
+                public static int AfterWrite()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 3);
+                    int n = 7;
+                    try { Publish(out n); } catch { return n; }
+                    return 0;
+                }
+                public static int StaleOutput()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    int n = 7;
+                    try { Publish(out n); } catch { return n; }
+                    return 0;
+                }
+                public static int FilterThenCleanup()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 2);
+                    int n = 0;
+                    try { Update(ref n); }
+                    catch (System.Exception) when (n == 1) { return n; }
+                    return 0;
+                }
+                public static int StaleFilter()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 0);
+                    int n = 0;
+                    try { Update(ref n); }
+                    catch (System.Exception) when (n == 1) { return n; }
+                    return 0;
+                }
+                public static int StaleRecursiveOutput()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 0);
+                    int n = 0;
+                    try { Recurse(1, ref n); } catch { return n; }
+                    return 0;
+                }
+            }
+            """;
+        await AssertPostconditions(source, ["BeforeWrite", "AfterWrite", "FilterThenCleanup"],
+            ["StaleOutput", "StaleFilter", "StaleRecursiveOutput"]);
+    }
+
     [TestCase("try { S.Zero(ref x, true); } catch { return 10 / x; } return 0;")]
     [TestCase("try { S.Zero(ref x, false); } catch { return 0; } return 10 / x;")]
     [TestCase("try { S.FillZero(out x); } catch { return 0; } return 10 / x;")]
@@ -338,6 +408,43 @@ public sealed class RefOutSourceCallSoundnessTests
             ["StaticAfterCall", "StaticAfterThrow", "StaticAfterConstructor", "FirstComponentAfterCall", "SecondComponentAfterCall",
                 "RepeatedComponentAfterCall", "AliasedInputAfterCall", "AliasedInputAfterConstructor",
                 "RepeatedLocalResult", "RepeatedStaticResult", "ElementAfterProtectedInput"]);
+    }
+
+    [Test]
+    public async Task NestedReferenceArgumentsEvaluateTheirRootAndForgetTheOwner()
+    {
+        const string input = "(Bucket[] a) { Contract.Requires(a != null && a.Length > 0); ";
+        const string one = "Contract.Ensures(Contract.Result<int>() == 1); ";
+        const string zero = "Contract.Ensures(Contract.Result<int>() == 0); ";
+        const string output = "int i = 0; Set(out a[i++].Value.X, 7); return i; } ";
+        const string inputOutput = "int i = 0; Update(ref a[i++].Value.X, 7); return i; } ";
+        const string missing = "Bucket[] a = null; int i = 0; try { Set(out a[i++].Value.X, i++); } "
+            + "catch (System.NullReferenceException) { return i; } return -1; } ";
+        const string empty = "var a = new Bucket[0]; int i = 0; try { Update(ref a[i++].Value.X, i++); } "
+            + "catch (System.IndexOutOfRangeException) { return i; } return -1; } ";
+        const string source = "using SharpProof.Attributes; public struct Leaf { public int X; } "
+            + "public struct Bucket { public Leaf Value; } public static class Subject { "
+            + "static void Set(out int x, int n) { var marker = __makeref(n); x = n; } "
+            + "static void Update(ref int x, int n) { var marker = __makeref(n); x = n; } "
+            + "public static int OutIndex" + input + one + output
+            + "public static int RefIndex" + input + one + inputOutput
+            + "public static int MissingRoot() { " + one + missing
+            + "public static int EmptyRoot() { " + one + empty
+            + "public static int CheckedIndex() { " + one
+            + "Bucket[] a = null; int i = 0; try { Set(out a[checked(int.MaxValue + ++i)].Value.X, i++); } "
+            + "catch (System.OverflowException) { return i; } return -1; } "
+            + "public static int CopyBeforeWrite() { " + zero
+            + "Bucket item = default; int copy = item.Value.X; Set(out item.Value.X, 7); return copy; } "
+            + "public static int StaleOutIndex" + input + zero + output
+            + "public static int StaleRefIndex" + input + zero + inputOutput
+            + "public static int StaleMissingRoot() { " + zero + missing
+            + "public static int StaleEmptyRoot() { " + zero + empty
+            + "public static int StaleOwner() { " + zero
+            + "Bucket item = default; Set(out item.Value.X, 7); return item.Value.X; } }";
+
+        await AssertPostconditions(source,
+            ["OutIndex", "RefIndex", "MissingRoot", "EmptyRoot", "CheckedIndex", "CopyBeforeWrite"],
+            ["StaleOutIndex", "StaleRefIndex", "StaleMissingRoot", "StaleEmptyRoot", "StaleOwner"]);
     }
 
     private static async Task AssertPostconditions(string source, string[] proven, string[] stale)

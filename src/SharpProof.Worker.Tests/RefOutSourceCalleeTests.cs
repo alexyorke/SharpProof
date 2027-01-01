@@ -8,6 +8,9 @@ public sealed class RefOutSourceCalleeTests
 {
     private const string Types = """
         using SharpProof.Attributes;
+        [System.Runtime.CompilerServices.InlineArray(4)]
+        public struct InlineFour { private int first; }
+        public sealed class InlineHolder { public InlineFour Data; }
         public static class T
         {
             public static int Counter;
@@ -43,6 +46,16 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 7); T.Set(out var y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = 1; T.Keep(ref y, y = x); return y; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 7); var y = 0; T.SetAndCount(ref y); return y; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; try { T.Bump(ref y); } catch (System.Exception) { } return y; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref InlineFour buffer, int i) { Contract.Requires(i >= 0 && i < 4); return buffer[i]; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(InlineHolder owner, int i) { Contract.Requires(owner != null && i >= 0 && i < 4); return owner.Data[i]; }"
+    )]
+    [TestCase("private static InlineFour data; [DoesNotThrow] public static int M() => data[0];")]
     public async Task ReferenceArgumentsAreModeled(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -55,7 +68,14 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Bump(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x / 2); return T.TryHalf(x, out var h) ? h : -1; }")]
     [TestCase("[EnforcePure] public static int M(int x) { var y = x; T.Noisy(ref y); return y; }")]
+    [TestCase("[EnforcePure] public static void M(out int n) { try { T.Set(out n); } catch { n = 0; } }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); T.Bump(ref x); return x; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(InlineHolder owner, int i) { Contract.Requires(owner != null && i == 4); return owner.Data[i]; }"
+    )]
+    [TestCase("[DoesNotThrow] public static int M(InlineHolder owner) { Contract.Requires(owner == null); return owner.Data[0]; }")]
+    [TestCase("[EnforcePure] public static void M(InlineHolder owner) { Contract.Requires(owner != null); owner.Data[0] = 7; }")]
+    [TestCase("private static InlineFour data; [EnforcePure] public static int M() => data[0];")]
     public async Task WrongClaimsAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -67,9 +87,6 @@ public sealed class RefOutSourceCalleeTests
         "public static int F; public static int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 0; T.Bump(ref F); return F; }"
     )]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Swap(ref y, ref y); return y; }")]
-    [TestCase(
-        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; try { T.Bump(ref y); } catch (System.Exception) { } return y; }"
-    )]
     public async Task ReferenceArgumentsWithoutReliableWritebackStayUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

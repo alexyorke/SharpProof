@@ -51,6 +51,7 @@ public sealed class UnknownCollectionLoweringTests
     [TestCase("byte[,] b = new byte[(long)a, 2L]; return a;")]
     [TestCase("double[,,] m = new double[,,] { { { 1.0, 2.0 } } }; return a;")]
     [TestCase("Cell[,] m = new Cell[,] { { new Cell(), default } }; return a;")]
+    [TestCase("Cell[,] m = new Cell[a, 2]; return a;")]
     [TestCase("string[,] m = new string[,] { { Name(a), null } }; return a;")]
     [TestCase("double[] d = new double[2]; d[^1] = 1.5; return a;")]
     [TestCase("System.Collections.Generic.KeyValuePair<string, int>?[] p = new System.Collections.Generic.KeyValuePair<string, int>?[] { default, null }; return p.Length;")]
