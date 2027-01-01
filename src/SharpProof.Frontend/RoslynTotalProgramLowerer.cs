@@ -81,24 +81,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 vector && (CSharpOperationSemantics.IsMixedArrayType(valueType) || valueType.TypeKind == TypeKind.Dynamic));
     }
 
-    // Compound-assignment counterpart of IsBranchingArrayStore: the same
-    // branching-RHS capture shape, but the parent is a compound assignment
-    // expression and the element type matches the compound dispatch gate
-    // (value type or string) in TryLowerPropertyAndElement.
-    private static bool IsBranchingArrayCompound(IArrayElementReferenceOperation element)
-    {
-        element = RepositoryParameterGuard.NotNull(element, nameof(element));
-        var parent = element.Syntax.Parent;
-        while (parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax)
-        { parent = parent.Parent; }
-        return parent is Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment &&
-            assignment.Kind() is not (Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression or
-                Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression) &&
-            element.Type is { } valueType &&
-            (CSharpOperationSemantics.IsValueDomain(valueType) || CSharpOperationSemantics.IsNestedVector(valueType) ||
-                valueType.SpecialType == SpecialType.System_String);
-    }
-
     private bool IsRootBody()
     {
         return _calls?.IsRoot(_context.Target) != false;
@@ -2430,8 +2412,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             case IFlowCaptureOperation referenceCapture when _context.IsReferenceReturnCapture(referenceCapture.Id):
                 return LowerReferenceReturn(referenceCapture.Value, block);
             case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
-                _context.IsStoreTargetCapture(merged.Id) && (merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation ||
-                    merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
+                (_context.IsStoreTargetCapture(merged.Id) || _context.IsCompoundTargetCapture(merged.Id)) &&
+                    (merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation ||
+                        merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
                 Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
                 return block;
             case IFlowCaptureOperation { Value: ILocalReferenceOperation { Local.RefKind: not RefKind.None } refLocal } refCapture
@@ -2439,6 +2422,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _mergedCaptures?.Contains(refCapture.Id) != true &&
                     _expressions.ElementAliasLocals.ContainsKey(refLocal.Local):
                 _context.RecordRefLocalCapture(refCapture.Id, refLocal);
+                if (_context.IsCompoundTargetCapture(refCapture.Id))
+                {
+                    var old = Value(refLocal, block);
+                    _builder.Assign(old.Continuation, _context.Site(refCapture), _context.Capture(refCapture.Id, refLocal.Type), old.Value);
+                    return old.Continuation;
+                }
                 return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
                 when (_expressions.IsImplicitThis(thisCapture.Value) || _expressions.IsUnmodeledStructThis(thisCapture.Value)) &&
@@ -2447,16 +2436,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IFlowCaptureOperation { Value: IArrayElementReferenceOperation element } arrayCapture
                 when _expressions.AllowOpaqueCalls && IsRootBody() &&
-                (element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } && element.Indices.Length == 1 &&
-                    element.Type?.SpecialType == SpecialType.System_Byte &&
-                    element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression ||
-                    _context.IsStoreTargetCapture(arrayCapture.Id) && IsBranchingArrayStore(element) ||
-                    _context.IsCompoundTargetCapture(arrayCapture.Id) && IsBranchingArrayCompound(element) &&
-                        (element.Type?.IsValueType == true || element.Type?.SpecialType == SpecialType.System_String)) &&
+                (_context.IsStoreTargetCapture(arrayCapture.Id) && IsBranchingArrayStore(element) ||
+                    _context.IsCompoundTargetCapture(arrayCapture.Id) &&
+                    (element.Type?.IsValueType == true || element.Type?.SpecialType == SpecialType.System_String)) &&
                 (CSharpOperationSemantics.IsModeledElementAccess(element) || _expressions.IsAdmittedArrayIndexAccess(element)):
                 {
                     var location = _expressions.PinArrayElementTarget(element, block,
-                        readOriginal: element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression);
+                        readOriginal: _context.IsCompoundTargetCapture(arrayCapture.Id));
                     if (!location.Classification.IsExact)
                     {
                         Abstain(new(_context.Site(element), location.Classification.Abstention));
@@ -2496,10 +2482,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     (_expressions.IsAdmittedSpanElement(target) ||
                         _expressions.IsAdmittedSpanEnumeratorCurrent(target) && target.Property.GetMethod is { ReturnsByRef: true }):
                 {
-                    // Compound counterpart of the simple span capture above: read
-                    // the old element/current before a branching RHS can run and
-                    // hand it to SpanElementUpdate through the capture variable,
-                    // mirroring the compound property capture below.
+                    // A compound assignment observes the old value before the RHS can mutate the span.
                     var read = _expressions.IsAdmittedSpanElement(target)
                         ? _expressions.LowerSpanElement(target, block, 0)
                         : _expressions.LowerSpanEnumeratorCurrent(target, block, 0);
@@ -2528,36 +2511,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordPropertyCapture(indexerCapture.Id, indexer);
                     return held.Continuation;
                 }
-            case IFlowCaptureOperation
-            {
-                Value: IFieldReferenceOperation { Field.IsStatic: false, Instance: { } fieldReceiver } otherField
-            } otherFieldCapture
-                when _context.IsStoreTargetCapture(otherFieldCapture.Id) && IsPinnableStoreReceiver(fieldReceiver):
+            case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: false, Instance: not null } field } capture
+                when (_context.IsStoreTargetCapture(capture.Id) || _context.IsCompoundTargetCapture(capture.Id)) &&
+                    _expressions.PinFieldStoreTarget(capture, field, block) is { } pinned:
                 {
-                    var pinned = _expressions.PinStoreReceiver(fieldReceiver, block);
                     if (!pinned.Classification.IsExact)
-                    { Abstain(new(_context.Site(fieldReceiver), pinned.Classification.Abstention)); }
-                    _context.RecordFieldCapture(otherFieldCapture.Id, otherField);
+                    { Abstain(new(_context.Site(field), pinned.Classification.Abstention)); }
+                    _context.RecordFieldCapture(capture.Id, field);
+                    if (_context.IsCompoundTargetCapture(capture.Id))
+                    { _builder.Assign(pinned.Continuation, _context.Site(capture), _context.Capture(capture.Id, field.Type), pinned.Value); }
                     return pinned.Continuation;
-                }
-            case IFlowCaptureOperation
-            {
-                Value: IFieldReferenceOperation { Field.IsStatic: false, Instance: { } compoundFieldReceiver } otherCompoundField
-            } otherCompoundFieldCapture
-                when _context.IsCompoundTargetCapture(otherCompoundFieldCapture.Id) && IsPinnableStoreReceiver(compoundFieldReceiver):
-                {
-                    // Pin the receiver and read the old value before the RHS
-                    // runs, mirroring the compound property capture above:
-                    // FieldMutation must not re-evaluate either afterwards.
-                    var pinned = _expressions.PinStoreReceiver(compoundFieldReceiver, block);
-                    if (!pinned.Classification.IsExact)
-                    { Abstain(new(_context.Site(compoundFieldReceiver), pinned.Classification.Abstention)); }
-                    _context.RecordFieldCapture(otherCompoundFieldCapture.Id, otherCompoundField);
-                    var read = _expressions.LowerBodyValue(otherCompoundField, pinned.Continuation, 0);
-                    if (!read.Classification.IsExact)
-                    { Abstain(new(_context.Site(otherCompoundField), read.Classification.Abstention)); }
-                    _builder.Assign(read.Continuation, _context.Site(otherCompoundFieldCapture), _context.Capture(otherCompoundFieldCapture.Id, otherCompoundField.Type), read.Value);
-                    return read.Continuation;
                 }
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: true, Instance: null } staticProperty } staticPropertyCapture
                 when _context.IsStoreTargetCapture(staticPropertyCapture.Id) &&

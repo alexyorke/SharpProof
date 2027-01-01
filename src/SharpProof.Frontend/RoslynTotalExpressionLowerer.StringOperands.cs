@@ -4,22 +4,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalBodyValue StringAppend(ICompoundAssignmentOperation operation, IrVarId target, IrBlockId block, int depth,
-        IFlowCaptureReferenceOperation? capturedTarget)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        var oldSource = capturedTarget == null ? target : _context.Capture(capturedTarget.Id, capturedTarget.Type);
-        var old = Capture(operation, new(_factory.Variable(oldSource), block, FrontendSubsetClassification.Exact));
-        var result = AppendStringValue(operation, old.Value, old.Continuation, depth);
-        if (!result.Classification.IsExact)
-        { return result; }
-        var mutation = _builder!.Assign(result.Continuation, _context.Site(operation), target, result.Value);
-        _builder.Write(result.Continuation, mutation.Operation, IrWriteRegion.Local);
-        return result;
-    }
-
     private TotalBodyValue ConcatenationOperand(ImmutableArray<IOperation> leaves, int index, IrBlockId block, int depth, bool deferred)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));

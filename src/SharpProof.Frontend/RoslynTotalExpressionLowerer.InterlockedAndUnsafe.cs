@@ -97,22 +97,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var written = EmitUnsafeRefWrite(store, target.TargetMethod, right.Value, right.Continuation, outputs);
             return new(right.Value, written, FrontendSubsetClassification.Exact);
         }
-        TotalBodyValue next;
-        if (operation is IIncrementOrDecrementOperation increment)
-        { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
-        else
-        {
-            var compound = (ICompoundAssignmentOperation)operation;
-            var right = LowerBodyValue(compound.Value, old.Continuation, depth + 1);
-            if (!right.Classification.IsExact)
-            { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-            next = ApplyClassifiedRule(operation, CompoundRule(compound, old.Value, right.Value, right.Continuation), right.Continuation);
-        }
+        var next = UpdateValue(operation, old.Value, old.Continuation, depth);
         if (!next.Classification.IsExact)
         { return next; }
         var updated = EmitUnsafeRefWrite(operation, target.TargetMethod, next.Value, next.Continuation, outputs);
-        return new(operation is IIncrementOrDecrementOperation { IsPostfix: true } ? old.Value : next.Value, updated,
-            FrontendSubsetClassification.Exact);
+        return MutationResult(operation, old.Value, next.Value, updated);
     }
 
     private static bool IsFrameworkUnsafeMutableRefCall(IInvocationOperation invocation, Compilation? compilation)

@@ -174,7 +174,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { IndexerSymbol: IPropertySymbol { GetMethod: { ReturnsByRef: true } indexer } } implicitTarget &&
             CSharpOperationSemantics.IsBoundFrameworkType(indexer.ContainingType, "System.Span`1", _context.Compilation ?? implicitTarget.SemanticModel?.Compilation) &&
             ImplicitIndexerRead(implicitTarget, block, depth) is { } old)
-        { return SpanElementUpdate(operation, indexer, old, depth); }
+        { return MutateDereference(operation, indexer, block, depth, IrOpaqueCallEffects.Writes, old); }
         var element = target switch
         {
             IPropertyReferenceOperation property => property,
@@ -193,17 +193,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (target is IFlowCaptureReferenceOperation capture)
         {
             // The capture already evaluated the getter before the branching RHS.
-            if (operation is ISimpleAssignmentOperation assigned && isSpanElement)
-            { return SpanElementWrite(assigned, getter, assigned.Value, block, depth); }
+            if (operation is ISimpleAssignmentOperation && isSpanElement)
+            { return MutateDereference(operation, getter, block, depth, IrOpaqueCallEffects.Writes); }
             if (operation is ICompoundAssignmentOperation)
-            { return SpanElementUpdate(operation, getter,
-                new(_factory.Variable(_context.Capture(capture.Id, element.Type)), block, FrontendSubsetClassification.Exact), depth); }
+            { return MutateDereference(operation, getter, block, depth, IrOpaqueCallEffects.Writes,
+                new(_factory.Variable(_context.Capture(capture.Id, element.Type)), block, FrontendSubsetClassification.Exact)); }
             return null;
         }
         var previous = isSpanElement
             ? LowerSpanElement(element, block, depth)
             : LowerSpanEnumeratorCurrent(element, block, depth);
-        return read ? previous : SpanElementUpdate(operation, getter, previous, depth);
+        return read ? previous : MutateDereference(operation, getter, block, depth, IrOpaqueCallEffects.Writes, previous);
     }
 
     internal TotalBodyValue LowerSpanEnumeratorCurrent(IPropertyReferenceOperation element, IrBlockId block, int depth, bool retain = false)
@@ -232,43 +232,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws);
     }
 
-    private TotalBodyValue SpanElementWrite(IOperation operation, IMethodSymbol getter, IOperation assigned,
-        IrBlockId block, int depth, IrTerm? retained = null)
+    private TotalBodyValue MutateDereference(IOperation operation, IMethodSymbol getter, IrBlockId block, int depth,
+        IrOpaqueCallEffects effects, TotalBodyValue? previous = null, IrTerm? retained = null)
     {
-        var value = LowerBodyValue(assigned, block, depth + 1);
-        if (!value.Classification.IsExact)
-        { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        return new(value.Value, WriteSpanElement(operation, getter, value.Value, value.Continuation, retained),
-            FrontendSubsetClassification.Exact);
-    }
-
-    private IrBlockId WriteSpanElement(IOperation operation, IMethodSymbol getter, IrTerm value, IrBlockId block, IrTerm? retained = null)
-    {
-        return EmitOpaqueCall(operation, getter, retained == null ? [value] : [retained, value], block, null, IrOpaqueCallEffects.Writes).Continuation;
-    }
-
-    private TotalBodyValue SpanElementUpdate(IOperation operation, IMethodSymbol getter, TotalBodyValue old, int depth, IrTerm? retained = null)
-    {
-        old = RepositoryParameterGuard.ValidateInitialized(old, old.Value is null || old.Continuation.IsDefault, nameof(old), "Value must be initialized.");
-        if (!old.Classification.IsExact)
-        { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
-        if (operation is ISimpleAssignmentOperation store)
-        { return SpanElementWrite(store, getter, store.Value, old.Continuation, depth, retained); }
-        TotalBodyValue next;
-        if (operation is IIncrementOrDecrementOperation increment)
-        { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
-        else
+        if (previous is { } old)
         {
-            var compound = (ICompoundAssignmentOperation)operation;
-            var right = LowerBodyValue(compound.Value, old.Continuation, depth + 1);
-            if (!right.Classification.IsExact)
-            { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-            next = ApplyClassifiedRule(operation, CompoundRule(compound, old.Value, right.Value, right.Continuation), right.Continuation);
+            if (!old.Classification.IsExact)
+            { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
+            block = old.Continuation;
         }
+        var next = operation is ISimpleAssignmentOperation simple
+            ? LowerBodyValue(simple.Value, block, depth + 1)
+            : UpdateValue(operation, previous!.Value.Value, block, depth);
         if (!next.Classification.IsExact)
-        { return next; }
-        var written = WriteSpanElement(operation, getter, next.Value, next.Continuation, retained);
-        return new(operation is IIncrementOrDecrementOperation { IsPostfix: true } ? old.Value : next.Value, written,
-            FrontendSubsetClassification.Exact);
+        { return Approximate(operation, next.Continuation, next.Classification.Abstention); }
+        var written = EmitOpaqueCall(operation, getter, retained == null ? [next.Value] : [retained, next.Value],
+            next.Continuation, null, effects).Continuation;
+        return MutationResult(operation, previous?.Value ?? next.Value, next.Value, written);
     }
 }

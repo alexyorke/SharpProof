@@ -41,7 +41,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (!read.Classification.IsExact)
             { return Approximate(operation, read.Continuation, read.Classification.Abstention); }
             var old = Pin(target, read.Value, read.Continuation);
-            var next = MemberUpdate(operation, old, read.Continuation, depth);
+            var next = UpdateValue(operation, old, read.Continuation, depth);
             if (!next.Classification.IsExact)
             { return next; }
             var computed = Pin(operation, next.Value, next.Continuation);
@@ -69,7 +69,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             finally
             { _context.ReleaseOperand(operation); }
             return stored is { Classification.IsExact: true } done
-                ? new(increment is { IsPostfix: true } ? old : computed, done.Continuation, FrontendSubsetClassification.Exact)
+                ? MutationResult(operation, old, computed, done.Continuation)
                 : Approximate(operation, stored?.Continuation ?? next.Continuation,
                     stored?.Classification.Abstention ?? FrontendAbstention.UnsupportedOperationKind);
         }
@@ -82,7 +82,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    private TotalBodyValue MemberUpdate(IOperation operation, IrTerm old, IrBlockId block, int depth)
+    private TotalBodyValue UpdateValue(IOperation operation, IrTerm old, IrBlockId block, int depth)
     {
         if (operation is IIncrementOrDecrementOperation increment)
         {
@@ -91,9 +91,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 : ApplyClassifiedRule(operation, IncrementRule(increment, old, block), block);
         }
         var compound = (ICompoundAssignmentOperation)operation;
-        if (AdmitStringAppend(compound))
+        var target = _context.ResolvedCapturedStore(compound.Target) ?? compound.Target;
+        if (RefLocalOf(compound.Target) is { } local && RefTarget(local) is { } bound)
+        { target = bound; }
+        var member = target is IFieldReferenceOperation or
+            IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } };
+        var slot = target is ILocalReferenceOperation or IParameterReferenceOperation ||
+            target is IFlowCaptureReferenceOperation capture && _context.StorageCaptureSymbol(capture.Id) != null;
+        if (AdmitStringAppend(compound) && (slot || member || target is IArrayElementReferenceOperation or
+            IImplicitIndexerReferenceOperation { IndexerSymbol: IPropertySymbol { ReturnsByRef: false, ReturnsByRefReadonly: false } }))
         { return AppendString(compound, old, block, depth); }
-        if (compound.OperatorMethod is { } method)
+        if ((slot || member) && compound.OperatorMethod is { } method)
         {
             // The call lowerer consumes the already evaluated target as its first argument.
             _context.PinOperand(compound.Target, old);
@@ -108,7 +116,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var right = LowerBodyValue(compound.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-        if (compound.IsLifted && (!compound.InConversion.Exists || compound.InConversion.IsIdentity) &&
+        if (member && compound.IsLifted && (!compound.InConversion.Exists || compound.InConversion.IsIdentity) &&
             (!compound.OutConversion.Exists || compound.OutConversion.IsIdentity) &&
             CSharpOperationSemantics.ModeledNullableUnderlying(compound.Target.Type) is { } targetType)
         {
@@ -127,7 +135,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     present => ApplyRule(compound, rule, present), right.Continuation)
                 : Approximate(compound, right.Continuation, rule.Classification.Abstention);
         }
-        return IsDelegateUpdate(compound)
+        return IsDelegateUpdate(compound) && (member || IsLocalDelegateUpdate(compound))
             ? ApplyDelegateUpdate(compound, old, right)
             : ApplyClassifiedRule(operation, CompoundRule(compound, old, right.Value, right.Continuation), right.Continuation);
     }

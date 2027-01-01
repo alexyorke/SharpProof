@@ -12,6 +12,40 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class PortableIrGraphCodecTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ValueStructStorageRoundTripsWithAnOptionalCertificate(bool marked)
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Cell");
+        if (marked)
+        { factory.RegisterValueStructType(type); }
+        var token = TestContext.CurrentContext.CancellationToken;
+        var graph = PortableIrGraphCodec.Encode(factory, null, [factory.Null(type)], variables: null, cancellationToken: token).Graph;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(graph, WorkerProtocolJson.Options);
+        var decoded = PortableIrGraphCodec.Decode(JsonSerializer.Deserialize<PortableIrGraph>(bytes, WorkerProtocolJson.Options)!,
+            externalVariableIndices: null, cancellationToken: token);
+        var second = PortableIrGraphCodec.Encode(decoded.Factory, null, decoded.Roots, variables: null, cancellationToken: token).Graph;
+
+        Assert.That(decoded.Factory.IsValueStructType(decoded.Roots.Single().Type), Is.EqualTo(marked));
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(second, WorkerProtocolJson.Options), Is.EqualTo(bytes));
+    }
+
+    [Test]
+    public void ValueStructStorageRejectsBuiltInAndClassMetadata()
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Box");
+        factory.RegisterClosedClassReferenceType(type, null);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var graph = PortableIrGraphCodec.Encode(factory, null, [factory.Null(type)], variables: null, cancellationToken: token).Graph;
+        foreach (var row in graph.Types)
+        {
+            var corrupted = graph with { Types = graph.Types.SetItem(graph.Types.IndexOf(row), row with { ValueStruct = true }) };
+            Assert.Throws<InvalidDataException>(() => PortableIrGraphCodec.Decode(corrupted, externalVariableIndices: null, cancellationToken: token));
+        }
+    }
+
     [Test]
     public void CompleteObjectStorageSurvivesPortableRoundTrip()
     {

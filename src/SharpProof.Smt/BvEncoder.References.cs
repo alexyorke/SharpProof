@@ -426,8 +426,9 @@ internal sealed partial class BvEncoder
             if (text.Length == 0)
             { emptyStringToken = token; }
         }
-        var observations = DecodeArrayObservations(model, meter);
         using var nullValue = model.Evaluate(NullReference, true);
+        var observations = new Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>>();
+        DecodeArrayObservations(model, meter, observations, Decode);
         foreach (var variable in query.ModelVariables.OrderBy(variable =>
         {
             RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));
