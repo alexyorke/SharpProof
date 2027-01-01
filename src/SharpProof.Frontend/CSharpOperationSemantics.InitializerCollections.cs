@@ -45,26 +45,8 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsFrameworkInitializerCollectionConstructor(IMethodSymbol constructor)
     {
-        if (constructor.MethodKind != MethodKind.Constructor || constructor.IsStatic ||
-            !IsInitializerCollectionMember(constructor) ||
-            !IsFrameworkInitializerCollectionType(constructor.ContainingType))
-        { return false; }
-        var type = constructor.ContainingType;
-        var keyType = type.TypeArguments[0];
-        var parameters = constructor.Parameters;
-        if (parameters.IsEmpty)
-        { return true; }
-        var isConcurrent = MetadataTypeName.IsNamespace(type.ContainingNamespace, "System.Collections.Concurrent");
-        if (parameters.Length == 1)
-        {
-            return parameters[0] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } && !isConcurrent ||
-                (IsFrameworkKeyedMapType(type) || IsFrameworkSetType(type) || isConcurrent && type.Arity == 2) &&
-                IsEqualityComparerParameter(parameters[0], keyType);
-        }
-        return parameters.Length == 2 &&
-            (IsFrameworkKeyedMapType(type) || IsFrameworkSetType(type)) &&
-            parameters[0] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } &&
-            IsEqualityComparerParameter(parameters[1], keyType);
+        return constructor is { MethodKind: MethodKind.Constructor, IsStatic: false } &&
+            IsInitializerCollectionMember(constructor) && IsFrameworkInitializerCollectionType(constructor.ContainingType);
     }
 
     private static readonly ImmutableHashSet<string> ImmutableEmptyCollectionTypes = ImmutableHashSet.Create(StringComparer.Ordinal,
@@ -111,7 +93,7 @@ internal static partial class CSharpOperationSemantics
         { return false; }
         var id = method.OriginalDefinition.GetDocumentationCommentId();
         if (id is not (ImmutableHashSetCreateEmpty or ImmutableHashSetCreateSingle or ImmutableHashSetCreateArray or ImmutableHashSetCreateSpan) ||
-            OrdinalStringComparer(invocation.Arguments[0].Value) is not { } comparison)
+            OrdinalStringComparer(invocation.Arguments[0].Value, compilation) is not { } comparison)
         { return false; }
         if (id == ImmutableHashSetCreateEmpty)
         { return true; }
@@ -203,15 +185,16 @@ internal static partial class CSharpOperationSemantics
     }
 
     internal static bool IsCallbackFreeCollectionCreation(IObjectCreationOperation creation, out ImmutableArray<IOperation> values,
-        Func<ITypeOfOperation, bool>? loadedType = null)
+        Func<ITypeOfOperation, bool>? loadedType, Compilation? compilation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        compilation ??= creation.SemanticModel?.Compilation;
         values = ImmutableArray<IOperation>.Empty;
         if (creation.Constructor is not { } constructor || creation.Type is not INamedTypeSymbol { TypeArguments.IsEmpty: false } type)
         { return false; }
         if (creation.Initializer == null && creation.Arguments.Length == 1 &&
             constructor.Parameters.Length == 1 && constructor.Parameters[0].RefKind == RefKind.None &&
-            IsBoundReadOnlyWrapper(type, constructor.Parameters[0].Type, creation.SemanticModel?.Compilation) &&
+            IsBoundReadOnlyWrapper(type, constructor.Parameters[0].Type, compilation) &&
             creation.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } wrapped)
         {
             var inner = wrapped.Value;
@@ -219,23 +202,27 @@ internal static partial class CSharpOperationSemantics
                 (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit))
             { inner = conversion.Operand; }
             return inner is IObjectCreationOperation innerCreation &&
-                IsCallbackFreeCollectionCreation(innerCreation, out values, loadedType);
+                IsCallbackFreeCollectionCreation(innerCreation, out values, loadedType, compilation);
         }
         if (!IsFrameworkInitializerCollectionConstructor(constructor) ||
-            !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation) ||
+            !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), compilation) ||
+            creation.Arguments.Length != constructor.Parameters.Length ||
             !creation.Arguments.All(static argument => argument is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None }))
         { return false; }
         var comparison = KeyComparison.Default;
         foreach (var argument in creation.Arguments)
         {
             var parameter = argument.Parameter!;
-            if (parameter.Type.SpecialType == SpecialType.System_Int32)
+            if (parameter.Ordinal == 0 && parameter.Type.SpecialType == SpecialType.System_Int32 &&
+                !MetadataTypeName.IsNamespace(type.ContainingNamespace, "System.Collections.Concurrent"))
             {
                 if (argument.Value.ConstantValue is not { HasValue: true, Value: int capacity } ||
                     capacity < 0 || capacity > MaximumInitializerCollectionSize)
                 { return false; }
             }
-            else if (OrdinalStringComparer(argument.Value) is { } named && type.TypeArguments[0].SpecialType == SpecialType.System_String)
+            else if (type.TypeArguments[0].SpecialType == SpecialType.System_String &&
+                IsEqualityComparerParameter(parameter, type.TypeArguments[0]) &&
+                OrdinalStringComparer(argument.Value, compilation) is { } named)
             { comparison = named; }
             else
             { return false; }
@@ -252,7 +239,7 @@ internal static partial class CSharpOperationSemantics
             identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
     }
 
-    private static KeyComparison? OrdinalStringComparer(IOperation value)
+    private static KeyComparison? OrdinalStringComparer(IOperation value, Compilation? compilation)
     {
         while (value is IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion &&
             (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit))
@@ -262,7 +249,7 @@ internal static partial class CSharpOperationSemantics
                 Instance: null, Arguments.IsEmpty: true,
                 Property: { IsStatic: true, GetMethod: { } getter } property
             } || !IsFrameworkCollectionMember(getter) ||
-            !IsBoundFrameworkType(property.ContainingType, "System.StringComparer", value.SemanticModel?.Compilation))
+            !IsBoundFrameworkType(property.ContainingType, "System.StringComparer", compilation))
         { return null; }
         return property.Name switch
         {
