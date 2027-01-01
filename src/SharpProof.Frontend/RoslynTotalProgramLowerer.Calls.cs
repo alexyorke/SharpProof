@@ -255,23 +255,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         var opaqueConstructor = false;
         if (!directConstructor && !canCallOpaque || opaqueStruct && !(creation.Initializer?.Initializers ?? []).IsEmpty)
         { return null; }
-        var hasGeneralInitializer = false;
-        foreach (var initializer in creation.Initializer?.Initializers ?? [])
-        {
-            SpendRegion();
-            if (initializer is not ISimpleAssignmentOperation
-                {
-                    IsRef: false, Target: IFieldReferenceOperation
-                    { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } }
-                })
-            {
-                if (!_expressions.AllowOpaqueCalls || !InRootConstructionInitializer() ||
-                    creation.Type?.IsReferenceType != true)
-                { return null; }
-                hasGeneralInitializer = true;
-                break;
-            }
-        }
         ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers = [];
         if (opaqueStruct || unknownInitializerConstructor)
         { opaqueConstructor = true; }
@@ -309,20 +292,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         TotalBodyValue Complete(IrBlockId current)
         {
             RepositoryParameterGuard.ThrowIfInvalid(current.IsDefault, nameof(current));
-            if (hasGeneralInitializer && creation.Initializer != null)
-            { return _expressions.LowerObjectInitializer(creation.Initializer, created!, current, depth); }
-            foreach (var initializer in creation.Initializer?.Initializers ?? [])
-            {
-                SpendRegion();
-                var assignment = (ISimpleAssignmentOperation)initializer;
-                var target = (IFieldReferenceOperation)assignment.Target;
-                var lowered = _expressions.LowerBodyValue(assignment.Value, current, depth + 1);
-                if (!lowered.Classification.IsExact ||
-                    !_expressions.StoreInitializer(target.Field, created!, assignment.Value, lowered.Value, lowered.Continuation))
-                { throw new RegionIncompleteException(); }
-                current = lowered.Continuation;
-            }
-            return new(created!, current, FrontendSubsetClassification.Exact);
+            return creation.Initializer is { Initializers.IsEmpty: false } initializer
+                ? _expressions.LowerObjectInitializer(initializer, created!, current, depth)
+                : new(created!, current, FrontendSubsetClassification.Exact);
         }
         if (constructor.IsImplicitlyDeclared)
         {
