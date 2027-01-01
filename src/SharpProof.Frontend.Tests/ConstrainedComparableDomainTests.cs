@@ -208,4 +208,84 @@ public sealed class ConstrainedComparableDomainTests
         );
         Assert.That(invocation.Instance!.Type!.TypeKind, Is.EqualTo(TypeKind.TypeParameter), invocation.Instance.Kind.ToString());
     }
+
+    [TestCase("local", "int x = 1; ref int r = ref x; return r.CompareTo(x = 2);", 0)]
+    [TestCase("readonly-local", "int x = 1; ref readonly int r = ref x; return r.CompareTo(x = 2);", 0)]
+    [TestCase("parenthesized", "int x = 1; ref int r = ref x; return (r).CompareTo(x = 2);", 0)]
+    [TestCase("conditional-true", "bool flag = true; int x = 1; ref int r = ref x; return r.CompareTo(flag ? (x = 2) : (x = 3));", 0)]
+    [TestCase("conditional-false", "bool flag = false; int x = 1; ref int r = ref x; return r.CompareTo(flag ? (x = 2) : (x = 3));", 0)]
+    [TestCase("array-elem", "int[] a = [1]; ref int r = ref a[0]; return r.CompareTo(a[0] = 2);", 0)]
+    [TestCase("array-reassigned", "int[] a = [1]; ref int r = ref a[0]; return r.CompareTo((a = [99])[0]);", -1)]
+    [TestCase("ref-no-alias", "int x = 1, y = 2; ref int r = ref x; return r.CompareTo(y);", -1)]
+    public async Task RefLocalComparableReceiverObservesLiveTargetStorage(string name, string body, int expected)
+    {
+        var (lowered, factory) = await LowerTargetAsync(body);
+
+        Assert.That(lowered.IsExact, Is.True, $"[{name}] Expected exact lowering: {string.Join(", ", lowered.Abstentions)}");
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowered.Program,
+            null,
+            4096,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(
+            replay.Status == IrProgramExecutionStatus.Returned && !replay.ConsumedApproximation && replay.ReturnValue?.IntegerNumericValue == expected,
+            Is.True,
+            $"[{name}] Status={replay.Status}, Approx={replay.ConsumedApproximation}, Actual={replay.ReturnValue?.IntegerNumericValue}, Expected={expected}"
+        );
+    }
+
+    [TestCase("field", "var b = new Box(); ref int r = ref b.Value; return r.CompareTo(b.Value = 2);", 0)]
+    [TestCase("readonly-array-elem", "int[] a = [1]; ref readonly int r = ref a[0]; return r.CompareTo(a[0] = 2);", 0)]
+    [TestCase("rebind", "int x = 1, y = 10; ref int r = ref x; return r.CompareTo((r = ref y) == 10 ? 2 : 3);", -1)]
+    public async Task RefLocalComparableReceiverWithoutTrackedLocationDoesNotReturnStaleValue(string name, string body, int expected)
+    {
+        var (lowered, factory) = await LowerTargetAsync(body);
+        if (!lowered.IsExact)
+        {
+            return;
+        }
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowered.Program,
+            null,
+            4096,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(
+            replay.Status == IrProgramExecutionStatus.Returned && !replay.ConsumedApproximation && replay.ReturnValue?.IntegerNumericValue == expected,
+            Is.True,
+            $"[{name}] Status={replay.Status}, Approx={replay.ConsumedApproximation}, Actual={replay.ReturnValue?.IntegerNumericValue}, Expected={expected}"
+        );
+    }
+
+    private static async Task<(FrontendProgramLoweringResult Lowered, IrFactory Factory)> LowerTargetAsync(string body)
+    {
+        var tree = CSharpSyntaxTree.ParseText(
+            "public sealed class Box { public int Value = 1; } public static class Probe { public static int Target() { " + body + " } }"
+        );
+        var compilation = CSharpCompilation.Create(
+            "RefLocalComparable",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
+        var graph = ControlFlowGraph.Create(syntax, model)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        return (lowered, factory);
+    }
 }
