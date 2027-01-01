@@ -105,7 +105,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             var field = reference.Field;
             return !field.IsReadOnly &&
-                (CSharpOperationSemantics.IsSupportedFieldWrite(field, owner.ContainingAssembly, simpleAssignment: true) ||
+                (CSharpOperationSemantics.IsSupportedFieldWrite(field, owner.ContainingAssembly) ||
                     field.ContainingType.IsReferenceType && CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
                     field.Type.TypeKind == TypeKind.Struct ||
                     StructArrayElement(reference, writable: true) != null);
@@ -588,10 +588,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue LowerRefLocalUse(IOperation operation, IOperation target, bool isRead, IrBlockId block, int depth)
     {
+        var captured = (operation as ICompoundAssignmentOperation)?.Target as IFlowCaptureReferenceOperation;
         switch (target)
         {
             case IArrayElementReferenceOperation access:
-                return ElementAccess(access, isRead ? null : operation, block, depth, alreadyChecked: true);
+                if (captured != null)
+                { _context.PinOperand(access, _factory.Variable(_context.Capture(captured.Id, access.Type))); }
+                var accessed = ElementAccess(access, isRead ? null : operation, block, depth, alreadyChecked: true);
+                if (captured != null)
+                { _context.ReleaseOperand(access); }
+                return accessed;
 
             case IFieldReferenceOperation field:
                 if (StructArrayElement(field) is { } element)
@@ -604,13 +610,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return FieldRead(operation, field.Field, field.Instance, block, depth); }
                 if (operation is ISimpleAssignmentOperation fieldStore)
                 {
-                    if (!CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true))
+                    if (!CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly))
                     { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                     return FieldWrite(fieldStore, field.Field, field.Instance, block, depth);
                 }
                 if (!IsMutableField(field, field.Field))
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-                return FieldMutation(operation, field, field.Field, block, depth);
+                return FieldMutation(operation, field, field.Field, block, depth, captured?.Id);
 
             case IPropertyReferenceOperation span when IsAdmittedSpanElement(span) || IsAdmittedSpanEnumeratorCurrent(span):
                 {
@@ -663,7 +669,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     }
                     if (operation is IIncrementOrDecrementOperation increment)
                     { return Increment(increment, variable, block); }
-                    return Compound((ICompoundAssignmentOperation)operation, variable, block, depth);
+                    return Compound((ICompoundAssignmentOperation)operation, variable, block, depth, captured);
                 }
 
             default:

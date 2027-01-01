@@ -2560,12 +2560,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } staticField } staticFieldCapture
                 when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
-                    (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                        _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
+                    (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly) ||
+                        _expressions.IsInitializedStaticWrite(staticField.Field) ||
                         _expressions.IsThreadStaticCoalescingStore(staticField) ||
                         (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
                             staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
-                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
+                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly) ||
                         _expressions.CanLowerVolatileFieldWrite(staticField.Field)):
                 _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
                 return block;
@@ -2596,6 +2596,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         else
                         {
                             _context.RecordRefLocalCapture(capture.Id, refLocal);
+                            if (_context.IsCompoundTargetCapture(capture.Id))
+                            {
+                                // Preserve the value at address evaluation for non-slot aliases too.
+                                var read = Value(refLocal, block);
+                                _builder.Assign(read.Continuation, _context.Site(capture), _context.Capture(capture.Id, refLocal.Type), read.Value);
+                                return read.Continuation;
+                            }
                             return block;
                         }
                     }
