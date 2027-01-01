@@ -30,6 +30,10 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("int a = 1, b = 2; (a, b) = (b, a); return a;")]
     [TestCase("int a = 1, b = 2; (a, b) = (b, a + x); return b;")]
     [TestCase("var (a, b) = (x, x + 1); return b;")]
+    [TestCase("int a, b; string c; (a, (b, c)) = (1, (2, \"s\")); return a;")]
+    [TestCase("var (a, b, c, d, e, g, h, i) = (1, 2, 3, 4, 5, 6, 7, 8); return a;")]
+    [TestCase("var (id, (_, value)) = (x, (x++, 2)); return x;")]
+    [TestCase("long a; (_, (a, _)) = (x, (1, 2)); return x;")]
     [TestCase("var (a, b) = P(x); var (c, d) = P(a); return c;")]
     [TestCase("var (a, b) = P(x); a = 3; return a;")]
     [TestCase("int a = 0; for (var i = 0; i < x; i++) { (a, _) = P(i); } return a;")]
@@ -75,6 +79,20 @@ public sealed class DeconstructionAssignmentLoweringTests
 
         var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
 
+        Assert.That(instructions.OfType<IrHavocInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
+    }
+
+    [Test]
+    public void AComputedTupleOverwritesEachNestedLocal()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target((int, (int, int)) row) { var (id, (_, value)) = row; return id + value; }"
+        );
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(2));
         Assert.That(instructions.OfType<IrHavocInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
     }
 
@@ -128,9 +146,9 @@ public sealed class DeconstructionAssignmentLoweringTests
 
     [TestCase("int a; (a, f) = (1, 2); return a;")]
     [TestCase("long a; string b; (a, b) = P(x); return 1;")]
-    [TestCase("int a, b; string c; (a, (b, c)) = (1, (2, \"s\")); return a;")]
+    [TestCase("long a; var pair = (x, (1, 2)); (_, (a, _)) = pair; return x;")]
     [TestCase("int a = 0; ref int r = ref a; (r, _) = (1, 2); return a;")]
-    [TestCase("var (a, b, c, d, e, g, h, i) = (1, 2, 3, 4, 5, 6, 7, 8); return a;")]
+    [TestCase("int a = 0; ref int r = ref a; (_, (r, _)) = (x, (1, 2)); return a;")]
     [TestCase("int[] z = new int[2]; (z[0], z[1]) = (1, 2); return z[0];")]
     [TestCase("var (a, _) = (x, __refvalue(__makeref(x), int)); return a;")]
     public void UnsupportedTargetsAndConversionsKeepTheRefusal(string body)

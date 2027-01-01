@@ -65,6 +65,13 @@ public sealed class ReferenceArrayInitializerTests
     [TestCase(
         "public static System.Collections.IEnumerable M(byte[] row, System.Collections.IEnumerable prior) { Contract.Ensures(Contract.Result<System.Collections.IEnumerable>() != prior); return new[] { row }; }"
     )]
+    [TestCase(
+        "public static System.Collections.Generic.IEnumerable<int[][]> M(int[][] rows) { Contract.Ensures(Contract.Result<System.Collections.Generic.IEnumerable<int[][]>>() != null); return new[] { rows, rows }; }"
+    )]
+    [TestCase(
+        "public static System.Collections.IEnumerable M(int[][] rows, System.Collections.IEnumerable prior) { Contract.Ensures(Contract.Result<System.Collections.IEnumerable>() != prior); return new[] { rows }; }"
+    )]
+    [TestCase("[EnforcePure] public static System.Collections.IEnumerable M(int[][] rows) => new[] { rows, rows };")]
     public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -121,6 +128,8 @@ public sealed class ReferenceArrayInitializerTests
     )]
     [TestCase("[ZeroAllocations] public static System.Collections.IEnumerable M(byte[] row) => new[] { row };")]
     [TestCase("[DoesNotThrow] public static System.Collections.IEnumerable M(int i) => new[] { new byte[1 / i] };")]
+    [TestCase("[EnforcePure] public static System.Collections.IEnumerable M(int[][] rows, int[][][] storage) => new[] { rows, storage[0] = rows };")]
+    [TestCase("[ZeroAllocations] public static System.Collections.IEnumerable M(int[][] rows) => new[] { rows };")]
     public async Task TheStoresProveNothingAboutWhatTheyReadWriteOrRun(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

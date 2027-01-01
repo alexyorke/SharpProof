@@ -27,9 +27,9 @@ public sealed class ListStateDomainBoundaryTests
     )]
     [TestCase("void Target(System.Collections.Generic.List<object> data, object value) { data[^2] = value; }", true)]
     [TestCase("void Target(System.Collections.Generic.List<int> data, int n) { data[^1] = n; }", true)]
-    [TestCase("void Target(System.Collections.Generic.List<Item> data, Item value) { data[^1] = value; } public interface Item { }", false)]
+    [TestCase("void Target(System.Collections.Generic.List<Item> data, Item value) { data[^1] = value; } public interface Item { }", true)]
     [TestCase("void Target(System.Collections.Generic.IList<object> data, object value) { data[^1] = value; }", false)]
-    [TestCase("void Target(System.Collections.Generic.List<object> data, object value, int n) { data[^n] = value; }", false)]
+    [TestCase("void Target(System.Collections.Generic.List<object> data, object value, int n) { data[^n] = value; }", true)]
     public void FromEndStoreRequiresModeledListStorage(string member, bool exact)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -42,15 +42,19 @@ public sealed class ListStateDomainBoundaryTests
     [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^1]++;", true)]
     [TestCase("int Target(System.Collections.Generic.List<int> data) => --data[^1];", true)]
     [TestCase("int Target(System.Collections.Generic.List<int> data) => checked(++data[^1]);", true)]
-    [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^2]++;", false)]
-    [TestCase("int Target(System.Collections.Generic.List<int> data, int n) => data[^n]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^2]++;", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data, int n) => data[^n]++;", true)]
     [TestCase("int Target(System.Collections.Generic.IList<int> data) => data[^1]++;", false)]
-    [TestCase("long Target(System.Collections.Generic.List<long> data) => data[^1]++;", false)]
+    [TestCase(
+        "int Target(int n) { System.Collections.Generic.IList<int> view = new System.Collections.Generic.List<int>(); view.Add(3); return view[^n]++; }",
+        true
+    )]
+    [TestCase("long Target(System.Collections.Generic.List<long> data) => data[^1]++;", true)]
     [TestCase(
         "int Target(System.Collections.Generic.List<int> data) => ((System.Collections.Generic.List<int>)((dynamic)data).GetList(ref data))[^1]++;",
         true
     )]
-    public void LastItemIncrementRequiresAConcreteIntList(string member, bool exact)
+    public void FromEndIncrementRequiresModeledListStorage(string member, bool exact)
     {
         ArgumentNullException.ThrowIfNull(member);
 

@@ -45,6 +45,7 @@ public sealed class ReadonlyStructValueTests
             public Holder(Span value) { this.value = value; }
             public Span Value => value;
         }
+        public sealed class Ledger { public Span Total; }
         public struct Mutable
         {
             public long Ticks;
@@ -232,6 +233,15 @@ public sealed class ReadonlyStructValueTests
         "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + x); var s = new Span(x); s += s; return s.Ticks; }"
     )]
     [TestCase("[EnforcePure] public static long M(long x) { var s = new Span(x); s += new Span(1); return s.Ticks; }")]
+    [TestCase(
+        "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + 1); "
+            + "var ledger = new Ledger(); ledger.Total = new Span(x); ledger.Total += new Span(1); return ledger.Total.Ticks; }"
+    )]
+    [TestCase(
+        "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + 4); "
+            + "var a = new Ledger(); var b = new Ledger(); a.Total = new Span(x); b.Total = new Span(4); "
+            + "var p = a; p.Total += (p = b).Total; return a.Total.Ticks; }"
+    )]
     public async Task ModeledStructClaimsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -257,6 +267,15 @@ public sealed class ReadonlyStructValueTests
     [TestCase("public static long M(Span s) { Contract.Ensures(Contract.Result<long>() == 0); return s.Ticks; }")]
     [TestCase(
         "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); var s = new Span(x); s += new Span(1); return s.Ticks; }"
+    )]
+    [TestCase(
+        "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); "
+            + "var ledger = new Ledger(); ledger.Total = new Span(x); ledger.Total += new Span(1); return ledger.Total.Ticks; }"
+    )]
+    [TestCase(
+        "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + 4); "
+            + "var a = new Ledger(); var b = new Ledger(); a.Total = new Span(x); b.Total = new Span(4); "
+            + "var p = a; p.Total += (p = b).Total; return b.Total.Ticks; }"
     )]
     public async Task WrongPostconditionsAreNotProven(string member)
     {
@@ -312,6 +331,7 @@ public sealed class ReadonlyStructValueTests
     [TestCase("[EnforcePure] public static long M(long x) { return new Bumped(x).V; }")]
     [TestCase("[EnforcePure] public static long M(int x) { return new Bumped(x).V; }")]
     [TestCase("[EnforcePure] public static void M(ref Span s) { s += new Span(1); }")]
+    [TestCase("[EnforcePure] public static void M(Ledger ledger) { ledger.Total += new Span(1); }")]
     public async Task RealEffectsAreNotProvenPure(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

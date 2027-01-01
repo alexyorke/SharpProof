@@ -18,6 +18,10 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly System.Func<int, int> Same = Identity; private static int Identity(int x) => x;")]
     [TestCase("private static readonly Era Common = new Era(\"CE\");")]
     [TestCase("private static readonly object Gate; static C() { Gate = new object(); }")]
+    [TestCase(
+        "private sealed class Settings { public int Size { get; set; } } private static readonly int Limit; "
+            + "static C() { var options = new Settings(); options.Size = 4; options.Size += 2; Limit = options.Size; }"
+    )]
     [TestCase("private static readonly int[] Copy = Admitted.Data;")]
     [TestCase("private static readonly object[] NoArguments = System.Array.Empty<object>();")]
     [TestCase("private static readonly Era[] NoEras = System.Array.Empty<Era>();")]
@@ -123,6 +127,15 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("public static readonly object Gate = Cycle.Back;")]
     [TestCase("private static readonly int Limit; static C() { if (System.Environment.ProcessorCount > 1) { Limit = 1; } }")]
     [TestCase("private static readonly Counter Instance = new Counter();")]
+    [TestCase(
+        "private sealed class Settings { public int Size { get; set; } } "
+            + "private static class Cache { public static readonly Settings Shared = new Settings(); } "
+            + "static C() { Cache.Shared.Size = 4; }"
+    )]
+    [TestCase(
+        "private sealed class Settings { public int Size { set { Counter.Count = value; } } } "
+            + "static C() { var options = new Settings(); options.Size = 4; }"
+    )]
     [TestCase("[System.ThreadStatic] public static int State = 1;")]
     [TestCase("private static readonly System.StringComparer Names = System.StringComparer.CurrentCulture;")]
     [TestCase("private static readonly int[] Copy = Exposed.Settable;")]

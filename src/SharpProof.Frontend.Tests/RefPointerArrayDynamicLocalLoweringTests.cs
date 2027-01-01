@@ -88,6 +88,7 @@ public sealed class RefPointerArrayDynamicLocalLoweringTests
     [TestCase("int Target(in int value) { ref readonly int r = ref value; return r + 1; }")]
     [TestCase("int Target(Holder[] boxes, int i) { ref Holder b = ref boxes[i]; b.Count = 5; return b.Count; }")]
     [TestCase("int Target(int[] items) { ref int r = ref items[0]; r = ref items[1]; return r; }")]
+    [TestCase("int Target(int[] items) { ref int r = ref items[0]; ref int s = ref r; return s; }")]
     [TestCase("int Target(int[] items) { ref readonly int r = ref items[0]; r = ref items[1]; return r; }")]
     [TestCase("int Target(int[] items, bool flag) { ref int r = ref items[0]; r = ref items[1]; r = flag ? 1 : 2; return r; }")]
     [TestCase("int Target(Span<int> span) { ref int r = ref span[0]; r = ref span[1]; r++; return r; }")]
@@ -103,10 +104,12 @@ public sealed class RefPointerArrayDynamicLocalLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    [Test]
-    public void RefLocalAliasingWritableRefParameterEmitsParameterWrite()
+    [TestCase("void Target(ref int value) { ref int r = ref value; r = 7; }")]
+    [TestCase("void Target(ref int value) { ref int r = ref value; ref int second = ref r; second++; }")]
+    public void RefLocalAliasingWritableRefParameterEmitsParameterWrite(string member)
     {
-        var lowered = LowerUnsafeMember("void Target(ref int value) { ref int r = ref value; r = 7; }");
+        ArgumentNullException.ThrowIfNull(member);
+        var lowered = LowerUnsafeMember(member);
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
@@ -116,7 +119,7 @@ public sealed class RefPointerArrayDynamicLocalLoweringTests
     [TestCase("int Target(int[] items, bool flag) { ref int r = ref items[0]; if (flag) r = ref items[1]; return r; }")]
     [TestCase("int Target(int[] items, int n) { ref int r = ref items[0]; while (n-- > 0) r = ref items[1]; return r; }")]
     [TestCase("int Target(int[] items) { ref int r = ref items[0]; try { r = ref items[1]; } catch { return r; } return r; }")]
-    [TestCase("int Target(int[] items) { ref int r = ref items[0]; ref int s = ref r; return s; }")]
+    [TestCase("int Target(int[] items, bool flag) { ref int r = ref items[0]; if (flag) r = ref items[1]; ref int s = ref r; return s; }")]
     [TestCase("void Target(Point[] points) { ref Point p = ref points[0]; p.Shift(); }")]
     [TestCase("int Target(int x) { Func<int> f = () => x; ref int r = ref x; r = 1; return f(); }")]
     public void UnsupportedRefLocalPatternsRemainClosed(string member)

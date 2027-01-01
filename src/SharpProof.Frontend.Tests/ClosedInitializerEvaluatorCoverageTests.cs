@@ -177,8 +177,12 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("array-length-null", "static readonly int n; static C() { int[] b = null; n = b.Length; }");
         yield return ("object-fields", "static readonly int V; static C() { var p = new Plain(); p.V = 4; p.V++; p.V += 2; V = p.V; }");
         yield return (
-            "object-fields-other-run",
+            "object-fields-same-run",
             "static readonly Plain P = new Plain(); static readonly int V; static C() { V = P.V; P.V = 9; }"
+        );
+        yield return (
+            "object-fields-other-run",
+            "static readonly int V; static C() { var alias = Second.One; alias.V = 9; V = 1; }"
         );
         yield return ("object-chained", "static readonly int V; static C() { var c = new Chained(); V = c.V; }");
         yield return ("object-event", "static readonly WithEvent e = new WithEvent();");
@@ -550,12 +554,13 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["object-ctor-chain-this"] = InitializationEffect.FreshValues,
         ["object-ctor-missing"] = InitializationEffect.Effectful,
         ["object-event"] = InitializationEffect.FreshValues,
-        ["object-fields"] = InitializationEffect.Effectful,
+        ["object-fields"] = InitializationEffect.FreshValues,
+        ["object-fields-same-run"] = InitializationEffect.FreshValues,
         ["object-fields-other-run"] = InitializationEffect.Effectful,
         ["object-generic"] = InitializationEffect.FreshValues,
         ["object-initializers"] = InitializationEffect.FreshValues,
         ["object-initializers-event"] = InitializationEffect.Effectful,
-        ["object-readonly-field-read"] = InitializationEffect.Effectful,
+        ["object-readonly-field-read"] = InitializationEffect.FreshValues,
         ["other-late"] = InitializationEffect.Effectful,
         ["other-null"] = InitializationEffect.FreshValues,
         ["other-table-length"] = InitializationEffect.Effectful,
@@ -631,6 +636,27 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
             var finished = TypeInitialization.InitializedStatic(compilation, field, token);
             Assert.That(expected != InitializationEffect.Effectful || finished is null, Is.True, field.Name);
         }
+    }
+
+    [Test]
+    public void ObjectWriteUsesTheReceiverEvaluatedBeforeTheRightHandSide()
+    {
+        var (compilation, type) = Compile("""
+            static readonly int Limit;
+            static C()
+            {
+                var boxes = new[] { new Plain(), new Plain() };
+                var box = boxes[0];
+                int index = 0;
+                boxes[index++].V += 4;
+                box.V += (box = new Plain()).V;
+                Limit = boxes[0].V + index;
+            }
+            """);
+        var field = type.GetMembers("Limit").OfType<IFieldSymbol>().Single();
+        var value = TypeInitialization.InitializedStatic(compilation, field, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(value?.Value.Scalar, Is.EqualTo(11));
     }
 
     [TestCase("S", true, true)]
