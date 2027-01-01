@@ -42,7 +42,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             liftedTarget != null && liftedValue != null &&
             (!liftedAssignment.InConversion.Exists || liftedAssignment.InConversion.IsIdentity) &&
             (!liftedAssignment.OutConversion.Exists || liftedAssignment.OutConversion.IsIdentity) &&
-            LiftedShape(liftedAssignment.OperatorKind, liftedTarget, liftedValue, liftedTarget) != LiftedKind.None;
+            IsLiftedScalar(liftedAssignment.OperatorKind, liftedTarget, liftedValue, liftedTarget);
         var appends = AdmitStringAppend(operation);
         var lifted = increment != null && IsLiftedIncrement(increment);
         if (!HasPlainArguments(target.Arguments))
