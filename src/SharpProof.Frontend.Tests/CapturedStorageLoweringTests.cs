@@ -522,4 +522,110 @@ public sealed class CapturedStorageLoweringTests
             .ToArray();
         return (true, forgotten);
     }
+
+    [TestCase("sink(() => cell.TryGet(out var v) ? v : 0); return cell.Count;", "cell")]
+    [TestCase("int k = 3; sink(() => cell.Compare(in k)); return cell.Count;", "cell")]
+    [TestCase("int value = 0; sink(() => cell.TryGet(out value) ? 1 : 0); return value + cell.Count;", "cell,value")]
+    [TestCase("sink(() => cell.GetHashCode()); return cell.GetHashCode();", "cell")]
+    [TestCase("int Read() => cell.TryGet(out var v) ? v : 0; System.Func<int> f = Read; sink(f); return cell.Count;", "cell")]
+    [TestCase("sink(() => { System.Span<int> buf = stackalloc int[1]; cell.WriteTo(buf); return buf[0]; }); return cell.Count;", "cell")]
+    public void UnifiedReceiverWriteRuleUnlocksSafeConstrainedCallsAndForgetsTheCell(string body, string expectedForgotten)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target<T>(T cell, System.Action<System.Func<int>> sink) where T : IProbe { " + body + " }",
+            "public interface IProbe { int Count { get; } bool TryGet(out int value); int Compare(in int key); "
+                + "void WriteTo(System.Span<int> dst); bool TryText(out string text); "
+                + "int TakeManaged(ref Managed m); int TakeSelf<U>(ref U self); "
+                + "ref int GetRef(); System.Span<int> AsSpan(); ref int RefTick { get; } } "
+                + "public struct Managed { public int Value; public string Text; }"
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>()
+            .Where(call => (IrOpaqueCallSite.Effects(subject.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0)
+            .ToArray();
+        Assert.That(calls, Is.Not.Empty);
+        var targets = expectedForgotten.Split(',')
+            .Select(name => subject.Context.Parameters.Where(binding => binding.Parameter.Name == name)
+                .Select(static binding => binding.Current)
+                .Concat(subject.Context.Variables.Where(binding => binding.Symbol.Name == name)
+                    .Select(static binding => binding.Variable))
+                .First())
+            .ToArray();
+        foreach (var call in calls)
+        {
+            var forgotten = instructions.OfType<IrAssignInstruction>()
+                .Where(assign => assign.Operation == call.Operation && assign.Value is IrVariableTerm source &&
+                    subject.Factory.GetString(subject.Factory.GetVariableInfo(source.Variable).Name)
+                        .StartsWith("reference-alias:", StringComparison.Ordinal))
+                .Select(static assign => assign.Target);
+            Assert.That(forgotten, Is.SupersetOf(targets));
+        }
+    }
+
+    [TestCase("sink(() => ++cell.GetRef()); return cell.Count;", "ref-returning method")]
+    [TestCase("sink(() => cell.AsSpan()[0]); return cell.Count;", "ref-like-returning method")]
+    [TestCase("sink(() => ++cell.RefTick); return cell.Count;", "ref-returning getter")]
+    [TestCase("string s = \"a\"; sink(() => cell.TryText(out s) ? s.Length : 0); return s.Length;", "captured string out arg")]
+    [TestCase("Managed m = default; sink(() => cell.TakeManaged(ref m)); return m.Value;", "captured struct ref arg")]
+    [TestCase("sink(() => cell.TakeSelf(ref cell)); return cell.Count;", "self ref arg")]
+    public void UnifiedReceiverWriteRuleKeepsUnsafeConstrainedCallsRefused(string body, string shape)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target<T>(T cell, System.Action<System.Func<int>> sink) where T : IProbe { " + body + " }",
+            "public interface IProbe { int Count { get; } bool TryGet(out int value); int Compare(in int key); "
+                + "void WriteTo(System.Span<int> dst); bool TryText(out string text); "
+                + "int TakeManaged(ref Managed m); int TakeSelf<U>(ref U self); "
+                + "ref int GetRef(); System.Span<int> AsSpan(); ref int RefTick { get; } } "
+                + "public struct Managed { public int Value; public string Text; }"
+        );
+
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False, shape);
+    }
+
+    [Test]
+    public async Task NestedFieldNonReadOnlyGetterOnCapturedStructForgetsTheCell()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(
+            "public struct TickCounter { public int Value; public int Tick => ++Value; } "
+                + "public struct TickPair { public TickCounter Inner; } "
+                + "public static class C { public static int Target(System.Action<System.Func<int>> sink) { "
+                + "TickPair p = default; sink(() => p.Inner.Tick); return p.Inner.Value; } }",
+            new CSharpParseOptions(LanguageVersion.CSharp12),
+            cancellationToken: token
+        );
+        var compilation = CSharpCompilation.Create(
+            "NestedFieldGetter",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var method = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method, token)!)
+        {
+            Compilation = compilation,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(method, model, token)!,
+            context,
+            static _ => true,
+            null,
+            token,
+            opaqueCalls: true
+        );
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var target = context.Variables.Single(static binding => binding.Symbol.Name == "p").Variable;
+        var forgotten = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrAssignInstruction>()
+            .Any(assign => assign.Target == target && assign.Value is IrVariableTerm source &&
+                factory.GetString(factory.GetVariableInfo(source.Variable).Name)
+                    .StartsWith("reference-alias:", StringComparison.Ordinal));
+        Assert.That(forgotten, Is.True);
+    }
 }
