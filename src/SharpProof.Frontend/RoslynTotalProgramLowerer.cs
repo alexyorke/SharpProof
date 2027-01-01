@@ -423,7 +423,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             call.Arguments.Any(static argument => !IsIdentityByValueArgument(argument) ||
                 !IsEntryInput(argument.Value)))
         { return false; }
-        if (TryMatchBclGuard(method, compilation) == BclGuardKind.ThrowIfNull)
+        if (TryMatchBclGuard(method, compilation, out _) == BclGuardKind.ThrowIfNull)
         { return IsReferenceGuardArgument(call); }
         if (method.DeclaringSyntaxReferences.Length != 1 || !method.ContainingType.StaticConstructors.IsEmpty ||
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly))
@@ -1044,47 +1044,39 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // A guard can compose reads whose values survive an eager initializer.
     // Every operand must be stable. Lowering still emits null and bounds
     // checks on the path that evaluates the read.
-    private static bool IsEntrySelector(IOperation value, IReadOnlyDictionary<CaptureId, IOperation>? captures = null, int depth = 0)
+    private static bool IsEntrySelector(IOperation value, IReadOnlyDictionary<CaptureId, IOperation>? captures = null)
     {
-        if (depth > 8 || value is IInstanceReferenceOperation { Type.IsValueType: true })
-        { return false; }
-        if (IsEntryInput(value))
-        { return true; }
-        bool Stable(IOperation operand) => IsEntrySelector(operand, captures, depth + 1);
-        return value switch
+        return IsEntryInput(value, 0, StableRead);
+
+        bool StableRead(IOperation read, int depth)
         {
-            IFlowCaptureOperation capture => Stable(capture.Value),
-            IFlowCaptureReferenceOperation reference =>
-                captures?.TryGetValue(reference.Id, out var definition) == true && Stable(definition),
-            IParenthesizedOperation parenthesized => Stable(parenthesized.Operand),
-            IConversionOperation { IsImplicit: true, OperatorMethod: null, Conversion.IsNumeric: true } conversion =>
-                Stable(conversion.Operand),
-            IUnaryOperation { OperatorMethod: null, IsChecked: false, OperatorKind: UnaryOperatorKind.Not } unary =>
-                Stable(unary.Operand),
-            IBinaryOperation
+            if (read.Type?.TypeKind == TypeKind.Dynamic)
+            { return false; }
+            bool Stable(IOperation operand) => IsEntryInput(operand, depth + 1, StableRead);
+            return read switch
             {
-                OperatorMethod: null, IsChecked: false,
-                OperatorKind: not (BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder),
-                Type.SpecialType: not (SpecialType.System_String or SpecialType.System_Decimal)
-            } binary => Stable(binary.LeftOperand) && Stable(binary.RightOperand),
-            IFieldReferenceOperation
-            {
-                Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None },
-                Instance: { Type.IsValueType: true } receiver
-            } => Stable(receiver),
-            IPropertyReferenceOperation
-            {
-                Property: { IsStatic: false, RefKind: RefKind.None, GetMethod: not null }, Instance: { } receiver
-            } property => Stable(receiver) &&
-                (CompilerIdentityBridge.IsIntrinsicSequenceLength(property) ||
-                    CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
-                        property.Arguments.Length == 1 && Stable(property.Arguments[0].Value) ||
-                    receiver.Type is { IsValueType: true } && property.Arguments.IsEmpty &&
-                        (IsNullableSelectorProperty(property.Property) ||
-                            CSharpOperationSemantics.HasPureBackingField(property.Property) ||
-                            IsSingleMemberReturnProperty(property.Property))),
-            _ => false
-        };
+                IFlowCaptureOperation capture => Stable(capture.Value),
+                IFlowCaptureReferenceOperation reference =>
+                    captures?.TryGetValue(reference.Id, out var definition) == true && Stable(definition),
+                IFieldReferenceOperation
+                {
+                    Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None },
+                    Instance: { Type.IsValueType: true } receiver
+                } => Stable(receiver),
+                IPropertyReferenceOperation
+                {
+                    Property: { IsStatic: false, RefKind: RefKind.None, GetMethod: not null }, Instance: { } receiver
+                } property => Stable(receiver) &&
+                    (CompilerIdentityBridge.IsIntrinsicSequenceLength(property) ||
+                        CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
+                            property.Arguments.Length == 1 && Stable(property.Arguments[0].Value) ||
+                        receiver.Type is { IsValueType: true } && property.Arguments.IsEmpty &&
+                            (IsNullableSelectorProperty(property.Property) ||
+                                CSharpOperationSemantics.HasPureBackingField(property.Property) ||
+                                IsSingleMemberReturnProperty(property.Property))),
+                _ => false
+            };
+        }
     }
 
     // A getter whose whole body returns one instance field or pure property of
@@ -1258,7 +1250,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // the walk at itself and classifies as None below.
         if (refKind is RefKind.Ref or RefKind.Out && fieldReference.Field.IsReadOnly)
         { return OwnStorageKind.None; }
-        var root = StructFieldChainRoot(fieldReference, static reference =>
+        var root = CSharpOperationSemantics.StructFieldChainRoot(fieldReference, static reference =>
             reference.Field is { RefKind: RefKind.None, IsFixedSizeBuffer: false, IsVolatile: false } &&
             (reference.Field.ContainingType.TypeKind == TypeKind.Struct ||
                 reference.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }));
@@ -1274,24 +1266,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 OwnStorageKind.This,
             _ => OwnStorageKind.None
         };
-    }
-
-    // The storage operation at the head of a field chain: steps through
-    // field references the caller's predicate admits. Each caller keeps
-    // its own per-field guards (owner kind included) as the predicate;
-    // the walk itself is shared.
-    private static IOperation StructFieldChainRoot(IOperation value, Func<IFieldReferenceOperation, bool> canStep)
-    {
-        var root = value;
-        while (root is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } reference &&
-            canStep(reference))
-        { root = owner; }
-        return root;
-    }
-
-    private static bool HasStructOwner(IFieldReferenceOperation reference)
-    {
-        return reference.Instance?.Type?.TypeKind == TypeKind.Struct;
     }
 
     private static bool IsLeadingBeforeFieldInitRefOperator(IOperation operation)
@@ -1450,7 +1424,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             CSharpOperationSemantics.GetterField(property) is { IsReadOnly: true, AssociatedSymbol: IPropertySymbol };
     }
 
-    private static bool IsEntryInput(IOperation value, int depth = 0)
+    private static bool IsEntryInput(IOperation value, int depth = 0, Func<IOperation, int, bool>? stableRead = null)
     {
         if (depth > 8)
         { return false; }
@@ -1473,6 +1447,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { return false; }
             value = conversion.Operand;
         }
+        if (stableRead != null && value is IInstanceReferenceOperation { Type.IsValueType: true })
+        { return false; }
         if (value.ConstantValue.HasValue ||
             value is IDefaultValueOperation ||
             value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } ||
@@ -1480,15 +1456,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             value is ILocalReferenceOperation { Local.RefKind: RefKind.None } ||
             value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
         { return true; }
+        bool Stable(IOperation operand) => IsEntryInput(operand, depth + 1, stableRead);
         return value switch
         {
-            IParenthesizedOperation parenthesized => IsEntryInput(parenthesized.Operand, depth + 1),
+            IParenthesizedOperation parenthesized => Stable(parenthesized.Operand),
             IUnaryOperation
             {
                 OperatorMethod: null, IsChecked: false,
                 OperatorKind: UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation or UnaryOperatorKind.Plus or UnaryOperatorKind.Minus,
                 Type.SpecialType: not SpecialType.System_Decimal
-            } unary => IsEntryInput(unary.Operand, depth + 1),
+            } unary => Stable(unary.Operand),
             IBinaryOperation
             {
                 OperatorMethod: null, IsChecked: false,
@@ -1496,15 +1473,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 Type.SpecialType: not (SpecialType.System_String or SpecialType.System_Decimal),
                 LeftOperand.Type.SpecialType: not SpecialType.System_Decimal,
                 RightOperand.Type.SpecialType: not SpecialType.System_Decimal
-            } binary => IsEntryInput(binary.LeftOperand, depth + 1) && IsEntryInput(binary.RightOperand, depth + 1),
-            ICoalesceOperation { ValueConversion.MethodSymbol: null } coalesce =>
-                IsEntryInput(coalesce.Value, depth + 1) && IsEntryInput(coalesce.WhenNull, depth + 1),
-            IConditionalOperation conditional =>
-                IsEntryInput(conditional.Condition, depth + 1) &&
-                IsEntryInput(conditional.WhenTrue, depth + 1) &&
-                conditional.WhenFalse is not null &&
-                IsEntryInput(conditional.WhenFalse, depth + 1),
-            _ => false
+            } binary => Stable(binary.LeftOperand) && Stable(binary.RightOperand),
+            ICoalesceOperation { ValueConversion.MethodSymbol: null } coalesce => Stable(coalesce.Value) && Stable(coalesce.WhenNull),
+            IConditionalOperation { WhenFalse: { } whenFalse } conditional =>
+                Stable(conditional.Condition) && Stable(conditional.WhenTrue) && Stable(whenFalse),
+            _ => stableRead?.Invoke(value, depth) == true
         };
     }
 
@@ -1879,7 +1852,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackManagedValueReceivers(graph);
         _context.TrackReferenceReturnCaptures(graph);
         if (_preserveSourceCall == null && _calls?.OpaqueCalls == true && IsRootBody())
-        { _context.TrackStringSliceCaptures(graph); }
+        { _context.TrackSliceCaptures(graph); }
         _context.PrepareCapturedReferences(graph, _calls, _cancellationToken);
         ReserveOwnInstructions(graph);
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
@@ -2080,12 +2053,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var branch = source.FallThroughSuccessor;
             if (source.BranchValue is { } specification && _context.IsSpecificationOperation(specification) &&
                 source.ConditionKind != ControlFlowConditionKind.None)
-            {
-                if (!_compilerElision.TryElidedSpecificationContinuation(source, out var continuation))
-                { throw new RegionIncompleteException(); }
-                var target = branch?.Destination is { IsReachable: true } reachable ? reachable : continuation;
-                _builder.Goto(block, structural, _blocks[target]);
-            }
+            { _builder.Goto(block, structural, _blocks[_compilerElision.SpecificationContinuation(source)]); }
             else if (source.BranchValue is { } elided && _compilerElision.IsElidedSpecificationPart(elided) &&
                 branch?.Destination is { } specificationContinuation)
             {
@@ -2448,8 +2416,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return CapturePlace(fieldCapture, block);
             case IFlowCaptureOperation capture:
                 {
-                    var operand = _context.StringSliceCapture(capture.Id)?.Value ?? capture.Value;
-                    var value = _expressions.LowerReceiverValue(operand, block, 0);
+                    var value = _context.SliceCapture(capture.Id) is { } bound
+                        ? _expressions.LowerSliceOperand(bound.Value, bound.Array, block, 0)
+                        : _expressions.LowerReceiverValue(capture.Value, block, 0);
                     if (!value.Classification.IsExact)
                     { Abstain(new(_context.Site(capture.Value), value.Classification.Abstention)); }
                     _context.RecordConcatenationOperands(capture.Id, value.ConcatenationOperands);

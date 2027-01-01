@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -108,8 +109,22 @@ public sealed class StringOperandLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
+    [Test]
+    public void AFormattableStringCapturesADynamicObjectForLaterFormatting()
+    {
+        using var subject = TypedProgramSubject.Create("System.FormattableString Target(object o) => $\"{(dynamic)o}\";");
+        var value = new object();
+        var text = (FormattableString)subject.Invoke([value])!;
+        Assert.That(text.GetArgument(0), Is.SameAs(value));
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain("FormattableStringFactory"));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("System.FormattableString Target(string s) => $\"{(nint?)s.Length + 1}\";")]
-    [TestCase("System.FormattableString Target(object o) => $\"{(dynamic)o}\";")]
     public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

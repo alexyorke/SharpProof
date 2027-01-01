@@ -113,18 +113,71 @@ public sealed class InterpolatedStringLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
+    [TestCase("""string Target(dynamic value, string tail) => $"{value}:{tail.Trim()}";""")]
+    [TestCase("""string Target(object value, string tail, bool pick) => $"{(dynamic)value,4}:{(pick ? tail : "")}:{tail.Trim()}";""")]
+    public void DynamicInterpolationEvaluatesAllArgumentsBeforeFormatting(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>()
+            .OrderBy(call => call.Id.Value).ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(calls[0].Member).Name), Does.Contain("Trim"));
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(calls[1].Member).Name), Does.Contain("ToString"));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[1].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [Test]
+    public void DynamicInterpolationEvaluatesALaterWriteEvenWhenTheFirstFormatterThrows()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            int Target()
+            {
+                int count = 0;
+                object value = new FailingDisplay();
+                try { _ = $"{(dynamic)value}{++count}"; }
+                catch (System.InvalidOperationException) { }
+                return count;
+            }
+            """,
+            "public sealed class FailingDisplay { public override string ToString() => throw new System.InvalidOperationException(); }"
+        );
+        Assert.That(subject.Invoke([]), Is.EqualTo(1));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        var offset = subject.Source.IndexOf("++count", StringComparison.Ordinal);
+        var write = instructions.OfType<IrWriteInstruction>().Single(item =>
+            subject.Factory.GetOperationInfo(item.Operation).SourceSpan?.Start == offset);
+        var format = instructions.OfType<IrCallInstruction>().Single(item =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(item.Member).Name).Contains("ToString", StringComparison.Ordinal)
+            && IrOpaqueCallSite.Effects(subject.Factory, item.Operation) == IrOpaqueCallEffects.All);
+        Assert.That(write.Id.Value, Is.LessThan(format.Id.Value));
+    }
+
     [TestCase("string Target(object o) => $\"{((dynamic)o).Read()}\";")]
     [TestCase("string Target(object o) => $\"{(dynamic)o + 1}\";")]
     [TestCase("string Target(object o) => $\"{(dynamic)o,4}\";")]
     [TestCase("string Target(object o) => $\"{(dynamic)o}{o}\";")]
     [TestCase("string Target(int n) => $\"{(dynamic)n}\";")]
-    public void DynamicOperationsAndOtherHoleShapesKeepTheirRefusal(string member)
+    [TestCase("string Target(dynamic d) => $\"{d}\";")]
+    [TestCase("string Target(object o, bool f) => $\"{(dynamic)o}{(f ? 1 : 2)}\";")]
+    public void DynamicInterpolationKeepsTheFormattingEffects(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.Any(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).Contains("ToString", StringComparison.Ordinal)
+            && IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
     }
 
     [TestCase("$\"{value}\"")]
@@ -244,9 +297,7 @@ public sealed class InterpolatedStringLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    [TestCase("string Target(dynamic d) => $\"{d}\";", "")]
     [TestCase("string Target(int x) => $\"\\uD800{x}\";", "")]
-    [TestCase("string Target(object o, bool f) => $\"{(dynamic)o}{(f ? 1 : 2)}\";", "")]
     [TestCase(
         "async System.Threading.Tasks.Task<string> Target(object o, bool f, System.Threading.Tasks.Task<int> t) => "
             + "$\"{o}{(f ? 1 : 2)}{await t}\";",

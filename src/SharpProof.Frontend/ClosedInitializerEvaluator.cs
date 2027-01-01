@@ -383,10 +383,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             case ISimpleAssignmentOperation { IsRef: false } assignment:
                 return Target(assignment.Target, frame, out var assigned) &&
                     Evaluate(assignment.Value, frame, out value) && StoreAt(assigned, Copy(value));
-            case ICompoundAssignmentOperation compound:
-                return Compound(compound, frame, out value);
-            case IIncrementOrDecrementOperation increment:
-                return Increment(increment, frame, out value);
+            case ICompoundAssignmentOperation { OperatorMethod: null, IsLifted: false, InConversion.IsUserDefined: false, OutConversion.IsUserDefined: false }:
+            case IIncrementOrDecrementOperation { OperatorMethod: null, IsLifted: false }:
+                return Update(operation, frame, out value);
             default:
                 return false;
         }
@@ -862,32 +861,27 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 : unary.OperatorKind == UnaryOperatorKind.BitwiseNegation && FromBig(-x - 1, type, isChecked: false, out value);
     }
 
-    private bool Compound(ICompoundAssignmentOperation compound, Frame frame, out object? value)
+    private bool Update(IOperation operation, Frame frame, out object? value)
     {
         value = null;
-        if (compound.OperatorMethod != null || compound.InConversion.Exists && !compound.InConversion.IsIdentity ||
-            compound.OutConversion.Exists && !compound.OutConversion.IsIdentity || compound.Target.Type is not { } type ||
-            !IsIntegral(type) || !Target(compound.Target, frame, out var place) ||
-            !ReadAt(compound.Target, place, frame, out var current) || !Evaluate(compound.Value, frame, out var operand) ||
-            current == null || operand == null || !IsIntegralValue(current) || !IsIntegralValue(operand) ||
-            !Arithmetic(compound.OperatorKind, ToBig(current), ToBig(operand), type, out var exact) ||
-            !FromBig(exact, type, compound.IsChecked && CanOverflow(compound.OperatorKind), out value))
+        var compound = operation as ICompoundAssignmentOperation;
+        var increment = operation as IIncrementOrDecrementOperation;
+        var target = compound?.Target ?? increment!.Target;
+        if (target.Type is not { } type || !IsIntegral(type) || !Target(target, frame, out var place) ||
+            !ReadAt(target, place, frame, out var current) || current == null || !IsIntegralValue(current))
         { return false; }
-        return StoreAt(place, value);
-    }
-
-    private bool Increment(IIncrementOrDecrementOperation increment, Frame frame, out object? value)
-    {
-        value = null;
-        if (increment.OperatorMethod != null || increment.Target.Type is not { } type || !IsIntegral(type) ||
-            !Target(increment.Target, frame, out var place) ||
-            !ReadAt(increment.Target, place, frame, out var current) || current == null || !IsIntegralValue(current))
+        object? operand = 1;
+        if (compound != null && !Evaluate(compound.Value, frame, out operand) || operand == null || !IsIntegralValue(operand))
         { return false; }
-        var delta = increment.Kind == OperationKind.Increment ? BigInteger.One : BigInteger.MinusOne;
-        if (!FromBig(ToBig(current) + delta, type, increment.IsChecked, out var next) ||
+        var kind = compound?.OperatorKind ?? (operation.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract);
+        var promoted = Width(type).Bits < 32 ? _compilation.GetSpecialType(SpecialType.System_Int32) : type;
+        var checkedStore = CSharpOperationSemantics.CheckedContext(operation, _compilation.Options.CheckOverflow) == true;
+        if (!Arithmetic(kind, ToBig(current), ToBig(operand), promoted, out var exact) ||
+            !FromBig(exact, promoted, checkedStore && CanOverflow(kind), out var calculated) ||
+            !FromBig(ToBig(calculated!), type, checkedStore, out var next) ||
             !StoreAt(place, next))
         { return false; }
-        value = increment.IsPostfix ? current : next;
+        value = increment?.IsPostfix == true ? current : next;
         return true;
     }
 
@@ -1345,28 +1339,25 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             !Evaluate(array.DimensionSizes[0], frame, out var size) || size == null || !IsIntegralValue(size))
         { return false; }
         var length = ToBig(size);
-        if (length.Sign < 0 || length > MaximumArrayLength)
+        var initializer = array.Initializer;
+        if (length.Sign < 0 || length > MaximumArrayLength ||
+            initializer != null && initializer.ElementValues.Length != (int)length)
         { return false; }
         var items = new object?[(int)length];
         for (var index = 0; index < items.Length; index++)
         {
             if (!Step())
             { return false; }
-            items[index] = DefaultOf(type.ElementType, out var ok);
-            if (!ok)
-            { return false; }
-        }
-        if (array.Initializer is { } initializer)
-        {
-            if (initializer.ElementValues.Length != items.Length)
-            { return false; }
-            for (var index = 0; index < items.Length; index++)
+            if (initializer == null)
             {
-                if (initializer.ElementValues[index] is IArrayInitializerOperation ||
-                    !Evaluate(initializer.ElementValues[index], frame, out var element))
+                items[index] = DefaultOf(type.ElementType, out var ok);
+                if (!ok)
                 { return false; }
-                items[index] = Copy(element);
+                continue;
             }
+            if (!Evaluate(initializer.ElementValues[index], frame, out var element))
+            { return false; }
+            items[index] = Copy(element);
         }
         Current.Allocates = true;
         value = new ArrayValue(type.ElementType, items, Current.Id);

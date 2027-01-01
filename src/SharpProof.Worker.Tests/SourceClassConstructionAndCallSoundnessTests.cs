@@ -77,6 +77,74 @@ public sealed class SourceClassConstructionAndCallSoundnessTests
             result.Reason.ToString());
     }
 
+    [TestCase("Code = 4", 24, "Proven")]
+    [TestCase("Size = 3, Code = 4", 34, "Proven")]
+    [TestCase("Size = 3, Width = 7, Code = 4", 74, "Proven")]
+    [TestCase("Size = 3, Width = 7, Code = 4", 34, "Refuted")]
+    [TestCase("Width = 7, Size = 3, Code = 4", 34, "Proven")]
+    [TestCase("Width = 7, Size = 3, Code = 4", 74, "Refuted")]
+    public async Task NestedObjectAssignmentsPreserveConstructorAndSetterEffects(string assignments, int expected, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(assignments);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Header
+            {
+                public int Size;
+                public int Code { get; init; }
+                public int Width { set { Size = value; } }
+                public Header(int seed) { Size = seed; }
+            }
+            public sealed class Packet
+            {
+                public readonly Header H = new Header(2) { {{assignments}} };
+            }
+            public static class C
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    var packet = new Packet();
+                    return packet.H.Size * 10 + packet.H.Code;
+                }
+            }
+            """;
+        var result = await VerifyPostconditionAsync(source, "C.M", TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
+    [TestCase(2, "Proven")]
+    [TestCase(1, "Refuted")]
+    public async Task ASourceCallReadsTheChildAfterTheOuterInitializerMutatesIt(int expected, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Node { public int Value { get; set; } }
+            public sealed class Pair
+            {
+                public Node Child { get; init; }
+                public int Replace { set { Child.Value = value; } }
+            }
+            public sealed class Packet
+            {
+                public readonly Pair Data = new Pair { Child = new Node { Value = 1 }, Replace = 2 };
+            }
+            public static class C
+            {
+                static int Read(Pair p) => p.Child.Value;
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return Read(new Packet().Data);
+                }
+            }
+            """;
+        var result = await VerifyPostconditionAsync(source, "C.M", TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
     [Test]
     public async Task ChainedBaseConstructorWithVirtualDispatchInvalidatesDerivedField()
     {

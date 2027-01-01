@@ -415,14 +415,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!guarded.Classification.IsExact)
         { return guarded; }
         block = guarded.Continuation;
-        var elementType = ((IArrayTypeSymbol)element.ArrayReference.Type!).ElementType;
-        if (checkCompatibility && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
-        {
-            var mismatch = _context.Temporary(_factory.BooleanType);
-            _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-            block = ApplyRule(element, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
-        }
+        if (checkCompatibility)
+        { block = GuardArrayCompatibility(element, ((IArrayTypeSymbol)element.ArrayReference.Type!).ElementType, block); }
         return new(guarded.Value, block, guarded.Classification);
     }
 
