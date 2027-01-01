@@ -256,17 +256,22 @@ public sealed class ReferenceArrayInitializerLoweringTests
         );
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void ExplicitStringArrayArgumentsPreserveAliasesAndNulls(bool nullInput)
+    [TestCase("new[] { a, a, a = b, a, null }", false, true)]
+    [TestCase("new[] { a, a, a = b, a, null }", true, true)]
+    [TestCase("a, a, a = b, a, null", false, false)]
+    [TestCase("a, a, a = b, a, null", true, false)]
+    [TestCase("[a, a, a = b, a, null]", false, false)]
+    public void StringArrayArgumentsPreserveAliasesAndNulls(string arguments, bool nullInput, bool opaqueCalls)
     {
+        ArgumentNullException.ThrowIfNull(arguments);
         using var subject = TypedProgramSubject.Create(
-            "string[] Target(string a, string b) => Use(new[] { a, a, a = b, a, null }); " + "static string[] Use(params string[] x) => x;",
-            admitsUnknownCalls: true
+            "string[] Target(string a, string b) => Use(" + arguments + "); static string[] Use(params string[] x) => x;",
+            admitsUnknownCalls: opaqueCalls
         );
-        var lowering = Lower(subject);
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: opaqueCalls);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
 
         var a = nullInput ? null : new string('a', 2);
         var b = new string('a', 2);
@@ -346,20 +351,50 @@ public sealed class ReferenceArrayInitializerLoweringTests
     }
 
     [TestCase("int Target(int x) { return Use(new object[] { x, \"s\" }); } static int Use(object[] a) { return 1; }")]
-    [TestCase("int Target(int x) { return Use([Name(x), \"s\"]); } static int Use(string[] a) { return 1; }")]
     [TestCase(
         "int Target(int x) { return Use(new string[] { Name(x) }); } static int Use(System.Collections.Generic.IEnumerable<string> a) { return 1; }"
     )]
     [TestCase("int Target(int x) { return Use(new object[] { x }); } static int Use(params object[] a) { return 1; }")]
     [TestCase("int Target(int x) { return Use(x, \"s\"); } static int Use(params object[] a) { return 1; }")]
-    [TestCase("int Target(int x) { var b = new Box(new string[] { Name(x) }); return 1; }")]
     public void AnArrayHandedToACallKeepsItsRefusal(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member + " " + Members, "public sealed class Box { public Box(string[] a) { } }");
+        using var subject = TypedProgramSubject.Create(member + " " + Members);
 
         Assert.That(subject.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
+    }
+
+    [TestCase("int Target(int x) => Count(Name(x), Name(-x)); static int Count(params string[] values) => values.Length;")]
+    [TestCase("int Target(int x) => Count(new Base(), new Base()); static int Count(params Base[] values) => values.Length;")]
+    [TestCase("int Target(int x) { return Use([Name(x), \"s\"]); } static int Use(string[] a) { return 1; }")]
+    [TestCase("int Target(int x) { var b = new Box(new string[] { Name(x) }); return 1; }")]
+    public void SourceReferenceArgumentsLowerWithoutAnOpaqueCall(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member + " " + Members, Types + "public sealed class Box { public Box(string[] a) { } }");
+        var lowering = subject.LowerSourceCalls(arrayModels: false);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+        var replay = subject.Execute(lowering, [3]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([3])));
+    }
+
+    [Test]
+    public void AFailingReferenceArgumentStopsEvaluationBeforeTheSourceCall()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) => Count(Name(x), Name(10 / x)); static int Count(params string[] values) => values.Length; " + Members
+        );
+        var lowering = subject.LowerSourceCalls(arrayModels: false);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Invoke([0]), Is.TypeOf<DivideByZeroException>());
+        var replay = subject.Execute(lowering, [0]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+        Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.That(replay.ConsumedApproximation, Is.False);
     }
 
     [Test]
