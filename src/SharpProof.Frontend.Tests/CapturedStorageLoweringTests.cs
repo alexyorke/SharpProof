@@ -241,15 +241,27 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Does.Contain(expected));
     }
 
-    [TestCase("var s = n.ToString(); var before = s.Length; System.Func<int> f = () => s.Length; sink(f); r = before; return 0;", true)]
-    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); r = s.Length; return 0;", false)]
-    public async Task AnOwnerWithAByReferenceParameterKeepsTheStringRule(string body, bool expected)
+    [TestCase("var s = n.ToString(); var before = s.Length; System.Func<int> f = () => s.Length; sink(f); r = before; return 0;", ", out int r", "")]
+    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); r = s.Length; return 0;", ", out int r", "s")]
+    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); alias = \"other\"; return s.Length;", ", ref string alias", "s,alias")]
+    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return s.Length + r;", ", in int r", "s")]
+    public async Task AnOwnerWithAByReferenceParameterForgetsCapturedStrings(string body, string parameters, string expected)
     {
-        Assert.That((await LowerAsync(body, ", out int r")).Lowered, Is.EqualTo(expected));
+        ArgumentNullException.ThrowIfNull(expected);
+
+        var (lowered, forgotten) = await LowerAsync(body, parameters);
+
+        Assert.That(lowered, Is.True);
+        if (expected.Length != 0)
+        {
+            Assert.That(forgotten, Is.SupersetOf(expected.Split(',')));
+        }
     }
 
     [TestCase("public static int P { get { var a = new int[1]; System.Func<int> f = () => a[0]; Keep(f); return a.Length; } }")]
     [TestCase("public static int this[int[] a] => Keep(() => a[0]) + a.Length;")]
+    [TestCase("public static int P { get { string s = 1.ToString(); System.Func<int> f = () => s.Length; Keep(f); return s.Length; } }")]
+    [TestCase("public static int this[string s] => Keep(() => s.Length) + s.Length;")]
     public async Task AnAccessorForgetsCapturedReferences(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

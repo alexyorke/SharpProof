@@ -98,11 +98,8 @@ internal static partial class AnonymousFunctionCreation
         if (type.SpecialType == SpecialType.System_String)
         {
             // Restoring a string cell after a callback need not restore its contents.
-            return owner.MethodKind == MethodKind.Ordinary &&
-                owner.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
-                (SourceBodyGraphs.StableCapture(symbol, owner, model, cancellationToken) ||
-                    !owner.IsAsync && symbol is IParameterSymbol { Type.SpecialType: SpecialType.System_String } parameter &&
-                    HasSeparateCaptureAndAssignmentBranches(parameter, original, cancellationToken));
+            return SourceBodyGraphs.StableCapture(symbol, owner, model, cancellationToken) ||
+                HasSeparateCaptureAndAssignmentBranches(symbol, original, cancellationToken);
         }
         return type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter || IsForgettableCellStruct(type) ||
             type is INamedTypeSymbol { IsValueType: true, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: true } named &&
@@ -111,14 +108,14 @@ internal static partial class AnonymousFunctionCreation
 
     // A top-level if/else can expose the cell on only one path. Keep every
     // assignment in the other arm and reject jumps that could reach both.
-    private static bool HasSeparateCaptureAndAssignmentBranches(IParameterSymbol parameter, ImmutableArray<IOperation> original,
+    private static bool HasSeparateCaptureAndAssignmentBranches(ISymbol symbol, ImmutableArray<IOperation> original,
         CancellationToken cancellationToken)
     {
         if (original.IsDefaultOrEmpty || original.Length > MaximumWork ||
             original[0] is not IMethodBodyOperation { BlockBody: { } body })
         { return false; }
-        var capture = original.OfType<IParameterReferenceOperation>().FirstOrDefault(use =>
-            SymbolEqualityComparer.Default.Equals(use.Parameter, parameter) && WithinFunction(use, body));
+        var capture = original.FirstOrDefault(use =>
+            SymbolEqualityComparer.Default.Equals(ReferencedStorage(use), symbol) && WithinFunction(use, body));
         if (capture?.Syntax.Ancestors().OfType<IfStatementSyntax>().FirstOrDefault(statement => statement.Parent == body.Syntax)
             is not { Else: { } other } branch)
         { return false; }
@@ -131,10 +128,10 @@ internal static partial class AnonymousFunctionCreation
             cancellationToken.ThrowIfCancellationRequested();
             if (operation is IBranchOperation { BranchKind: BranchKind.GoTo })
             { return false; }
-            if (operation is not IParameterReferenceOperation use || !SymbolEqualityComparer.Default.Equals(use.Parameter, parameter))
+            if (!SymbolEqualityComparer.Default.Equals(ReferencedStorage(operation), symbol))
             { continue; }
-            if (WithinFunction(use, body) && !captureBranch.Span.Contains(use.Syntax.Span) ||
-                MayChange(use, 0) && !assignmentBranch.Span.Contains(use.Syntax.Span))
+            if (WithinFunction(operation, body) && !captureBranch.Span.Contains(operation.Syntax.Span) ||
+                MayChange(operation, 0) && !assignmentBranch.Span.Contains(operation.Syntax.Span))
             { return false; }
         }
         return true;
