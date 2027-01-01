@@ -2080,12 +2080,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var branch = source.FallThroughSuccessor;
             if (source.BranchValue is { } specification && _context.IsSpecificationOperation(specification) &&
                 source.ConditionKind != ControlFlowConditionKind.None)
-            {
-                if (!_compilerElision.TryElidedSpecificationContinuation(source, out var continuation))
-                { throw new RegionIncompleteException(); }
-                var target = branch?.Destination is { IsReachable: true } reachable ? reachable : continuation;
-                _builder.Goto(block, structural, _blocks[target]);
-            }
+            { _builder.Goto(block, structural, _blocks[_compilerElision.SpecificationContinuation(source)]); }
             else if (source.BranchValue is { } elided && _compilerElision.IsElidedSpecificationPart(elided) &&
                 branch?.Destination is { } specificationContinuation)
             {

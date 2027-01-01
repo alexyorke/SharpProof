@@ -16,20 +16,19 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
     private ImmutableQueue<BasicBlock> _compilerRestorePending = ImmutableQueue<BasicBlock>.Empty;
     private ImmutableDictionary<(SyntaxTree Tree, int Start, int Length), (BasicBlock? Block, int Operation)>.Builder? _compilerOwnerBlocks;
 
-    internal TotalLoweringContext.ExactSpecificationContinuation RegionSpecificationContinuation(BasicBlock source)
+    internal BasicBlock SpecificationContinuation(BasicBlock source)
     {
         if (_context.TryGetExactSpecificationContinuation(_regionGraph, _emissionCompilation, source, out var cached))
         {
             for (var ordinal = 0; ordinal < cached.TraversalWork; ordinal++)
             { SpendRegion(); }
-            return cached;
+            return cached.Continuation;
         }
-        if (!TryElidedSpecificationContinuation(source, out var continuation, out var work, requireSameRegion: true) ||
-            !ReferenceEquals(source.EnclosingRegion, continuation.EnclosingRegion))
+        if (!TryElidedSpecificationContinuation(source, out var continuation, out var work))
         { throw new RoslynTotalProgramLowerer.RegionIncompleteException(); }
-        var validated = new TotalLoweringContext.ExactSpecificationContinuation(continuation, work);
-        _context.CacheExactSpecificationContinuation(_regionGraph, _emissionCompilation, source, validated);
-        return validated;
+        var target = source.FallThroughSuccessor?.Destination is { IsReachable: true } reachable ? reachable : continuation;
+        _context.CacheExactSpecificationContinuation(_regionGraph, _emissionCompilation, source, new(target, work));
+        return target;
     }
 
     internal void PlanCompilerElidedTerminator(BasicBlock source)
@@ -227,15 +226,14 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
             _emission?.IsElided(thrown) == true;
     }
 
-    internal bool TryElidedSpecificationContinuation(BasicBlock source, out BasicBlock continuation,
-        bool requireSameRegion = false, bool compilerMode = false)
+    internal bool TryElidedSpecificationContinuation(BasicBlock source, out BasicBlock continuation, bool compilerMode = false)
     {
         source = RepositoryParameterGuard.NotNull(source, nameof(source));
-        return TryElidedSpecificationContinuation(source, out continuation, out _, requireSameRegion, compilerMode);
+        return TryElidedSpecificationContinuation(source, out continuation, out _, compilerMode);
     }
 
     internal bool TryElidedSpecificationContinuation(BasicBlock source, out BasicBlock continuation, out int traversalWork,
-        bool requireSameRegion = false, bool compilerMode = false)
+        bool compilerMode = false)
     {
         traversalWork = 0;
         continuation = null!;
@@ -246,6 +244,7 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         if (source.FallThroughSuccessor?.Destination == null || source.ConditionalSuccessor?.Destination == null ||
             !EnqueueElidedEdge(source.FallThroughSuccessor, ref pending) || !EnqueueElidedEdge(source.ConditionalSuccessor, ref pending))
         { return false; }
+        var boundary = compilerMode ? null : CompilerElisionBoundary(source.EnclosingRegion);
         while (!pending.IsEmpty)
         {
             SpendRegion();
@@ -262,7 +261,7 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
                 { return false; }
                 continue;
             }
-            if (requireSameRegion && !ReferenceEquals(source.EnclosingRegion, current.EnclosingRegion))
+            if (boundary != null && !ReferenceEquals(boundary, CompilerElisionBoundary(current.EnclosingRegion)))
             { return false; }
             var hasElidedPart = false;
             var stop = false;
