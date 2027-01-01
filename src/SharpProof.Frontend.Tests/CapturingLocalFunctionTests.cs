@@ -35,6 +35,16 @@ public sealed class CapturingLocalFunctionTests
     [TestCase("int Target(int x) { string y = \"a\"; Set(); return y.Length; void Set() => y = \"bc\"; }", 3, 2)]
     [TestCase("int Target(int x) { var y = x; Bump(); return y; void Bump() { void Nested() { y++; } Nested(); } }", 3, 4)]
     [TestCase("int Target(int x) { return Outer(); int Outer() => Inner() + 1; int Inner() => x; }", 3, 4)]
+    [TestCase(
+        "int Target(int x) { static int Fold(int n) { int Next() => ++n; int first = Next(); return first + Next(); } return Fold(x); }",
+        3,
+        9
+    )]
+    [TestCase(
+        "int Target(int x) { int Fold(int n) { int Read() => n; int Next() => ++n; return Read() + Next() + Read(); } return Fold(x); }",
+        3,
+        11
+    )]
     public void CapturesReplayLikeTheRuntime(string members, int input, int expected)
     {
         ArgumentNullException.ThrowIfNull(members);

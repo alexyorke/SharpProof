@@ -6,6 +6,8 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 internal sealed class LocalFunctionWorkflowTests
 {
+    private const string Fold = "static int Fold(int x) { int Next() => ++x; int first = Next(); return first + Next(); } return Fold(input);";
+
     [TestCase("return Add(0, 1); static int Add(int a, int b) => a + b;", "return Add(0, 1);", 1, WorkerClaimOutcome.Proven)]
     [TestCase("int Add(int a, int b) { return a + b; } return Add(0, 1);", "return Add(0, 1);", 1, WorkerClaimOutcome.Proven)]
     [TestCase(
@@ -62,6 +64,8 @@ internal sealed class LocalFunctionWorkflowTests
     [TestCase("var y = input; void Set() { y = 8; } Set(); return y;", 8, WorkerClaimOutcome.Proven)]
     [TestCase("var y = input; void Set() { y = 8; } Set(); return y;", 5, WorkerClaimOutcome.Refuted)]
     [TestCase("var y = input; void Bump() { y++; } int Read() => y; Bump(); Bump(); return Read();", 7, WorkerClaimOutcome.Proven)]
+    [TestCase(Fold, 13, WorkerClaimOutcome.Proven)]
+    [TestCase(Fold, 12, WorkerClaimOutcome.Refuted)]
     public async Task DirectLocalCallsShareMutableScalarStorage(string body, int result, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(body);

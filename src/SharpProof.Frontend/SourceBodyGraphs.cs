@@ -559,10 +559,6 @@ internal static class SourceBodyGraphs
             var operation = pending.Pop();
             switch (operation)
             {
-                case ILocalFunctionOperation nestedLocal:
-                    if (Captures(nestedLocal, nestedLocal.Symbol, cancellationToken, visited, inputs))
-                    { return true; }
-                    continue;
                 // The validated quote contains another expression tree. Its
                 // parameters belong to the projection, not the owner's frame.
                 case IAnonymousFunctionOperation when quoted:
@@ -573,11 +569,11 @@ internal static class SourceBodyGraphs
                     { return true; }
                     continue;
                 case ILocalReferenceOperation local:
-                    if (NeedsFrame(local, local.Local))
+                    if (NeedsFrame(local.Local))
                     { return true; }
                     break;
                 case IParameterReferenceOperation parameter:
-                    if (NeedsFrame(parameter, parameter.Parameter))
+                    if (NeedsFrame(parameter.Parameter))
                     { return true; }
                     break;
                 case IInstanceReferenceOperation instance:
@@ -599,12 +595,13 @@ internal static class SourceBodyGraphs
         }
         return false;
 
+        // Nested declarations are already visited with the original frame.
         bool InvokesCapturingLocal(IMethodSymbol target) =>
-            LocalFunctionCaptures(body, target, visited, cancellationToken);
+            !DeclaredWithin(target.OriginalDefinition, method) && LocalFunctionCaptures(body, target, visited, cancellationToken);
 
-        bool NeedsFrame(IOperation reference, ISymbol variable)
+        bool NeedsFrame(ISymbol variable)
         {
-            if (quoted ? DeclaredInProjection(variable, method) : OwnedByFunction(reference, variable, method, body))
+            if (DeclaredWithin(variable, method))
             { return false; }
             if (inputs == null)
             { return true; }
@@ -613,43 +610,14 @@ internal static class SourceBodyGraphs
         }
     }
 
-    private static bool DeclaredInProjection(ISymbol variable, IMethodSymbol method)
+    private static bool DeclaredWithin(ISymbol symbol, IMethodSymbol method)
     {
-        for (var owner = variable.ContainingSymbol as IMethodSymbol; owner?.MethodKind == MethodKind.AnonymousFunction;
-            owner = owner.ContainingSymbol as IMethodSymbol)
+        for (var owner = symbol.ContainingSymbol as IMethodSymbol; owner != null; owner = owner.ContainingSymbol as IMethodSymbol)
         {
             if (SymbolEqualityComparer.Default.Equals(owner, method))
             { return true; }
         }
         return false;
-    }
-
-    // A capture is relative to the function being admitted (the walk's
-    // body operation): a variable declared by that function or by any
-    // function nested inside it is internal to that function's frame,
-    // wherever the reference sits in the operation tree. Only a variable
-    // of an enclosing function outside the admitted function is an
-    // external capture. The ancestor walk stops at the admitted body so
-    // that admitting a nested function on its own still treats the outer
-    // function's variables as external. C# captures variables by reference
-    // to their hoisted cell, so internality is decided by the declaring
-    // function, not by the innermost function that reads the variable.
-    private static bool OwnedByFunction(IOperation reference, ISymbol variable, IMethodSymbol method, IOperation body)
-    {
-        for (var parent = reference.Parent; parent != null; parent = parent.Parent)
-        {
-            var enclosing = parent switch
-            {
-                ILocalFunctionOperation local => local.Symbol,
-                IAnonymousFunctionOperation anonymous => anonymous.Symbol,
-                _ => null
-            };
-            if (enclosing != null && SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, enclosing))
-            { return true; }
-            if (ReferenceEquals(parent, body))
-            { break; }
-        }
-        return SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, method);
     }
 
     internal static ImmutableArray<ISymbol> SharedOwnerStorage(LocalFunctionStatementSyntax local, IMethodSymbol method, IMethodSymbol owner,
@@ -696,11 +664,6 @@ internal static class SourceBodyGraphs
                     break;
                 case IInstanceReferenceOperation:
                     return (default, false);
-                case ILocalFunctionOperation or IAnonymousFunctionOperation:
-                    // Nested bodies are visited by this walk; classifying each
-                    // reference by its declaring function (below) decides
-                    // whether it is internal, shared, or foreign.
-                    break;
                 case IMethodReferenceOperation methodReference:
                     if (methodReference.Method.MethodKind != MethodKind.LocalFunction ||
                         !UnionLocalCaptures(methodReference.Method))
@@ -710,11 +673,11 @@ internal static class SourceBodyGraphs
                     if (!UnionLocalCaptures(invocation.TargetMethod))
                     { return (default, false); }
                     break;
-                case ILocalReferenceOperation reference when !OwnedByFunction(reference, reference.Local, method, body):
+                case ILocalReferenceOperation reference when !DeclaredWithin(reference.Local, method):
                     if (!Classify(reference, reference.Local, reference.Local.RefKind))
                     { return (default, false); }
                     break;
-                case IParameterReferenceOperation reference when !OwnedByFunction(reference, reference.Parameter, method, body):
+                case IParameterReferenceOperation reference when !DeclaredWithin(reference.Parameter, method):
                     if (!Classify(reference, reference.Parameter, reference.Parameter.RefKind))
                     { return (default, false); }
                     break;
