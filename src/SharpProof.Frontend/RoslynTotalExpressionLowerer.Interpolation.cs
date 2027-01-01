@@ -39,8 +39,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private bool LacksInterpolationHandler(IInterpolatedStringOperation operation)
     {
         return (_context.Compilation ?? operation.SemanticModel?.Compilation) is Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation &&
-            compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler") == null &&
-            !operation.Syntax.DescendantNodes().Any(static node => node is Microsoft.CodeAnalysis.CSharp.Syntax.AwaitExpressionSyntax);
+            !operation.Syntax.DescendantNodes().Any(static node => node is Microsoft.CodeAnalysis.CSharp.Syntax.AwaitExpressionSyntax) &&
+            (compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler") == null ||
+                operation.Parts.Any(static part => part is IInterpolationOperation { Expression.Type.TypeKind: TypeKind.Dynamic }));
     }
 
     private static bool HasHoistedValue(IOperation operation)
@@ -73,7 +74,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 if (operation.Parts[index] is not IInterpolationOperation hole)
                 { continue; }
-                var expression = CSharpOperationSemantics.InterpolationValue(hole);
+                var expression = hole.Expression;
                 var value = LowerBodyValue(expression, block, depth + 1);
                 if (!value.Classification.IsExact)
                 { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
@@ -164,7 +165,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var (method, effects) = shaped || IsFormatting(kind)
             ? FormattingCall(kind, hole.Expression.Type!, _context.Compilation ?? hole.SemanticModel?.Compilation, shaped)
             : default;
-        var value = argument == null ? LowerBodyValue(CSharpOperationSemantics.InterpolationValue(hole), block, depth + 1)
+        var value = argument == null ? LowerBodyValue(hole.Expression, block, depth + 1)
             : new TotalBodyValue(argument, block, FrontendSubsetClassification.Exact);
         var missing = method == null && effects != IrOpaqueCallEffects.None;
         if (missing || !value.Classification.IsExact)

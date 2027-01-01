@@ -104,9 +104,7 @@ internal sealed partial class ResourceBoundsAnalysis
     private readonly Dictionary<ISymbol, Bound> _counters = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, Bound> _localProgress = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, BigInteger> _localInitialConstants = new(SymbolEqualityComparer.Default);
-    private readonly Dictionary<ISymbol, Bound?> _scalarArguments = new(SymbolEqualityComparer.Default);
-    private readonly Dictionary<ISymbol, Bound?> _arrayArguments = new(SymbolEqualityComparer.Default);
-    private readonly Dictionary<ISymbol, Bound?> _stringArguments = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<IParameterSymbol, Bound?> _argumentBounds = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ISymbol> _activeMethods = new(SymbolEqualityComparer.Default);
     private readonly HashSet<string> _assumptions = new(StringComparer.Ordinal);
     private ResolvedApiSpecTable? _resourceSpecifications;
@@ -277,10 +275,13 @@ internal sealed partial class ResourceBoundsAnalysis
                 result = returned.ReturnedValue is { } value ? Visit(value, depth + 1) : Cost.Zero;
                 break;
             case IForLoopOperation loop:
-                result = For(loop, depth);
+                result = Sequence(loop.Before, depth);
+                if (_unknown is null)
+                { result = result.Add(Loop(loop.Condition, BodyOperations(loop.Body).AddRange(loop.AtLoopBottom), depth)); }
                 break;
             case IWhileLoopOperation loop:
-                result = While(loop, depth);
+                result = loop.ConditionIsTop && !loop.ConditionIsUntil
+                    ? Loop(loop.Condition, BodyOperations(loop.Body), depth) : Unknown("UnsupportedLoop");
                 break;
             case IInvocationOperation invocation:
                 result = Call(invocation, depth);
@@ -311,10 +312,13 @@ internal sealed partial class ResourceBoundsAnalysis
             case IDefaultValueOperation { Type.IsReferenceType: true }:
                 result = Cost.Zero;
                 break;
-            case IArrayCreationOperation array when array.Type is IArrayTypeSymbol type &&
-                type is { Rank: 1, IsSZArray: true } && Primitive(type.ElementType) && array.DimensionSizes.Length == 1 && array.Initializer is null:
-                var size = Size(array.DimensionSizes[0]);
-                result = size is null ? Unknown("UnsupportedAllocationSize") : new(Bound.Zero, Bound.One, size, ResourceProgram.TypedArray(ResourceAllocationShape.Array(Storage(type.ElementType), size.Expression), size.Lower));
+            case IArrayCreationOperation array when array.Type is IArrayTypeSymbol { Rank: 1, IsSZArray: true } type &&
+                Primitive(type.ElementType) && (array.Parent is not IArgumentOperation input || !TotalSourceCallSession.IsEmptyParamsArray(input)):
+                var size = Size(array, charged: true);
+                if (size is null)
+                { return Unknown("UnsupportedAllocationSize"); }
+                var allocation = ResourceProgram.TypedArray(ResourceAllocationShape.Array(Storage(type.ElementType), size.Expression), size.Lower);
+                result = new Cost(Bound.Zero, Bound.One, size, allocation).Add(Sequence(array.Initializer?.ElementValues ?? [], depth));
                 break;
             case ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } discarded:
                 result = Visit(discarded.Value, depth + 1);
@@ -353,7 +357,7 @@ internal sealed partial class ResourceBoundsAnalysis
             case IArrayElementReferenceOperation element when Primitive(element.Type):
                 result = Visit(element.ArrayReference, depth + 1).Add(Sequence(element.Indices, depth));
                 break;
-            case IPropertyReferenceOperation property when IsArrayLength(property) || IsStringLength(property):
+            case IPropertyReferenceOperation property when IsSequenceLength(property):
                 result = Visit(property.Instance!, depth + 1);
                 break;
             case IPropertyReferenceOperation
@@ -415,17 +419,12 @@ internal sealed partial class ResourceBoundsAnalysis
         };
     }
 
-    private static bool IsArrayLength(IPropertyReferenceOperation property)
+    private static bool IsSequenceLength(IPropertyReferenceOperation property)
     {
         property = ArgumentNullGuard.NotNull(property, nameof(property));
-        return property.Property.Name == "Length" && property.Property.ContainingType.SpecialType == SpecialType.System_Array &&
-            property.Instance?.Type is IArrayTypeSymbol { Rank: 1, IsSZArray: true };
-    }
-
-    private static bool IsStringLength(IPropertyReferenceOperation property)
-    {
-        property = ArgumentNullGuard.NotNull(property, nameof(property));
-        return property.Instance?.Type?.SpecialType == SpecialType.System_String && CSharpOperationSemantics.IsLength(property);
+        return property.Type?.SpecialType == SpecialType.System_Int32 &&
+            property.Instance?.Type is not IArrayTypeSymbol { IsSZArray: false } &&
+            CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
     }
 
     private Bound? Size(IOperation operation, bool charged = false)
@@ -440,11 +439,17 @@ internal sealed partial class ResourceBoundsAnalysis
                 OperatorKind: UnaryOperatorKind.Minus, OperatorMethod: null,
                 Operand: ILiteralOperation, ConstantValue: { HasValue: true, Value: int value }
             } => Bound.NonNegativeNumber(value),
-            IParameterReferenceOperation parameter when _scalarArguments.TryGetValue(parameter.Parameter, out var argument) => argument,
+            IParameterReferenceOperation parameter when _argumentBounds.TryGetValue(parameter.Parameter, out var argument) => argument,
+            IParameterReferenceOperation { Parameter: { Type: IArrayTypeSymbol } arrayParameter } =>
+                Bound.Parameter(arrayParameter, ResourceInputKind.ArrayLength),
+            IParameterReferenceOperation { Parameter: { Type.SpecialType: SpecialType.System_String } stringParameter } =>
+                Bound.Parameter(stringParameter, ResourceInputKind.StringLength),
             IParameterReferenceOperation parameter when IsCounterInteger(parameter.Parameter.Type.SpecialType) =>
                 Bound.Parameter(parameter.Parameter, ResourceInputKind.NonNegativeScalar),
-            IPropertyReferenceOperation property when IsArrayLength(property) => ArraySize(property.Instance!, charged),
-            IPropertyReferenceOperation property when IsStringLength(property) => StringSize(property.Instance!, charged),
+            { Type.SpecialType: SpecialType.System_String, ConstantValue: { HasValue: true } constant } =>
+                constant.Value is string text ? Bound.Number(text.Length) : constant.Value is null ? Bound.Zero : null,
+            IPropertyReferenceOperation { Instance: { } instance } property when IsSequenceLength(property) => Size(instance, charged),
+            IArrayCreationOperation { DimensionSizes.Length: 1 } array when charged => Size(array.DimensionSizes[0]),
             ILocalReferenceOperation local when _counters.TryGetValue(local.Local, out var bound) => bound,
             IConversionOperation conversion when conversion.Conversion.IsNumeric && !conversion.Conversion.IsUserDefined &&
                 conversion.Type?.SpecialType == SpecialType.System_Int64 &&

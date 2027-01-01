@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
+using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -308,6 +309,26 @@ public sealed class CallPreconditionClaimTests
         var response = await VerifyAsync(source);
 
         Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+    }
+
+    [TestCase("public sealed class Limit([Positive] int n) { public int Max => n; }", 1, "Proven")]
+    [TestCase("public sealed class Limit([Positive] int n) { public int Max => n; }", 0, "Refuted")]
+    [TestCase("public sealed record Limit([InRange(1, 100)] int Max);", 100, "Proven")]
+    [TestCase("public sealed record Limit([InRange(1, 100)] int Max);", 101, "Refuted")]
+    public async Task PrimaryConstructorCallsCheckParameterAttributes(string declaration, int argument, string outcome)
+    {
+        var response = await VerifyAsync(
+            $$"""
+            using SharpProof.Attributes;
+            {{declaration}}
+            public static class C { public static Limit Caller() => new Limit({{argument}}); }
+            """
+        );
+
+        var (claim, result) = SingleCallClaim(response, "C.Caller");
+        Assert.That(claim.CallPrecondition!.ClauseLocation, Is.Not.Null);
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
     }
 
     [TestCase("public static int F(int x) => x;")]
@@ -1071,6 +1092,65 @@ public sealed class CallPreconditionClaimTests
         Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
     }
 
+    [TestCase(1, true)]
+    [TestCase(0, false)]
+    public async Task OverloadedBuildersPreserveBodyPreconditionsAndPublicationEffects(int seed, bool proven)
+    {
+        var builders = TaskLikeClassFixture.Source.Replace(
+            "public void SetResult(T value) { }",
+            "public static T Published; public void SetResult(T value) { Published = value; } "
+                + "public void Start(int id) { } public void SetResult(T value, int id) { }",
+            StringComparison.Ordinal
+        );
+        var source = Subject($$"""
+            [EnforcePure] public static async Work<int> Caller() {
+                int seed = {{seed}};
+                return F(seed);
+            }
+            """) + builders;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        var caller = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
+        Assert.That(caller.Total, Is.Not.Null);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var result = SingleCallClaim(response, "Subject.Caller").Result;
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+        var effect = response.Manifest.Claims.Single(claim =>
+            claim.Kind == WorkerClaimKind.Effect && claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
+        Assert.That(response.ClaimResults.Single(claim => claim.ClaimId == effect.ClaimId).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [TestCase("", true)]
+    [TestCase("seed = 0;", false)]
+    public async Task DiscardedDynamicCommandsPreserveAnIndependentArgument(string mutation, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(mutation);
+        using var project = await ShadowTestProject.CreateAsync(Subject($$"""
+            public static class Commands { public static System.Threading.Tasks.Task Execute(string item) => System.Threading.Tasks.Task.CompletedTask; }
+            [EnforcePure] public static async System.Threading.Tasks.Task<int> Caller(object input) {
+                int seed = 1;
+                await Commands.Execute((dynamic)input);
+                {{mutation}}
+                return F(seed);
+            }
+            """));
+        var caller = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
+        Assert.That(caller.Total, Is.Not.Null);
+        var program = caller.Total!.Program;
+        var fullEffects = program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => IrOpaqueCallSite.Effects(program.Factory, call.Operation) == IrOpaqueCallEffects.All)
+            .Select(call => program.Factory.GetString(program.Factory.GetMemberInfo(call.Member).Name));
+        Assert.That(fullEffects, Does.Contain("opaque-call:dynamic-dispatch").And.Contain("opaque-call:await"));
+
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var result = SingleCallClaim(response, "Subject.Caller").Result;
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     [Test]
     public void TheValueTaskRetryDoesNotDropAPrecondition()
     {
@@ -1264,25 +1344,48 @@ public sealed class CallPreconditionClaimTests
         Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
     }
 
-    [TestCase("T[]", "string[]")]
-    [TestCase("System.ArraySegment<T>", "System.ArraySegment<int>")]
-    public void AnUnrepresentableArgumentNeverSilentlyDropsARequires(string declared, string actual)
+    [Test]
+    public void AnUnrepresentableArgumentNeverSilentlyDropsARequires()
     {
-        ArgumentNullException.ThrowIfNull(declared);
-        ArgumentNullException.ThrowIfNull(actual);
-
         var (_, artifact) = Census(
-            "using SharpProof.Attributes; public class C { "
-                + "static int Read<T>("
-                + declared
-                + " data, int n) { Contract.Requires(n > 0); return n; } "
-                + "public static int Caller("
-                + actual
-                + " data) => Read(data, 0); }"
+            """
+            using SharpProof.Attributes;
+            public class C {
+                static int Read<T>(T[] data, int n) { Contract.Requires(n > 0); return n; }
+                public static int Caller(string[] data) => Read(data, 0);
+            }
+            """
         );
 
         Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
         Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [TestCase(0, "Refuted")]
+    [TestCase(1, "Proven")]
+    public async Task AConstructedValueArgumentPreservesItsCallPrecondition(int n, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+
+        var call = $"Read(data, {n})";
+        var source = $$"""
+            using SharpProof.Attributes;
+            public class C {
+                static int Read<T>(System.ArraySegment<T> data, int n) { Contract.Requires(n > 0); return n; }
+                public static int Caller(System.ArraySegment<int> data) => {{call}};
+            }
+            """;
+        var response = await VerifyAsync(source);
+        var (claim, result) = SingleCallClaim(response, "C.Caller");
+        var condition = claim.CallPrecondition!;
+        var clause = condition.ClauseLocation!;
+
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+        Assert.That(source.Substring(claim.Location.Start, claim.Location.Length), Is.EqualTo(call));
+        Assert.That(condition.Callee, Does.Contain("C.Read"));
+        Assert.That(condition.ClauseOrdinal, Is.Zero);
+        Assert.That(source.Substring(clause.Start, clause.Length), Does.Contain("n > 0"));
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(expected)), result.Reason.ToString());
     }
 
     [Test]

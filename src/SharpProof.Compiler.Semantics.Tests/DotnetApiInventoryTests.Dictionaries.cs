@@ -47,9 +47,10 @@ public sealed partial class DotnetApiInventoryTests
                 ? "var data = new System.Collections.Generic.Dictionary<int, object>(); var alias = data; var first = new object(); var second = new object(); "
                     + "alias.Add(1, first); data[2] = null; alias[1] = second; "
                     + "return data.Count * 1000 + (object.ReferenceEquals(data[1], second) ? 310 : 0) + (data[2] == null ? 29 : 0) + (data.ContainsKey(1) ? 1 : 0) + (data.ContainsKey(3) ? 100 : 0);"
-            : "var data = new System.Collections.Generic.Dictionary<int, int>(); var alias = data; "
+            : "var data = new System.Collections.Generic.Dictionary<int, int>(); System.Collections.Generic.IDictionary<int, int> alias = data; "
+                + "System.Collections.Generic.IReadOnlyDictionary<int, int> view = data; "
                 + "alias.Add(1, 23); data[2] = 29; alias[1] = 31; "
-                + "return data.Count * 1000 + data[1] * 10 + data[2] + (data.ContainsKey(1) ? 1 : 0) + (data.ContainsKey(3) ? 100 : 0);";
+                + "return data.Count * 1000 + view[1] * 10 + alias[2] + (view.ContainsKey(1) ? 1 : 0) + (alias.ContainsKey(3) ? 100 : 0);";
         var helpers = "";
         if (sourceParameters)
         {
@@ -163,11 +164,12 @@ public sealed partial class DotnetApiInventoryTests
         else
         {
             var data = new Dictionary<int, int>();
-            var alias = data;
+            IDictionary<int, int> alias = data;
+            IReadOnlyDictionary<int, int> view = data;
             alias.Add(1, 23);
             data[2] = 29;
             alias[1] = 31;
-            actual = data.Count * 1000 + data[1] * 10 + data[2] + (data.ContainsKey(1) ? 1 : 0) + (data.ContainsKey(3) ? 100 : 0);
+            actual = data.Count * 1000 + view[1] * 10 + alias[2] + (view.ContainsKey(1) ? 1 : 0) + (alias.ContainsKey(3) ? 100 : 0);
         }
         return result.Status == IrProgramExecutionStatus.Returned && result.ReturnValue!.Integer == actual + (wrongClaim ? 1 : 0);
     }

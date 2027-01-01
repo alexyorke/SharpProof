@@ -77,6 +77,10 @@ public sealed class EntryInitializationTests
     [TestCase("public static class Subject { private static readonly int Limit; static Subject() { Limit = 3; } }")]
     [TestCase("public static class Subject { private static readonly int Limit = Other; private const int Other = 4; }")]
     [TestCase("public static class Subject { private static readonly string Empty = string.Empty; }")]
+    [TestCase(
+        "public struct Point { private readonly int x; public Point(int x) { this.x = x; } } "
+            + "public static class Subject { private static readonly Point Origin = new Point(0); }"
+    )]
     public void ConstantsAreNoInitializationEffect(string source)
     {
         AssertClassified(source, (int)InitializationEffect.None);
@@ -95,10 +99,6 @@ public sealed class EntryInitializationTests
     [TestCase("public static class Subject { public static System.Func<int, int> Twice { get; } = x => x * 2; }")]
     [TestCase(
         "public static class Subject { private static readonly System.Func<int, int> Same = Identity; private static int Identity(int x) => x; }"
-    )]
-    [TestCase(
-        "public struct Point { private readonly int x; public Point(int x) { this.x = x; } } "
-            + "public static class Subject { private static readonly Point Origin = new Point(0); }"
     )]
     [TestCase(
         "public sealed class Box { private readonly int[] items = new int[1]; private long size = 2; } "
@@ -295,6 +295,7 @@ public sealed class EntryInitializationTests
         "public static class Subject { private static readonly long Total = Sum(10); "
             + "private static long Sum(int n) { long total = 0; for (var i = 1; i <= n; i++) { total = checked(total + i * (long)i); } return total; } }"
     )]
+    [TestCase("public static class Subject { private static readonly int Value = Make<int>(); private static int Make<T>() => 1; }")]
     public void ClosedComputationsAreEvaluated(string source)
     {
         AssertClassified(source, (int)InitializationEffect.None);
@@ -322,6 +323,7 @@ public sealed class EntryInitializationTests
         "using System.Numerics; public static class Subject { private static readonly BigInteger Big = Make(); "
             + "private static BigInteger Make() { var x = BigInteger.One; for (var i = 0; i < 70; i++) { x = x + x; } return x; } }"
     )]
+    [TestCase("public static class Subject { private static readonly object Boxed = Make(); private static object Make() => 5; }")]
     public void AllocatingClosedComputationsAreFreshValues(string source)
     {
         AssertClassified(source, (int)InitializationEffect.FreshValues);
@@ -406,12 +408,10 @@ public sealed class EntryInitializationTests
         "public static class Other { public static readonly int[] Data = new int[2]; } "
             + "public static class Subject { private static readonly int First = Other.Data[0]; }"
     )]
-    [TestCase("public static class Subject { private static readonly object Boxed = Make(); private static object Make() => 5; }")]
     [TestCase(
         "public static class Subject { private static readonly int Value = Make(); "
             + "private static int Make() { try { return 1; } catch (System.Exception) { return 2; } } }"
     )]
-    [TestCase("public static class Subject { private static readonly int Value = Make<int>(); private static int Make<T>() => 1; }")]
     [TestCase(
         "public sealed class Holder { public int Value { get; set; } } public static class Other { public static readonly Holder Shared = new Holder(); } "
             + "public static class Subject { private static readonly int Value = 1 / (1 - Other.Shared.Value); }"

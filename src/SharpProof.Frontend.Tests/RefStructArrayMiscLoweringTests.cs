@@ -188,6 +188,7 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^1] = c; }", false)]
     [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^2] = c; }", false)]
     [TestCase("void Target(System.Text.StringBuilder s, nint n) { s[^1] = (char)n; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, nint n) { s[^1] = (char)(n + 1); }")]
     [TestCase("void Target(System.Text.StringBuilder s, char c) { ((System.Text.StringBuilder)((dynamic)s).GetBuilder(ref s))[^1] = c; }")]
     public void StringBuilderStoreRequiresOpaqueCalls(string member, bool opaqueCalls = true)
     {
@@ -198,7 +199,7 @@ public sealed class RefStructArrayMiscLoweringTests
 
     [TestCase("void Target(System.Text.StringBuilder s, int n, char c) { s[^n] = c; }")]
     [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^-1] = c; }")]
-    [TestCase("void Target(System.Text.StringBuilder s, nint n) { s[^1] = (char)(n + 1); }")]
+    [TestCase("void Target(System.Text.StringBuilder s, nint? n) { s[^1] = (char)(n + 1); }")]
     [TestCase(
         "void Target(Custom s, char c) { s[^1] = c; } public sealed class Custom { public int Length => 1; public char this[int i] { get => 'a'; set { } } }"
     )]
@@ -252,6 +253,95 @@ public sealed class RefStructArrayMiscLoweringTests
         Assert.That(ExecuteWithHavoc(subject, lowering, [4], false).ReturnValue!.Integer, Is.EqualTo(5));
     }
 
+    [TestCase("void Target(int[] a) { a[^2] += 1; }")]
+    [TestCase("void Target(int[] a) { a[^1] -= 1; }")]
+    [TestCase("void Target(int[] a, int n) { a[^n] += 1; }")]
+    public void FromEndArrayUpdatesLower(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void FromEndLocationsRetainTheOldValueAcrossReceiverReplacement()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { var a = new[] { 5, 7 }; var saved = a; a[^(n++)] *= (a = new int[3]).Length; return saved[0] * 10 + n; }",
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.Invoke([2]), Is.EqualTo(153));
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var result = subject.Execute(lowering, [2]);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(result.ReturnValue!.Integer, Is.EqualTo(153));
+    }
+
+    [TestCase("a[^2] += 1; return a[0] * 10 + a[1];", false, 67)]
+    [TestCase("a[^1] -= 2; return a[0] * 10 + a[1];", false, 55)]
+    [TestCase("a[^n]++; return a[^n];", false, 6)]
+    [TestCase("int old = a[^n]--; return old * 100 + a[0] * 10 + n;", false, 542)]
+    [TestCase("a[^(n++)] ^= flag ? (a[0] = 9) : 1; return a[0] * 10 + n;", true, 123)]
+    [TestCase("a[^(n++)] ^= flag ? (a[0] = 9) : 1; return a[0] * 10 + n;", false, 43)]
+    public void FromEndUpdatesUseTheEvaluatedLocation(string body, bool flag, int expected)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(bool flag, int n) { var a = new[] { 5, 7 }; " + body + " }",
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.Invoke([flag, 2]), Is.EqualTo(expected));
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var result = subject.Execute(lowering, [flag, 2]);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(result.ConsumedApproximation, Is.False);
+        Assert.That(result.ReturnValue!.Integer, Is.EqualTo(expected));
+    }
+
+    [TestCase("values[^(offset++)] += ++effects;", true, 1)]
+    [TestCase("values[^(offset++)] = ++effects;", true, 1)]
+    [TestCase("values[^(offset++)] += ++effects;", false, 0)]
+    [TestCase("values[^(offset++)] = ++effects;", false, 0)]
+    [TestCase("values[^(offset++)] ^= missing ? 1 : (effects = 2);", false, 2)]
+    [TestCase("values[^(offset++)] = missing ? 1 : (effects = 2);", false, 2)]
+    public void FromEndLocationFaultsRespectOperandOrder(string statement, bool missing, int offset)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(bool missing, int offset) { int effects = 0; int[] values = missing ? null : new[] { 4 }; " +
+            "try { " + statement + " } catch (System.NullReferenceException) { return 100 + 10 * effects + offset; } " +
+            "catch (System.IndexOutOfRangeException) { return 200 + 10 * effects + offset; } return -1; }",
+            admitsUnknownCalls: true
+        );
+        var runtime = (int)subject.Invoke([missing, offset])!;
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, $"CLR returned {runtime} with {lowering.Classification.Abstention}");
+        var result = subject.Execute(lowering, [missing, offset]);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(result.ReturnValue!.Integer, Is.EqualTo(runtime));
+    }
+
+    [TestCase("^offset", -1)]
+    [TestCase("^offset", 0)]
+    [TestCase("^offset", 3)]
+    [TestCase("^offset", int.MinValue)]
+    [TestCase("^offset", int.MaxValue)]
+    [TestCase("(System.Index)offset", -1)]
+    [TestCase("(System.Index)offset", 2)]
+    public void InvalidArrayOffsetsPreserveTheRuntimeFault(string index, int offset)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(int offset) { var values = new[] { 5, 7 }; values[" + index + "]--; }",
+            admitsUnknownCalls: true
+        );
+        var runtime = (Exception)subject.Invoke([offset])!;
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, $"CLR threw {runtime.GetType().Name} with {lowering.Classification.Abstention}");
+        var result = subject.Execute(lowering, [offset]);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+        Assert.That(IrExceptionKindFacts.MetadataName(result.Exception!.Kind), Is.EqualTo(runtime.GetType().FullName));
+    }
+
     [Test]
     public void ImplicitArrayIndexFromEndThrowsNullAndBoundsFaults()
     {
@@ -270,9 +360,6 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("void Target(System.Span<byte> s) { Take(ref s[^1]); } static void Take(ref byte b) { }")]
     [TestCase("int Target(System.Span<System.DateTime> s) { return s[^1].Year; }")]
     [TestCase("int Target(System.DateTime[][] a, int i) { return a[i..].Length; }")]
-    [TestCase("void Target(int[] a) { a[^2] += 1; }")]
-    [TestCase("void Target(int[] a) { a[^1] -= 1; }")]
-    [TestCase("void Target(int[] a, int n) { a[^n] += 1; }")]
     [TestCase("int Target(System.ReadOnlySpan<char> s, object x) { return s[..((int[][])x)[0][0]].Length; }")]
     [TestCase("int Target(object x) { return (((System.Collections.Generic.List<int>[][])x)[0][0])[^1]; }")]
     [TestCase("int Target(object x) { return (((System.Collections.Generic.IReadOnlyList<int>[][])x)[0][0])[^1]; }")]

@@ -315,6 +315,11 @@ internal sealed class NativePurityEffectTests
     [TestCase("var buffer = new int[1]; buffer[0] = x; return buffer[0];", true)]
     [TestCase("var buffer = new int[2]; buffer[1] += x; return buffer.Length;", true)]
     [TestCase("var buffer = new int[1]; buffer[0] = x; Keep = buffer; return x;", false)]
+    [TestCase("return (new[] { x })[0]++;", true)]
+    [TestCase("return new[] { x, 0 }[1] += x;", true)]
+    [TestCase("System.Array.Clear(new[] { x }); return x;", true)]
+    [TestCase("var buffer = new[] { x }; Keep = buffer; return buffer[0]++;", false)]
+    [TestCase("return (new[] { Keep[0] = x })[0]++;", false)]
     public async Task FreshArrayWritesArePure(string body, bool pure)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -1015,6 +1020,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("public static int State;", "_ = (object)State++; return x;")]
     [TestCase("public static int State;", "int ignored = State++; return x;")]
     [TestCase("public static int State;", "return State++ + x;")]
+    [TestCase("public static int State;", "_ = ((nint)State++) + 1; return x;")]
     [TestCase(
         "public static int State; public struct Wrapper { public static implicit operator Wrapper(int value) => default; }",
         "_ = (Wrapper)State++; return x;"
@@ -1043,7 +1049,6 @@ internal sealed class NativePurityEffectTests
     }
 
     [TestCase("public static volatile int State;", "State++; return x;")]
-    [TestCase("public static int State;", "_ = ((nint)State++) + 1; return x;")]
     public async Task UnsupportedStaticFieldMutationSlicesRemainUnknown(string members, string body)
     {
         ArgumentNullException.ThrowIfNull(body);

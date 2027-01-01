@@ -6,6 +6,8 @@ namespace SharpProof.Worker.Test;
 internal sealed partial class NativeResourceContractTests
 {
     [TestCase("return new System.Action(Callbacks.Run);", "public static class Callbacks { public static void Run() {} }", 64)]
+    [TestCase("return new System.Action(Callbacks.Run<int>);", "public static class Callbacks { public static void Run<T>() {} }", 64)]
+    [TestCase("return new System.Action(Callbacks<int>.Run);", "public static class Callbacks<T> { public static void Run() {} }", 64)]
     [TestCase(
         "return new System.Action(Callbacks.Run);",
         "public static class Callbacks { public static void Run() { var data=new int[100]; } }",
@@ -76,6 +78,7 @@ internal sealed partial class NativeResourceContractTests
     }
 
     [TestCase("return Callbacks.Run;")]
+    [TestCase("return Callbacks.Run<int>;")]
     [TestCase("return () => {};")]
     [TestCase("return new System.Action(() => {});")]
     public async Task UnmodeledDelegateConversionsRemainUnknown(string body)
@@ -85,7 +88,7 @@ internal sealed partial class NativeResourceContractTests
         var source =
             "using SharpProof.Attributes; public static class C { "
             + $"[ResourceUpperBound(ResourceMetric.AllocatedBytes, 0)] public static System.Action Target(int n) {{ {body} }} }} "
-            + "public static class Callbacks { public static void Run() {} }";
+            + "public static class Callbacks { public static void Run() {} public static void Run<T>() {} }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
         var result = (
             await NativeEffectClaims.VerifyAsync(
@@ -123,13 +126,14 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.EffectWitness, Is.Null);
     }
 
-    [Test]
-    public async Task DelegateTargetsWithTypeInitializationRemainUnknown()
+    [TestCase("Callbacks.Run", "public static class Callbacks { static Callbacks() {} public static void Run() {} }")]
+    [TestCase("Callbacks<int>.Run", "public static class Callbacks<T> { static Callbacks() {} public static void Run() {} }")]
+    public async Task DelegateTargetsWithTypeInitializationRemainUnknown(string method, string declaration)
     {
-        const string source =
+        var source =
             "using SharpProof.Attributes; public static class C { "
-            + "[ResourceUpperBound(ResourceMetric.AllocatedBytes, 64)] public static System.Action Target() { return new System.Action(Callbacks.Run); } } "
-            + "public static class Callbacks { static Callbacks() {} public static void Run() {} }";
+            + "[ResourceUpperBound(ResourceMetric.AllocatedBytes, 64)] public static System.Action Target() { return new System.Action("
+            + method + "); } } " + declaration;
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
         var result = (
             await NativeEffectClaims.VerifyAsync(

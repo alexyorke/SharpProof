@@ -7,6 +7,21 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class MethodGroupRefusalRegressionTests
 {
+    [TestCase("return new System.Action(Callbacks.Run<int>);", "public static class Callbacks { public static void Run<T>() {} }")]
+    [TestCase("return new System.Action(Callbacks<int>.Run);", "public static class Callbacks<T> { public static void Run() {} }")]
+    [TestCase("return new(Callbacks.Run);", "public static class Callbacks { public static void Run() {} }")]
+    [TestCase("static void Local() {} return new System.Action(Local);", "")]
+    public void ExplicitMethodGroupsAllocateFreshDelegates(string body, string declarations)
+    {
+        using var subject = TypedProgramSubject.Create("System.Action Target() { " + body + " }", declarations);
+        Assert.That(subject.Invoke([]), Is.Not.SameAs(subject.Invoke([])));
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var allocation = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrAllocationInstruction>().Single();
+        Assert.That(IrStaticDelegateAllocationSite.Matches(subject.Factory, allocation), Is.True);
+    }
+
     [TestCase("new System.Action(input)")]
     [TestCase("new(input)")]
     public void ExplicitDelegateCopiesWrapTheInputWithoutInvokingIt(string expression)
@@ -159,17 +174,26 @@ public sealed class MethodGroupRefusalRegressionTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }
 
-    [TestCase("System.Action Target(string s) { return s.Bump; }", true)]
-    [TestCase("System.Action Target<T>(T s) where T : class { return s.Bump; }", false)]
-    [TestCase("System.Action Target<T>(T s) where T : class { return new System.Action(s.Bump); }", false)]
-    public void ClosedExtensionGroupRequiresAModeledReceiverType(string members, bool exact)
+    [TestCase("System.Action Target(string s) { return s.Bump; }")]
+    [TestCase("System.Action Target<T>(T s) where T : class { return s.Bump; }")]
+    [TestCase("System.Action Target<T>(T s) where T : class { return new System.Action(s.Bump); }")]
+    [TestCase("System.Action Target(int[][] rows) => rows.Bump;")]
+    [TestCase("System.Action Target(int[][] rows) => new System.Action(rows.Bump);")]
+    public void ClosedExtensionGroupsCaptureReferenceReceiversWithoutANullCheck(string members)
     {
         using var subject = TypedProgramSubject.Create(
             members,
             "public static class Ext { public static void Bump<T>(this T s) where T : class { } }"
         );
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrThrowInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        var captures = instructions.OfType<IrWriteInstruction>()
+            .Where(store => store.Field is { } field && IrDelegateCaptureSite.IsTargetField(subject.Factory, field));
+        Assert.That(captures.Count(), Is.EqualTo(1));
     }
 
     [TestCase("ref")]

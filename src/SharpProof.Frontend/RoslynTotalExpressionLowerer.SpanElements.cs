@@ -81,34 +81,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsBoundFrameworkType(owner, "System.ReadOnlySpan`1", compilation));
     }
 
-    private bool IsSpanElementValue(IPropertyReferenceOperation element)
-    {
-        return IsByRefPropertyValueUse(element, element.Property.GetMethod?.ReturnsByRefReadonly == true);
-    }
-
     private bool IsByRefPropertyValueUse(IPropertyReferenceOperation element, bool isReadOnlyRef)
     {
         IOperation current = element;
-        var parent = element.Parent;
-        while (parent is IParenthesizedOperation)
-        {
-            current = parent;
-            parent = parent.Parent;
-        }
-        var keepsReference = parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or
-                ISimpleAssignmentOperation { IsRef: true } or
-                IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } or
-                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } } or
-                IConditionalOperation { IsRef: true } or
-                IAddressOfOperation ||
-            parent is IFlowCaptureOperation capture && _context.IsStoreTargetCapture(capture.Id) && !IsAdmittedSpanElement(element) ||
-            parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly);
-        if (keepsReference)
-        { return false; }
-        if (parent is ISimpleAssignmentOperation simple && simple.Target == current ||
-            parent is ICompoundAssignmentOperation compound && compound.Target == current ||
-            parent is IIncrementOrDecrementOperation step && step.Target == current ||
-            parent is ICoalesceAssignmentOperation coalesce && coalesce.Target == current)
+        while (current.Parent is IParenthesizedOperation parenthesized)
+        { current = parenthesized; }
+        var parent = current.Parent;
+        if (!IsValueUse(current) ||
+            parent is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } ||
+            parent is IFlowCaptureOperation capture && _context.IsStoreTargetCapture(capture.Id) && !IsAdmittedSpanElement(element))
         { return false; }
         if (element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
             CSharpOperationSemantics.IsFloatingPoint(element.Type))
@@ -167,73 +148,48 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? SpanElement(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var implicitTarget = operation switch
-        {
-            ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation store } => store,
-            ICompoundAssignmentOperation
-            {
-                OperatorKind: BinaryOperatorKind.Or, OperatorMethod: null, IsLifted: false,
-                Target: IImplicitIndexerReferenceOperation update
-            } => update,
-            _ => null
-        };
-        if (implicitTarget is
-            {
-                Type.SpecialType: SpecialType.System_Byte,
-                Argument: IUnaryOperation
-                {
-                    OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
-                    Operand.ConstantValue: { HasValue: true, Value: 1 }
-                },
-                IndexerSymbol: IPropertySymbol { GetMethod: { ReturnsByRef: true } getter }
-            } && CSharpOperationSemantics.IsBoundFrameworkType(getter.ContainingType, "System.Span`1", _context.Compilation ?? implicitTarget.SemanticModel?.Compilation) &&
-            ImplicitIndexerRead(implicitTarget, block, depth) is { } old)
-        { return SpanElementUpdate(operation, getter, old, depth); }
-        // One target resolution for every span-element shape: a captured
-        // simple store writes directly; a plain read lowers the element (or
-        // enumerator current) as a value use; every other mutation
-        // (simple store, increment, compound) reads the old element and
-        // updates it through SpanElementUpdate. Span indexer and enumerator
-        // current are disjoint (IsIndexer true vs false), so the admitted /
-        // current classification is a single branch. Enumerator-current
-        // mutations additionally require the writable (by-ref) getter.
-        if (operation is ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation target } captured &&
-            _context.CapturedProperty(target) is { } capturedElement && IsAdmittedSpanElement(capturedElement))
-        { return SpanElementWrite(captured, capturedElement.Property.GetMethod!, captured.Value, block, depth); }
-        if (operation is ICompoundAssignmentOperation { Target: IFlowCaptureReferenceOperation compoundTarget } capturedCompound &&
-            _context.CapturedProperty(compoundTarget) is { } compoundElement &&
-            (IsAdmittedSpanElement(compoundElement) ||
-                (IsAdmittedSpanEnumeratorCurrent(compoundElement) && compoundElement.Property.GetMethod!.ReturnsByRef)))
-        { return SpanElementUpdate(capturedCompound, compoundElement.Property.GetMethod!,
-            new(_factory.Variable(_context.Capture(compoundTarget.Id, compoundElement.Type)), block, FrontendSubsetClassification.Exact), depth); }
-        var element = operation switch
+        var target = operation switch
         {
             IPropertyReferenceOperation access => access,
-            ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation assigned } => assigned,
-            IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation stepped } => stepped,
-            ICompoundAssignmentOperation { Target: IPropertyReferenceOperation compounded } => compounded,
+            ISimpleAssignmentOperation { IsRef: false } store => store.Target,
+            IIncrementOrDecrementOperation step => step.Target,
+            ICompoundAssignmentOperation compound => compound.Target,
+            _ => null
+        };
+        if (target is IImplicitIndexerReferenceOperation
+            { IndexerSymbol: IPropertySymbol { GetMethod: { ReturnsByRef: true } indexer } } implicitTarget &&
+            CSharpOperationSemantics.IsBoundFrameworkType(indexer.ContainingType, "System.Span`1", _context.Compilation ?? implicitTarget.SemanticModel?.Compilation) &&
+            ImplicitIndexerRead(implicitTarget, block, depth) is { } old)
+        { return MutateDereference(operation, indexer, block, depth, IrOpaqueCallEffects.Writes, old); }
+        var element = target switch
+        {
+            IPropertyReferenceOperation property => property,
+            IFlowCaptureReferenceOperation captured => _context.CapturedProperty(captured),
             _ => null
         };
         if (element == null)
         { return null; }
         var isSpanElement = IsAdmittedSpanElement(element);
-        var isEnumeratorCurrent = !isSpanElement && IsAdmittedSpanEnumeratorCurrent(element);
-        if (!isSpanElement && !isEnumeratorCurrent)
+        if (!isSpanElement && !IsAdmittedSpanEnumeratorCurrent(element))
         { return null; }
-        if (operation is IPropertyReferenceOperation)
+        var getter = element.Property.GetMethod!;
+        var read = operation is IPropertyReferenceOperation;
+        if (read ? !IsByRefPropertyValueUse(element, getter.ReturnsByRefReadonly) : !getter.ReturnsByRef)
+        { return null; }
+        if (target is IFlowCaptureReferenceOperation capture)
         {
-            if (isSpanElement && IsSpanElementValue(element))
-            { return LowerSpanElement(element, block, depth); }
-            if (isEnumeratorCurrent && IsByRefPropertyValueUse(element, element.Property.GetMethod!.ReturnsByRefReadonly))
-            { return LowerSpanEnumeratorCurrent(element, block, depth); }
+            // The capture already evaluated the getter before the branching RHS.
+            if (operation is ISimpleAssignmentOperation && isSpanElement)
+            { return MutateDereference(operation, getter, block, depth, IrOpaqueCallEffects.Writes); }
+            if (operation is ICompoundAssignmentOperation)
+            { return MutateDereference(operation, getter, block, depth, IrOpaqueCallEffects.Writes,
+                new(_factory.Variable(_context.Capture(capture.Id, element.Type)), block, FrontendSubsetClassification.Exact)); }
             return null;
         }
-        if (isEnumeratorCurrent && !element.Property.GetMethod!.ReturnsByRef)
-        { return null; }
         var previous = isSpanElement
             ? LowerSpanElement(element, block, depth)
             : LowerSpanEnumeratorCurrent(element, block, depth);
-        return SpanElementUpdate(operation, element.Property.GetMethod!, previous, depth);
+        return read ? previous : MutateDereference(operation, getter, block, depth, IrOpaqueCallEffects.Writes, previous);
     }
 
     internal TotalBodyValue LowerSpanEnumeratorCurrent(IPropertyReferenceOperation element, IrBlockId block, int depth, bool retain = false)
@@ -262,43 +218,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws);
     }
 
-    private TotalBodyValue SpanElementWrite(IOperation operation, IMethodSymbol getter, IOperation assigned,
-        IrBlockId block, int depth, IrTerm? retained = null)
+    private TotalBodyValue MutateDereference(IOperation operation, IMethodSymbol getter, IrBlockId block, int depth,
+        IrOpaqueCallEffects effects, TotalBodyValue? previous = null, IrTerm? retained = null)
     {
-        var value = LowerBodyValue(assigned, block, depth + 1);
-        if (!value.Classification.IsExact)
-        { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        return new(value.Value, WriteSpanElement(operation, getter, value.Value, value.Continuation, retained),
-            FrontendSubsetClassification.Exact);
-    }
-
-    private IrBlockId WriteSpanElement(IOperation operation, IMethodSymbol getter, IrTerm value, IrBlockId block, IrTerm? retained = null)
-    {
-        return EmitOpaqueCall(operation, getter, retained == null ? [value] : [retained, value], block, null, IrOpaqueCallEffects.Writes).Continuation;
-    }
-
-    private TotalBodyValue SpanElementUpdate(IOperation operation, IMethodSymbol getter, TotalBodyValue old, int depth, IrTerm? retained = null)
-    {
-        old = RepositoryParameterGuard.ValidateInitialized(old, old.Value is null || old.Continuation.IsDefault, nameof(old), "Value must be initialized.");
-        if (!old.Classification.IsExact)
-        { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
-        if (operation is ISimpleAssignmentOperation store)
-        { return SpanElementWrite(store, getter, store.Value, old.Continuation, depth, retained); }
-        TotalBodyValue next;
-        if (operation is IIncrementOrDecrementOperation increment)
-        { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
-        else
+        if (previous is { } old)
         {
-            var compound = (ICompoundAssignmentOperation)operation;
-            var right = LowerBodyValue(compound.Value, old.Continuation, depth + 1);
-            if (!right.Classification.IsExact)
-            { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-            next = ApplyClassifiedRule(operation, CompoundRule(compound, old.Value, right.Value, right.Continuation), right.Continuation);
+            if (!old.Classification.IsExact)
+            { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
+            block = old.Continuation;
         }
+        var next = operation is ISimpleAssignmentOperation simple
+            ? LowerBodyValue(simple.Value, block, depth + 1)
+            : UpdateValue(operation, previous!.Value.Value, block, depth);
         if (!next.Classification.IsExact)
-        { return next; }
-        var written = WriteSpanElement(operation, getter, next.Value, next.Continuation, retained);
-        return new(operation is IIncrementOrDecrementOperation { IsPostfix: true } ? old.Value : next.Value, written,
-            FrontendSubsetClassification.Exact);
+        { return Approximate(operation, next.Continuation, next.Classification.Abstention); }
+        var written = EmitOpaqueCall(operation, getter, retained == null ? [next.Value] : [retained, next.Value],
+            next.Continuation, null, effects).Continuation;
+        return MutationResult(operation, previous?.Value ?? next.Value, next.Value, written);
     }
 }

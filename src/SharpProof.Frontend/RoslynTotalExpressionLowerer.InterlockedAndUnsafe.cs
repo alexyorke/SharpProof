@@ -24,7 +24,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         if (isInterlocked && returnsByRef)
         { return null; }
-        if (isUnsafe && returnsByRef && !IsUnsafeRefValueUse(invocation))
+        if (isUnsafe && returnsByRef && !IsValueUse(invocation))
         { return null; }
         var isRoot = RootBody?.Invoke() != false;
         if (!CanLowerFrameworkRefCall(invocation, compilation, isRoot, nesting: 0))
@@ -97,22 +97,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var written = EmitUnsafeRefWrite(store, target.TargetMethod, right.Value, right.Continuation, outputs);
             return new(right.Value, written, FrontendSubsetClassification.Exact);
         }
-        TotalBodyValue next;
-        if (operation is IIncrementOrDecrementOperation increment)
-        { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
-        else
-        {
-            var compound = (ICompoundAssignmentOperation)operation;
-            var right = LowerBodyValue(compound.Value, old.Continuation, depth + 1);
-            if (!right.Classification.IsExact)
-            { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-            next = ApplyClassifiedRule(operation, CompoundRule(compound, old.Value, right.Value, right.Continuation), right.Continuation);
-        }
+        var next = UpdateValue(operation, old.Value, old.Continuation, depth);
         if (!next.Classification.IsExact)
         { return next; }
         var updated = EmitUnsafeRefWrite(operation, target.TargetMethod, next.Value, next.Continuation, outputs);
-        return new(operation is IIncrementOrDecrementOperation { IsPostfix: true } ? old.Value : next.Value, updated,
-            FrontendSubsetClassification.Exact);
+        return MutationResult(operation, old.Value, next.Value, updated);
     }
 
     private static bool IsFrameworkUnsafeMutableRefCall(IInvocationOperation invocation, Compilation? compilation)
@@ -123,27 +112,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IsStatic: true, MethodKind: MethodKind.Ordinary, IsVararg: false,
             DeclaringSyntaxReferences.IsEmpty: true, ReturnsByRef: true, ReturnsByRefReadonly: false
         } && CSharpOperationSemantics.IsFrameworkUnsafe(method.ContainingType, compilation);
-    }
-
-    private bool IsUnsafeRefValueUse(IInvocationOperation invocation)
-    {
-        if (!IsValueUse(invocation, rejectAnyTupleParent: false))
-        { return false; }
-        if (invocation.Parent is ITupleOperation tuple && IsDeconstructionTarget(tuple))
-        { return false; }
-        return true;
-
-        static bool IsDeconstructionTarget(IOperation current)
-        {
-            for (var cursor = current; cursor != null; cursor = cursor.Parent)
-            {
-                if (cursor.Parent is IDeconstructionAssignmentOperation deconstruction)
-                { return deconstruction.Target == cursor; }
-                if (cursor.Parent is not ITupleOperation)
-                { break; }
-            }
-            return false;
-        }
     }
 
     private static bool IsAdmittedCallType(ITypeSymbol? type)
@@ -436,14 +404,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!guarded.Classification.IsExact)
         { return guarded; }
         block = guarded.Continuation;
-        var elementType = ((IArrayTypeSymbol)element.ArrayReference.Type!).ElementType;
-        if (checkCompatibility && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
-        {
-            var mismatch = _context.Temporary(_factory.BooleanType);
-            _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-            block = ApplyRule(element, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
-        }
+        if (checkCompatibility)
+        { block = GuardArrayCompatibility(element, ((IArrayTypeSymbol)element.ArrayReference.Type!).ElementType, block); }
         return new(guarded.Value, block, guarded.Classification);
     }
 

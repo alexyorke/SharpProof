@@ -157,6 +157,9 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("int Target(object o) { var a = o as int[]; return a != null ? a.Length : -1; }")]
     [TestCase("int Target(object[] o) { var a = o as string[]; return a != null ? a.Length : -1; }")]
     [TestCase("int Target(object o) { var a = o as int[,]; return a != null ? 1 : -1; }")]
+    [TestCase("bool Target(System.Array o) => (o as int[][]) is null;")]
+    [TestCase("int Target(System.Array o) { var rows = (int[][])o; return rows == null ? 0 : rows.Length; }")]
+    [TestCase("int Target(object o) => ((int[][][])o).Length;")]
     [TestCase("int Target(object o) { var a = o as System.Action; return a != null ? 1 : -1; }")]
     [TestCase("int Target(object[] o) => ((string[])o).Length;")]
     [TestCase("int Target<T>(object o) => ((T[])o).Length;")]
@@ -193,6 +196,10 @@ public sealed class W4CrashesAndExpressionLoweringTests
         "System.Collections.IEnumerable Target<TBody>(TBody body) => body is System.Collections.IEnumerable enumerable and not string ? enumerable : null;"
     )]
     [TestCase("object Target<T>(T value) => value is object o and not string ? o : null;")]
+    [TestCase("object Target<T>(T value) => value is object o and not System.Array ? o : null;")]
+    [TestCase("object Target<T>(T value) => value is object o and { } ? o : null;")]
+    [TestCase("bool Target<T>(object o) => o is T and { };")]
+    [TestCase("bool Target<T>(object o) => o is T t and not null;")]
     [TestCase("bool Target<T>(T value) where T : struct => value is object o and not string && o != null;")]
     [TestCase("bool Target<T>(T[] values, int index) => values[index++] is object o and not string && o != null;")]
     [TestCase("int Target<T>(T value) => value is not System.IDisposable d ? 0 : 1;")]
@@ -212,6 +219,17 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("int Target(int[] a, int i, int j) => a[i..j].Length + a[..i].Length + a[i..].Length + a[^1..].Length + a[..].Length;")]
     [TestCase("int Target(int[] a, System.Range r) => a[r].Length;")]
     [TestCase("int Target(System.DateTime[] a, int i) => a[i..].Length;")]
+    [TestCase("bool Target(System.Guid? a, nint x) => a == ((int)(x + 1) == 0 ? (System.Guid?)null : null);")]
+    [TestCase("double? Target(double? a, nint x) => a + (double)(int)(x + 1);")]
+    [TestCase("double? Target(double? a, nint x) => (double)(int)(x + 1) + a;")]
+    [TestCase("int Target(nint x) => (int)(double?)(int)(x + 1);")]
+    [TestCase("System.Range Target(nint x) => ((int)(x + 1))..;")]
+    [TestCase("System.Range Target(nint x) => ..((int)(x + 1));")]
+    [TestCase("System.Index Target(nint x) => ^((int)(x + 1));")]
+    [TestCase("int Target(int[] a, nint x) => a[((int)(x + 1))..].Length;")]
+    [TestCase("int Target(int[] a, nint x) => a[..((int)(x + 1))].Length;")]
+    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T;")]
+    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T or string;")]
     [TestCase("(int X, string Y) Target(bool c) => c ? (1, \"a\") : (2, \"b\");")]
     [TestCase("System.DateTime Target(int x, System.DateTime a, System.DateTime b) => x switch { 1 => a, _ => b };")]
     [TestCase("SealedRec Target(SealedRec r) => r with { A = r.A + 1 }; public sealed record SealedRec(int A, string B);")]
@@ -570,16 +588,42 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(subject.Execute(lowering, [1]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
-    [Test]
-    public void JaggedDowncastDistinguishesNullAndInvalidCast()
+    [TestCase("var rows = o as int[][]; return rows == null ? 0 : rows.Length;")]
+    [TestCase("var rows = (int[][])o; return rows == null ? 0 : 1;")]
+    [TestCase("var groups = o as string[][][]; return groups == null ? 0 : groups.Length;")]
+    [TestCase("return ((int[][][])o).Length;")]
+    public void AReferenceCastRetainsArrayNullness(string body)
     {
         using var subject = TypedProgramSubject.Create(
-            "int Target(int x) { object o = x == 0 ? null : new object(); return ((int[][])o).Length; }",
+            "int Target(int n) { object o = n == 0 ? null : new object(); try { " + body
+                + " } catch (System.InvalidCastException) { return -1; } catch (System.NullReferenceException) { return -2; } }",
+            admitsUnknownCalls: true
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        foreach (var input in new[] { 0, 1 })
+        {
+            var replay = subject.Execute(lowered, [input]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([input])));
+        }
+    }
+
+    [TestCase("int[]")]
+    [TestCase("int[][]")]
+    public void ArrayLengthAfterDowncastDistinguishesNullAndInvalidCast(string type)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { object o = x == 0 ? null : new object(); return ((" + type + ")o).Length; }",
             admitsUnknownCalls: true
         );
         var lowering = LowerClaim(subject);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Invoke([0]), Is.TypeOf<NullReferenceException>());
+        Assert.That(subject.Invoke([1]), Is.TypeOf<InvalidCastException>());
         Assert.That(subject.Execute(lowering, [0]).Exception?.Kind, Is.EqualTo(IrExceptionKind.NullReference));
         Assert.That(subject.Execute(lowering, [1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.InvalidCast));
     }
@@ -605,37 +649,23 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    [TestCase("bool Target(System.Guid? a, nint x) => a == ((int)(x + 1) == 0 ? (System.Guid?)null : null);")]
     [TestCase("bool Target(System.Guid? a, object o) => a == ((System.Guid?[][])o)[0][0];")]
     [TestCase(
         "SrcOp? Target(SrcOp? a, SrcOp? b) => a + b; public readonly struct SrcOp { public static SrcOp operator +(SrcOp x, SrcOp y) => x; }",
         false
     )]
     [TestCase("nint? Target(int? x) => x;", false)]
-    [TestCase("double? Target(double? a, nint x) => a + (double)(int)(x + 1);")]
-    [TestCase("double? Target(double? a, nint x) => (double)(int)(x + 1) + a;")]
-    [TestCase("int Target(nint x) => (int)(double?)(int)(x + 1);")]
     [TestCase("int Target(object o) => ((int[])((object[][])o)[0][0]).Length;")]
-    [TestCase("System.Range Target(nint x) => ((int)(x + 1))..;")]
-    [TestCase("System.Range Target(nint x) => ..((int)(x + 1));")]
-    [TestCase("System.Index Target(nint x) => ^((int)(x + 1));")]
-    [TestCase("int Target(int[] a, nint x) => a[((int)(x + 1))..].Length;")]
-    [TestCase("int Target(int[] a, nint x) => a[..((int)(x + 1))].Length;")]
     [TestCase("int Target(object o) => (((int[][])o)[0])[0..1].Length;")]
     [TestCase("int Target(int[] a, object o) => a[((System.Range[][])o)[0][0]].Length;")]
     [TestCase("int Target<T>(object o) => (((T[][])o)[0][0]) is string s ? s.Length : 0;")]
-    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T;")]
-    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T or string;")]
+    [TestCase("System.Index Target(nint? x) => ^((int)(x + 1));")]
+    [TestCase("bool Target<T>(nint? x) => ((x + 1).Value > 0 ? (object)null : null) is T;")]
     [TestCase("object Target<T>(T value) => value is object o and not string ? o : null;", false)]
-    [TestCase("object Target<T>(T value) => value is object o and not System.Array ? o : null;")]
-    [TestCase("object Target<T>(T value) => value is object o and { } ? o : null;")]
     [TestCase("bool Target<T>(object o) => o is T or string;", false)]
     [TestCase("bool Target<T>(T value) => value is int or string;", false)]
-    [TestCase("bool Target<T>(object o) => o is T and { };")]
-    [TestCase("bool Target<T>(object o) => o is T t and not null;")]
     [TestCase("bool Target<T>(dynamic o) => o is T or string;")]
     [TestCase("int Target(object o) => ((int[][])o).Length;", false)]
-    [TestCase("int Target(object o) => ((int[][][])o).Length;")]
     [TestCase("int[] Target(object o) => o as int[];", false)]
     [TestCase("T Target<T>() where T : new() => new T();", false)]
     [TestCase("System.Range Target(int a, int b) => a..b;", false)]
@@ -667,21 +697,21 @@ public sealed class W4CrashesAndExpressionLoweringTests
         "async System.Threading.Tasks.Task Target(System.Func<decimal?, System.Threading.Tasks.Task> f, decimal? x) { await f(x++); }"
     )]
     [TestCase(
-        "async System.Threading.Tasks.Task Target(System.Func<nint, System.Threading.Tasks.Task> f, nint x) { await f(x + 1); }"
+        "async System.Threading.Tasks.Task Target(System.Func<nint, System.Threading.Tasks.Task> f, nint x) { await f(x + 1); }", true
     )]
     [TestCase(
         "async System.Threading.Tasks.Task<decimal?> Target(decimal? x) { return await System.Threading.Tasks.Task.FromResult(x++); }"
     )]
     [TestCase(
-        "async System.Threading.Tasks.Task<nint> Target(nint x) { return await System.Threading.Tasks.Task.FromResult(x + 1); }"
+        "async System.Threading.Tasks.Task<nint> Target(nint x) { return await System.Threading.Tasks.Task.FromResult(x + 1); }", true
     )]
-    public void AwaitedUnsupportedOperandsPropagateAbstention(string member)
+    public void AwaitedOperandsFollowTheArithmeticRule(string member, bool exact = false)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true, admitsAsync: true);
 
-        Assert.That(LowerClaim(subject).IsExact, Is.False);
+        Assert.That(LowerClaim(subject).IsExact, Is.EqualTo(exact));
     }
 
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject, bool opaqueCalls = true)

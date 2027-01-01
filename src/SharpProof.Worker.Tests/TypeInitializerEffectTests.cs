@@ -9,6 +9,45 @@ namespace SharpProof.Worker.Test;
 internal sealed class TypeInitializerEffectTests
 {
     private const string Body = "public static int Target(int x) { return x; }";
+    private const string ForwardedPage =
+        "private class Header { public readonly string Title; "
+        + "protected Header(string title) { Title = title ?? throw new System.ArgumentNullException(nameof(title)); } } "
+        + "private sealed class Page<T> : Header { public readonly T Item; "
+        + "public Page(T item, string title) : this(title: title, count: 1, item: item) {} "
+        + "private Page(T item, string title, int count) : base(title) { Item = item; } }";
+
+    private const string FreshEntryEffects =
+        "SharpProofEffect.Allocates | SharpProofEffect.ReadsStaticState | SharpProofEffect.WritesStaticState";
+
+    [TestCase("private static readonly int[] Cache = new int[3];", FreshEntryEffects, Body, true)]
+    [TestCase("private static int Size = 1;", FreshEntryEffects, Body, true)]
+    [TestCase("private static readonly int[] Cache = Admitted.Data;", FreshEntryEffects, Body, true)]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3];",
+        "SharpProofEffect.ReadsStaticState | SharpProofEffect.WritesStaticState", Body, false
+    )]
+    [TestCase("private static int Size = 1;", "SharpProofEffect.Allocates | SharpProofEffect.ReadsStaticState", Body, false)]
+    [TestCase(
+        "private static readonly int[] Cache = Admitted.Data;",
+        "SharpProofEffect.Allocates | SharpProofEffect.WritesStaticState", Body, false
+    )]
+    [TestCase("static C() { System.Console.WriteLine(); }", FreshEntryEffects, Body, false)]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3];", FreshEntryEffects,
+        "public static int Target(int[] a) { Contract.Requires(a != null && a.Length > 0); a[0] = 1; return 0; }", false
+    )]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3];", FreshEntryEffects,
+        "public static int Target(int x) { return 1 / x; }", false
+    )]
+    public async Task ExplicitEffectsMustCoverBothInitializationAndTheBody(string members, string effects, string body, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(effects);
+        var result = await VerifyAsync(
+            members, "[EffectContract(" + effects + ", Complete = true)]", NativeEffectSiteVerifier.VerifyEffectContractAsync, body
+        );
+        Assert.That(result.Outcome, proven ? Is.TypeOf<ProvenOutcome>() : Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+    }
 
     [TestCase("private static readonly int[] Cache = new int[3];")]
     [TestCase("private static readonly string[] Names = [\"First\", \"Second\"];")]
@@ -17,8 +56,39 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("public static System.Func<int, int> Twice { get; } = x => x * 2;")]
     [TestCase("private static readonly System.Func<int, int> Same = Identity; private static int Identity(int x) => x;")]
     [TestCase("private static readonly Era Common = new Era(\"CE\");")]
-    [TestCase("private static readonly Point Origin = new Point(0);")]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private sealed class Page { public int Count; public Page() : this(2) {} private Page(int count) { Count = count; } }"
+    )]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private class Header { public int Size; protected Header(int size) { Size = size; } } "
+            + "private sealed class Page : Header { public int Count; public Page() : this(size: 2, id: 1) {} "
+            + "private Page(int id, int size) : base(size) { Count = id; } }"
+    )]
+    [TestCase(
+        "private static readonly Page<int> Default = new Page<int>(7); "
+            + "private sealed class Page<T> { public readonly T Item; public readonly int Count; public Page(T item) : this(item, 1) {} "
+            + "private Page(T item, int count) { Item = item; Count = count; } }"
+    )]
+    [TestCase(
+        "private static readonly Page<int> Default = new Page<int>(7); "
+            + "private class Header { public readonly int Count; protected Header(int count) { Count = count; } } "
+            + "private sealed class Page<T> : Header { public readonly T Item; public Page(T item) : this(count: 2, item: item) {} "
+            + "private Page(T item, int count) : base(count) { Item = item; } }"
+    )]
+    [TestCase("private static readonly Page<int> Default = new Page<int>(7, \"first\"); " + ForwardedPage)]
     [TestCase("private static readonly object Gate; static C() { Gate = new object(); }")]
+    [TestCase(
+        "private static readonly int Cached = Load(); static int Load() { int x = Data.Value.Number; return x; } "
+            + "private static class Data { public static readonly Cell Value; } "
+            + "private readonly struct Cell { public readonly int Number; public readonly object Reference; }"
+    )]
+    [TestCase(
+        "private sealed class Prices { private readonly int[] values = { 7, 12, 20 }; "
+            + "public int this[int index] { get { return values[index]; } } } "
+            + "private static readonly int Standard = new Prices()[1];"
+    )]
     [TestCase(
         "private sealed class Settings { public int Size { get; set; } } private static readonly int Limit; "
             + "static C() { var options = new Settings(); options.Size = 4; options.Size += 2; Limit = options.Size; }"
@@ -28,6 +98,7 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly Era[] NoEras = System.Array.Empty<Era>();")]
     [TestCase("private static readonly Era[] NoEras = [];")]
     [TestCase("private static readonly System.Type Key = typeof(Era);")]
+    [TestCase("private static readonly int Months = new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }.Length;")]
     [TestCase("private static readonly System.Type[] NoTypes = System.Type.EmptyTypes;")]
     [TestCase("private static readonly System.Collections.Generic.IEqualityComparer<string> Names = System.StringComparer.Ordinal;")]
     [TestCase("private static readonly object Half = 0.5m;")]
@@ -103,8 +174,15 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly string Name = \"CE\";")]
     [TestCase("static C() { }")]
     [TestCase("private static readonly int Limit; static C() { Limit = 3; }")]
+    [TestCase("private static readonly Point Origin = new Point(0);")]
+    [TestCase(
+        "private static readonly int Cached = Load(); static int Load() { int x = Data.Value.Number; return x; } "
+            + "private static class Data { public static readonly Cell Value; } "
+            + "private readonly struct Cell { public readonly int Number; }"
+    )]
     [TestCase("private static readonly string Empty = string.Empty;")]
     [TestCase("private static readonly string Separator = System.Environment.NewLine;")]
+    [TestCase("private static readonly int Count; static C() { byte n = 250; n += 10; Count = n; }")]
     [TestCase(
         "private static readonly double Scale = 3 / 1024.0; private static readonly long Bits = (long)System.Math.Ceiling(-Scale * 8);"
     )]
@@ -122,11 +200,40 @@ internal sealed class TypeInitializerEffectTests
     )]
     [TestCase("private static readonly System.Collections.Generic.Dictionary<int, int> Map = new() { { 1, 2 }, { 1, 3 } };")]
     [TestCase("private static readonly int[] Copy = Effectful.Data;")]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private sealed class Page { public int Count; public Page() : this(Counter.Count++) {} private Page(int count) {} }"
+    )]
+    [TestCase(
+        "private static readonly Page<int> Default = new Page<int>(7); "
+            + "private sealed class Page<T> { public readonly T Item; public Page(T item) : this(item, Counter.Count++) {} "
+            + "private Page(T item, int count) { Item = item; } }"
+    )]
+    [TestCase("private static readonly Page<int> Default = new Page<int>(7, null); " + ForwardedPage)]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private class Header { public int Stamp = Counter.Count++; protected Header() : this(2) {} private Header(int size) {} } "
+            + "private sealed class Page : Header { public int Count; }"
+    )]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private class Header { public virtual int Size { get; set; } protected Header() : this(2) {} private Header(int size) { Size = size; } } "
+            + "private sealed class Page : Header { public int Count; public override int Size { get => 0; set => Counter.Count = value; } }"
+    )]
     [TestCase("private static readonly object Value = (object)null ?? throw new System.InvalidOperationException();")]
     [TestCase("static C() { throw new System.InvalidOperationException(); }")]
     [TestCase("public static readonly object Gate = Cycle.Back;")]
     [TestCase("private static readonly int Limit; static C() { if (System.Environment.ProcessorCount > 1) { Limit = 1; } }")]
     [TestCase("private static readonly Counter Instance = new Counter();")]
+    [TestCase(
+        "private sealed class Prices { private readonly int[] values = { 7, 12, 20 }; "
+            + "public int this[int index] { get { return values[index]; } } } "
+            + "private static readonly int Standard = new Prices()[3];"
+    )]
+    [TestCase(
+        "private sealed class Prices { public int this[int index] { get { Counter.Count++; return index; } } } "
+            + "private static readonly int Standard = new Prices()[1];"
+    )]
     [TestCase(
         "private sealed class Settings { public int Size { get; set; } } "
             + "private static class Cache { public static readonly Settings Shared = new Settings(); } "
@@ -357,6 +464,35 @@ internal sealed class TypeInitializerEffectTests
         }
     }
 
+    [TestCase("private static readonly System.Type Key = typeof(T[]);", true, false)]
+    [TestCase("private static readonly System.Type Key = typeof(System.Collections.Generic.List<T>);", true, false)]
+    [TestCase("private static readonly T[][] Empty = System.Array.Empty<T[]>();", true, false)]
+    [TestCase(
+        "private static readonly bool References = System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<T[]>();",
+        true,
+        true
+    )]
+    [TestCase("private static readonly System.Type Key = typeof(T[]); private static readonly int Hidden = ++Counter.Count;", false, false)]
+    [TestCase(
+        "private static readonly System.Collections.Generic.Dictionary<System.Type, int> Keys = new() { { typeof(T[]), 1 }, { typeof(int[]), 2 } };",
+        false,
+        false
+    )]
+    public async Task GenericCacheInitializationPreservesPurityAndAllocationEffects(string fields, bool pure, bool allocationFree)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var members = "private static class Cache<T> { " + fields + " internal static int Identity(int value) => value; }";
+        const string body = "public static int Target(int x) => Cache<int>.Identity(x);";
+        var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
+        var allocation = await VerifyAsync(members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync, body);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(purity.Outcome is ProvenOutcome, Is.EqualTo(pure), purity.Reason.ToString());
+            Assert.That(allocation.Outcome is ProvenOutcome, Is.EqualTo(allocationFree), allocation.Reason.ToString());
+        }
+    }
+
     [Test]
     public async Task CalleeUnderAClosedComputationInitializerIsInlined()
     {
@@ -373,6 +509,100 @@ internal sealed class TypeInitializerEffectTests
             Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>());
             Assert.That(allocation.Outcome, Is.TypeOf<ProvenOutcome>());
         }
+    }
+
+    private const string Factories =
+        "private sealed class Step { private readonly System.Func<int, int> run; private static int count; "
+        + "internal Step(System.Func<int, int> run) { this.run = run ?? throw new System.ArgumentNullException(nameof(run)); } "
+        + "internal static readonly Step Same = Create(x => x); "
+        + "internal static Step Create(System.Func<int, int> run) => new Step(run); "
+        + "internal static Step Swap(System.Func<int, int> first, System.Func<int, int> second) => Create(second); "
+        + "internal static Step Loop(System.Func<int, int> run) => Loop(run); "
+        + "internal static object Counted() => count; } "
+        + "private sealed class Box<T> { private readonly T item; internal Box(T item) { this.item = item; } } "
+        + "private static Box<T> Wrap<T>(T item) => new Box<T>(item); "
+        + "private static System.Collections.Generic.List<string> One(string name) => new() { name ?? \"none\" }; ";
+
+    [TestCase("private static readonly Step Double = Step.Create(x => x * 2);")]
+    [TestCase("private static readonly Step Double = new Step(x => x * 2);")]
+    [TestCase("private static readonly Step Double = Step.Swap(null, x => x * 2);")]
+    [TestCase("private static readonly Box<Step> Double = Wrap(Step.Create(x => x * 2));")]
+    [TestCase("private static readonly System.Collections.Generic.List<string> Names = One(null);")]
+    [TestCase("private static readonly bool Wide = true; private static readonly Step Scale = Wide ? Step.Create(x => x * 2) : Step.Same;")]
+    public async Task ASourceFactoryHasTheEffectOfTheValueItReturns(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        var purity = await VerifyAsync(Factories + members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+        var allocation = await VerifyAsync(Factories + members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>());
+            Assert.That(allocation.Outcome, Is.Null);
+        }
+    }
+
+    [TestCase("private static readonly Step Missing = Step.Create(null);")]
+    [TestCase("private static readonly Step Missing = new Step(null);")]
+    [TestCase("private static readonly Step Missing = Step.Swap(x => x, null);")]
+    [TestCase("private static readonly Step Double = Step.Create(x => x * 2); private static readonly Step Missing = Step.Create(null);")]
+    [TestCase("private static readonly Step Endless = Step.Loop(x => x);")]
+    [TestCase("private static readonly object Count = Step.Counted();")]
+    [TestCase("private static readonly Box<int> Count = Wrap(System.Environment.ProcessorCount);")]
+    [TestCase(
+        "private static readonly bool Wide = true; private static readonly Step Scale = Wide ? throw new System.Exception() : Step.Same;"
+    )]
+    [TestCase(
+        "private static readonly object Shared = Audited.Create(); private static class Audited { "
+            + "static Audited() { Counter.Count++; } internal static object Create() => new object(); }"
+    )]
+    public async Task ASourceFactoryKeepsTheEffectsOfTheValueItReturns(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        var purity = await VerifyAsync(Factories + members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+
+        Assert.That(purity.Outcome, Is.Null);
+        Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
+    [TestCase("private static readonly object Shared = Make(); private static object Make() => Counter.Count++;")]
+    [TestCase("private static readonly object Shared = Make(); private static object Make() => Counter.Count = 1;")]
+    [TestCase("private static readonly object Shared = Make(Counter.Count++); private static object Make(int count) => new object();")]
+    [TestCase("private static readonly object Shared = Outer(); private static object Outer() => Make(Counter.Count = 1); private static object Make(int count) => count;")]
+    [TestCase("private static readonly object Shared = Make(); private static object Make() => new Counter();")]
+    public async Task ASourceFactoryThatWritesAStaticIsNeverProvenPure(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        var unrelated = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+        var reader = await VerifyAsync(
+            members,
+            "[EnforcePure]",
+            NativeEffectSiteVerifier.VerifyPurityAsync,
+            "public static int Target(int x) { return Shared == null ? x : Counter.Count; }"
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(unrelated.Outcome, Is.Null);
+            Assert.That(reader.Outcome, Is.Not.TypeOf<ProvenOutcome>());
+        }
+    }
+
+    [TestCase("private static readonly System.Func<int, int> Maybe = null; private static readonly Step Value = Step.Create(Maybe);")]
+    [TestCase("private static readonly System.Func<int, int> Maybe = x => x; private static readonly Step Value = new Step(Maybe);")]
+    [TestCase("private static readonly Step Value = Forward(null); private static Step Forward(System.Func<int, int> run) => new Step(run);")]
+    [TestCase("private static readonly Step Value = Step.Create(true ? null : x => x);")]
+    [TestCase("private static readonly Step Value = Step.Create(Missing()); private static System.Func<int, int> Missing() => null;")]
+    public async Task AThrowingNullCheckReachedByAPossiblyNullValueIsNotProven(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        var purity = await VerifyAsync(Factories + members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+
+        Assert.That(purity.Outcome, Is.Null);
     }
 
     private static async Task<PassiveCallableCheckResult> VerifyAsync(

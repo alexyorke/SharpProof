@@ -132,7 +132,6 @@ public sealed class CoalescedStoreLoweringTests
     }
 
     [TestCase("string Target(string[,] a, int i, string x) => a[i, 0] ??= x;")]
-    [TestCase("object Target(object[] a, int i, object x) => a[i] ??= x;")]
     [TestCase("K Target(K[,] a, int i, K x) => a[i, 0] ??= x;")]
     [TestCase("I Target(I[,] a, int i, I x) => a[i, 0] ??= x; public interface I { }")]
     [TestCase("int Target(int?[,] a, int i, int x) => a[i, 0] ??= x;")]
@@ -144,6 +143,24 @@ public sealed class CoalescedStoreLoweringTests
         using var subject = TypedProgramSubject.Create(member, Types);
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void ObjectArrayCoalescingKeepsTheConditionalCovariantStore()
+    {
+        using var subject = TypedProgramSubject.Create("object Target(object[] a, int i, object x) => a[i] ??= x;");
+        object[] values = new string[1];
+        var incompatible = new object();
+        Assert.That(subject.Invoke([values, 0, incompatible]), Is.TypeOf<ArrayTypeMismatchException>());
+        Assert.That(values[0], Is.Null);
+        Assert.That(subject.Invoke([values, 0, "saved"]), Is.EqualTo("saved"));
+        Assert.That(subject.Invoke([values, 0, incompatible]), Is.EqualTo("saved"));
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(static fault => fault.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Single(static write => write.Region == IrWriteRegion.Element).Target, Is.Not.Null);
     }
 
     [Test]
@@ -196,6 +213,14 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase(
         "int i = 0; K? a = null; try { a!.NextF ??= (i++ == 0 ? new K() : null); } catch (System.NullReferenceException) { } return i;"
     )]
+    [TestCase(
+        "var s = new Sv(); var previous = s; int i = 0; s.Next ??= (i++ == 0 ? new K() : null); "
+            + "return (s.Next != null ? 10 : 0) + (previous.Next == null ? 1 : 0) + i * 100;"
+    )]
+    [TestCase(
+        "var s = new Sv(); var kept = new K(); s.Next = kept; int i = 0; s.Next ??= (i++ == 0 ? new K() : null); "
+            + "return (s.Next == kept ? 1 : 0) + i * 10;"
+    )]
     public void ACoalescedStoreThroughAReceiverRunsLikeTheCompiledCode(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -225,8 +250,8 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("void Target(K k, K l, K j) { (k ?? l).Next ??= j; }", true)]
     [TestCase("void Target(System.Func<K> f, K j) { f().Next ??= j; }", true)]
     [TestCase("void Target(K k, K j) { k.Next.Next ??= j; }", true)]
-    [TestCase("void Target(Sv s, K j) { s.Next ??= j; }", false)]
-    public void ACoalescedStoreLowersOnlyThroughAReferenceReceiver(string member, bool admitted)
+    [TestCase("void Target(Sv s, K j) { s.Next ??= j; }", true)]
+    public void ACoalescedStoreRequiresAnAddressableReceiver(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
 

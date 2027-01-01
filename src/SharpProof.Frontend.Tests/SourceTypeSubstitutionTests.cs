@@ -9,6 +9,21 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class SourceTypeSubstitutionTests
 {
+    [TestCase("int Target() => Make<int>();")]
+    [TestCase("int Target() => Make<bool>() ? 1 : 0;")]
+    [TestCase("int Target() => Make<int?>().HasValue ? 1 : 0;")]
+    [TestCase("int Target() => Make<Point>().X; struct Point { public int X; }")]
+    public void ImplicitValueConstructorsProduceDefaultStorage(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member + " static T Make<T>() where T : new() => new T();");
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowering, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(System.Numerics.BigInteger.Zero));
+    }
+
     [TestCase("[]")]
     [TestCase("[,]")]
     public async Task ConstructedNestedOwnersAndTupleArraysUseTheSameRuntimeType(string suffix)

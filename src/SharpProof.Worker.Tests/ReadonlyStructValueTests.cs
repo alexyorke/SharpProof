@@ -315,11 +315,11 @@ public sealed class ReadonlyStructValueTests
     [TestCase("[ZeroAllocations] public static long M(long x) { return new Span(x).Ticks; }")]
     [TestCase("[EffectContract(SharpProofEffect.None)] public static long M(long x) { return new Span(x).Ticks; }")]
     [TestCase("[ZeroAllocations] public static long M() { return Limits.Wide.High; }")]
-    public async Task AllocationSensitiveClaimsStayUnknown(string member)
+    public async Task MakingAValueIsNotAnAllocation(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [TestCase("[EnforcePure] public static long M(long x) { return new Noisy(x).Ticks; }")]
@@ -362,6 +362,33 @@ public sealed class ReadonlyStructValueTests
         );
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase(4, true)]
+    [TestCase(5, false)]
+    public async Task InitOnlyUpdatesPreserveTheOriginalValueAndChangeTheCopy(int units, bool valid)
+    {
+        var result = await ResultAsync(
+            "public static bool M(int n) { Contract.Ensures(Contract.Result<bool>()); " +
+                $"var p = new Price(n, 3); var q = p with {{ Units = {units} }}; " +
+                "return p.Units == n && q.Units == 4 && q.Rate == 3; }",
+            "public readonly record struct Price(int Units, int Rate);"
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(valid ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ACustomInitAccessorCannotBeTreatedAsAFieldStore()
+    {
+        var result = await ResultAsync(
+            "public static int M() { Contract.Ensures(Contract.Result<int>() == 4); " +
+                "var p = default(Price); return (p with { Units = 4 }).Units; }",
+            "public readonly struct Price { private readonly int units; " +
+                "public int Units { get => units; init => units = value + 1; } }"
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [Test]

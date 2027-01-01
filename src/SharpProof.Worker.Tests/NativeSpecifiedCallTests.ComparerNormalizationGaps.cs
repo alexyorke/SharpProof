@@ -5,6 +5,20 @@ namespace SharpProof.Worker.Test;
 
 internal sealed partial class NativeSpecifiedCallTests
 {
+    [TestCase("null", WorkerClaimOutcome.Proven)]
+    [TestCase("System.Collections.Generic.Comparer<int>.Default", WorkerClaimOutcome.Proven)]
+    [TestCase("System.Collections.Generic.Comparer<int>.Create((x, y) => 42)", WorkerClaimOutcome.Unknown)]
+    public async Task InterfaceComparerNormalizationPreservesEntryProvenance(string argument, WorkerClaimOutcome expected)
+    {
+        await CheckComparisonContractAsync(
+            "int",
+            "return Compare<int>(" + argument + ", left, right); "
+                + "static int Compare<T>(System.Collections.Generic.IComparer<T> comparer, T x, T y) { "
+                + "comparer ??= System.Collections.Generic.Comparer<T>.Default; return comparer.Compare(x, y); }",
+            expected
+        );
+    }
+
     [TestCase("comparer = comparer ?? System.Collections.Generic.Comparer<T>.Default;")]
     [TestCase("comparer ??= System.Collections.Generic.Comparer<T>.Default;")]
     [TestCase("if (comparer == null) comparer = System.Collections.Generic.Comparer<T>.Default;")]
@@ -97,14 +111,16 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
-    [Test]
-    public async Task NullableComparerReceiverCheckFollowsArgumentSideEffects()
+    [TestCase("Comparer")]
+    [TestCase("IComparer")]
+    public async Task NullableComparerReceiverCheckFollowsArgumentSideEffects(string view)
     {
         await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0); Contract.Ensures(Contract.Result<int>() == 19); "
                 + "try { Compare(null, values); } catch (System.NullReferenceException) { return values[0]; } return 0; "
-                + "static int Compare(System.Collections.Generic.Comparer<int> comparer, int[] data) { return comparer.Compare(data[0] = 17, data[0] = 19); }",
+                + "static int Compare(System.Collections.Generic." + view
+                + "<int> comparer, int[] data) { return comparer.Compare(data[0] = 17, data[0] = 19); }",
             WorkerClaimOutcome.Proven
         );
     }

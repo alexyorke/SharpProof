@@ -43,19 +43,23 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int Target(int n) { var matrix = new string[2, n]; return n; }", true)]
     [TestCase("int Target(int n) { var matrix = new int[n, 2, 3]; return n; }", true)]
     [TestCase("string[,,,] Target(int n) => new string[n, 1, 2, 3];", true)]
-    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2, 3]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2, 3]; return n; }", true)]
     [TestCase("int Target(int n) { var matrix = new decimal[n, 2]; return n; }", true)]
     [TestCase("int Target(int n) { var matrix = new float[n, 2]; return n; }", true)]
     [TestCase("double[,] Target(int rows, int columns) => new double[rows, columns];", true)]
-    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2]; return n; }", true)]
     [TestCase("double?[,] Target(int rows, int columns) => new double?[rows, columns];", true)]
     [TestCase("int?[,] Target(int n) => new int?[n, 2];", true)]
-    [TestCase("System.Guid?[,] Target(int n) => new System.Guid?[n, 2];", false)]
+    [TestCase("System.Guid?[,] Target(int n) => new System.Guid?[n, 2];", true)]
+    [TestCase("System.DateTime[,] Target(int rows, int columns) => new System.DateTime[rows, columns];", true)]
+    [TestCase("System.TimeSpan[,,] Target(long rows, uint columns) => new System.TimeSpan[rows, columns, 2];", true)]
+    [TestCase("T[,] Target<T>(int rows) => new T[rows, 2];", true)]
     [TestCase("int Target(int n) { var matrix = new int[,] { { n } }; return n; }", true)]
     [TestCase("int Target(int n) { var matrix = new int[,] { { n, System.Math.Abs(n) } }; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new string[,] { { n.ToString() } }; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new int[System.Math.Abs(n), 2]; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new int[2, System.Math.Abs(n)]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new System.Guid[n, System.Math.Abs(n)]; return n; }", false)]
     public void RectangularArrayAdmissionRequiresSupportedDimensionsAndElements(string member, bool expected)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -267,7 +271,6 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("int Target() => Size(); static int Size(int[][] value = null) => value.Length;")]
     [TestCase("int Target(int[] row) => Size(row); static int Size(params int[][] value) => value.Length;")]
     [TestCase("object[][] Target(string[][] rows) { T[][] Keep<T>(T[][] input) => input; return Keep<object>(rows); }")]
     public void SourceFramesRequireExplicitNestedArrayArgumentsWithoutOpaqueCalls(string method)
@@ -386,6 +389,29 @@ public sealed class ArrayReceiverModelOwnershipTests
         var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
         Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(2));
         Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.IsStore), Is.EqualTo(2));
+    }
+
+    [TestCase("int Target(int[] values) => ((System.Collections.Generic.IReadOnlyCollection<int>)values).Count;")]
+    [TestCase("int Target(int[] values, int index) => ((System.Collections.Generic.IReadOnlyList<int>)values)[index];")]
+    [TestCase("int Target(int[] values) { System.Collections.Generic.IReadOnlyList<int> view = values; return view[view.Count - 1]; }")]
+    [TestCase("int Target(int[] values) => First(values); static T First<T>(System.Collections.Generic.IReadOnlyList<T> view) => view[0];")]
+    public void ReadOnlyArrayViewsUseTheUnderlyingVector(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(arrayModels: false);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(System.Collections.Generic.IReadOnlyList<int> view) => view[0];")]
+    [TestCase("int Target(string[] values) => ((System.Collections.Generic.IReadOnlyList<object>)values).Count;")]
+    public void ReadOnlyArrayViewsRequireAnExactScalarVector(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+
+        Assert.That(subject.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
     }
 
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]

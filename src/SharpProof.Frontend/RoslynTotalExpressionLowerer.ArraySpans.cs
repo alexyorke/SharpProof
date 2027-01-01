@@ -47,28 +47,23 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalBodyValue? ArrayOrSpanConversion(IConversionOperation conversion, IrBlockId block, int depth)
+    private TotalBodyValue? SpanConversion(IConversionOperation conversion, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true)
         { return null; }
         var compilation = _context.Compilation ?? conversion.SemanticModel?.Compilation;
         var arraySpan = CSharpOperationSemantics.IsArraySpan(conversion, compilation);
-        if (!arraySpan && !CSharpOperationSemantics.IsSpanToReadOnlySpan(conversion, compilation))
+        if (!arraySpan && !CSharpOperationSemantics.IsSpanToReadOnlySpan(conversion, compilation) &&
+            !CSharpOperationSemantics.IsStringSpan(conversion, compilation))
         { return null; }
         var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
         if (!operand.Classification.IsExact)
         { return Approximate(conversion, operand.Continuation, operand.Classification.Abstention); }
         var current = operand.Continuation;
         if (arraySpan && conversion.Type is INamedTypeSymbol { Arity: 1 } span &&
-            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", compilation) &&
-            CSharpOperationSemantics.ArrayStoreNeedsCompatibility(span.TypeArguments[0]))
-        {
-            var mismatch = And(_factory.Binary(IrBinaryOperator.NotEqual, operand.Value, _factory.Null(operand.Value.Type)),
-                Unknown(conversion, current));
-            current = ApplyRule(conversion, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, mismatch)], FrontendSubsetClassification.Exact), current).Continuation;
-        }
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", compilation))
+        { current = GuardArrayCompatibility(conversion, span.TypeArguments[0], current, operand.Value); }
         return Capture(conversion, new(Unknown(conversion, current, _context.Type(conversion.Type)), current, FrontendSubsetClassification.Exact));
     }
 }

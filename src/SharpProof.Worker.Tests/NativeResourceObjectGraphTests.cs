@@ -7,16 +7,8 @@ namespace SharpProof.Worker.Test;
 internal sealed partial class NativeResourceContractTests
 {
     [TestCase(
-        "public class Inner { public int Count {get;set;} } public class Node { public Inner Child=new Inner {Count=3}; }",
-        "var root=new Node(); return new int[root.Child.Count];"
-    )]
-    [TestCase(
         "public class Node { public int Count; public Node Child; }",
         "var root=new Node {Child={Count=3}}; return new int[root.Count];"
-    )]
-    [TestCase(
-        "public class Inner { public int this[int i] {get=>i;set{}} } public class Node { public Inner Child=new Inner {[0]=3}; }",
-        "var root=new Node(); return new int[1];"
     )]
     public async Task UnsupportedObjectInitializersCannotPublishPartialLifetimeBounds(string declaration, string body)
     {
@@ -284,6 +276,25 @@ internal sealed partial class NativeResourceContractTests
         40
     )]
     [TestCase(
+        "public class Inner { public int Count {get;set;} } public class Node { public Inner Child=new Inner {Count=3}; }",
+        "var earlier=new int[1]; var root=new Node(); return new int[root.Child.Count];",
+        48,
+        40
+    )]
+    [TestCase(
+        "public class Inner { public int this[int i] {get=>i;set{}} } public class Node { public Inner Child=new Inner {[0]=3}; }",
+        "var earlier=new int[1]; var root=new Node(); return new int[1];",
+        48,
+        32
+    )]
+    [TestCase(
+        "public class Inner { public int Count; public int this[int i] {get=>Count;set{Count=value;}} } "
+            + "public class Node { public Inner Child=new Inner {[0]=3}; }",
+        "var root=new Node(); return new int[root.Child.Count];",
+        48,
+        40
+    )]
+    [TestCase(
         "public class Inner { public int Count; } public class Node { public Inner Child=new Inner(); }",
         "var root=new Node {Child={Count=3}}; return new int[root.Child.Count];",
         48,
@@ -370,6 +381,13 @@ internal sealed partial class NativeResourceContractTests
                     violates ? result.ResourceBound!.ObservedLowerBound : result.ResourceBound!.InferredUpperBound,
                     Is.EqualTo(upper.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 );
+                if (!violates)
+                {
+                    Assert.That(
+                        result.ResourceBound!.MetadataAssumptions.Single().RuntimeModel,
+                        Is.EqualTo(ResourceRuntimeLayout.ModelId)
+                    );
+                }
             }
         }
     }

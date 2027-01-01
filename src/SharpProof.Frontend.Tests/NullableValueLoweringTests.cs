@@ -203,6 +203,11 @@ public sealed class NullableValueLoweringTests
         "int Target(int x) { Cell c = default; c.Number = x; Cell? n = x == 0 ? null : c; return n is not { Number: > 0 } ? 1 : 0; } public struct Cell { public int Number; }"
     )]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } and > 1 ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { } v and > 2 ? v : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is int v and > 0 ? v : -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is > 0 and { } v ? v : -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n switch { > 0 and var v => v, _ => 0 }; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n switch { { } v and >= 3 => v, _ => -1 }; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } or null ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not { } or < 3 ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is int { } ? 1 : 0; }")]
@@ -219,6 +224,10 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return (int?)(long?)n ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "return (int?)(long?)null ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "return checked((int?)(long?)n) ?? -1; }")]
+    [TestCase("int Target(int x) { int? n = x; System.DayOfWeek? d = (System.DayOfWeek?)n; return (int)(d ?? 0); }")]
+    [TestCase("int Target(int x) { int? n = x == 0 ? null : x * 256; return (int?)checked((Port?)n) ?? -1; } enum Port : byte { First = 1 }")]
+    [TestCase("int Target(int x) { int? n = x == 0 ? null : x * 256; return (int?)unchecked((Port?)n) ?? -1; } enum Port : byte { First = 1 }")]
+    [TestCase("int Target(int x) { int? n = x < 0 ? null : x; return (int)(checked((Port?)n) ?? Port.First); } enum Port : byte { First = 1 }")]
     [TestCase("int Target(int x) { " + Maybe + "return (n ?? null) ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "int? m = default; return (m ?? n) ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "int? m = default(int?); return m.HasValue ? 1 : 0; }")]
@@ -301,6 +310,8 @@ public sealed class NullableValueLoweringTests
 
     [TestCase("int Target(int x) { " + Maybe + "return n.Value; }")]
     [TestCase("int Target(int x) { " + Maybe + "return (int)n; }")]
+    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (int)(System.DayOfWeek)d; }")]
+    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return checked((int)d); }")]
     public void ReadingAnEmptyValueDoesNotReturn(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
@@ -365,11 +376,27 @@ public sealed class NullableValueLoweringTests
 
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
 
-        Assert.That(instructions.OfType<IrHavocInstruction>(), Has.Exactly(1).Items);
-
-        var write = instructions.OfType<IrWriteInstruction>().Single(item => item.Region == IrWriteRegion.Field && !item.IsStore);
-
+        Assert.That(instructions.OfType<IrHavocInstruction>(), Is.Empty);
+        var type = subject.Context.Type(subject.Context.Target.ReturnType);
+        var write = instructions.OfType<IrWriteInstruction>().Single(item => item.IsFieldStore && item.Value!.Type == type);
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Field).Or.EqualTo(IrWriteRegion.Parameter));
+        Assert.That(subject.Factory.GetMemberInfo(write.Field!.Value).ReturnType, Is.EqualTo(type));
         Assert.That(write.Target, Is.Not.Null);
+
+        var reads = new HashSet<IrId>();
+        foreach (var term in instructions.SelectMany(IrInstructionFacts.ReadTerms))
+        {
+            IrTraversal.Any(term, child =>
+            {
+                if (child is IrOpaqueTerm read && read.Member == write.Field)
+                {
+                    Assert.That(read.Receiver, Is.EqualTo(write.Target));
+                    reads.Add(read.Id);
+                }
+                return false;
+            });
+        }
+        Assert.That(reads, Has.Count.EqualTo(1));
         Assert.That(
             lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrBranchInstruction>().Count(),
             Is.GreaterThanOrEqualTo(2)
@@ -377,9 +404,7 @@ public sealed class NullableValueLoweringTests
     }
 
     [TestCase("int Target(int x) { long? n = x; return n.GetHashCode(); }")]
-    [TestCase("int Target(int x) { int? n = x; System.DayOfWeek? d = (System.DayOfWeek?)n; return (int)(d ?? 0); }")]
     [TestCase("int Target(int x) { decimal? n = x; return n > 1 ? 1 : 0; }")]
-    [TestCase("int Target(int x) { " + Maybe + "return n is { } v and > 2 ? v : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is System.ValueType { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)(int)(double?)x) ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "n += (int?)(int)(double?)x; return n ?? 0; }")]
@@ -390,8 +415,6 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is int ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is int v ? ((System.Func<int>)(() => v))() : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "n += System.Environment.TickCount * 0; return n ?? -1; }")]
-    [TestCase("int Target(int x) { F = x < 0 ? null : x; F += 1; return F ?? -1; } static int? F;")]
-    [TestCase("int Target(int x) { F = x < 0 ? null : x; F++; return F ?? -1; } static int? F;")]
     [TestCase("int Target(int x) { " + Maybe + "long? w = n; double? d = n; return d > 1 ? 1 : 0; }")]
     [TestCase("System.Guid? Target() => new System.Guid?();")]
     [TestCase("System.Guid? Target(System.Guid value) => new System.Guid?(value);")]

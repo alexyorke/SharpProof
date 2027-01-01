@@ -25,6 +25,15 @@ public sealed class RuntimeTypeTests
         "public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = (System.DayOfWeek)x; return o is int?; }"
     )]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object o = null; return o is int?; }")]
+    [TestCase(
+        "public static bool M(string text) { Contract.Ensures(Contract.Result<bool>()); System.IComparable view = text; return object.ReferenceEquals(view, text); }"
+    )]
+    [TestCase(
+        "public static bool M(string text) { Contract.Requires(text != null); Contract.Ensures(!Contract.Result<bool>()); System.IComparable view = text; text = null; return object.ReferenceEquals(view, text); }"
+    )]
+    [TestCase(
+        "public static bool M(string text) { Contract.Ensures(Contract.Result<bool>() == (text == null)); System.Collections.Generic.IEnumerable<char> view = text; return view == null; }"
+    )]
     [TestCase("[EnforcePure] public static bool M(object o) { return o is System.Nullable<System.DateTime>; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return (int)o; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return o is int i ? i : 0; }")]
@@ -61,8 +70,33 @@ public sealed class RuntimeTypeTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("var rows = value as int[][]; return rows == null ? 0 : rows.Length;", true)]
+    [TestCase("var rows = value as int[][]; return rows.Length;", false)]
+    [TestCase("if (!(value is int[][])) return 0; var rows = (int[][])value; return rows.Length;", true)]
+    [TestCase("var rows = (int[][])value; return rows == null ? 0 : rows.Length;", false)]
+    [TestCase("var groups = value as string[][][]; return groups == null ? 0 : groups.Length;", true)]
+    [TestCase("var groups = value as string[][][]; return groups == null ? 0 : groups[0].Length;", false)]
+    public async Task AReferenceCastRetainsArrayNullness(string body, bool proven)
+    {
+        var source = Types + "\npublic static class C { [DoesNotThrow] public static int M(object value) { " + body + " } }";
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        Assert.That(project.Snapshot.Callables.Single().Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
+    [TestCase(
+        "public static bool M(string text) { Contract.Requires(text != null); Contract.Ensures(Contract.Result<bool>()); System.IConvertible view = (System.IConvertible)text; return object.ReferenceEquals(view, null); }"
+    )]
+    [TestCase(
+        "public static bool M(string text) { Contract.Requires(text != null); Contract.Ensures(Contract.Result<bool>()); System.IComparable view = text; text = null; return object.ReferenceEquals(view, text); }"
+    )]
     [TestCase("[DoesNotThrow] public static long M(int x) { object o = x; return (long)o; }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return o is int k ? 10 / k : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return ((int[][])o).Length; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long?; }")]
     [TestCase(
@@ -90,7 +124,6 @@ public sealed class RuntimeTypeTests
 
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][][] a ? a.Length : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[,][] a ? a.Length : 0; }")]
-    [TestCase("[DoesNotThrow] public static int M(object o) { return ((int[][])o).Length; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a[0][0] : 0; }")]
     public async Task UnsupportedOrUnguardedJaggedArrayCastsStayUnknown(string member)
     {
