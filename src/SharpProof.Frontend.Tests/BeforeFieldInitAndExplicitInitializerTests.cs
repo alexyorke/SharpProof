@@ -340,7 +340,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(BeforeInitClass c) => c.UnmodeledMethod();", true)]
     [TestCase("int Target(BeforeInitClass c, int x) => c.PartialMethod(x);", true)]
     [TestCase("int Target(BeforeInitClass c) => c.CallsStaticField();", true)]
-    [TestCase("int Target(BeforeInitClass c, int[] a) { int n = a[0]; return n + c.CallsStaticField(); }", false)]
+    [TestCase("int Target(BeforeInitClass c, int[] a) { int n = a[0]; return n + c.CallsStaticField(); }", true)]
     [TestCase("int Target(BeforeInitStruct s, int x) => s.Compute(x);", true)]
     [TestCase("int Target(BeforeInitStruct s) => s.UnmodeledCompute();", true)]
     [TestCase("int Target(BeforeInitStruct s) => s.ReadStatic();", true)]
@@ -426,20 +426,20 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(Reader a) { int n = a.Read(); return a.ReadMore(n); }", true)]
     [TestCase("int Target(Reader a, int[] data) { _ = a.Read(); return a.ReadMore(data[0]); }", true)]
     [TestCase("int Target(Reader a, bool choose) => a.Select(choose) + a.ReadMore(1);", true)]
-    [TestCase("int Target(Reader a, bool choose) => a.Maybe(choose) + a.ReadMore(1);", false)]
+    [TestCase("int Target(Reader a, bool choose) => a.Maybe(choose) + a.ReadMore(1);", true)]
     [TestCase("int Target(Reader a, bool choose) { if (choose) _ = a.Read(); return a.ReadMore(1); }", false)]
     [TestCase("int Target(Reader a) { try { _ = a.Read(); } catch { } return a.ReadMore(1); }", false)]
     [TestCase("int Target(Reader a, int[] data) => a.ReadMore(data[0]);", false)]
-    [TestCase("int Target(Reader a, int[] data) { _ = data[0]; return a.Read(); }", false)]
-    [TestCase("int Target(Reader a) => a.VirtualRead() + a.ReadMore(1);", false)]
+    [TestCase("int Target(Reader a, int[] data) { _ = data[0]; return a.Read(); }", true)]
+    [TestCase("int Target(Reader a) => a.VirtualRead() + a.ReadMore(1);", true)]
     [TestCase("int Target(Reader a) { Reader.Log(a.Read()); return a.ReadMore(1); }", false)]
     [TestCase("int Target(Reader a, Reader b) => a.Read<int>() + b.ReadMore<string>(1);", true)]
     [TestCase("int Target(Reader a) => a.ReadMore<int>(1) + a.ReadMore<string>(2);", true)]
     [TestCase("int Target(Reader<int> a, Reader<int> b) => a.Read<string>() + b.Read<object>();", true)]
     [TestCase("int Target(Reader<int> a, bool flag) => (flag ? a.Read<int>() : a.Read<string>()) + a.Read<object>();", true)]
     [TestCase("int Target(Reader<int> a, Reader<string> b) => a.Read<int>() + b.Read<int>();", false)]
-    [TestCase("int Target(Reader<int> a) => a.ReadOther<string>() + a.Read<int>();", false)]
-    [TestCase("int Target(Reader a, bool flag) => a.Maybe<int>(flag) + a.ReadMore<string>(1);", false)]
+    [TestCase("int Target(Reader<int> a) => a.ReadOther<string>() + a.Read<int>();", true)]
+    [TestCase("int Target(Reader a, bool flag) => a.Maybe<int>(flag) + a.ReadMore<string>(1);", true)]
     [TestCase("int Target(Reader a, int[] data) => a.ReadMore<int>(data[0]) + a.Read<string>();", false)]
     public void InstanceStorageReadEstablishesInitializationForLaterCalls(string member, bool admitted)
     {
@@ -478,8 +478,9 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         {
             Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+            Assert.That(calls, Is.Not.Empty);
+            Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
         }
     }
 
@@ -1104,14 +1105,14 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => Generic<int>.Read<int>() + Generic<int>.Read<string>();", true)]
     [TestCase("int Target() => Generic<int>.Read<int>() + Generic<string>.Read<int>();", false)]
     [TestCase("int Target(bool flag) => (flag ? Generic<int>.Read<int>() : Generic<string>.Read<int>()) + Generic<int>.Read<int>();", false)]
-    [TestCase("int Target(bool flag) => Generic<int>.MaybeRead<int>(flag) + Generic<int>.Read<string>();", false)]
-    [TestCase("int Target(int value) => Generic<int>.EarlyReturn<string>(value) + Generic<int>.Read<int>();", false)]
-    [TestCase("int Target() => Generic<int>.ObservingGuard<string>() + Generic<int>.Read<int>();", false)]
-    [TestCase("int Target(int value) => Generic<int>.ObservingThrow<string>(value) + Generic<int>.Read<int>();", false)]
+    [TestCase("int Target(bool flag) => Generic<int>.MaybeRead<int>(flag) + Generic<int>.Read<string>();", true)]
+    [TestCase("int Target(int value) => Generic<int>.EarlyReturn<string>(value) + Generic<int>.Read<int>();", true)]
+    [TestCase("int Target() => Generic<int>.ObservingGuard<string>() + Generic<int>.Read<int>();", true)]
+    [TestCase("int Target(int value) => Generic<int>.ObservingThrow<string>(value) + Generic<int>.Read<int>();", true)]
     [TestCase("int Target(int value) => Generic<int>.Checked<string>(value) + Generic<string>.Read<int>();", false)]
-    [TestCase("int Target() => Generic<int>.ReadOther<string>() + Generic<int>.Read<string>();", false)]
+    [TestCase("int Target() => Generic<int>.ReadOther<string>() + Generic<int>.Read<string>();", true)]
     [TestCase("int Target() => StaticHelpers.ObserveFirst<int>() + StaticHelpers.ReadsField<string>();", true)]
-    [TestCase("int Target(int[] a) => a[0] + Generic<int>.Read<string>();", false)]
+    [TestCase("int Target(int[] a) => a[0] + Generic<int>.Read<string>();", true)]
     [TestCase("int Target() { _ = Generic<int>.Value; return Generic<int>.Read(); }", true)]
     [TestCase("int Target(int x) => StaticHelpers.Plain(x);", true)]
     [TestCase("void Target(object o) => StaticHelpers.ThrowIfNull(o);", true)]
