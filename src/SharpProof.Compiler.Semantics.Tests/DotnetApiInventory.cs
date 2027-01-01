@@ -161,11 +161,9 @@ internal static class DotnetApiInventory
         }
         if (CSharpOperationSemantics.IsHashSetStateDeclaration(symbol))
         {
-            evidence.Add("intrinsic=default-primitive-hash-set-state");
-        }
-        if (CSharpOperationSemantics.IsHashSetInterfaceStateDeclaration(symbol))
-        {
-            evidence.Add("intrinsic=default-hash-set-interface-state");
+            evidence.Add(symbol.ContainingType?.TypeKind == TypeKind.Interface
+                ? "intrinsic=default-hash-set-interface-state"
+                : "intrinsic=default-primitive-hash-set-state");
         }
         if (CSharpOperationSemantics.IsAuditedMessageExceptionDeclaration(symbol))
         {

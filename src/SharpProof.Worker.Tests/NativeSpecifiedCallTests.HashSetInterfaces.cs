@@ -27,6 +27,53 @@ internal sealed partial class NativeSpecifiedCallTests
         await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 2); " + body, WorkerClaimOutcome.Unknown);
     }
 
+    [Test]
+    public async Task HashSetViewsObserveDuplicateAddsAndLaterRemovals()
+    {
+        const string body =
+            "var data = new System.Collections.Generic.HashSet<int>(); System.Collections.Generic.ISet<int> ids = data; "
+            + "System.Collections.Generic.IReadOnlySet<int> view = data; var added = ids.Add(17); var duplicate = ids.Add(17); "
+            + "return added && !duplicate && view.Contains(17) && view.Count == 1 ? 1 : 0;";
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 1); " + body.Replace("return added", "ids.Remove(17); return added", StringComparison.Ordinal),
+            WorkerClaimOutcome.Unknown
+        );
+    }
+
+    [Test]
+    public async Task HashSetViewsFlowThroughGenericHelpers()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 1); var ids = new System.Collections.Generic.HashSet<int>(); "
+                + "return Insert(ids, 17) && Has(ids, 17) ? 1 : 0;",
+            WorkerClaimOutcome.Proven,
+            members: "static bool Insert<T>(System.Collections.Generic.ISet<T> ids, T key) => ids.Add(key); "
+                + "static bool Has<T>(System.Collections.Generic.IReadOnlySet<T> ids, T key) => ids.Contains(key) && ids.Count == 1;"
+        );
+    }
+
+    [Test]
+    public async Task HashSetViewsRequireTheDefaultImplementation()
+    {
+        const string body =
+            "Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Generic.ISet<int> ids = ";
+        await CheckInterfaceArrayContractAsync(
+            "",
+            body + "new Other(); return ids.Add(17) ? 1 : 0;",
+            WorkerClaimOutcome.Unknown,
+            members: "sealed class Other : System.Collections.Generic.HashSet<int>, System.Collections.Generic.ISet<int> "
+                + "{ bool System.Collections.Generic.ISet<int>.Add(int key) => false; }"
+        );
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.IEqualityComparer<int> comparer",
+            body + "new System.Collections.Generic.HashSet<int>(comparer); ids.Add(17); return ids.Add(23) ? 1 : 0;",
+            WorkerClaimOutcome.Unknown
+        );
+    }
+
     [TestCase("sbyte")]
     [TestCase("byte")]
     [TestCase("short")]
