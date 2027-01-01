@@ -9,6 +9,32 @@ public sealed class RuntimeTypeLoweringTests
     private const string Types =
         " readonly struct Span { private readonly long ticks; public Span(long ticks) { this.ticks = ticks; } public long Ticks => ticks; }";
 
+    [TestCase(1, null, null)]
+    [TestCase(0, typeof(System.NullReferenceException), nameof(IrExceptionKind.NullReference))]
+    [TestCase(-1, typeof(System.InvalidCastException), nameof(IrExceptionKind.InvalidCast))]
+    public void AValueTypeNullPatternStillEvaluatesTheUnbox(int input, System.Type? exception, string? fault)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(int x) => Is<int>(x > 0 ? (object)x : x == 0 ? null : (object)(long)x); " +
+            "static bool Is<T>(object o) => (T)o is null;"
+        );
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [input]);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        var actual = subject.Invoke([input]);
+        if (exception != null)
+        {
+            Assert.That(actual, Is.TypeOf(exception));
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+            Assert.That(replay.Exception!.Kind.ToString(), Is.EqualTo(fault));
+            return;
+        }
+        Assert.That(actual, Is.False);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Boolean, Is.False);
+    }
+
     [TestCase("int Target(int x) => Read<int>(x); static T Read<T>(object value) => (T)value;")]
     [TestCase("int Target(int x) => (int)Read<Span>(new Span(x)).Ticks; static T Read<T>(object value) => (T)value;")]
     [TestCase(
