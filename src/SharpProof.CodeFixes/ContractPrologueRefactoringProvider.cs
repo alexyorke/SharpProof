@@ -109,6 +109,22 @@ public sealed class ContractPrologueRefactoringProvider : CodeRefactoringProvide
         return SyntaxFactory.ExpressionStatement(invocation).WithAdditionalAnnotations(Formatter.Annotation);
     }
 
+    internal static ExpressionSyntax CreateNonNullCondition(ExpressionSyntax operand, ITypeSymbol type, SemanticModel model)
+    {
+        return type.SpecialType == SpecialType.System_String ||
+            model.SyntaxTree.Options is not CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp9 }
+            ? SyntaxFactory.BinaryExpression(
+                SyntaxKind.NotEqualsExpression,
+                type.SpecialType is SpecialType.System_String or SpecialType.System_Object ? operand :
+                    SyntaxFactory.CastExpression(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)), operand),
+                SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression))
+            : SyntaxFactory.IsPatternExpression(
+                operand,
+                SyntaxFactory.UnaryPattern(
+                    SyntaxFactory.ConstantPattern(
+                        SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression))));
+    }
+
     internal static CompilationUnitSyntax EnsureSharpProofUsing(CompilationUnitSyntax root)
     {
         root = root ?? throw new ArgumentNullException(nameof(root));
