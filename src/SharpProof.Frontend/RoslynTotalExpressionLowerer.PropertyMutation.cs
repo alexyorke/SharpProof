@@ -16,7 +16,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var backing = CSharpOperationSemantics.SetterField(property);
         var useBacking = backing != null && compound != null && !property.IsStatic &&
-            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly, simpleAssignment: true);
+            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly);
         if (backing != null && !useBacking)
         { return null; }
         var delegateUpdate = compound != null && IsDelegateUpdate(compound);
