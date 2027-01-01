@@ -111,6 +111,85 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         Assert.That(result.IsExact, Is.EqualTo(expected), result.Classification.Abstention.ToString());
     }
 
+    private const string HeaderType = """
+        public sealed class Header
+        {
+            public int Size;
+            public int Code { get; init; }
+            public int Width { set { Size = value; } }
+            public Header(int seed) { Size = seed; }
+        }
+        """;
+
+    [TestCase("Code = 4", 24)]
+    [TestCase("Size = 3, Code = 4", 34)]
+    [TestCase("Size = 3, Width = 7, Code = 4", 74)]
+    [TestCase("Width = 7, Size = 3, Code = 4", 34)]
+    public void NestedObjectAssignmentsUseTheirConstructedReceiverInOrder(string assignments, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(assignments);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { var packet = new Packet(); return packet.H.Size * 10 + packet.H.Code; }",
+            HeaderType + " public sealed class Packet { public readonly Header H = new Header(2) { " + assignments + " }; }"
+        );
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ASecondInitializerRestoresTheReceiverBeforeTheSetterMutatesItsChild()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => Read(new Packet().Data); static int Read(Pair p) => p.Child.Value;",
+            """
+            public sealed class Node { public int Value { get; set; } }
+            public sealed class Pair
+            {
+                public Node Child { get; init; }
+                public int Replace { set { Child.Value = value; } }
+            }
+            public sealed class Packet
+            {
+                public readonly Pair Data = new Pair { Child = new Node { Value = 1 }, Replace = 2 };
+            }
+            """
+        );
+        Assert.That(subject.Invoke([]), Is.EqualTo(2));
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void AThrowingNestedObjectAssignmentStopsTheInitializer()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => new Packet().H.Size;",
+            HeaderType + """
+                public sealed class Packet
+                {
+                    static int Zero() => 0;
+                    public readonly Header H = new Header(2) { Code = 10 / Zero(), Width = 7 };
+                }
+                """
+        );
+        Assert.That(subject.Invoke([]), Is.TypeOf<DivideByZeroException>());
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+        Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+    }
+
     [Test]
     public void NonLeadingConstructorReadsAReadOnlyListCacheBeforeItsObjectInitializer()
     {
