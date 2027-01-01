@@ -530,11 +530,8 @@ internal static class SourceBodyGraphs
                     continue;
                 // The validated quote contains another expression tree. Its
                 // parameters belong to the projection, not the owner's frame.
-                case IAnonymousFunctionOperation when quoted:
-                    break;
-                case IAnonymousFunctionOperation nested:
-                    if (method is not { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: IMethodSymbol } ||
-                        Captures(nested, nested.Symbol, cancellationToken, visited))
+                case IAnonymousFunctionOperation nested when !quoted:
+                    if (method.ContainingSymbol is not IMethodSymbol || Captures(nested, method, cancellationToken, visited))
                     { return true; }
                     continue;
                 case ILocalReferenceOperation local:
@@ -546,7 +543,7 @@ internal static class SourceBodyGraphs
                     { return true; }
                     break;
                 case IInstanceReferenceOperation instance:
-                    if (inputs == null && (method.MethodKind != MethodKind.AnonymousFunction ||
+                    if (inputs == null && (body is not IAnonymousFunctionOperation ||
                         instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance))
                     { return true; }
                     break;
