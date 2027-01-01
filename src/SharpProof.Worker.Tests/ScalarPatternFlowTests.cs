@@ -62,6 +62,13 @@ internal sealed class ScalarPatternFlowTests
     [TestCase("return x is > 2 and < 4 && x != 3 ? throw new System.ArgumentOutOfRangeException() : x;", WorkerClaimOutcome.Proven)]
     [TestCase("return x is not (> 2 and < 5) or 3 ? x : 10 / (x - x);", WorkerClaimOutcome.Refuted)]
     [TestCase("return x is not (> 2 and < 5) or 3 or 4 ? x : 10 / (x - x);", WorkerClaimOutcome.Proven)]
+    [TestCase("return x is int k ? 10 / (k - k) : 0;", WorkerClaimOutcome.Refuted)]
+    [TestCase("return x is int n and > 0 ? 10 / n : 0;", WorkerClaimOutcome.Proven)]
+    [TestCase("return x is int n and >= 0 ? 10 / n : 0;", WorkerClaimOutcome.Refuted)]
+    [TestCase("return x is > 0 and int n ? 10 / n : 0;", WorkerClaimOutcome.Proven)]
+    [TestCase("return x is { } n and not 0 ? 10 / n : 0;", WorkerClaimOutcome.Proven)]
+    [TestCase("object o = x; return o is int n and > 0 ? 10 / n : 0;", WorkerClaimOutcome.Proven)]
+    [TestCase("object o = x; return o is int n and >= 0 ? 10 / n : 0;", WorkerClaimOutcome.Refuted)]
     [TestCase("return x is int.MinValue ? 0 : checked(-x);", WorkerClaimOutcome.Proven)]
     [TestCase("return x is int.MaxValue ? 0 : checked(-x);", WorkerClaimOutcome.Refuted)]
     [TestCase("return x is >= int.MaxValue ? 0 : checked(x + 1);", WorkerClaimOutcome.Proven)]
@@ -83,6 +90,8 @@ internal sealed class ScalarPatternFlowTests
     )]
     [TestCase("for (int i = 0; i < 2; i++) { if (i is 1) x = 10 / (x - 7); } return x;", WorkerClaimOutcome.Refuted)]
     [TestCase("return x is var k ? 10 / (k - k) : 0;", WorkerClaimOutcome.Refuted)]
+    [TestCase("int? n = x < 0 ? null : x; return n is int v and > 0 ? 10 / v : 0;", WorkerClaimOutcome.Proven)]
+    [TestCase("int? n = x < 0 ? null : x; return n is int v and >= 0 ? 10 / v : 0;", WorkerClaimOutcome.Refuted)]
     public async Task DoesNotThrowMatchesExecution(string body, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -100,6 +109,9 @@ internal sealed class ScalarPatternFlowTests
 
     [TestCase("Contract.Ensures(Contract.Result<int>() >= 0); return x switch { < 0 => 0, _ => x };", WorkerClaimOutcome.Proven)]
     [TestCase("Contract.Ensures(Contract.Result<int>() >= 0); return x switch { < -1 => 0, _ => x };", WorkerClaimOutcome.Refuted)]
+    [TestCase("Contract.Ensures(Contract.Result<int>() == x); return x is int n ? n : 0;", WorkerClaimOutcome.Proven)]
+    [TestCase("Contract.Ensures(Contract.Result<int>() == 1); int y = x; return y++ is int n and > 0 ? y - n : 1;", WorkerClaimOutcome.Proven)]
+    [TestCase("Contract.Ensures(Contract.Result<int>() == 0); int y = x; return y++ is int n and > 0 ? y - n : 0;", WorkerClaimOutcome.Refuted)]
     [TestCase(
         "Contract.Ensures(Contract.Result<int>() != 3); switch (x) { case 3: case 4: return 5; default: return x is 3 ? 3 : 0; }",
         WorkerClaimOutcome.Proven
@@ -126,17 +138,6 @@ internal sealed class ScalarPatternFlowTests
 
         Assert.That(Execute(source).Any(run => run.State != 0), Is.EqualTo(expected == WorkerClaimOutcome.Refuted));
         Assert.That(await VerifyAsync(source), Is.EqualTo(expected));
-    }
-
-    [TestCase("return x is int k ? 10 / (k - k) : 0;")]
-    public async Task TypeAndDeclarationPatternsStayUnknown(string body)
-    {
-        ArgumentNullException.ThrowIfNull(body);
-
-        Assert.That(
-            await VerifyAsync(Prelude + "[DoesNotThrow] public static int Target(int x) { " + body + " } }"),
-            Is.EqualTo(WorkerClaimOutcome.Unknown)
-        );
     }
 
     private static async Task<WorkerClaimOutcome> VerifyAsync(string source)

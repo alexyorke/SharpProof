@@ -138,34 +138,18 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
-    [Test]
-    public void AnOperandTheModelCannotLowerLeavesTheConversionUnlowered()
+    [TestCase("object Target(int x) { System.Xml.Linq.XName name = ((nint)x + 1).ToString(); return name; }", "op_Implicit", true)]
+    [TestCase("bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint)x + 1).ToString(); }", "op_Equality", true)]
+    [TestCase("object Target(int x) { System.Xml.Linq.XName name = ((nint?)x + 1).ToString(); return name; }", "op_Implicit", false)]
+    [TestCase("bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint?)x + 1).ToString(); }", "op_Equality", false)]
+    public void AMetadataOperatorRequiresALoweredOperand(string member, string operation, bool exact)
     {
-        using var subject = TypedProgramSubject.Create(
-            "object Target(int x) { System.Xml.Linq.XName name = ((nint)x + 1).ToString(); return name; }"
-        );
+        using var subject = TypedProgramSubject.Create(member);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowering.IsExact, Is.False);
-        Assert.That(
-            OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)),
-            Is.Empty
-        );
-    }
-
-    [Test]
-    public void AnOperandTheModelCannotLowerLeavesAMetadataOperatorUnlowered()
-    {
-        using var subject = TypedProgramSubject.Create(
-            "bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint)x + 1).ToString(); }"
-        );
-        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
-
-        Assert.That(lowering.IsExact, Is.False);
-        Assert.That(
-            OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Equality", StringComparison.Ordinal)),
-            Is.Empty
-        );
+        Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
+        var calls = OpaqueMembers(subject, lowering).Where(name => name.Contains(operation, StringComparison.Ordinal));
+        Assert.That(calls.Count(), Is.EqualTo(exact ? 1 : 0));
     }
 
     [Test]

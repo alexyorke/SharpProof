@@ -21,6 +21,14 @@ public sealed class PointerSignatureVerificationTests
 
     [TestCase("[DoesNotThrow] public static void M(int* p) { }")]
     [TestCase("[EnforcePure] public static int* M(int* p) => p;")]
+    [TestCase("[DoesNotThrow] public static int* M(int* p) => p + 1;")]
+    [TestCase("[DoesNotThrow] public static long M(int* p) => (long)p;")]
+    [TestCase("[DoesNotThrow] public static bool M(int* a, int* b) => a < b;")]
+    [TestCase("[EnforcePure] public static bool M(byte* start, byte* end) => start < end;")]
+    [TestCase("[DoesNotThrow] public static byte* M(byte* start, int n) => unchecked(start + n);")]
+    [TestCase("[DoesNotThrow] public static long M(byte* start, byte* end) => end - start;")]
+    [TestCase("[EnforcePure] public static nint M(byte* start) => (nint)start;")]
+    [TestCase("[DoesNotThrow] public static byte* M(ulong address) => unchecked((byte*)address);")]
     [TestCase("[ZeroAllocations] public static int* M() => null;")]
     [TestCase("[EnforcePure] public static int* M() => default;")]
     [TestCase("[DoesNotThrow] public static int M(int* p) { if (p == null) return 0; return 1 / (p != null ? 1 : 0); }")]
@@ -76,6 +84,12 @@ public sealed class PointerSignatureVerificationTests
     [TestCase("[DoesNotThrow] public static int M(delegate*<int> fn) => fn();")]
     [TestCase("[EnforcePure] public static int M(delegate*<int> fn) => fn();")]
     [TestCase("[DoesNotThrow] public static void M(int* p) { *p = 1; }")]
+    [TestCase("[DoesNotThrow] public static byte* M(byte* p, int n) => checked(p + n);")]
+    [TestCase("[DoesNotThrow] public static byte* M(ulong address) => checked((byte*)address);")]
+    [TestCase("[DoesNotThrow] public static byte* M(byte* p, int n) => p + (1 / n);")]
+    [TestCase("[DoesNotThrow] public static byte* M(byte* p, int* offsets) => p + *offsets;")]
+    [TestCase("[DoesNotThrow] public static byte* M(byte* p, delegate*<int> next) => p + next();")]
+    [TestCase("[EnforcePure] public static bool M(byte* start, byte* end, ref int n) => start + (n = 1) < end;")]
     [TestCase("[DoesNotThrow] public static void M(int* p) { PointerHelpers.NativeCall(p); }")]
     [TestCase("[EnforcePure] public static void M(int* p) { PointerHelpers.NativeCall(p); }")]
     public async Task PointerReferenceWritesAliasingAndNativeCallsAreNotFalselyProven(string member)
@@ -89,10 +103,7 @@ public sealed class PointerSignatureVerificationTests
     }
 
     [TestCase("[DoesNotThrow] public static int M(int* p) => *p;")]
-    [TestCase("[DoesNotThrow] public static int* M(int* p) => p + 1;")]
     [TestCase("[DoesNotThrow] public static int M(int* p) => checked((int)p);")]
-    [TestCase("[DoesNotThrow] public static long M(int* p) => (long)p;")]
-    [TestCase("[DoesNotThrow] public static bool M(int* a, int* b) => a < b;")]
     public async Task UnsafePointerBodyOperationsRemainUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

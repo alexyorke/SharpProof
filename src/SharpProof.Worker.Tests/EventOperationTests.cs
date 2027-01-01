@@ -53,6 +53,20 @@ public sealed class EventOperationTests
         }
     }
 
+    [TestCase("snapshot", true)]
+    [TestCase("Count", false)]
+    public async Task EventTupleSnapshotSurvivesCallbackInvocation(string returned, bool proven)
+    {
+        var result = await VerifyAsync(
+            Box + "public int Raise(int n) { Contract.Ensures(Contract.Result<int>() == n); "
+            + "System.Action callback; (callback, Count) = (E, n); int snapshot = Count; "
+            + "callback?.Invoke(); return " + returned + "; } }"
+        );
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     [TestCase("public int Run(Box other, System.Action h) { other.E += h; return 1; }")]
     [TestCase("public int Run(Box other) { var h = other.E; return 1; }")]
     [TestCase("public int Run() { E(); return 1; }")]

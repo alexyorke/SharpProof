@@ -117,11 +117,32 @@ public sealed partial class ResourceBoundsTests
         Assert.That(result.Bounds.Elements.Text, Is.EqualTo("(max(0, n) * 2)"));
     }
 
+    [TestCase("public void Root(C target) { target.Leaf(); } void Leaf() {}", "0", "0")]
+    [TestCase("public static void Root(C target) { target.Leaf(3); } void Leaf(int size) { var data=new int[size]; }", "1", "3")]
+    [TestCase(
+        "public static void Root() { new C(new int[3]).Leaf(2); } public C(int[] scratch) {} void Leaf(int size) { var data=new int[size]; }",
+        "2",
+        "5"
+    )]
+    public void FixedInstanceDispatchIncludesReceiverAndCalleeCosts(string methods, string arrays, string elements)
+    {
+        ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(arrays);
+        ArgumentNullException.ThrowIfNull(elements);
+
+        var result = AnalyzeSource("public class C { " + methods + " }");
+
+        Assert.That(result.Proven, Is.True, result.UnknownReason);
+        Assert.That(result.Bounds!.Arrays.Text, Is.EqualTo(arrays));
+        Assert.That(result.Bounds.Elements.Text, Is.EqualTo(elements));
+    }
+
     [TestCase("public static void Root() { Root(); }", "RecursiveCostUnknown")]
     [TestCase("public static void Root() { Leaf(); } static void Leaf() { Root(); }", "RecursiveCostUnknown")]
     [TestCase("public static void Root() { System.Console.WriteLine(1); }", "OpaqueCall")]
     [TestCase("public void Root() { Leaf(); } public virtual void Leaf() {}", "UnsupportedCall")]
-    [TestCase("public void Root(C target) { target.Leaf(); } void Leaf() {}", "UnsupportedCall")]
+    [TestCase("public static void Root(C target) { target.Leaf(); } public virtual void Leaf() {}", "UnsupportedCall")]
+    [TestCase("public static void Root() { Make().Leaf(); } static C Make() { System.Console.WriteLine(); return new C(); } void Leaf() {}", "OpaqueCall")]
     [TestCase(
         "public static class D { static int[] Hidden = new int[4]; public static void Leaf() {} } public static void Root() { D.Leaf(); }",
         "CallTypeInitializationUnknown"

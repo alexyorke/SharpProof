@@ -31,6 +31,12 @@ public sealed class CombinedTypePatternTests
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); object o = new Cat(); return o is Animal and not Cat ? 1 : 0; }"
     )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = 5; return o is int or long ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 5); object o = 5; return o is int n and > 0 ? n : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); object o = 5L; return o is int n and > 0 ? n : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); object o = null; return o is int n and > 0 ? n : 0; }")]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = new Dog(); return o is Animal a and not Cat && a == o ? 1 : 0; }"
+    )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); object o = 5; return o is long or System.DayOfWeek ? 1 : 0; }"
     )]
@@ -57,6 +63,11 @@ public sealed class CombinedTypePatternTests
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = new Dog(); return o is not (Dog or Cat) ? 1 : 0; }"
     )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = null; return o is Dog or Cat ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 5); object o = 5L; return o is int n and > 0 ? n : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = null; return o is int n and > 0 ? n : 0; }")]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = new Cat(); return o is Animal a and not Cat && a == o ? 1 : 0; }"
+    )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = 5; return o is long or System.DayOfWeek ? 1 : 0; }"
     )]

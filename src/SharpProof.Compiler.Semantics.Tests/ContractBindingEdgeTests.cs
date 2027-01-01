@@ -101,13 +101,25 @@ public sealed class ContractBindingEdgeTests
 
     [TestCase(
         "using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } public static class Caller { public static C Make() => new C(1); }",
-        false
+        true,
+        1
     )]
     [TestCase(
         "public sealed class TagAttribute : System.Attribute { } public sealed record C([Tag] int X); public static class Caller { public static C Make() => new C(1); }",
-        true
+        true,
+        0
     )]
-    public async Task APrimaryConstructorRejectsOnlyContractAttributes(string source, bool exact)
+    [TestCase(
+        "using SharpProof.Attributes; public sealed record C([InRange(1, 4)] int X); public static class Caller { public static C Make() => new C(2); }",
+        true,
+        1
+    )]
+    [TestCase(
+        "using SharpProof.Attributes; public sealed class C([Positive] string x) { public string X => x; } public static class Caller { public static C Make() => new C(\"a\"); }",
+        false,
+        0
+    )]
+    public async Task PrimaryConstructorsBindValidParameterContracts(string source, bool exact, int obligations)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -128,6 +140,7 @@ public sealed class ContractBindingEdgeTests
         var lowered = TotalBodyLowering.Lower(compilation, graph, context, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.EqualTo(exact), lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(obligations));
         Assert.That(lowered.Program.Blocks, Is.Not.Empty);
     }
 

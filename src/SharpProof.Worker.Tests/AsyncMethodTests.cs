@@ -56,6 +56,7 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { await Task.CompletedTask; return value; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) { await Task.CompletedTask; return value; }")]
     [TestCase("[EnforcePure] public static async ValueTask<dynamic> M(string text) => text;")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(object x) => await Read(x); static async Task<dynamic> Read(object value) => value;")]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M() { await Task.CompletedTask; return null; }")]
     [TestCase(
         "[EnforcePure] public static async Task<bool> M(int[][] rows) { var local = rows; await Task.CompletedTask; return local == rows; }"
@@ -111,7 +112,9 @@ public sealed class AsyncMethodTests
     )]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { Inner.S = 2; return value; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) { Inner.S = 2; return value; }")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(object x) => await Read(x); static async Task<dynamic> Read(object value) { Inner.S++; return value; }")]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M() { Inner.S = 2; return null; }")]
+    [TestCase("[EnforcePure] public static async Task<byte[][]> M() => await Read(); static async Task<byte[][]> Read() { Inner.S++; return null; }")]
     [TestCase(
         "[EnforcePure] public static async Task<bool> M(int[][] rows) { var local = rows; await Task.CompletedTask; Inner.S = 2; return local == rows; }"
     )]
@@ -338,6 +341,8 @@ public sealed class AsyncMethodTests
 
     [TestCase("[DoesNotThrow] public static async Task M() { }", "Proven")]
     [TestCase("[DoesNotThrow] public static async Task<int> M(int x) { return await Inner.Next(x); }", "Proven")]
+    [TestCase("[DoesNotThrow] public static async Task<int> M() => (await Read())?.Length ?? 0; static async ValueTask<int[][]> Read() => null;", "Proven")]
+    [TestCase("[DoesNotThrow] public static async Task<int> M() { var rows = await Read(); return rows.Length; } static async ValueTask<int[][]> Read() => null;", "Refuted")]
     [TestCase("[DoesNotThrow] public static async Task<int> M(int x) { return await Inner.Caught(x); }", "Proven")]
     [TestCase("[DoesNotThrow] public static async Task<int> M(int x) { return await Task.FromResult(x); }", "Proven")]
     [TestCase("[DoesNotThrow] public static async Task<int> M() => 10 / (1 + await default(ValueTask<int>));", "Proven")]

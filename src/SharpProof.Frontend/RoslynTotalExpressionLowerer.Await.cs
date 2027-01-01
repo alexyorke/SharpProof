@@ -24,14 +24,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
         { return completed; }
-        // A custom task's GetResult can differ from the type passed to its builder's
-        // SetResult. Lower the invocation and await separately using the actual await type.
+        // A custom task's GetResult can differ from its builder's SetResult type.
+        // An iterator's awaiter belongs to the returned sequence, outside its body.
         if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
-            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target))
+            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target) && !TotalLoweringContext.IsAsyncIterator(target))
         {
-            // Async source callees need separate result binding for a dynamic return.
-            if (operation.Type.TypeKind == TypeKind.Dynamic)
-            { return null; }
             var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
             if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
             { return inlined; }
@@ -86,7 +83,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (argument is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                 IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) || argument.Type?.IsReferenceType != true ||
             argument is IParameterReferenceOperation parameter && !_context.OwnsParameter(parameter.Parameter) ||
-            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
+            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, _context.Core(argument), TotalParameterState.Current, out var input))
         { return null; }
 
         // The binder may select any applicable overload. Every candidate must admit this call without a precondition.

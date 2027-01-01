@@ -171,16 +171,28 @@ public sealed class AsyncLoweringTests
 
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value;")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value.Read();")]
-    [TestCase(
-        "async System.Threading.Tasks.Task<dynamic> Target(object value) => await Read(value); static async System.Threading.Tasks.Task<dynamic> Read(object value) => value;"
-    )]
-    public void DynamicResultRejectsUnsupportedOperationsAndAwaitedCallees(string member)
+    public void DynamicResultRejectsUnsupportedOperations(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => await Read(value); static async System.Threading.Tasks.Task<dynamic> Read(object value) => value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(string text) => await Read(text).ConfigureAwait(false); static async System.Threading.Tasks.ValueTask<dynamic> Read(string x) => x;")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target() => (await Read())?.Length ?? 0; static async System.Threading.Tasks.ValueTask<int[][]> Read() => null;")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target() { var rows = await Read(); return rows.Length; } static async System.Threading.Tasks.ValueTask<int[][]> Read() => null;")]
+    public void SourceAwaitsUseTheCalleesResultSlot(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowering), Has.None.EqualTo("await"));
     }
 
     [TestCase("async System.Threading.Tasks.Task<int> Target(int[][] rows) { var copy = rows; await System.Threading.Tasks.Task.CompletedTask; return copy.Length; }")]
@@ -207,7 +219,7 @@ public sealed class AsyncLoweringTests
     [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(System.Collections.Generic.List<byte[]> rows) => rows.ToArray();", false)]
     [TestCase(
         "async System.Threading.Tasks.Task<byte[][]> Target() => await Read(); static async System.Threading.Tasks.Task<byte[][]> Read() => null;",
-        true
+        false
     )]
     [TestCase(
         "async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; rows[0][0] = 1; return rows; }",

@@ -311,6 +311,26 @@ public sealed class CallPreconditionClaimTests
         Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
+    [TestCase("public sealed class Limit([Positive] int n) { public int Max => n; }", 1, "Proven")]
+    [TestCase("public sealed class Limit([Positive] int n) { public int Max => n; }", 0, "Refuted")]
+    [TestCase("public sealed record Limit([InRange(1, 100)] int Max);", 100, "Proven")]
+    [TestCase("public sealed record Limit([InRange(1, 100)] int Max);", 101, "Refuted")]
+    public async Task PrimaryConstructorCallsCheckParameterAttributes(string declaration, int argument, string outcome)
+    {
+        var response = await VerifyAsync(
+            $$"""
+            using SharpProof.Attributes;
+            {{declaration}}
+            public static class C { public static Limit Caller() => new Limit({{argument}}); }
+            """
+        );
+
+        var (claim, result) = SingleCallClaim(response, "C.Caller");
+        Assert.That(claim.CallPrecondition!.ClauseLocation, Is.Not.Null);
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
     [TestCase("public static int F(int x) => x;")]
     [TestCase("[System.Runtime.InteropServices.DllImport(\"unused\")] public static extern int F(int x);")]
     public async Task CompanionClauseIsAnObligation(string declaration)
