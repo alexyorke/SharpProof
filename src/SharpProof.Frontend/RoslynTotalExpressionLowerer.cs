@@ -1724,21 +1724,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!admittedRef || !CSharpOperationSemantics.IsValueDomain(parameter.Type))
             { return null; }
         }
-        var hasExpandedArray = false;
-        var invalidArgument = false;
-        foreach (var argument in arguments)
-        {
-            var expanded = IsExpandedArray(argument);
-            var expandedCollection = IsExpandedCollection(argument);
-            invalidArgument |= argument.Parameter == null ||
-                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded && !expandedCollection;
-            hasExpandedArray |= expanded;
-        }
-        if (invalidArgument || MayMutateStructPlace(method, instance))
-        { return null; }
-        if (hasExpandedArray &&
-            (IsForkJoinJoin(method) ||
-                !dispatched && MetadataCallee?.Invoke(method) != null))
+        if (!SupportsOpaqueArguments(method, arguments) || MayMutateStructPlace(method, instance))
         { return null; }
         var outputs = validatedReferences.IsDefault ? ImmutableArray<(int Ordinal, IrVarId? Local)>.Empty : validatedReferences;
         if (validatedReferences.IsDefault && hasOutParameter)
@@ -1789,11 +1775,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 values[index] = _factory.Variable(variable);
                 continue;
             }
-            var lowered = IsExpandedArray(argument)
-                ? LowerExpandedArray((IArrayCreationOperation)argument.Value, block, depth + 1)
-                : (preconditions == null && !IsForkJoinJoin(method)
-                    ? TryLowerReferenceArrayArgument(argument, block, depth + 1)
-                    : null) ?? LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
+            var lowered = LowerOpaqueArgument(method, argument, preconditions, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
             values[index] = preconditions == null && validatedReferences.IsDefault
@@ -1888,7 +1870,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private static bool IsExpandedArgument(IArgumentOperation argument)
     {
-        return IsExpandedArray(argument) || IsExpandedCollection(argument) || argument.ArgumentKind == ArgumentKind.ParamCollection;
+        return argument.ArgumentKind is ArgumentKind.ParamArray or ArgumentKind.ParamCollection;
     }
 
     private static int[]? OrderOpaqueArguments(ImmutableArray<IArgumentOperation> arguments)
@@ -1993,22 +1975,45 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             : Approximate(creation, dimension.Continuation, dimension.Classification.Abstention);
     }
 
-    private static bool IsExpandedArray(IArgumentOperation argument)
+    private bool SupportsOpaqueArguments(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments)
     {
-        return argument is
+        foreach (var argument in arguments)
         {
-            ArgumentKind: ArgumentKind.ParamArray, Parameter.IsParams: true,
-            Value: IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true }, Initializer: not null }
-        };
+            if (argument is { Parameter: not null, ArgumentKind: ArgumentKind.Explicit or ArgumentKind.DefaultValue } or
+                { Parameter.IsParams: true, ArgumentKind: ArgumentKind.ParamCollection, Value: ICollectionExpressionOperation })
+            { continue; }
+            if (argument is not
+                {
+                    Parameter.IsParams: true, ArgumentKind: ArgumentKind.ParamArray,
+                    Value: IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true }, Initializer: not null }
+                } || IsForkJoinJoin(method))
+            { return false; }
+        }
+        return true;
     }
 
-    private static bool IsExpandedCollection(IArgumentOperation argument)
+    private TotalBodyValue LowerOpaqueArgument(IMethodSymbol method, IArgumentOperation argument,
+        TotalLoweringContext? preconditions, IrBlockId block, int depth)
     {
-        return argument is
+        if ((preconditions != null || method.MethodKind == MethodKind.Constructor) && TotalSourceCallSession.IsEmptyParamsArray(argument))
         {
-            ArgumentKind: ArgumentKind.ParamCollection, Parameter.IsParams: true,
-            Value: ICollectionExpressionOperation
-        };
+            if (Calls?.PrepareEmptyParamsArray(argument, _context) is { } prepared &&
+                TotalSourceCallSession.IsExactWithNoThrows(prepared.Model, out var empty))
+            {
+                RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);
+                return new(empty.Value, block, FrontendSubsetClassification.Exact);
+            }
+            return preconditions != null ? Approximate(argument.Value, block, FrontendAbstention.UnsupportedInvocationShape)
+                : new(_factory.EmptyArray(_context.Type(argument.Value.Type)), block, FrontendSubsetClassification.Exact);
+        }
+        if (preconditions == null)
+        {
+            if (argument.ArgumentKind == ArgumentKind.ParamArray)
+            { return LowerExpandedArray((IArrayCreationOperation)argument.Value, block, depth); }
+            if (!IsForkJoinJoin(method) && TryLowerReferenceArrayArgument(argument, block, depth) is { } array)
+            { return array; }
+        }
+        return LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth);
     }
 
     internal TotalBodyValue LowerExpandedArray(IArrayCreationOperation array, IrBlockId block, int depth)
@@ -2466,19 +2471,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !calls.HasNoTypeInitialization(constructor.ContainingType) &&
             (creation != LeadingInitialization || calls.TryTakeLeadingInitializer(constructor.ContainingType) == null))
         { return null; }
-        var hasExpandedArray = false;
-        var invalidArgument = false;
-        foreach (var argument in creation.Arguments)
-        {
-            var expanded = IsExpandedArray(argument);
-            var expandedCollection = IsExpandedCollection(argument);
-            invalidArgument |= argument.Parameter == null ||
-                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded && !expandedCollection;
-            hasExpandedArray |= expanded;
-        }
-        var preconditions = allowSource || !references.IsDefaultOrEmpty ? null : MetadataCallee?.Invoke(constructor);
-        if (invalidArgument || hasExpandedArray && preconditions != null)
+        if (!SupportsOpaqueArguments(constructor, creation.Arguments))
         { return null; }
+        var preconditions = allowSource || !references.IsDefaultOrEmpty ? null : MetadataCallee?.Invoke(constructor);
         var values = ImmutableArray.CreateBuilder<IrTerm>(creation.Arguments.Length);
         values.Count = creation.Arguments.Length;
         var ordered = OrderOpaqueArguments(creation.Arguments);
@@ -2512,22 +2507,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 values[index] = _factory.Variable(variable);
                 continue;
             }
-            if (TotalSourceCallSession.IsEmptyParamsArray(argument))
-            {
-                if (Calls?.PrepareEmptyParamsArray(argument, _context) is { } prepared &&
-                    TotalSourceCallSession.IsExactWithNoThrows(prepared.Model, out var empty))
-                {
-                    RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);
-                    values[index] = empty.Value;
-                }
-                else
-                { values[index] = _factory.EmptyArray(_context.Type(argument.Value.Type)); }
-                continue;
-            }
-            var lowered = IsExpandedArray(argument)
-                ? LowerExpandedArray((IArrayCreationOperation)argument.Value, block, depth + 1)
-                : (preconditions == null ? TryLowerReferenceArrayArgument(argument, block, depth + 1) : null) ??
-                    LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
+            var lowered = LowerOpaqueArgument(constructor, argument, preconditions, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
             values[index] = preconditions == null && references.IsDefaultOrEmpty

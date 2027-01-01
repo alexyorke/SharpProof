@@ -17,6 +17,7 @@ public sealed class MetadataCallPreconditionTests
         public static class Remote
         {
             public static int Count([Positive] int n) => n;
+            public static int Record([Positive] int count, params int[] samples) => count;
             public static int Length([NonNull] string text) => text.Length;
             public static int Pick([InRange(0, 9)] int index, [Positive] int weight) => index * weight;
             public static int Plain(int n) => n;
@@ -129,6 +130,7 @@ public sealed class MetadataCallPreconditionTests
     }
 
     [TestCase("public static int Caller() { return Remote.Count(0); }", "Remote.Count(0)", "Positive", 0)]
+    [TestCase("public static int Caller() { int n = 0; return Remote.Record(n++, ++n); }", "Remote.Record(n++, ++n)", "Positive", 0)]
     [TestCase("public static int Caller() { return Remote.Length(null); }", "Remote.Length(null)", "NonNull", 0)]
     [TestCase("public static int Caller() { return Remote.Pick(10, 1); }", "Remote.Pick(10, 1)", "InRange(0, 9)", 0)]
     [TestCase("public static int Caller() { return new Box(-1).Size; }", "new Box(-1)", "Positive", 0)]
@@ -167,6 +169,8 @@ public sealed class MetadataCallPreconditionTests
     }
 
     [TestCase("public static int Caller() { return Remote.Count(3); }")]
+    [TestCase("public static int Caller() { return Remote.Record(2, 10, 20); }")]
+    [TestCase("public static int Caller() { int n = 0; return Remote.Record(samples: new[] { n++ }, count: n); }")]
     [TestCase("public static int Caller(int n) { Contract.Requires(n > 0); return Remote.Count(n); }")]
     [TestCase("public static int Caller(string s) { return s == null ? 0 : Remote.Length(s); }")]
     [TestCase("public static int Caller(int i) { return i >= 0 && i <= 9 ? Remote.Pick(i, 2) : 0; }")]
@@ -189,6 +193,33 @@ public sealed class MetadataCallPreconditionTests
             Assert.That(claims.Select(static row => row.Result.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
         }
+    }
+
+    [TestCase("Remote.Record(2, 1, -1)", true)]
+    [TestCase("Remote.Record(2, -1, 1)", false)]
+    [TestCase("Remote.Record(2)", false)]
+    public async Task CompanionSeesTheExpandedArray(string call, bool valid)
+    {
+        using var directory = new TempDirectory("sharpproof-metadata-call-");
+        var artifact = Artifact($$"""
+            using SharpProof.Attributes;
+            [ContractFor(typeof(Remote))]
+            public static class RemoteContracts
+            {
+                public static int Record(int count, params int[] samples)
+                {
+                    Contract.Requires(samples.Length > 0 && samples[0] > 0);
+                    return 0;
+                }
+            }
+            public static class Consumer { public static int Caller() => {{call}}; }
+            """, Library(directory));
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
+
+        var expected = valid ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted;
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+        Assert.That(claims.Select(static row => (row.Claim.CallPrecondition!.CallerDeclared, row.Result.Outcome)),
+            Is.EquivalentTo(new[] { (true, expected), (false, WorkerClaimOutcome.Proven) }));
     }
 
     [Test]
