@@ -108,57 +108,47 @@ internal static partial class CSharpOperationSemantics
         return ExceptionBound(operand.Type, CoreType(core, "System.Exception"));
     }
 
-    internal static bool IsCoreExceptionCreation(IObjectCreationOperation creation)
+    internal static bool IsCoreExceptionCreation(IObjectCreationOperation creation, IMethodSymbol? target = null)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        var exception = CoreException(creation.Type);
-        return creation is { Initializer: null, Constructor: { } constructor } && exception != null &&
-            (SymbolEqualityComparer.Default.Equals(constructor.ContainingAssembly, exception.ContainingAssembly) ||
-                IsAuditedMessageExceptionDeclaration(constructor)) &&
-            constructor.Parameters.All(parameter => parameter.RefKind == RefKind.None &&
+        target ??= creation.Constructor;
+        if (creation.Initializer != null || target == null || creation.Arguments.Length != target.Parameters.Length ||
+            CoreException(creation.Type) is not { } exception ||
+            !SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, exception.ContainingAssembly) &&
+                !IsAuditedMessageExceptionDeclaration(target))
+        { return false; }
+        var aggregate = SymbolEqualityComparer.Default.Equals(target.ContainingType,
+            exception.ContainingAssembly.GetTypeByMetadataName("System.AggregateException"));
+        return target.Parameters.All(parameter => parameter.RefKind == RefKind.None &&
                 (parameter.Type.SpecialType == SpecialType.System_String || SymbolEqualityComparer.Default.Equals(parameter.Type, exception))) &&
-            creation.Arguments.All(argument => argument.ArgumentKind is ArgumentKind.Explicit or ArgumentKind.DefaultValue) &&
-            !RejectsPossiblyNullInnerException(creation, exception);
+            creation.Arguments.All(argument => argument is { ArgumentKind: ArgumentKind.Explicit or ArgumentKind.DefaultValue, Parameter: { } parameter } &&
+                (!aggregate || !SymbolEqualityComparer.Default.Equals(parameter.Type, exception) ||
+                    ThrownOperand(argument.Value) is IObjectCreationOperation));
     }
 
     internal static IMethodSymbol? ForwardedCoreExceptionConstructor(IObjectCreationOperation creation, Compilation? compilation,
         CancellationToken cancellationToken)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        if (compilation == null || creation is not { Initializer: null, Constructor: { } constructor } ||
-            constructor.DeclaringSyntaxReferences.Length != 1 ||
-            constructor.ContainingType is not { TypeKind: TypeKind.Class, IsGenericType: false, ContainingType: null, BaseType: { } baseType } type ||
-            CoreException(type) == null || !SymbolEqualityComparer.Default.Equals(baseType.ContainingAssembly, CoreException(type)!.ContainingAssembly) ||
-            creation.Arguments.Any(argument => argument.ArgumentKind is not ArgumentKind.Explicit))
+        if (compilation == null || creation.Constructor is not { DeclaringSyntaxReferences.Length: 1 } constructor ||
+            !compilation.ContainsSyntaxTree(constructor.DeclaringSyntaxReferences[0].SyntaxTree) || HasSynchronizedEntry(constructor) ||
+            !constructor.ContainingType.GetMembers().All(static member => member is IMethodSymbol { MethodKind: MethodKind.Constructor, IsStatic: false }))
         { return null; }
-        if (!type.GetMembers().All(member => member is IMethodSymbol { MethodKind: MethodKind.Constructor, IsStatic: false }) ||
-            type.DeclaringSyntaxReferences.Length != 1 ||
-            constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax { Body.Statements.Count: 0, ExpressionBody: null, Initializer: { } initializer } declaration ||
-            !initializer.ThisOrBaseKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.BaseKeyword) ||
-            initializer.ArgumentList.Arguments.Count != constructor.Parameters.Length ||
-            !compilation.ContainsSyntaxTree(declaration.SyntaxTree))
+        var reference = constructor.DeclaringSyntaxReferences[0];
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree);
+        if (model.GetOperation(reference.GetSyntax(cancellationToken), cancellationToken) is not IConstructorBodyOperation
+            {
+                BlockBody.Operations.IsEmpty: true,
+                Initializer: IExpressionStatementOperation { Operation: IInvocationOperation { Instance: IInstanceReferenceOperation } call }
+            } || !IsConstructorOnType(call.TargetMethod, constructor.ContainingType.BaseType) ||
+            call.Arguments.Length != constructor.Parameters.Length || !IsCoreExceptionCreation(creation, call.TargetMethod))
         { return null; }
-        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        if (model.GetSymbolInfo(initializer, cancellationToken).Symbol is not IMethodSymbol { MethodKind: MethodKind.Constructor } target ||
-            !SymbolEqualityComparer.Default.Equals(target.ContainingType, baseType) ||
-            target.Parameters.Length != constructor.Parameters.Length)
-        { return null; }
-        for (var ordinal = 0; ordinal < constructor.Parameters.Length; ordinal++)
-        {
-            var parameter = constructor.Parameters[ordinal];
-            if (initializer.ArgumentList.Arguments[ordinal] is not { NameColon: null, RefKindKeyword.RawKind: 0 } argument ||
-                model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol forwarded ||
-                !SymbolEqualityComparer.Default.Equals(forwarded, parameter) ||
-                parameter.RefKind != RefKind.None || parameter.IsParams || parameter.HasExplicitDefaultValue ||
-                !SymbolEqualityComparer.Default.Equals(parameter.Type, target.Parameters[ordinal].Type))
-            { return null; }
-        }
-        var exception = CoreException(type)!;
-        return (SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, exception.ContainingAssembly) ||
-                IsAuditedMessageExceptionDeclaration(target)) &&
-            target.Parameters.All(parameter => parameter.RefKind == RefKind.None &&
-                (parameter.Type.SpecialType == SpecialType.System_String || SymbolEqualityComparer.Default.Equals(parameter.Type, exception))) &&
-            !RejectsPossiblyNullInnerException(creation, exception, target.ContainingType) ? target : null;
+        return call.Arguments.All(argument => argument is
+            {
+                ArgumentKind: ArgumentKind.Explicit, Parameter: { } formal,
+                Value: IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } source }
+            } && source.Ordinal == formal.Ordinal && SymbolEqualityComparer.Default.Equals(source.ContainingSymbol, constructor.OriginalDefinition) &&
+            SymbolEqualityComparer.Default.Equals(source.Type, formal.Type)) ? call.TargetMethod : null;
     }
 
     internal static bool IsAuditedMessageExceptionDeclaration(ISymbol symbol)
@@ -438,17 +428,6 @@ internal static partial class CSharpOperationSemantics
         constructors["M:System.UnauthorizedAccessException.#ctor(System.String,System.Exception)"] = 0;
         constructors["M:System.UnauthorizedAccessException.#ctor(System.String)"] = 0;
         return constructors.ToImmutable();
-    }
-
-    private static bool RejectsPossiblyNullInnerException(IObjectCreationOperation creation, INamedTypeSymbol exception,
-        ITypeSymbol? constructed = null)
-    {
-        if (!SymbolEqualityComparer.Default.Equals(constructed ?? creation.Type,
-                exception.ContainingAssembly.GetTypeByMetadataName("System.AggregateException")))
-        { return false; }
-        return creation.Arguments.Any(argument =>
-            SymbolEqualityComparer.Default.Equals(argument.Parameter?.Type, exception) &&
-            ThrownOperand(argument.Value) is not IObjectCreationOperation);
     }
 
     private static INamedTypeSymbol? CoreException(ITypeSymbol? type)
