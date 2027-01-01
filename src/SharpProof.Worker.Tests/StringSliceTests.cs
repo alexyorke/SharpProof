@@ -24,6 +24,18 @@ public sealed class StringSliceTests
         "public static bool M(string s) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<bool>()); return s[..] != null; }"
     )]
     [TestCase(
+        "public static bool M(string s, Range r) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<bool>()); return s[r] != null; }"
+    )]
+    [TestCase(
+        "public static bool M(string s, Index i) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<bool>()); return s[i..] != null; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); string s = null; Range r = 0..1; try { var x = s[r]; return 1; } catch (NullReferenceException) { return 0; } }"
+    )]
+    [TestCase(
+        "public static int M(string s, Index i) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<int>() == 1); var k = 0; var x = s[i..(k++ + 1)]; return k; }"
+    )]
+    [TestCase(
         "public static int M(string s) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<int>() == 0); try { var r = s[(s.Length + 1)..]; return 1; } catch (ArgumentOutOfRangeException) { return 0; } }"
     )]
     [TestCase(
@@ -79,6 +91,15 @@ public sealed class StringSliceTests
         "[ZeroAllocations] public static int M(string s) { Contract.Requires(s != null && s.Length > 1); var r = s[1..]; return 1; }"
     )]
     [TestCase(
+        "[ZeroAllocations] public static int M(string s, Range r) { Contract.Requires(s != null); var x = s[r]; return 1; }"
+    )]
+    [TestCase("[DoesNotThrow] public static int M(string s, Range r) { Contract.Requires(s != null); return s[r].Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(string s, Range r) { return s[r].Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(string s, Index i) { Contract.Requires(s != null); return s[i..].Length; }")]
+    [TestCase(
+        "public static int M(string s, Range r) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<int>() == 0); try { var x = s[r]; return 0; } catch (ArgumentOutOfRangeException) { return 1; } }"
+    )]
+    [TestCase(
         "public static int M(string s) { Contract.Requires(s != null && s.Length == 9); Contract.Ensures(Contract.Result<int>() == 5); return s[..5].Length; }"
     )]
     [TestCase(
@@ -97,6 +118,10 @@ public sealed class StringSliceTests
     [TestCase("object a = s[1..]; object b = a; for (var i = 0; i < 2; i++) { b = s[1..]; } return a == b;")]
     [TestCase("return s[1..] == s;")]
     [TestCase("return s[^1] == 'a';")]
+    [TestCase("Range r = 0..1; return s[r].Length == s.Length;")]
+    [TestCase("Range r = 0..1; return object.ReferenceEquals(s[r], s[r]);")]
+    [TestCase("Range r = 0..1; return s[r] == s;")]
+    [TestCase("Index i = 0; return s[i..].Length == s.Length;")]
     public async Task NothingIsProvenAboutIdentityOrText(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
