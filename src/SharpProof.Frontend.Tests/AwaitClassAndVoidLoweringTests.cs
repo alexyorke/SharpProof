@@ -325,7 +325,7 @@ public sealed class AwaitClassAndVoidLoweringTests
         "public struct Runner { public async System.Threading.Tasks.Task<DerivedItem> LoadAsync(DerivedItem[] items) { return await Core(); "
             + "async System.Threading.Tasks.Task<DerivedItem> Core() { await System.Threading.Tasks.Task.Yield(); items = null!; return new DerivedItem[,] { { new DerivedItem() } }[0, 0]; } } }",
         "Runner",
-        false
+        true
     )]
     [TestCase(
         "public sealed class PooledOwner { public async System.Threading.Tasks.Task<DerivedItem> LoadAsync() { return await Core(); "

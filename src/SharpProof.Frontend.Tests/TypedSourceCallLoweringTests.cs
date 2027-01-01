@@ -1992,11 +1992,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Read(ref int i) { x++; return i++; } return Read(ref x);", false)]
     [TestCase("int Read() { int Nested() => N + ++x; return Nested(); } return Read();", true)]
     [TestCase("int Read() { System.Func<int> get = () => N; return get(); } return Read();", true)]
-    [TestCase("int Read() { a = null; return 1; } return Read();", false)]
+    [TestCase("int Read() { a = null; return 1; } return Read();", true)]
     [TestCase("Counter c = default; int Read() { c.Value++; return c.Value; } return Read();", true)]
     [TestCase("Counter c = default; int Read() { c = default; return x; } return Read();", true)]
-    [TestCase("Box box = default; int Read() { box.Value = null; return x; } return Read();", false)]
-    public async Task AnOpaqueLocalCallRequiresTrackableValueCells(string body, bool admitted)
+    [TestCase("Box box = default; int Read() { box.Value = null; return x; } return Read();", true)]
+    public async Task AnOpaqueLocalCallForgetsTheCellsItChanges(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
 
@@ -2059,31 +2059,31 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("if (a == null) throw new System.ArgumentNullException(); return Core();", true)]
     [TestCase("if (a == null) { throw new System.ArgumentNullException(); } return Core();", true)]
     [TestCase("int Other() => a.Length; return Core();", true)]
-    [TestCase("var task = Core(); a[0]++; return task;", false)]
-    [TestCase("var task = Core(); return task;", false)]
+    [TestCase("var task = Core(); a[0]++; return task;", true)]
+    [TestCase("var task = Core(); return task;", true)]
     [TestCase("a[0]++; return Core();", true)]
     [TestCase("var copy = a; copy[0] = 2; return Core();", true)]
     [TestCase("var seen = new System.Collections.Generic.List<int>(); seen.Add(a.Length); return Core();", true)]
     [TestCase("int n = a.Length; if (n > 2) { a[0] = n; } else { a[1] = n; } return Core();", true)]
     [TestCase("if (a.Length == 0) return System.Threading.Tasks.Task.FromResult(0); return Core();", true)]
-    [TestCase("a[0]++; var task = Core(); return task;", false)]
-    [TestCase("System.Func<System.Threading.Tasks.Task<int>> run = Core; return Core();", false)]
-    [TestCase("var name = nameof(Core); return Core();", false)]
-    [TestCase("try { a[0]++; } catch { } return Core();", false)]
-    [TestCase("using (new System.IO.MemoryStream()) { a[0]++; } return Core();", false)]
-    [TestCase("lock (a) { a[0]++; } return Core();", false)]
+    [TestCase("a[0]++; var task = Core(); return task;", true)]
+    [TestCase("System.Func<System.Threading.Tasks.Task<int>> run = Core; return Core();", true)]
+    [TestCase("var name = nameof(Core); return Core();", true)]
+    [TestCase("try { a[0]++; } catch { } return Core();", true)]
+    [TestCase("using (new System.IO.MemoryStream()) { a[0]++; } return Core();", true)]
+    [TestCase("lock (a) { a[0]++; } return Core();", true)]
     [TestCase("var read = new System.Func<int>(() => a.Length); return Core();", false)]
-    [TestCase("var q = from x in new Q() select x; return Core();", false)]
-    [TestCase("goto done; done: return Core();", false)]
-    [TestCase("ref int first = ref a[0]; first++; return Core();", false)]
-    [TestCase("try { return Core(); } finally { a[0]++; }", false)]
-    [TestCase("using var d = new System.IO.MemoryStream(); return Core();", false)]
-    [TestCase("lock (a) { return Core(); }", false)]
+    [TestCase("var q = from x in new Q() select x; return Core();", true)]
+    [TestCase("goto done; done: return Core();", true)]
+    [TestCase("ref int first = ref a[0]; first++; return Core();", true)]
+    [TestCase("try { return Core(); } finally { a[0]++; }", true)]
+    [TestCase("using var d = new System.IO.MemoryStream(); return Core();", true)]
+    [TestCase("lock (a) { return Core(); }", true)]
     [TestCase("if (Check()) throw new System.Exception(); return Core();", true)]
     [TestCase("System.Func<int> read = () => a.Length; return Core();", false)]
-    [TestCase("if (a == null) { return Core(); } return Core();", false)]
-    [TestCase("return Core().ContinueWith(static t => 1);", false)]
-    public void AnAsyncLocalWithCapturedReferencesRequiresADirectReturn(string body, bool admitted)
+    [TestCase("if (a == null) { return Core(); } return Core();", true)]
+    [TestCase("return Core().ContinueWith(static t => 1);", true)]
+    public void AnAsyncLocalThatChangesACapturedReferenceRunsAsAnUnknownCall(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
 
@@ -2123,19 +2123,19 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "System.Threading.Tasks.Task Target(int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }",
-        false
+        true
     )]
     [TestCase(
         "System.Threading.Tasks.Task<int> Target(int[] a) { return Core(0); async System.Threading.Tasks.Task<int> Core(int i) { a = null; return i; } }",
-        false
+        true
     )]
     [TestCase(
         "System.Threading.Tasks.Task<int> Target(ref int[] r, int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }",
-        false
+        true
     )]
     [TestCase(
         "System.Threading.Tasks.Task<int> Target(out int[] r, int[] a) { r = null; return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }",
-        false
+        true
     )]
     [TestCase(
         "async System.Threading.Tasks.Task<int> Target(int[] a) { return await Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }",
@@ -2147,7 +2147,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "MyTask Target(int[] a) { return Core(); async MyTask Core() { a = null; await System.Threading.Tasks.Task.Yield(); } }",
-        false
+        true
     )]
     [TestCase(
         "System.Threading.Tasks.Task<int> Target(System.Threading.Tasks.Task<int> t, int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return await t; } }",
@@ -2155,9 +2155,9 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "System.Threading.Tasks.ValueTask<int> Target(int[] a) { return Core(); [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))] async System.Threading.Tasks.ValueTask<int> Core() { a = null; await System.Threading.Tasks.Task.Yield(); return 1; } }",
-        false
+        true
     )]
-    public void AnAsyncLocalReturnNeedsTheSameFrameworkTaskAndAnOrdinaryOwner(string members, bool admitted)
+    public void AnAsyncLocalRunsAsAnUnknownCallForEveryTaskShape(string members, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(members);
 
@@ -2175,9 +2175,9 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("return Core();", true)]
     [TestCase("if (a == null) throw new System.ArgumentNullException(); return Core();", true)]
-    [TestCase("var task = Core(); return task;", false)]
+    [TestCase("var task = Core(); return task;", true)]
     [TestCase("a[0]++; N++; return Core();", true)]
-    [TestCase("try { return Core(); } finally { N++; }", false)]
+    [TestCase("try { return Core(); } finally { N++; }", true)]
     public async Task AnAsyncLocalReturnedByAnInstanceMethodRunsAsAnUnknownCall(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -2221,19 +2221,19 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase(
         "System.Threading.Tasks.Extensions",
         "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { var t = Core(); return t; async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }",
-        false
+        true
     )]
     [TestCase(
         "System.Threading.Tasks.Extensions",
         "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { return Core(); [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }",
-        false
+        true
     )]
     [TestCase(
         "Another.Package",
         "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { return Core(); async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }",
         false
     )]
-    public async Task AnExtensionsPackageValueTaskReturnedDirectlyRunsAsAnUnknownCall(string assemblyName, string member, bool admitted)
+    public async Task AnExtensionsPackageValueTaskLocalRunsAsAnUnknownCall(string assemblyName, string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(assemblyName);
         ArgumentNullException.ThrowIfNull(member);
@@ -2307,14 +2307,14 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [Test]
-    public async Task AnAsyncLocalReturnedByAStructMethodStaysRefused()
+    public async Task AnAsyncLocalReturnedByAStructMethodRunsAsAnUnknownCall()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
             "public struct B { public System.Threading.Tasks.Task<int> Run(int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } } }"
         );
 
-        Assert.That((await LowerMemberAsync(subject, admission: static _ => true)).IsExact, Is.False);
+        AssertDetachedLocalCall(subject, await LowerMemberAsync(subject, admission: static _ => true), admitted: true);
     }
 
     private static void AssertDetachedLocalCall(TypedProgramSubject subject, FrontendProgramLoweringResult lowered, bool admitted)
