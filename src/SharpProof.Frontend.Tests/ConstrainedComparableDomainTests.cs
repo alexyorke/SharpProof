@@ -116,10 +116,8 @@ public sealed class ConstrainedComparableDomainTests
             .Single();
         var method = model.GetDeclaredSymbol(syntax)!;
         var context = new TotalLoweringContext(new IrFactory(), method);
-        foreach (var parameter in method.Parameters)
-        {
-            context.SpecializeScalarParameter(parameter, compilation.GetSpecialType(element));
-        }
+        context.SpecializeTypeParameter(method.TypeParameters[0], compilation.GetSpecialType(element));
+        context.RefreshSourceBindingTypes();
         var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
 
         Assert.That(CSharpOperationSemantics.IsGenericComparableDeclaration(invocation.TargetMethod), Is.True);
