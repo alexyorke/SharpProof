@@ -330,6 +330,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int[,] Target(int[,] pixels) => Echo(pixels); static T Echo<T>(T value) => value;")]
     [TestCase("int Target(int v) => Relay(v); static T Relay<T>(T x) { T Read(T y) => y; return Read(x); }")]
     [TestCase("int? Target(int? v) => Relay(v); static T Relay<T>(T x) { T Read(T y) => y; return Read(x); }")]
+    [TestCase("int? Target(int? v) => Echo(v); static T? Echo<T>(T? value) where T : struct => value;")]
+    [TestCase(
+        "int? Target(int? v) => Relay(v); static T? Relay<T>(T? value) where T : struct => Echo(value); "
+            + "static U? Echo<U>(U? value) where U : struct => value;"
+    )]
+    [TestCase("int Target((string, int) pair) => Read(pair); static int Read<T>((T, int) p) => p.Item2;")]
     public void ClosedTypeArgumentsDetermineTheSourceFrame(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -4023,11 +4029,24 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [Test]
+    public void AConstructedValueTaskArgumentPreservesTheGetterEffects()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(System.Threading.Tasks.ValueTask<int> t) => Ready(t); "
+                + "static bool Ready<T>(System.Threading.Tasks.ValueTask<T> t) => t.IsCompleted;"
+        );
+        foreach (var lowered in new[] { subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true), LowerClaim(subject) })
+        {
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(subject.Factory.GetOperationInfo(call.Operation).SourceSpan?.Start,
+                Is.EqualTo(subject.Source.IndexOf("t.IsCompleted", StringComparison.Ordinal)));
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
     [TestCase("int Target(string[] a) => Read(a); static int Read<T>(T[] a) => a.Length;")]
-    [TestCase("int Target((string, int) pair) => Read(pair); static int Read<T>((T, int) p) => p.Item2;")]
-    [TestCase(
-        "bool Target(System.Threading.Tasks.ValueTask<int> t) => Ready(t); static bool Ready<T>(System.Threading.Tasks.ValueTask<T> t) => t.IsCompleted;"
-    )]
     [TestCase(
         "int Target(System.ArraySegment<byte> s) { Copy(s, out var n); return n; } static void Copy<T>(System.ArraySegment<T> s, out int n) { n = s.Count; }"
     )]
