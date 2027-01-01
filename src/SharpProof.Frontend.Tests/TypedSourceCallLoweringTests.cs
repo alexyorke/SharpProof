@@ -1272,6 +1272,41 @@ public sealed class TypedSourceCallLoweringTests
         "public ref struct Cursor { int value; public Cursor(int n) => value = n; "
         + "public void Advance() => value++; public readonly int Read() => value; public bool MoveNext() => value-- > 0; }";
 
+    private const string DisposableCursor =
+        "public ref struct Cursor { readonly System.ReadOnlySpan<int> items; int index; "
+        + "public Cursor(int[] values) { items = values; index = 0; } "
+        + "public bool MoveNext() { if (index + 1 >= items.Length) return false; index++; return true; } "
+        + "public readonly int Current => items.Length == 0 ? 0 : items[index]; public void Dispose() => index = 0; }";
+
+    [TestCase("int Target(int[] values) { var cursor = new Cursor(values); if (!cursor.MoveNext()) return 0; return cursor.Current; }", false)]
+    [TestCase(
+        "int Target(int[] values) { try { using var cursor = new Cursor(values); if (!cursor.MoveNext()) return 0; return cursor.Current; } catch { return -1; } }",
+        true
+    )]
+    public void ConstructedCursorCallsPreserveReceiverAndDisposal(string member, bool disposed)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, DisposableCursor);
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().ToArray();
+        var names = calls.Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)).ToArray();
+        Assert.That(names.Any(static name => name.Contains("MoveNext", StringComparison.Ordinal)), Is.True);
+        Assert.That(names.Any(static name => name.Contains("Current", StringComparison.Ordinal)), Is.True);
+        Assert.That(names.Any(static name => name.Contains("Dispose", StringComparison.Ordinal)), Is.EqualTo(disposed));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+
+        var writes = instructions.OfType<IrAssignInstruction>()
+            .Where(assign => subject.Factory.GetString(subject.Factory.GetVariableInfo(assign.Target).Name) == "cursor")
+            .Select(assign => subject.Factory.GetOperationInfo(assign.Operation).SourceSpan?.Start)
+            .ToArray();
+        Assert.That(writes.Contains(subject.Source.IndexOf("cursor.MoveNext()", StringComparison.Ordinal)), Is.EqualTo(!disposed));
+        Assert.That(writes, Does.Not.Contain(subject.Source.IndexOf("cursor.Current", StringComparison.Ordinal)));
+    }
+
     [TestCase("int Target(int n) { var s = new Cursor(n); return s.Read(); }",
         "public readonly ref struct Cursor { readonly int value; public Cursor(int n) => value = n; public int Read() => value; }")]
     [TestCase("int Target(int n) { Cursor s = new(n); while (s.MoveNext()) n++; return n; }", CursorSource)]
@@ -1321,6 +1356,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(int n) { scoped Cursor s = new(n); return s.Read(); }", CursorSource)]
     [TestCase("int Target(int n) { var s = new Cursor(n); ref Cursor alias = ref s; return alias.Read(); }", CursorSource)]
+    [TestCase("int Target(int[] values) { var s = new Cursor(values); ref Cursor alias = ref s; alias.MoveNext(); return s.Current; }", DisposableCursor)]
     [TestCase(
         "int Target(int n) { var s = new Cursor(n); return s.Read(ref n); }",
         "public ref struct Cursor { public Cursor(int n) { } public int Read(ref int n) => ++n; }"
