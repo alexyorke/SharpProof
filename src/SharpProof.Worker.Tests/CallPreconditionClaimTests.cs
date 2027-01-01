@@ -930,6 +930,32 @@ public sealed class CallPreconditionClaimTests
         Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
     }
 
+    [TestCase("using (var d = new D(-1)) { Check(0); }", 1)]
+    [TestCase("using (D first = new D(-1), second = new D(1)) { Check(0); }", 2)]
+    public void ImplicitDisposalsKeepSeparateConstructorAndBodyObligations(string body, int resources)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class D : System.IDisposable {
+                public int V;
+                public D(int n) { Contract.Requires(n > 0); V = n; }
+                public void Dispose() { Contract.Requires(V > 0); }
+            }
+            public static class C {
+                static void Check(int n) { Contract.Requires(n > 0); }
+                public static void M() { {{body}} }
+            }
+            """;
+        var (_, artifact) = Census(source);
+        var sites = artifact.Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.CallPrecondition)
+            .Select(claim => source.Substring(claim.Location.Start, claim.Location.Length)).ToArray();
+
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+        Assert.That(sites.Count(site => site == body), Is.EqualTo(resources));
+        Assert.That(sites.Count(static site => site.StartsWith("new D(", StringComparison.Ordinal)), Is.EqualTo(resources));
+        Assert.That(sites, Does.Contain("Check(0)"));
+    }
+
     [Test]
     public void AnAwaiterWithAPreconditionIsCounted()
     {
