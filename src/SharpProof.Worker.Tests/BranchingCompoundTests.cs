@@ -61,6 +61,10 @@ public sealed class BranchingCompoundTests
     [TestCase(
         "System.Action h; public bool M(C other, System.Action first) { Contract.Requires(other != null && other != this); Contract.Ensures(Contract.Result<bool>()); C target = this; h = first; target.h += (target = other).h = null; return object.ReferenceEquals(h, first); }"
     )]
+    [TestCase(
+        "static System.Action h; public static bool M(System.Action right) { Contract.Requires(right != null); "
+            + "Contract.Ensures(Contract.Result<bool>()); return (h += right) != null; }"
+    )]
     public async Task DelegateFieldUpdatesRetainTheOriginalReceiverAndValue(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -72,6 +76,8 @@ public sealed class BranchingCompoundTests
 
     [TestCase("System.Action h; [EnforcePure] public void M(System.Action right) { h += right; }")]
     [TestCase("System.Action h; [DoesNotThrow] public void M(C other) { other.h -= null; }")]
+    [TestCase("static System.Action h; [EnforcePure] public static void M(System.Action right) { h += right; }")]
+    [TestCase("static System.Action h; [DoesNotThrow] public static void M(System.Action right) { h -= right; }")]
     public async Task DelegateFieldUpdatesExposeWritesAndFaults(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
