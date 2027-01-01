@@ -29,51 +29,39 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : size;
     }
 
-    private TotalBodyValue LowerRectangularArrayInitializer(IArrayCreationOperation creation, IrBlockId block, int depth)
+    private TotalBodyValue LowerRectangularArrayInitializer(IArrayCreationOperation creation,
+        ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var array = (IArrayTypeSymbol)creation.Type!;
+        var needsWrite = !CSharpOperationSemantics.IsScalar(array.ElementType) && !CSharpOperationSemantics.IsFloatingPoint(array.ElementType);
+        if (needsWrite && (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true) &&
+            !elements.All(CSharpOperationSemantics.IsConstantArrayElement))
+        { return Approximate(creation, block, FrontendAbstention.UnsupportedOperationKind); }
         var allocated = AllocateValue(creation, block);
         block = allocated.Continuation;
-        var array = (IArrayTypeSymbol)creation.Type!;
-        var abstained = LowerDimension(creation.Initializer!, 0);
-        if (abstained != null)
-        { return abstained.Value; }
-        if (!CSharpOperationSemantics.IsScalar(array.ElementType) && !CSharpOperationSemantics.IsFloatingPoint(array.ElementType))
+        foreach (var element in elements)
+        {
+            if (element.ConstantValue.HasValue)
+            { continue; }
+            var lowered = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
+                    CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
+                ? LowerOpaqueBoxing(element, boxing, block, depth)
+                : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(element), block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            if (StoreAsksObject(array.ElementType, element, exactArray: true))
+            {
+                if (!AllowOpaqueCalls)
+                { return Approximate(creation, block, FrontendAbstention.UnsupportedOperationKind); }
+                block = AskObject(element, lowered.Value, block);
+            }
+        }
+        if (needsWrite)
         { ElementWrite(block, _context.FreshWriteSite(creation), allocated.Value); }
         return new(allocated.Value, block, FrontendSubsetClassification.Exact);
-
-        TotalBodyValue? LowerDimension(IArrayInitializerOperation current, int dimension)
-        {
-            if (dimension < array.Rank - 1)
-            {
-                foreach (var nested in current.ElementValues)
-                {
-                    if (LowerDimension((IArrayInitializerOperation)nested, dimension + 1) is { } failed)
-                    { return failed; }
-                }
-                return null;
-            }
-            foreach (var element in current.ElementValues)
-            {
-                if (element.ConstantValue.HasValue)
-                { continue; }
-                var lowered = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
-                        CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
-                    ? LowerOpaqueBoxing(element, boxing, block, depth)
-                    : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(element), block, depth + 1);
-                if (!lowered.Classification.IsExact)
-                { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
-                block = lowered.Continuation;
-                if (StoreAsksObject(array.ElementType, element, exactArray: true))
-                {
-                    if (!AllowOpaqueCalls)
-                    { return Approximate(creation, block, FrontendAbstention.UnsupportedOperationKind); }
-                    block = AskObject(element, lowered.Value, block);
-                }
-            }
-            return null;
-        }
     }
 
     private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth, int bytesPerElement)

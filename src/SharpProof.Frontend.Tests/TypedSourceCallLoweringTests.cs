@@ -2296,9 +2296,19 @@ public sealed class TypedSourceCallLoweringTests
         if (admitted)
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            if (initializer.Length == 0)
+            {
+                Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+                Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+                Assert.That(instructions.OfType<IrAssignInstruction>().Any(static assignment => assignment.Value is IrNullTerm), Is.True);
+            }
+            else
+            {
+                var call = instructions.OfType<IrCallInstruction>().Single();
+                Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+                Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+            }
         }
         if (initializer.Length != 0)
         {
@@ -2483,7 +2493,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("B<T> Target<T>(A<T> x) => x;", "", true)]
     [TestCase("B<int> Target(A<int> x) => x;", "static int n = System.Environment.TickCount;", false)]
     [TestCase("B<int> Target(A<int> x) => x;", "static B() { System.Console.WriteLine(); }", true)]
-    public void SourceClassConversionHasUnknownEffects(string member, string initializer, bool admitted)
+    public void SourceClassConversionPreservesAllocationAndInitializerEffects(string member, string initializer, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(initializer);
@@ -2498,9 +2508,18 @@ public sealed class TypedSourceCallLoweringTests
         if (admitted)
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            if (initializer.Length == 0)
+            {
+                Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+                Assert.That(instructions.OfType<IrAllocationInstruction>(), Has.Exactly(1).Items);
+            }
+            else
+            {
+                var call = instructions.OfType<IrCallInstruction>().Single();
+                Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+                Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+            }
         }
         if (initializer.Length != 0)
         {
