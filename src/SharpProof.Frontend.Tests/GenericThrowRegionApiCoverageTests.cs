@@ -12,7 +12,7 @@ public sealed class GenericThrowRegionApiCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public async Task ActualThrownTypeParameterRetainsConservativeRegionAdmission(bool generic)
+    public async Task ThrownParameterUsesItsExceptionBoundInSourceCalls(bool generic)
     {
         var source = generic
             ? "int Target() => Helper<System.Exception>(new System.Exception()); static int Helper<T>(T error) where T : System.Exception { try { throw error; } catch (System.Exception) { return 17; } }"
@@ -66,7 +66,8 @@ public sealed class GenericThrowRegionApiCoverageTests
 
         Assert.That(operand, Is.AssignableTo<IParameterReferenceOperation>());
         Assert.That(operand.Type!.TypeKind, Is.EqualTo(generic ? TypeKind.TypeParameter : TypeKind.Class));
-        Assert.That(CSharpOperationSemantics.ThrownType(subject.Compilation, operand) == null, Is.EqualTo(generic));
+        var bound = CSharpOperationSemantics.ThrownType(subject.Compilation, operand);
+        Assert.That(SymbolEqualityComparer.Default.Equals(bound, subject.Compilation.GetTypeByMetadataName("System.Exception")), Is.True);
 
         var preparationCalls = 0;
         bool PrepareCallee(TotalLoweringContext candidate)
@@ -79,12 +80,9 @@ public sealed class GenericThrowRegionApiCoverageTests
             Assert.That(candidate.HasScalarSignature, Is.True);
             var prepared = RoslynProgramLowering.LowerCandidate(graph, candidate);
             Assert.That(candidate.Compilation, Is.SameAs(subject.Compilation));
-            Assert.That(prepared.IsExact, Is.EqualTo(!generic));
+            Assert.That(prepared.IsExact, Is.True);
             Assert.That(prepared.ConstructionLimitExceeded, Is.False);
-            Assert.That(
-                prepared.Classification.Abstention,
-                Is.EqualTo(generic ? FrontendAbstention.UnsupportedControlFlow : FrontendAbstention.None)
-            );
+            Assert.That(prepared.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
             return prepared.IsExact;
         }
         var session = new TotalSourceCallSession(subject.Compilation, PrepareCallee, null, default);
@@ -98,22 +96,19 @@ public sealed class GenericThrowRegionApiCoverageTests
                 out var frame,
                 out var preparedGraph
             ),
-            Is.EqualTo(!generic)
+            Is.True
         );
         Assert.That(preparationCalls, Is.EqualTo(1));
-        Assert.That(frame == null, Is.EqualTo(generic));
-        Assert.That(preparedGraph == null, Is.EqualTo(generic));
+        Assert.That(frame, Is.Not.Null);
+        Assert.That(preparedGraph, Is.Not.Null);
         Assert.That(session.ConstructionLimitExceeded, Is.False);
         Assert.That(session.IsActive(invocation.TargetMethod), Is.False);
-        if (!generic)
-        {
-            var program = new RoslynTotalProgramLowerer(subject.Context, default, session).Lower(subject.Graph);
-            Assert.That(program.IsExact, Is.True);
-            Assert.That(program.ConstructionLimitExceeded, Is.False);
-            var replay = subject.Execute(program, []);
-            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-            Assert.That(replay.ConsumedApproximation, Is.False);
-            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(17)));
-        }
+        var program = new RoslynTotalProgramLowerer(subject.Context, default, session).Lower(subject.Graph);
+        Assert.That(program.IsExact, Is.True);
+        Assert.That(program.ConstructionLimitExceeded, Is.False);
+        var replay = subject.Execute(program, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(17)));
     }
 }
