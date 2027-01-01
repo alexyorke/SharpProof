@@ -33,7 +33,8 @@ internal sealed partial class ResourceBoundsAnalysis
             { last = arm.Operations[0]; }
         }
         if (last is not IWhileLoopOperation { ConditionIsTop: true, ConditionIsUntil: false } drain ||
-            drain.Condition is null || !SymbolEqualityComparer.Default.Equals(PositiveCounter(drain.Condition), credit))
+            !TryReadLoopGuard(drain.Condition, out var drainGuard, out _, requireProgress: false) || drainGuard.Increasing || drainGuard.Lower != 0 ||
+            !SymbolEqualityComparer.Default.Equals(drainGuard.Counter, credit))
         { return null; }
         var operations = BodyOperations(drain.Body);
         var spendOperation = LastStepOperation(operations);
@@ -50,7 +51,7 @@ internal sealed partial class ResourceBoundsAnalysis
         var budget = Bound.Add(Bound.Number(initial), Bound.Multiply(count, Bound.Number(amount)));
         if (initial > maximum || amount > maximum || !checkedDeposit && (budget.Maximum is not { } bound || bound > maximum))
         { return Unknown("ResourceCreditMayOverflow"); }
-        ForgetWrittenLocals(body);
+        ScanWrittenLocals(body);
         _counters.Add(credit, CounterEnvelope(budget));
         try
         {
