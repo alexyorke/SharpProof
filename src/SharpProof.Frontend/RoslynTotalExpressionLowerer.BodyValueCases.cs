@@ -576,8 +576,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (!optional)
                 { steps.Add(new(Fault: IrExceptionKind.Unknown)); }
             }
-            if (!CanStandardConvert(compilation, from, parameter) || !CanStandardConvert(compilation, result, to) ||
-                !CheckElement(from, parameter, depth + 1))
+            if (!CheckElement(from, parameter, depth + 1))
             { return false; }
             steps.Add(new(Operator: method));
             if (!CheckElement(result, to, depth + 1))
