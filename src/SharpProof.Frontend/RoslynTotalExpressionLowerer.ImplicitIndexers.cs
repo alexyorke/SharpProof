@@ -101,8 +101,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
-        return RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
-            IsSzArrayIndexShape(access) &&
+        return IsSzArrayIndexShape(access) &&
             CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation);
     }
 
@@ -111,7 +110,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return AllowOpaqueCalls && access.Indices.Length == 1 &&
             access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } arrayType &&
-            CSharpOperationSemantics.IsValueDomain(arrayType.ElementType);
+            (CSharpOperationSemantics.IsValueDomainOrDynamic(arrayType.ElementType) ||
+                CSharpOperationSemantics.IsAdmittedArray(arrayType));
     }
 
     private TotalBodyValue LowerElementIndex(IArrayElementReferenceOperation access, IOperation index,
