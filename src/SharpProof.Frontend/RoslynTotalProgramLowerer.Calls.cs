@@ -287,16 +287,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers = [];
         if (opaqueStruct || unknownInitializerConstructor)
-        {
-            directConstructor = false;
-            opaqueConstructor = true;
-        }
+        { opaqueConstructor = true; }
         else if (!TryConstructionInitializers(constructor, out initializers) ||
             canCallOpaque && !CanLowerConstructionInitializers(initializers, creation.Type!, depth))
         {
             if (!canCallOpaque)
             { return null; }
-            directConstructor = false;
             opaqueConstructor = true;
             initializers = [];
         }
@@ -314,35 +310,13 @@ internal sealed partial class RoslynTotalProgramLowerer
             var allocatedType = _context.Type(creation.Type);
             if (valueStruct)
             { _context.Factory.RegisterValueStructType(allocatedType); }
-            var initializeDefaults = valueStruct;
-            if (!valueStruct && CSharpOperationSemantics.CompleteObjectStorage(creation.Type, _cancellationToken) is { } storage &&
+            else if (CSharpOperationSemantics.CompleteObjectStorage(creation.Type, _cancellationToken) is { } storage &&
                 _context.Factory.TryGetClosedClassReferenceBase(allocatedType, out var parent) && !parent.HasValue)
-            {
-                _context.Factory.RegisterObjectStorageType(allocatedType, storage);
-                initializeDefaults = true;
-            }
+            { _context.Factory.RegisterObjectStorageType(allocatedType, storage); }
             var allocated = _expressions.AllocateValue(creation, current);
             created = allocated.Value;
             current = allocated.Continuation;
-            if (initializeDefaults && creation.Type is INamedTypeSymbol owner)
-            {
-                StoreConstructionDefaults(owner, created, creation, current);
-            }
-            else if (directConstructor && !valueStruct &&
-                creation.Type is INamedTypeSymbol { BaseType.SpecialType: not SpecialType.System_Object } derived)
-            {
-                for (INamedTypeSymbol? level = derived; level is { SpecialType: not SpecialType.System_Object }; level = level.BaseType)
-                {
-                    foreach (var member in level.GetMembers())
-                    {
-                        if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
-                        { continue; }
-                        SpendRegion();
-                        var value = CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Type(field.Type));
-                        _ = _expressions.StoreInitializer(field, created, creation, value, current, zeroInitialization: true);
-                    }
-                }
-            }
+            StoreConstructionDefaults(constructor.ContainingType, created, creation, current);
             return StoreConstructionInitializers(initializers, created, current, depth, fresh: true);
         }
         TotalBodyValue Complete(IrBlockId current)
@@ -1282,14 +1256,20 @@ internal sealed partial class RoslynTotalProgramLowerer
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
         site = RepositoryParameterGuard.NotNull(site, nameof(site));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        foreach (var member in owner.GetMembers())
+        // A fresh receiver has defaults for every independent slot. Only a
+        // complete storage model requires all slots to be representable.
+        var requireAll = owner.IsValueType || _context.Factory.TryGetObjectStorageType(_context.Type(owner), out _);
+        for (INamedTypeSymbol? level = owner; level is { SpecialType: SpecialType.None }; level = level.BaseType)
         {
-            if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
-            { continue; }
-            SpendRegion();
-            var value = CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Type(field.Type));
-            if (!_expressions.StoreInitializer(field, receiver, site, value, block, zeroInitialization: true))
-            { throw new RegionIncompleteException(); }
+            foreach (var member in level.GetMembers())
+            {
+                if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
+                { continue; }
+                SpendRegion();
+                var value = CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Type(field.Type));
+                if (!_expressions.StoreInitializer(field, receiver, site, value, block, zeroInitialization: true) && requireAll)
+                { throw new RegionIncompleteException(); }
+            }
         }
     }
 

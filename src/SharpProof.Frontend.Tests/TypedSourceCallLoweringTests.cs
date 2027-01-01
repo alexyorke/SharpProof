@@ -147,6 +147,9 @@ public sealed class TypedSourceCallLoweringTests
         34
     )]
     [TestCase("public sealed class Box { public int Value; }", "var box=new Box(); return box.Value;", 0)]
+    [TestCase("public sealed class Box { public System.Guid Key; public Box Next; }", "return new Box().Next == null ? 1 : 0;", 1)]
+    [TestCase("public sealed record Box { public string Value { get; init; } }", "return new Box().Value == null ? 1 : 0;", 1)]
+    [TestCase("public sealed class Box<T> { public Box<T> Next; }", "return new Box<int>().Next == null ? 1 : 0;", 1)]
     [TestCase("public sealed class Box { public int Value { get; set; } }", "var box=new Box { Value=7 }; return box.Value;", 7)]
     [TestCase(
         "public sealed class Box { public int Value=7; public event System.Action Changed; }",
