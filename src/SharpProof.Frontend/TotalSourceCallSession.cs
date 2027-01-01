@@ -613,20 +613,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         };
     }
 
-    internal static bool IsOmittedNullArray(IParameterSymbol parameter, IArgumentOperation? argument)
+    internal static bool IsOmittedNullReference(IParameterSymbol parameter, IArgumentOperation? argument)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return parameter is { Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null } &&
+        return parameter is { Type.IsReferenceType: true, HasExplicitDefaultValue: true, ExplicitDefaultValue: null } &&
             (parameter.RefKind == RefKind.None ||
                 parameter.RefKind.IsReadOnlyParameter() && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
             !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
-            argument is { ArgumentKind: ArgumentKind.DefaultValue, IsImplicit: true, Value.ConstantValue: { HasValue: true, Value: null } };
-    }
-
-    internal static bool IsOmittedNullDynamic(IParameterSymbol parameter, IArgumentOperation? argument)
-    {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic, HasExplicitDefaultValue: true, ExplicitDefaultValue: null } &&
             argument is { ArgumentKind: ArgumentKind.DefaultValue, IsImplicit: true, Value.ConstantValue: { HasValue: true, Value: null } };
     }
 
@@ -1121,8 +1114,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         var vectorCall = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction or
             MethodKind.PropertyGet or MethodKind.PropertySet && !method.IsAsync && !method.IsExtern;
-        var dynamicCallable = !method.IsVararg && method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction or
-            MethodKind.PropertyGet or MethodKind.PropertySet;
         var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
         if (extension && (!UnknownInitializerCalls || method.IsAsync && !opaqueAwait || method.IsExtern ||
             method.ReturnType.IsRefLikeType || method.ReturnsByRef || method.ReturnsByRefReadonly ||
@@ -1180,17 +1171,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.Parameters.Any(parameter => !IsCoveredReferenceKind(parameter.RefKind, referenceArguments, readOnlyArguments) ||
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
                     !(opaqueCallable && parameter.Type is INamedTypeSymbol) ||
-                !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
+                !(parameter.RefKind == RefKind.None
+                    ? CSharpOperationSemantics.IsAdmittedReferenceReturnType(parameter.Type)
+                    : CSharpOperationSemantics.IsValueDomain(parameter.Type)) &&
                     !(projectedReferenceReturn && parameter.RefKind != RefKind.None &&
                         SymbolEqualityComparer.Default.Equals(parameter.Type, method.ReturnType) &&
                         !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(reference => reference.Ordinal == parameter.Ordinal)) &&
-                    !((vectorCall || opaqueAsync) && CSharpOperationSemantics.IsJaggedArrayInput(parameter)) &&
                     !(vectorCall && method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
                         parameter.RefKind != RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
-                    !(dynamicCallable && parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic }) &&
                     !(opaqueCallable &&
-                        (IsOmittedNullDynamic(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal)) ||
-                         IsOmittedNullArray(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal))))) ||
+                        IsOmittedNullReference(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal)))) ||
             !method.ReturnsVoid && !projectedReferenceReturn && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
                 !(vectorCall && CSharpOperationSemantics.HasJaggedReturn(method)) &&
                 !(method.ReturnType.TypeKind == TypeKind.Dynamic &&
@@ -1242,27 +1232,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return false; }
             if (parameter.IsParams && parameter.Type is not IArrayTypeSymbol)
             { useCallSiteArguments = true; }
-            if (parameter.Type.TypeKind == TypeKind.Dynamic)
-            {
-                if (IsOmittedNullDynamic(parameter, argument))
-                {
-                    if (opaqueCallable && !dynamicCallable)
-                    { useCallSiteArguments = true; }
-                }
-                else if (argument.ArgumentKind != ArgumentKind.Explicit ||
-                    (opaqueAsync || asynchronous) && argument.Value is IConversionOperation { Operand.Type: { IsReferenceType: false } })
-                { return false; }
-            }
+            if (parameter.Type.TypeKind == TypeKind.Dynamic && !IsOmittedNullReference(parameter, argument) &&
+                (argument.ArgumentKind != ArgumentKind.Explicit ||
+                 (opaqueAsync || asynchronous) && argument.Value is IConversionOperation { Operand.Type: { IsReferenceType: false } }))
+            { return false; }
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && parameter.Type is IArrayTypeSymbol)
             {
                 if (parameter.RefKind is RefKind.Ref or RefKind.Out && argument.Value is not
                     (ILocalReferenceOperation or IParameterReferenceOperation or IDeclarationExpressionOperation or IDiscardOperation))
                 { return false; }
-                if (IsOmittedNullArray(parameter, argument) && (opaqueCallable || OpaqueCalls && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)))
-                {
-                    if (opaqueCallable && !CSharpOperationSemantics.IsAdmittedArray(parameter.Type))
-                    { useCallSiteArguments = true; }
-                }
+                if (IsOmittedNullReference(parameter, argument))
+                { useCallSiteArguments |= !CSharpOperationSemantics.IsAdmittedArray(parameter.Type); }
                 else if (OpaqueCalls && IsEmptyParamsArray(argument) && CSharpOperationSemantics.IsJaggedArrayInput(parameter))
                 { }
                 else if (OpaqueCalls && argument.ArgumentKind == ArgumentKind.ParamArray && parameter.IsParams &&
