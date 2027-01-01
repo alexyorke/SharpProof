@@ -999,12 +999,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 CSharpOperationSemantics.IsSupportedFieldRead(capturedRead.Field) ||
                 FieldInitializationFree(capturedRead, owner) || IsInitializedOwnType(owner) ||
                 IsInitializedAtEntry(owner))
-            { return FieldRead(operation, capturedRead.Field, capturedRead.Instance, block, depth, captured: true); }
+            { return FieldRead(operation, capturedRead.Field, capturedRead.Instance, block, depth); }
             var initializer = TakeUnknownOrLeadingInitializer(owner, capturedRead, includeGuarded: false);
             if (initializer != null)
             {
                 var initialized = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All);
-                return FieldRead(operation, capturedRead.Field, capturedRead.Instance, initialized.Continuation, depth, captured: true);
+                return FieldRead(operation, capturedRead.Field, capturedRead.Instance, initialized.Continuation, depth);
             }
             // Capturing the location did not create a value. A missing initializer
             // must never fall through to the ordinary value-capture path.
@@ -1017,14 +1017,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             DirectOrCapturedField(volatileStore.Target) is { Field.IsVolatile: true } volatileTarget &&
             VolatileFieldWrite(volatileStore, volatileTarget, block, depth, captured: volatileStore.Target is not IFieldReferenceOperation) is { } volatileWritten)
         { return volatileWritten; }
-        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } capturedStore &&
-            _context.CapturedField(capturedStore.Target) is { } capturedTarget &&
-            (CanStoreField(capturedTarget.Field, capturedTarget) ||
-                (capturedTarget.Field.ContainingType.IsReferenceType || CSharpOperationSemantics.IsOpenStructConstructor(_context.Target)) &&
-                CSharpOperationSemantics.IsConstructorReadOnlyStore(
-                    BoundField(capturedTarget.Field), capturedTarget.Instance, _context.Target, _context.Target.ContainingAssembly) ||
-                IsThreadStaticCoalescingStore(capturedTarget)))
-        { return FieldWrite(capturedStore, capturedTarget, block, depth, captured: true); }
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } fieldStore &&
+            DirectOrCapturedField(fieldStore.Target) is { } target &&
+            (fieldStore.Target is IFlowCaptureReferenceOperation || Reject(operation, depth) == FrontendAbstention.None) &&
+            (CanStoreField(target.Field, target) ||
+                (fieldStore.Target is IFieldReferenceOperation || target.Field.ContainingType.IsReferenceType ||
+                    CSharpOperationSemantics.IsOpenStructConstructor(_context.Target)) &&
+                CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(target.Field), target.Instance,
+                    _context.Target, _context.Target.ContainingAssembly) ||
+                fieldStore.Target is IFlowCaptureReferenceOperation && IsThreadStaticCoalescingStore(target)))
+        { return FieldWrite(fieldStore, target.Field, target.Instance, block, depth, target); }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } propertyStore &&
             StoredProperty(propertyStore) is { Arguments.Length: 0 } setProperty &&
             (CSharpOperationSemantics.SetterField(setProperty.Property) is { } setField &&
@@ -1158,11 +1160,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     { StoreLocal(operation, core.First!, target, right); }
                     return right;
                 }
-            case CoreKind.Store when core.First is IFieldReferenceOperation field &&
-                (CanStoreField(field.Field, field) ||
-                    CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(field.Field), field.Instance, _context.Target,
-                        _context.Target.ContainingAssembly)):
-                return FieldWrite((ISimpleAssignmentOperation)operation, field, block, depth);
             case CoreKind.Store when StoredProperty((ISimpleAssignmentOperation)operation) is { Arguments.Length: 0 } property &&
                 (CSharpOperationSemantics.GetOnlyAutoPropertyField(property.Property) ??
                     CSharpOperationSemantics.StructAutoPropertyField(property.Property)) is { } backing &&
@@ -1515,20 +1512,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var field = (IFieldReferenceOperation)operation.Target;
-        IrTerm? receiver = null;
         var implicitThis = IsImplicitThis(field.Instance);
         if ((implicitThis ? _context.Receiver != null : field.Instance != null) && !ApproximateElementReads && FieldMember(field.Field) != null)
         { return FieldMutation(operation, field, field.Field, block, 1); }
-        if (!implicitThis)
-        {
-            if (field.Instance == null)
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            var instance = LowerBodyValue(field.Instance, block, 1);
-            if (!instance.Classification.IsExact)
-            { return Approximate(operation, instance.Continuation, instance.Classification.Abstention); }
-            receiver = instance.Value;
-            block = instance.Continuation;
-        }
+        if (BindFieldReceiver(operation, field.Field, field.Instance, ref block, 0, out var receiver) is { } failure)
+        { return failure; }
         var result = ApplyRule(operation, CSharpOperationSemantics.FieldWrite(_factory, _factory.Integer(0), receiver), block);
         WriteFieldEffect(result.Continuation, ReceiverWriteSite(operation, field.Instance), receiver ?? ImplicitReceiver(field.Instance));
         return result;
@@ -2786,62 +2774,57 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
-    // The owner a field read resolves against: the explicitly lowered
-    // receiver, or the implicit this receiver for a non-captured this field.
-    private IrTerm? FieldReadOwner(IrTerm? receiver, bool implicitThis, bool captured)
-    { return receiver ?? (implicitThis && !captured ? _context.ReceiverValue() : null); }
+    private TotalBodyValue? BindFieldReceiver(IOperation operation, IFieldSymbol field, IOperation? instance,
+        ref IrBlockId block, int depth, out IrTerm? receiver)
+    {
+        receiver = null;
+        if (field.IsStatic || IsImplicitThis(instance))
+        { return null; }
+        if (instance == null)
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+        var lowered = LowerBodyValue(instance, block, depth + 1);
+        if (!lowered.Classification.IsExact)
+        { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+        if (_context.NeedsManagedValueLocation(operation))
+        { lowered = Pin(instance, lowered); }
+        block = lowered.Continuation;
+        receiver = lowered.Value;
+        return null;
+    }
 
     private TotalBodyValue FieldRead(IOperation operation, IFieldSymbol field, IOperation? instance,
-        IrBlockId block, int depth, bool captured = false)
-    { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); return FieldRead(operation, field, instance, block, depth, captured, out _); }
+        IrBlockId block, int depth)
+    { return FieldRead(operation, field, instance, block, depth, out _); }
 
     private TotalBodyValue FieldRead(IOperation operation, IFieldSymbol field, IOperation? instance,
-        IrBlockId block, int depth, bool captured, out IrTerm? receiver)
+        IrBlockId block, int depth, out IrTerm? receiver)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        receiver = null;
-        var implicitThis = IsImplicitThis(instance);
-        if (!implicitThis && !field.IsStatic)
-        {
-            if (instance == null)
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            var lowered = LowerBodyValue(instance, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            receiver = lowered.Value;
-            if (_context.NeedsManagedValueLocation(operation))
-            {
-                lowered = Pin(instance, lowered);
-                receiver = lowered.Value;
-            }
-            block = lowered.Continuation;
-        }
-        if (FieldReadOwner(receiver, implicitThis, captured) is { } structOwner && !ApproximateElementReads &&
-            CSharpOperationSemantics.IsReadableStructStorage(field.ContainingType) && FieldMember(field) is { } structMember)
-        {
-            var structRead = new TotalBodyValue(StructGuardedRead(field.ContainingType, structMember, structOwner), block,
-                FrontendSubsetClassification.Exact);
-            return PinElementReads ? Pin(operation, structRead) : structRead;
-        }
-        // A struct value is never a null reference, so its read cannot fault.
-        if (CSharpOperationSemantics.IsReadableStructStorage(field.ContainingType))
-        { receiver = null; }
-        if (FieldReadOwner(receiver, implicitThis, captured) is { } owner && !ApproximateElementReads &&
-            !SymbolEqualityComparer.Default.Equals(UnorderedInitializerReceiver, field.OriginalDefinition) &&
+        if (BindFieldReceiver(operation, field, instance, ref block, depth, out receiver) is { } failure)
+        { return failure; }
+        var owner = receiver ?? ImplicitReceiver(instance);
+        var structStorage = CSharpOperationSemantics.IsReadableStructStorage(field.ContainingType);
+        if (owner != null && !ApproximateElementReads &&
+            (structStorage || !SymbolEqualityComparer.Default.Equals(UnorderedInitializerReceiver, field.OriginalDefinition)) &&
             FieldMember(field) is { } member)
         {
-            var read = ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, _factory.PureOpaque(member, AsObject(owner)), receiver), block);
-            if (_context.NeedsManagedValueLocation(operation) && operation is IFieldReferenceOperation &&
-                (!field.IsReadOnly || implicitThis && (_context.Target.MethodKind == MethodKind.Constructor || _context.Target.IsInitOnly) &&
+            var value = StructGuardedRead(field.ContainingType, member, owner);
+            var read = structStorage
+                ? new TotalBodyValue(value, block, FrontendSubsetClassification.Exact)
+                : ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, value, receiver), block);
+            if (!structStorage && _context.NeedsManagedValueLocation(operation) && operation is IFieldReferenceOperation &&
+                (!field.IsReadOnly || IsImplicitThis(instance) && (_context.Target.MethodKind == MethodKind.Constructor || _context.Target.IsInitOnly) &&
                     SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType)))
-            { _context.RecordManagedValueLocation(operation, _factory.PureOpaque(member, AsObject(owner))); }
+            { _context.RecordManagedValueLocation(operation, value); }
             return PinElementReads && read.Classification.IsExact ? Pin(operation, read) : read;
         }
-        var value = _context.Temporary(_context.Type(field.Type));
+        if (structStorage)
+        { receiver = null; }
+        var unknown = _context.Temporary(_context.Type(field.Type));
         _builder!.Havoc(block, field.IsStatic ? _context.StaticReadSite(operation) :
-            captured ? _context.CapturedFieldReadSite(operation) : _context.Site(operation),
-            IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, _factory.Variable(value), receiver), block);
+            operation is IFlowCaptureReferenceOperation ? _context.CapturedFieldReadSite(operation) : _context.Site(operation),
+            IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
+        return ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, _factory.Variable(unknown), receiver), block);
     }
 
     private (IOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredRead;
@@ -3369,7 +3352,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             old = new(original, block, FrontendSubsetClassification.Exact);
         }
         else
-        { old = FieldRead(access, field, instance, block, depth, captured: false, out receiver); }
+        { old = FieldRead(access, field, instance, block, depth, out receiver); }
         if (!old.Classification.IsExact)
         { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
         // FieldRead captures the old value. Local and parameter reads already
@@ -3396,11 +3379,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private TotalBodyValue FieldWrite(ISimpleAssignmentOperation assignment,
-        IFieldReferenceOperation field, IrBlockId block, int depth, bool captured = false)
-    { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); return FieldWrite(assignment, field.Field, field.Instance, block, depth, captured, field); }
-
-    private TotalBodyValue FieldWrite(ISimpleAssignmentOperation assignment,
-        IFieldSymbol field, IOperation? instance, IrBlockId block, int depth, bool captured = false, IOperation? targetAccess = null)
+        IFieldSymbol field, IOperation? instance, IrBlockId block, int depth, IOperation? targetAccess = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
@@ -3411,24 +3390,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { WriteFieldEffect(value.Continuation, _context.Site(assignment), _context.ReceiverValue()); }
             return value;
         }
-        IrTerm? receiver = null;
-        var implicitThis = IsImplicitThis(instance);
-        if (!field.IsStatic && !implicitThis)
-        {
-            if (instance == null)
-            { return Approximate(assignment, block, FrontendAbstention.UnsupportedOperationKind); }
-            var lowered = LowerBodyValue(instance, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(assignment, lowered.Continuation, lowered.Classification.Abstention); }
-            receiver = lowered.Value;
-            block = lowered.Continuation;
-        }
+        if (BindFieldReceiver(assignment, field, instance, ref block, depth, out var receiver) is { } failure)
+        { return failure; }
         var right = LowerBodyValue(assignment.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return right; }
         var storeBlock = right.Continuation;
         if (field.IsStatic && !ShadowCallSkeleton && !IsInitializedOwnType(field.ContainingType) &&
-            !(captured && targetAccess is IFieldReferenceOperation target && IsThreadStaticCoalescingStore(target)) &&
+            !(assignment.Target is IFlowCaptureReferenceOperation && targetAccess is IFieldReferenceOperation target && IsThreadStaticCoalescingStore(target)) &&
             !IsInitializedAtEntry(field.ContainingType) &&
             !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly) &&
             !IsInitializedStaticWrite(field))

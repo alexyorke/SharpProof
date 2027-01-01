@@ -114,6 +114,15 @@ public sealed class CoalescedStoreTests
         "public object? O { get; set; } public object M(object x) { Contract.Requires(x != null); Contract.Ensures(Contract.Result<object>() != null); O ??= x; return O!; }"
     )]
     [TestCase(
+        "public object? F; public bool M(object x) { Contract.Requires(F != null && x != null); Contract.Ensures(Contract.Result<bool>()); var before = F; F ??= x; return F == before; }"
+    )]
+    [TestCase(
+        "public object? F; public bool M(object x) { Contract.Requires(F == null && x != null); Contract.Ensures(Contract.Result<bool>()); this.F ??= x; return F == x; }"
+    )]
+    [TestCase(
+        "public object? F; public int M(object x) { Contract.Requires(F != null && x != null); Contract.Ensures(Contract.Result<int>() == 0); int i = 0; this.F ??= i++ == 0 ? x : null; return i; }"
+    )]
+    [TestCase(
         "[System.ThreadStatic] static object slot; static int seed = System.Environment.TickCount; "
             + "public static object M(object value) { Contract.Requires(value != null); Contract.Ensures(Contract.Result<object>() != null); return slot ??= value; }"
     )]
@@ -134,6 +143,15 @@ public sealed class CoalescedStoreTests
     )]
     [TestCase(
         "public bool M(Box b, object x) { Contract.Requires(b != null && x != null && b.O != null); Contract.Ensures(Contract.Result<bool>()); b.O ??= x; return b.O == x; }"
+    )]
+    [TestCase(
+        "public object? F; public bool M(object x) { Contract.Requires(F != null && x != null && F != x); Contract.Ensures(Contract.Result<bool>()); var before = F; F ??= x; return F != before; }"
+    )]
+    [TestCase(
+        "public object? F; public bool M(object x) { Contract.Requires(F == null && x != null); Contract.Ensures(Contract.Result<bool>()); this.F ??= x; return F == null; }"
+    )]
+    [TestCase(
+        "public object? F; public int M(object x) { Contract.Requires(F != null && x != null); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; this.F ??= i++ == 0 ? x : null; return i; }"
     )]
     [TestCase(
         "public int M(Box b, object x) { Contract.Requires(b != null && x != null && b.O == null); Contract.Ensures(Contract.Result<int>() == 0); int i = 0; b.O ??= (i++ == 0 ? x : x); return i; }"

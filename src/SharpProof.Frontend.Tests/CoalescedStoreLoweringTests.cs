@@ -10,6 +10,8 @@ public sealed class CoalescedStoreLoweringTests
     private const string Types =
         "public sealed class K { public K? Next { get; set; } public K? NextF; int n; public K? Held { get { n++; return held; } set { n += 10; held = value; } } K? held; public int Count => n; } "
         + "public struct Sv { public K? Next { get; set; } } "
+        + "public sealed class Cache { public K? Entry; public int Keep(K value) { var before = Entry; int calls = 0; "
+        + "Entry ??= ++calls == 1 ? value : null; return (Entry == before ? 10 : 0) + calls; } } "
         + "public static class H { public static K Pick(K a, K b, int i) { return i == 0 ? a : b; } }";
 
     [TestCase(
@@ -182,6 +184,8 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("var a = new K(); var j = new K(); a.Next ??= j; return a.Next == j ? 1 : 0;")]
     [TestCase("var o = new K(); var a = new K { Next = o }; var j = new K(); a.Next ??= j; return a.Next == o ? 1 : 0;")]
     [TestCase("var a = new K(); var j = new K(); a.NextF ??= j; return a.NextF == j ? 1 : 0;")]
+    [TestCase("var c = new Cache(); return c.Keep(new K());")]
+    [TestCase("var c = new Cache { Entry = new K() }; return c.Keep(new K());")]
     [TestCase("var o = new K(); var a = new K { NextF = o }; var j = new K(); a.NextF ??= j; return a.NextF == o ? 1 : 0;")]
     [TestCase("var a = new K(); var j = new K(); var r = (a.Next ??= j); return r == j ? 1 : 0;")]
     [TestCase("var o = new K(); var a = new K { Next = o }; var j = new K(); var r = (a.Next ??= j); return r == o ? 1 : 0;")]
