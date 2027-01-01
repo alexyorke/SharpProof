@@ -223,6 +223,8 @@ public sealed class ArrayReceiverModelOwnershipTests
 
     [TestCase("int[][] Target(int[][] rows) => Forward(rows); static int[][] Forward(int[][] value) => value;")]
     [TestCase("int Target(int[][] rows) => Size(rows); static int Size(int[][] value) => value.Length;")]
+    [TestCase("int Target(int[][] rows) => Count(rows); static int Count<T>(T[][] value) => value.Length;")]
+    [TestCase("int[][][] Target(int[][][] groups) => Keep(groups); static T[] Keep<T>(T[] input) => input;")]
     [TestCase("int[][] Target(int[][] rows) => Forward(rows); static T[][] Forward<T>(T[][] input) => input;")]
     [TestCase("int[][] Target(int[][] rows) => Forward<int[]>(rows); static T[] Forward<T>(T[] input) => input;")]
     [TestCase("int[][] Target(int[][] rows) => Forward<int[][]>(rows); static T Forward<T>(T input) => input;")]
@@ -233,6 +235,16 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int[][] Target(int[][] rows) => Copy(rows); static T[][] Copy<T>(T[][] input) => new T[][] { input[0] };")]
     [TestCase("int[][] Target(int n) => Allocate(n); static int[][] Allocate(int n) => new int[n][];")]
     [TestCase("int[][] Target(int[][] rows) { static int[][] Keep(int[][] value) => value; return Keep(rows); }")]
+    [TestCase("int[][] Target(int[][] rows) { T[][] Forward<T>(T[][] input) => input; return Forward(rows); }")]
+    [TestCase("int[][,] Target(int[][,] grids) { static T[][,] Keep<T>(T[][,] input) => input; return Keep(grids); }")]
+    [TestCase(
+        "int[][] Target(int[][] rows, Reader reader) => reader.Forward(rows); "
+            + "public sealed class Reader { public T[][] Forward<T>(T[][] input) => input; }"
+    )]
+    [TestCase(
+        "int[][,] Target(int[][,] grids, Reader reader) => reader.Keep(grids); "
+            + "public sealed class Reader { public T[][,] Keep<T>(T[][,] input) => input; }"
+    )]
     [TestCase("int Target(int[][] rows) => Size(ref rows); static int Size(ref int[][] value) => value.Length;")]
     [TestCase("int[][,] Target(int[][,] rows) => Keep(rows); static T Keep<T>(T input) => input;")]
     [TestCase("int[,][] Target(int[,][] rows) => Keep(rows); static T Keep<T>(T input) => input;")]
@@ -257,6 +269,7 @@ public sealed class ArrayReceiverModelOwnershipTests
 
     [TestCase("int Target() => Size(); static int Size(int[][] value = null) => value.Length;")]
     [TestCase("int Target(int[] row) => Size(row); static int Size(params int[][] value) => value.Length;")]
+    [TestCase("object[][] Target(string[][] rows) { T[][] Keep<T>(T[][] input) => input; return Keep<object>(rows); }")]
     public void SourceFramesRequireExplicitNestedArrayArgumentsWithoutOpaqueCalls(string method)
     {
         ArgumentNullException.ThrowIfNull(method);
