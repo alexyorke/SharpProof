@@ -28,6 +28,48 @@ public sealed class RefOutSourceCalleeTests
         }
         """;
 
+    [TestCase("Step(ref a); return a.Value;", "x + 1", true)]
+    [TestCase("Step(ref a); return a.Value;", "x", false)]
+    [TestCase("Forward(ref a); return a.Value;", "x + 1", true)]
+    [TestCase("Reset(out a); return a.Value;", "2", true)]
+    [TestCase("Move(ref a, ref b); return a.Value == x + 1 ? b.Value : -1;", "4", true)]
+    [TestCase("Move(ref a, ref a); return a.Value;", "x + 1", false)]
+    [TestCase("try { Fail(ref a); } catch { return a.Value; } return x;", "x", false)]
+    [TestCase("try { FailInsideReceiver(ref a); } catch { return a.Value; } return x;", "x", false)]
+    public async Task PrivateStructOutputsPublishChangedValuesOnReturn(string body, string expected, bool valid)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(expected);
+        var result = await ResultAsync(
+            "public struct Meter { public int Value; public void Tick() { Value++; } " +
+                "public void TickAndThrow() { Value++; throw new System.InvalidOperationException(); } } " +
+            "static void Step(ref Meter m) => m.Tick(); " +
+            "static void Forward(ref Meter m) => Step(ref m); " +
+            "static void Reset(out Meter m) { m.Value = 1; m.Tick(); } " +
+            "static void Move(ref Meter first, ref Meter second) { ref Meter alias = ref first; " +
+                "alias.Tick(); alias = ref second; alias.Tick(); } " +
+            "static void Fail(ref Meter m) { m.Tick(); throw new System.InvalidOperationException(); } " +
+            "static void FailInsideReceiver(ref Meter m) => m.TickAndThrow(); " +
+            $"public static int M(int x) {{ Contract.Ensures(Contract.Result<int>() == {expected}); " +
+                "Meter a = default, b = default; a.Value = x; b.Value = 3; " + body + " }"
+        );
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(valid), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task AForwardedCallerReferenceCanAliasItsOwnField()
+    {
+        var result = await ResultAsync(
+            "public struct Meter { public int Value; public int TickAndRead(ref int field) { Value++; return field; } } " +
+            "static int Step(ref Meter m, ref int field) => m.TickAndRead(ref field); " +
+            "public static int M(ref Meter m, ref int field) { Contract.Requires(m.Value == 0 && field == 0); " +
+                "Contract.Ensures(Contract.Result<int>() == 0); return Step(ref m, ref field); }"
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; T.Bump(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 2); var y = x; T.Twice(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == Contract.Old(x) + 1); T.Bump(ref x); return x; }")]

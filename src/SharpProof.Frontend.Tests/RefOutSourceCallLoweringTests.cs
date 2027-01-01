@@ -239,6 +239,40 @@ public sealed class RefOutSourceCallLoweringTests
         }
         """;
 
+    [TestCase("Step(ref c);", "static void Step(ref Counter value) => value.Bump();", 33)]
+    [TestCase("Reset(out c);", "static void Reset(out Counter value) { value.Value = 1; value.Bump(); }", 23)]
+    [TestCase(
+        "Step(ref c, c.Value = 7);",
+        "static void Step(ref Counter value, int unused) => value.Bump();",
+        83
+    )]
+    [TestCase(
+        "Step(ref c, ref other);",
+        "static void Step(ref Counter first, ref Counter second) { ref Counter alias = ref first; " +
+            "alias.Bump(); alias = ref second; alias.Bump(); }",
+        34
+    )]
+    public void PrivateStructOutputsReplayAfterSourceCalls(string call, string helper, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(helper);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { Counter c = default, other = default; c.Value = 2; other.Value = 3; " +
+                call + " return c.Value * 10 + other.Value; } " + helper,
+            "public struct Counter { public int Value; public void Bump() { Value++; } }"
+        );
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+
+        var execution = subject.Execute(lowered, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+    }
+
     [TestCase("int Target(int x) { ModeledReadOnly.Step(ref x); return x; }")]
     [TestCase("ModeledReadOnly Target(in ModeledReadOnly a, in ModeledReadOnly b) { ModeledReadOnly.Add(in a, in b, out var r); return r; }")]
     [TestCase("int Target(in ModeledReadOnly a) => ModeledReadOnly.Combine(in a, in a);")]

@@ -499,12 +499,8 @@ internal sealed partial class TotalLoweringContext
         Target.PartialImplementationPart == null &&
         (ProjectsReferenceAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
-                ForgetsReferenceOutputs && binding.Parameter.RefKind.IsReadOnlyParameter() ||
-                WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
-                    (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsAdmittedArray(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsPointerType(binding.Parameter.Type)) ||
+                ForgetsReferenceOutputs && TotalSourceCallSession.IsCoveredReferenceKind(binding.Parameter.RefKind, WritesBackReferences, readsCovered: true) ||
+                HasPrivateOutputSlot(binding.Parameter) ||
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
@@ -634,6 +630,15 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool WritesBackReferences { get; set; }
+
+    // An expanded call copies this slot back on normal return. Shared references
+    // instead point directly at caller storage and may alias another location.
+    internal bool HasPrivateOutputSlot(IParameterSymbol parameter)
+    {
+        return WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out && !IsSharedReference(parameter) &&
+            (!CSharpOperationSemantics.IsOpaqueDomain(parameter.Type) || CSharpOperationSemantics.IsPointerType(parameter.Type) ||
+                CSharpOperationSemantics.IsModeledStruct(parameter.Type));
+    }
 
     internal bool ForgetsReferenceOutputs { get; set; }
 

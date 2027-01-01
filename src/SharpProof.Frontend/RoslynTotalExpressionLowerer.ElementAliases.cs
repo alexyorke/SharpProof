@@ -35,19 +35,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return null;
     }
 
-    private ISymbol? AliasedLocalStorage(ILocalReferenceOperation local)
-    {
-        local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        if (local.Local.RefKind != RefKind.Ref)
-        { return null; }
-        return RefTarget(local) switch
-        {
-            ILocalReferenceOperation localTarget => localTarget.Local,
-            IParameterReferenceOperation parameterTarget => parameterTarget.Parameter,
-            _ => null
-        };
-    }
-
     internal static ImmutableDictionary<ILocalSymbol, RefLocalBinding> ElementAliasesOf(
         ControlFlowGraph graph, TotalLoweringContext context, Action spend)
     {
@@ -298,7 +285,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (hasUnknownCaptures || !context.OwnsParameter(targetParam) ||
                     capturedSymbols.Contains(targetParam))
                 { return false; }
-                return targetParam.RefKind == RefKind.None ||
+                return targetParam.RefKind == RefKind.None || context.HasPrivateOutputSlot(targetParam) ||
                     (CSharpOperationSemantics.IsScalar(targetParam.Type) || targetParam.Type.IsReferenceType ||
                         CSharpOperationSemantics.IsPointerType(targetParam.Type)) &&
                     (context.IsWritableRootReference(targetParam) ||
@@ -360,17 +347,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return IsSupportedStructFieldRefUse(use, field, out writes);
 
             case IPropertyReferenceOperation property when property.Instance == current:
-                if (use.Local.Type.IsReferenceType)
-                { return true; }
-                return (property.Property.GetMethod?.IsReadOnly == true || use.Local.Type.IsReadOnly ||
-                        CSharpOperationSemantics.IsScalar(use.Local.Type)) &&
-                    !IsMutatingParent(property);
-
             case IInvocationOperation invocation when invocation.Instance == current:
                 if (use.Local.Type.IsReferenceType)
                 { return true; }
-                return invocation.TargetMethod.IsReadOnly || use.Local.Type.IsReadOnly ||
-                    CSharpOperationSemantics.IsScalar(use.Local.Type);
+                var getter = current.Parent as IPropertyReferenceOperation;
+                if (getter != null && IsMutatingParent(getter))
+                { return false; }
+                var method = getter?.Property.GetMethod ?? (current.Parent as IInvocationOperation)?.TargetMethod;
+                writes = method?.IsReadOnly != true && !use.Local.Type.IsReadOnly && !CSharpOperationSemantics.IsScalar(use.Local.Type);
+                return !writes || use.Local.RefKind == RefKind.Ref && CSharpOperationSemantics.IsModeledStruct(use.Local.Type);
 
             default:
                 return IsValueUse(current, context.Target);
