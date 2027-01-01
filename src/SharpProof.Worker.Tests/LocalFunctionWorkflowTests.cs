@@ -105,6 +105,18 @@ internal sealed class LocalFunctionWorkflowTests
         Assert.That(outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), reason);
     }
 
+    [TestCase("saved", true)]
+    [TestCase("n", false)]
+    public async Task ALocalCallbackCannotChangeAnEarlierCopy(string returned, bool proven)
+    {
+        var body = "static int Read(int n) { System.Action next = () => n++; int saved = n; next(); return "
+            + returned + "; } return Read(input);";
+        var (outcome, reason) = await VerifyAsync(body, 5);
+
+        Assert.That(reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody.ToString()));
+        Assert.That(outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), reason);
+    }
+
     private static async Task<(WorkerClaimOutcome Outcome, string Reason)> VerifyAsync(string body, int result)
     {
         ArgumentNullException.ThrowIfNull(body);
