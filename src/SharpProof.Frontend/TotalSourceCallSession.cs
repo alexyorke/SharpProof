@@ -1438,11 +1438,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 boundFrame.BindRuntimeTypeArgument(parameters[ordinal], caller.RuntimeType(arguments[ordinal]));
                 if (caller.KnownSourceSpecialization(arguments[ordinal]) is not { } value)
                 { continue; }
-                // Open wrappers keep their declaration-side reference identity. A bare T slot
-                // must share the caller's symbolic domain to preserve its stored values.
+                // Share symbolic domains for values and collection cells, preserving the
+                // declaration-side identity of other open reference wrappers.
                 if (value is ITypeParameterSymbol)
                 {
-                    valueSlots ??= method.OriginalDefinition.Parameters.Select(static p => p.Type)
+                    valueSlots ??= method.OriginalDefinition.Parameters.SelectMany(static parameter =>
+                            parameter.Type is INamedTypeSymbol receiver && TotalLoweringContext.IsCollectionReceiverType(receiver)
+                                ? receiver.TypeArguments : [parameter.Type])
                         .Append(method.OriginalDefinition.ReturnType).OfType<ITypeParameterSymbol>()
                         .ToImmutableHashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default);
                     if (!valueSlots.Contains(parameters[ordinal]))
