@@ -120,6 +120,34 @@ public sealed class ConversionAndUserOperatorLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("int Target(int n) => (int)new Meters(n);")]
+    [TestCase("int Target(int n) { long wide = new Meters(n); return (int)wide; }")]
+    [TestCase("int Target(int n) { Meters distance = (byte)n; return (int)distance; }")]
+    [TestCase("int Target(int n) { var distance = new Meters(n++); return (int)distance + n; }")]
+    public void SourceConversionsReplayTheBodyAndStandardSteps(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public readonly struct Meters
+            {
+                public readonly int Value;
+                public Meters(int value) { Value = value; }
+                public static implicit operator int(Meters value) => value.Value;
+                public static implicit operator Meters(int value) => new Meters(value);
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, declarations);
+        var lowered = subject.LowerSourceCalls();
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        foreach (var n in new[] { -1, 0, 42, 256 })
+        {
+            var replay = subject.Execute(lowered, [n]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.Integer, Is.EqualTo((int)subject.Invoke([n])!));
+        }
+    }
+
     [TestCase("bool Target(Value v) => v;")]
     [TestCase("bool Target() { Value local = default; return local; }")]
     [TestCase("bool Target(Box b) => b.Field;")]

@@ -42,6 +42,37 @@ internal sealed partial class NativeResourceContractTests
         }
     }
 
+    [TestCase(1, WorkerClaimOutcome.Unknown)]
+    [TestCase(2, WorkerClaimOutcome.Proven)]
+    public async Task FieldGetterContributesItsOwnActivation(int depth, WorkerClaimOutcome expected)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Cell
+            {
+                private readonly int[] data = new int[3];
+                public int[] Data => data;
+            }
+            public static class C
+            {
+                [ResourceUpperBound(ResourceMetric.SourceActivationDepth, {{depth}})]
+                public static void Target(Cell item) { var copy = item.Data; }
+            }
+            """;
+        var target = Read(CreateArtifact(source));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason);
+        Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo(depth == 2 ? "2" : null));
+    }
+
     [TestCase("Target(n+1);")]
     [TestCase("System.GC.Collect();")]
     public async Task UnsupportedSourceStackCallsHaveNoPartialNumbers(string body)

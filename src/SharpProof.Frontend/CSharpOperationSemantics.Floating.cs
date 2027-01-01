@@ -77,7 +77,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsFloatingBinary(IBinaryOperation binary)
     {
         binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
-        return binary is { IsLifted: false, OperatorMethod: null } && IsIeeeFloatingPoint(binary.LeftOperand.Type) &&
+        return binary is { IsLifted: false, OperatorMethod: null } && IsFloatingPoint(binary.LeftOperand.Type) &&
             binary.RightOperand.Type?.SpecialType == binary.LeftOperand.Type!.SpecialType &&
             binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
                 BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or
@@ -89,24 +89,27 @@ internal static partial class CSharpOperationSemantics
     {
         unary = RepositoryParameterGuard.NotNull(unary, nameof(unary));
         return unary is { IsLifted: false, OperatorMethod: null, OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus } &&
-            IsIeeeFloatingPoint(unary.Type) && IsIeeeFloatingPoint(unary.Operand.Type);
+            IsFloatingPoint(unary.Type) && unary.Type!.SpecialType == unary.Operand.Type?.SpecialType;
     }
 
     internal static bool IsFloatingIncrement(IIncrementOrDecrementOperation increment)
     {
         increment = RepositoryParameterGuard.NotNull(increment, nameof(increment));
-        return increment is { IsLifted: false, OperatorMethod: null } && IsIeeeFloatingPoint(increment.Type);
+        return increment is { IsLifted: false, OperatorMethod: null } && IsFloatingPoint(increment.Type);
     }
 
-    internal static bool IsFloatingCompound(ICompoundAssignmentOperation compound, bool allowLifted)
+    internal static ITypeSymbol? FloatingCompoundType(ICompoundAssignmentOperation compound, bool allowLifted)
     {
         compound = RepositoryParameterGuard.NotNull(compound, nameof(compound));
         var result = compound.IsLifted && allowLifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Type) : compound.Type;
         var target = compound.IsLifted && allowLifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Target.Type) : compound.Target.Type;
-        return compound.OperatorMethod == null && IsIeeeFloatingPoint(result) && IsIeeeFloatingPoint(target) &&
+        return compound.OperatorMethod == null && IsFloatingPoint(result) && result!.SpecialType == target?.SpecialType &&
+            (!compound.IsLifted || IsIeeeFloatingPoint(result) ||
+                compound.Target is ILocalReferenceOperation or IParameterReferenceOperation or IFlowCaptureReferenceOperation) &&
             !compound.InConversion.IsUserDefined && !compound.OutConversion.IsUserDefined &&
             compound.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
-                BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
+                BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder
+            ? result : null;
     }
 
     internal static bool IsFloatingValuePattern(IPatternOperation pattern, int depth)
