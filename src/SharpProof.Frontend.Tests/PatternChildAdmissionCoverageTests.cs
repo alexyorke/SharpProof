@@ -263,12 +263,85 @@ public sealed class PatternChildAdmissionCoverageTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
-    [TestCase("bool Target(string s) => s is [var first, ..] and ['a', ..] && first == 'a';")]
     [TestCase("bool Target(string s) => s is [var first, .. var rest] && first == 'a' && rest.Length > 0;")]
     [TestCase("bool Target(string s) => s is [.. var rest, 'a'] && rest.Length == 1;")]
     [TestCase("bool Target(string s) => s is [.. var rest] && rest.Length == 1;")]
-    [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
     [TestCase("bool Target(string s) => s is ['a', .. var rest] matched && matched.Length > 0 && rest.Length > 0;")]
+    [TestCase("bool Target(string s) => s is [var first, .. var rest, var last] matched && first != last && rest != null && matched == s;")]
+    public void StringSliceBindingsComposeWithOtherListBindings(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    [TestCase(null, 0, false)]
+    [TestCase("", 0, false)]
+    [TestCase("a", 0, false)]
+    [TestCase("ab", 2, false)]
+    [TestCase("az", 2, true)]
+    [TestCase("bz", 2, true)]
+    [TestCase("a\uD83D\uDE03z", 2, true)]
+    public void StringSliceEffectsFollowTheShapeAndCharacterTests(string? text, int expectedReads, bool expectSlice)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(string s) => s is [var first, .. var rest, 'z'] matched && first == 'a' && matched == s && rest.Length == s.Length - 2;"
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var entry = subject.Context.Parameters.Single().Entry;
+        var input = text == null ? factory.CreateNullValue(factory.StringType) : factory.CreateStringValue(text);
+        IrCallInstruction? allocation = null;
+        var reads = 0;
+        var options = new IrProgramReplayOptions(request =>
+        {
+            var type = factory.GetVariableInfo(request.Variable).Type;
+            if (type == factory.StringType)
+            {
+                Assert.That(allocation, Is.Not.Null);
+                return factory.CreateStringValue(text![1..^1]);
+            }
+            Assert.That(allocation, Is.Null);
+            return factory.CreateIntegerValue(type, (long)(reads++ == 0 ? text![0] : text![^1]));
+        })
+        {
+            CompletedInstructionObserver = (instruction, _, _) =>
+            {
+                if (instruction is IrCallInstruction call)
+                {
+                    Assert.That(reads, Is.EqualTo(2));
+                    Assert.That(allocation, Is.Null);
+                    Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.Allocates));
+                    allocation = call;
+                }
+            },
+        };
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowering.Program,
+            ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, input),
+            10000,
+            options,
+            TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([text!])));
+        Assert.That(reads, Is.EqualTo(expectedReads));
+        Assert.That(allocation != null, Is.EqualTo(expectSlice));
+        if (allocation != null)
+        {
+            var terms = new IrInterpreter(factory);
+            Assert.That(terms.Evaluate(allocation.Arguments[1], replay.Values).Value!.Integer, Is.EqualTo(1));
+            Assert.That(terms.Evaluate(allocation.Arguments[2], replay.Values).Value!.Integer, Is.EqualTo(text!.Length - 1));
+        }
+    }
+
+    [TestCase("bool Target(string s) => s is [var first, ..] and ['a', ..] && first == 'a';")]
+    [TestCase("bool Target(string s) => s is [.. var rest] and [_, ..] && rest.Length == 1;")]
+    [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
     [TestCase("bool Target(char[] s) => s is [var first, .. var rest] && first == 'a' && rest.Length > 0;")]
     [TestCase("bool Target(char[] s) => s is ['a' and var first, ..] && first == 'a';")]
     public void StringListPatternAdmissionExcludesBindingsAndOtherReceivers(string member)

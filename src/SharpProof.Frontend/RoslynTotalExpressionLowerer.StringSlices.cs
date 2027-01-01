@@ -47,15 +47,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
             [new(IrExceptionKind.NullReference, isNull), new(IrExceptionKind.ArgumentOutOfRange, outside)],
             FrontendSubsetClassification.Exact), block).Continuation;
-        block = SliceAllocation(access, access.IndexerSymbol, receiver.Value, start, end, block);
-        var target = _context.Temporary(_factory.StringType);
-        _builder!.Havoc(block, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
-        var made = _factory.Variable(target);
-        return Capture(access, new(_factory.Conditional(_factory.Binary(IrBinaryOperator.Equal, made, _factory.Null(made.Type)),
-            _factory.String(""), made), block, FrontendSubsetClassification.Exact));
+        var text = SliceAllocation(access, access.IndexerSymbol, receiver.Value, start, end, block);
+        return Capture(access, new(text, block, FrontendSubsetClassification.Exact));
     }
 
-    private IrBlockId SliceAllocation(IOperation access, ISymbol indexer, IrTerm receiver, IrTerm start, IrTerm end, IrBlockId block)
+    private IrTerm SliceAllocation(IOperation access, ISymbol indexer, IrTerm receiver, IrTerm start, IrTerm end, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         const string display = "string-slice";
@@ -63,51 +59,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var member = _factory.GetOrCreateMemberSnapshot(CompilerIdentityBridge.InternSymbol(_factory, indexer),
             _factory.StringType, display, _factory.BooleanType, true, [.. values.Select(static value => value.Type)]);
         _builder!.CallSnapshot(block, _context.OpaqueCallSite(access, IrOpaqueCallEffects.Allocates, display), null, member, null, values);
-        return block;
-    }
-
-    private TotalBodyValue? StringListWithTrailingSlice(IListPatternOperation list, IrTerm value, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            value.Type != _factory.StringType || list.DeclaredSymbol != null || list.Patterns.Length < 2 ||
-            list.Patterns[list.Patterns.Length - 1] is not ISlicePatternOperation
-            {
-                SliceSymbol: IMethodSymbol { ContainingType.SpecialType: SpecialType.System_String } method,
-                Pattern: IDeclarationPatternOperation { MatchesNull: true, DeclaredSymbol: ILocalSymbol local }
-            } slice ||
-            // System.String has exactly two Substring overloads
-            // (String.Manipulation.cs:2217/:2238 in dotnet/runtime f9324eef).
-            method.GetDocumentationCommentId() is not (
-                "M:System.String.Substring(System.Int32)" or
-                "M:System.String.Substring(System.Int32,System.Int32)"))
-        { return null; }
-        var reads = new List<IrVarId>();
-        if (ListPattern(list, value, block, depth, (slice, reads)) is not { } match)
-        { return null; }
-        var site = _context.Site(list);
-        var matched = _builder!.CreateBlock("slice:matched");
-        var missed = _builder.CreateBlock("slice:missed");
-        var join = _builder.CreateBlock("slice:join");
-        var result = _context.Temporary(_factory.BooleanType);
-        if (reads.Count != 0)
-        {
-            var characters = _builder.CreateBlock("slice:characters");
-            _builder.Branch(block, site, match.Shape, characters, missed);
-            _builder.Havoc(characters, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, [.. reads]);
-            _builder.Branch(characters, site, match.Elements, matched, missed);
-        }
-        else
-        { _builder.Branch(block, site, match.Shape, matched, missed); }
-        var start = _factory.Integer(list.Patterns.Length - 1);
-        SliceAllocation(slice, method, value, start, _factory.Length(value), matched);
-        BindPatternLocal(slice, local, NonNullString(slice, matched), matched);
-        _builder.Assign(matched, site, result, _factory.Boolean(true));
-        _builder.Goto(matched, site, join);
-        BindPatternLocal(slice, local, _factory.Null(_factory.StringType), missed);
-        _builder.Assign(missed, site, result, _factory.Boolean(false));
-        _builder.Goto(missed, site, join);
-        return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
+        return NonNullString(access, block);
     }
 
     private IrTerm Outside(IrTerm value, IrTerm least, IrTerm most)
