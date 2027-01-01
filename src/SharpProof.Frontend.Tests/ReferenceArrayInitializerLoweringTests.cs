@@ -16,6 +16,7 @@ public sealed class ReferenceArrayInitializerLoweringTests
 
     [TestCase("int Target(int a, int b) { var x = new object[] { a++, a++, b }; return x.Length * 100 + a; }")]
     [TestCase("int Target(int a, int b) { var x = new string[1, 2][] { { new[] { Name(a++) }, null } }; return a; }")]
+    [TestCase("int Target(int a, int b) { var x = new int[1, 2][] { { new[] { a++ }, new[] { a / b } } }; return a; }")]
     [TestCase("int Target(int a, int b) { var x = new int[2, 1][] { { new[] { a++ } }, { new[] { a / b } } }; return a; }")]
     [TestCase("int Target(int a, int b) { var x = new int[1, 1, 2][,] { { { new int[1, a++ & 3], new int[1, b] } } }; return a; }")]
     [TestCase("int Target(int a, int b) { var x = new[] { Name(a), Name(b) }; return x.Length * 100 + a; }")]

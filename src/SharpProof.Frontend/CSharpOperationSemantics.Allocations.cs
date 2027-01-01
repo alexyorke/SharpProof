@@ -73,18 +73,21 @@ internal static partial class CSharpOperationSemantics
 
     internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
     {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation.Type is IArrayTypeSymbol { IsSZArray: true } array &&
             ArrayInitializerElements(creation) is { IsDefault: false } elements && IsElementwiseArray(array, elements);
     }
 
     internal static bool IsSupportedReferenceArrayInitializer(IArrayCreationOperation creation)
     {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation.Type is IArrayTypeSymbol { IsSZArray: true } array &&
             ArrayInitializerElements(creation) is { IsDefault: false } elements && IsReferenceElementArray(array, elements);
     }
 
     internal static bool IsSupportedValueArrayInitializer(IArrayCreationOperation creation)
     {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation.Type is IArrayTypeSymbol { IsSZArray: true } array &&
             array.ElementType is ITypeParameterSymbol { IsReferenceType: false } or { TypeKind: TypeKind.Struct } &&
             !ArrayInitializerElements(creation).IsDefault;
@@ -190,7 +193,7 @@ internal static partial class CSharpOperationSemantics
             collection.Elements.All(IsConstantArrayElement);
     }
 
-    private static bool IsConstantArrayElement(IOperation element)
+    internal static bool IsConstantArrayElement(IOperation element)
     {
         return element is not ISpreadOperation &&
             (element.ConstantValue.HasValue &&

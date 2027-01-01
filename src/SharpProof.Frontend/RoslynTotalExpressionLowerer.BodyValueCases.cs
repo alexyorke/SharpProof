@@ -34,9 +34,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var array = (IArrayTypeSymbol)creation.Type!;
+        var needsWrite = !CSharpOperationSemantics.IsScalar(array.ElementType) && !CSharpOperationSemantics.IsFloatingPoint(array.ElementType);
+        if (needsWrite && (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true) &&
+            !elements.All(CSharpOperationSemantics.IsConstantArrayElement))
+        { return Approximate(creation, block, FrontendAbstention.UnsupportedOperationKind); }
         var allocated = AllocateValue(creation, block);
         block = allocated.Continuation;
-        var array = (IArrayTypeSymbol)creation.Type!;
         foreach (var element in elements)
         {
             if (element.ConstantValue.HasValue)
@@ -55,7 +59,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 block = AskObject(element, lowered.Value, block);
             }
         }
-        if (!CSharpOperationSemantics.IsScalar(array.ElementType) && !CSharpOperationSemantics.IsFloatingPoint(array.ElementType))
+        if (needsWrite)
         { ElementWrite(block, _context.FreshWriteSite(creation), allocated.Value); }
         return new(allocated.Value, block, FrontendSubsetClassification.Exact);
     }
