@@ -2550,6 +2550,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return StructMutationResultValue(operation, old, next);
     }
 
+    private IrBlockId GuardArrayCompatibility(IOperation access, ITypeSymbol element, IrBlockId block,
+        IrTerm? value = null, IOperation? origin = null)
+    {
+        if (!CSharpOperationSemantics.ArrayStoreNeedsCompatibility(element))
+        { return block; }
+        IrTerm mismatch = Unknown(origin ?? access, block);
+        if (value != null && _factory.GetTypeInfo(value.Type).Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence)
+        { mismatch = And(_factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type)), mismatch); }
+        return ApplyFaults(access, [new(IrExceptionKind.Unknown, mismatch)], block);
+    }
+
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
         bool addressOnly = false, (IOperation Source, IrTerm Value)? tupleElement = null,
         bool lastIndex = false, bool readOnlyAddress = false, bool alreadyChecked = false, IrTerm? original = null)
@@ -2625,13 +2636,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 StoreAsksObject(_context.ConcreteArray(access.ArrayReference)?.ElementType ?? elementType, source,
                     exactArray: _context.ConcreteArray(access.ArrayReference) != null))
             { block = AskObject(mutation ?? access, asking.Value, block); }
-            if (!alreadyChecked && (addressOnly && !readOnlyAddress || stored != null) && !modeled && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
-            {
-                var mismatch = _context.Temporary(_factory.BooleanType);
-                _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-                block = ApplyGuard(access, new TotalScalarRule(_factory.Boolean(true),
-                    [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block);
-            }
+            if (!alreadyChecked && !modeled && (addressOnly && !readOnlyAddress || stored != null))
+            { block = GuardArrayCompatibility(access, elementType, block, stored?.Value, mutation); }
             if (addressOnly)
             { return new(guarded.Value, block, guarded.Classification); }
             if (stored is { } value)
