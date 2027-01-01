@@ -11,14 +11,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
             value, false, key is { } index ? [index] : []);
     }
 
+    private bool IsAdmittedHashSetMember(IMethodSymbol method, IOperation? instance)
+    {
+        var element = _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault());
+        return CSharpOperationSemantics.IsHashSetStateMember(method, element) &&
+            (instance == null ? method.MethodKind == MethodKind.Constructor :
+                method.AssociatedSymbol is IPropertySymbol && method.ContainingType.TypeKind == TypeKind.Class ||
+                _context.IsDefaultHashSetOrigin(instance));
+    }
+
     private GuardedExpression? HashSetClause(IOperation operation, TotalParameterState state, int depth)
     {
-        var property = operation as IPropertyReferenceOperation;
-        var method = property?.Property.GetMethod;
-        var instance = property?.Instance;
-        if (method == null || instance == null || !CSharpOperationSemantics.IsHashSetStateMember(method,
-            _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault())) || property!.Property.Name != "Count" ||
-            CSharpOperationSemantics.IsHashSetInterfaceStateDeclaration(property.Property) && !_context.IsDefaultHashSetOrigin(instance))
+        if (operation is not IPropertyReferenceOperation { Property.GetMethod: { } method, Instance: { } instance } ||
+            !IsAdmittedHashSetMember(method, instance))
         { return null; }
         var receiver = LowerClause(instance, state, depth + 1);
         if (!receiver.Classification.IsExact)
@@ -45,13 +50,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var property = operation as IPropertyReferenceOperation;
         var method = creation?.Constructor ?? emptyCollection ?? invocation?.TargetMethod ?? property?.Property.GetMethod;
         var instance = invocation?.Instance ?? property?.Instance;
-        if (method == null || !created && instance == null || creation?.Initializer != null ||
-            !CSharpOperationSemantics.IsHashSetStateMember(method,
-                _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault())))
-        { return null; }
-        var isCount = method.AssociatedSymbol is IPropertySymbol { Name: "Count" };
-        if (!created && (!isCount || CSharpOperationSemantics.IsHashSetInterfaceStateDeclaration(method.AssociatedSymbol ?? (ISymbol)method)) &&
-            !_context.IsDefaultHashSetOrigin(instance!))
+        if (method == null || !created && instance == null || creation?.Initializer != null || !IsAdmittedHashSetMember(method, instance))
         { return null; }
         TotalBodyValue? receiver = null;
         if (!created)
@@ -92,7 +91,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var owner = AsObject(receiver!.Value.Value);
         block = CheckReceiver(operation, receiver.Value.Value, block);
-        if (isCount)
+        if (method.AssociatedSymbol is IPropertySymbol)
         { return new(HashSetCount(owner), block, FrontendSubsetClassification.Exact); }
         var primitive = _builder!.CreateBlock("hash-set:default-comparer");
         var custom = _builder.CreateBlock("hash-set:unknown-comparer");

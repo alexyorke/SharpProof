@@ -847,9 +847,39 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase(
         "public static class C<T> { private static readonly System.Type Key = typeof(System.Collections.Generic.List<T>); }",
         "C`1",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase("public static class C<T> { private static readonly System.Type Key = typeof(T[]); }", "C`1", InitializationEffect.FreshValues)]
+    [TestCase(
+        "public static class C<T> { private static readonly System.Type Key = typeof(System.Collections.Generic.Dictionary<string, T[]>); }",
+        "C`1",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "public static class C<T> { private static readonly System.Type Key = typeof(System.Collections.Generic.List<T>.Enumerator); }",
+        "C`1",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "public static class C<T> { private static readonly bool References = System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<T[]>(); }",
+        "C`1",
+        InitializationEffect.None
+    )]
+    [TestCase(
+        "public static class C<T> { private static readonly System.Type Key = typeof(System.Collections.Generic.Dictionary<T, System.Uri>); }",
+        "C`1",
         InitializationEffect.Effectful
     )]
-    [TestCase("public static class C<T> { private static readonly System.Type Key = typeof(T[]); }", "C`1", InitializationEffect.Effectful)]
+    [TestCase(
+        Layouts + "public static class C<T> { private static readonly System.Type Key = typeof(System.Collections.Generic.Dictionary<T, BadLayout>); }",
+        "C`1",
+        InitializationEffect.Effectful
+    )]
+    [TestCase(
+        "public static class C<T> { private static readonly System.Collections.Generic.Dictionary<System.Type, int> Keys = new() { { typeof(T[]), 1 }, { typeof(int[]), 2 } }; }",
+        "C`1",
+        InitializationEffect.Effectful
+    )]
     [TestCase(
         "public static class C<T> { private static readonly System.Collections.Generic.HashSet<System.Type> Keys = new() { typeof(T) }; }",
         "C`1",
@@ -868,6 +898,41 @@ internal sealed class TypeInitializerAdmissionTests
     public void TypeOfATypeParameterIsAdmittedOnlyForTheTypeBeingInitialized(string source, string type, InitializationEffect expected)
     {
         Assert.That(Classify(source, type), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void GenericCacheInitializersAreAccountedForAtTheCallSite()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) => Buffer<int>.Identity(x);",
+            """
+            public static class Buffer<T>
+            {
+                private static readonly System.Type Key = typeof(T[]);
+                private static readonly T[][] Empty = System.Array.Empty<T[]>();
+                public static int Identity(int value) => value;
+            }
+            """
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.True);
+            Assert.That(lowered.SourceInitializationAllocates, Is.True);
+        }
+    }
+
+    [Test]
+    public void ArrayElementLoadabilityWithoutAnOwnerRejectsOpenTypes()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => 1;", "public static class Foreign<T> { }");
+        var compilation = (CSharpCompilation)subject.Compilation;
+        var parameter = compilation.GetTypeByMetadataName("Foreign`1")!.TypeParameters[0];
+        var element = compilation.CreateArrayTypeSymbol(parameter);
+
+        Assert.That(TypeInitialization.CanLoadArrayElement(compilation, element, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
     private const string Size = """
@@ -994,6 +1059,19 @@ internal sealed class TypeInitializerAdmissionTests
 
         Assert.That(
             Classify("public static class C<T> { public static readonly T[] Items = " + expression + "; }", "C`1"),
+            Is.EqualTo(InitializationEffect.FreshValues)
+        );
+    }
+
+    [TestCase("new T[0][]")]
+    [TestCase("System.Array.Empty<T[]>()")]
+    [TestCase("[]")]
+    public void NestedArraysOfAnAlreadyLoadedTypeParameterAreFresh(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+
+        Assert.That(
+            Classify("public static class C<T> { public static readonly T[][] Items = " + expression + "; }", "C`1"),
             Is.EqualTo(InitializationEffect.FreshValues)
         );
     }

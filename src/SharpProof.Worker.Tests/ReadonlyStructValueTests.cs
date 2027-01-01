@@ -45,6 +45,7 @@ public sealed class ReadonlyStructValueTests
             public Holder(Span value) { this.value = value; }
             public Span Value => value;
         }
+        public sealed class Ledger { public Span Total; }
         public struct Mutable
         {
             public long Ticks;
@@ -232,6 +233,15 @@ public sealed class ReadonlyStructValueTests
         "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + x); var s = new Span(x); s += s; return s.Ticks; }"
     )]
     [TestCase("[EnforcePure] public static long M(long x) { var s = new Span(x); s += new Span(1); return s.Ticks; }")]
+    [TestCase(
+        "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + 1); "
+            + "var ledger = new Ledger(); ledger.Total = new Span(x); ledger.Total += new Span(1); return ledger.Total.Ticks; }"
+    )]
+    [TestCase(
+        "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + 4); "
+            + "var a = new Ledger(); var b = new Ledger(); a.Total = new Span(x); b.Total = new Span(4); "
+            + "var p = a; p.Total += (p = b).Total; return a.Total.Ticks; }"
+    )]
     public async Task ModeledStructClaimsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -257,6 +267,15 @@ public sealed class ReadonlyStructValueTests
     [TestCase("public static long M(Span s) { Contract.Ensures(Contract.Result<long>() == 0); return s.Ticks; }")]
     [TestCase(
         "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); var s = new Span(x); s += new Span(1); return s.Ticks; }"
+    )]
+    [TestCase(
+        "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); "
+            + "var ledger = new Ledger(); ledger.Total = new Span(x); ledger.Total += new Span(1); return ledger.Total.Ticks; }"
+    )]
+    [TestCase(
+        "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + 4); "
+            + "var a = new Ledger(); var b = new Ledger(); a.Total = new Span(x); b.Total = new Span(4); "
+            + "var p = a; p.Total += (p = b).Total; return b.Total.Ticks; }"
     )]
     public async Task WrongPostconditionsAreNotProven(string member)
     {
@@ -312,6 +331,7 @@ public sealed class ReadonlyStructValueTests
     [TestCase("[EnforcePure] public static long M(long x) { return new Bumped(x).V; }")]
     [TestCase("[EnforcePure] public static long M(int x) { return new Bumped(x).V; }")]
     [TestCase("[EnforcePure] public static void M(ref Span s) { s += new Span(1); }")]
+    [TestCase("[EnforcePure] public static void M(Ledger ledger) { ledger.Total += new Span(1); }")]
     public async Task RealEffectsAreNotProvenPure(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -342,6 +362,33 @@ public sealed class ReadonlyStructValueTests
         );
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase(4, true)]
+    [TestCase(5, false)]
+    public async Task InitOnlyUpdatesPreserveTheOriginalValueAndChangeTheCopy(int units, bool valid)
+    {
+        var result = await ResultAsync(
+            "public static bool M(int n) { Contract.Ensures(Contract.Result<bool>()); " +
+                $"var p = new Price(n, 3); var q = p with {{ Units = {units} }}; " +
+                "return p.Units == n && q.Units == 4 && q.Rate == 3; }",
+            "public readonly record struct Price(int Units, int Rate);"
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(valid ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ACustomInitAccessorCannotBeTreatedAsAFieldStore()
+    {
+        var result = await ResultAsync(
+            "public static int M() { Contract.Ensures(Contract.Result<int>() == 4); " +
+                "var p = default(Price); return (p with { Units = 4 }).Units; }",
+            "public readonly struct Price { private readonly int units; " +
+                "public int Units { get => units; init => units = value + 1; } }"
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [Test]

@@ -128,6 +128,9 @@ public sealed class DynamicInvocationLoweringTests
     [TestCase("int Target(dynamic d, int[] a, int i, bool flag) { d.Write(ref a[i++], flag ? 1 : 2); return i; }")]
     [TestCase("int Target(dynamic d, Box b, bool flag) { d.Write(out b.Value, flag ? 1 : 2); return 1; } public sealed class Box { public int Value; }")]
     [TestCase("void Target(dynamic d, int i) { Host.Run(d, ref i); } public class Host { public static void Run(object d, ref int i) { } }")]
+    [TestCase("object Target(Callback func, dynamic value, int n) => func(value, ref n); public delegate object Callback(dynamic value, ref int n);")]
+    [TestCase("void Target(Callback func, dynamic value, int n) { func(value, ref n, ref n); } public delegate void Callback(object data, ref int a, ref int b);")]
+    [TestCase("int Target(Callback func, dynamic value, int[] items, int i) { func(value, ref items[i++]); return i; } public delegate void Callback(object data, ref int n);")]
     public void ReferenceArgumentsKeepOpaqueDispatchAndTheExceptionalPath(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
@@ -177,12 +180,13 @@ public sealed class DynamicInvocationLoweringTests
         Assert.That(writes, Has.Length.EqualTo(1));
     }
 
-    [TestCase("d.Write(out x);")]
-    [TestCase("d.Write(out x, flag ? 1 : 2);")]
-    public void AnOutLocationDoesNotReadUnassignedStorage(string statement)
+    [TestCase("int Target(dynamic d, bool flag) { int x; d.Write(out x); return x; }")]
+    [TestCase("int Target(dynamic d, bool flag) { int x; d.Write(out x, flag ? 1 : 2); return x; }")]
+    [TestCase("int Target(Reader read, dynamic value) { int x; read(position: out x, data: value); return x; } public delegate void Reader(object data, out int position);")]
+    public void AnOutLocationDoesNotReadUnassignedStorage(string member)
     {
-        using var subject = TypedProgramSubject.Create(
-            "int Target(dynamic d, bool flag) { int x; " + statement + " return x; }");
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
         var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
@@ -191,6 +195,9 @@ public sealed class DynamicInvocationLoweringTests
         Assert.That(call.Arguments[1], Is.Not.TypeOf<IrVariableTerm>());
         Assert.That(instructions.OfType<IrAssignInstruction>().Where(item => item.Id.Value < call.Id.Value)
             .Select(item => item.Value).OfType<IrVariableTerm>().Select(item => item.Variable), Does.Not.Contain(storage));
+        var writes = instructions.Skip(Array.IndexOf(instructions, call) + 1).TakeWhile(item => item is not IrBranchInstruction)
+            .OfType<IrAssignInstruction>().Where(item => item.Target == storage);
+        Assert.That(writes, Has.Exactly(1).Items);
     }
 
     [TestCase("d.Write(ref a[i++]);")]
@@ -270,10 +277,8 @@ public sealed class DynamicInvocationLoweringTests
     }
 
     [TestCase("object Target(System.Func<dynamic, object> func, dynamic value) => func(value);", false)]
-    [TestCase(
-        "object Target(Callback func, dynamic value, int n) => func(value, ref n); public delegate object Callback(dynamic value, ref int n);",
-        true
-    )]
+    [TestCase("void Target(Callback func, dynamic value, int[] a) { ref int n = ref a[0]; func(value, ref n); } public delegate void Callback(object data, ref int n);", true)]
+    [TestCase("void Target(Callback func, dynamic value, int n) { System.Action f = () => n++; func(value, ref n); f(); } public delegate void Callback(object data, ref int n);", true)]
     [TestCase("object Target(System.Func<dynamic, string[][]> func, dynamic value) => func(value);", true)]
     [TestCase(
         "object Target(IHost host, dynamic data) => host.Read(data); public interface IHost { object Read(object value); }",

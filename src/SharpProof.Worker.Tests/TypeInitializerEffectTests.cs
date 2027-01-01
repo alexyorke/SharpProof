@@ -20,6 +20,11 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly Point Origin = new Point(0);")]
     [TestCase("private static readonly object Gate; static C() { Gate = new object(); }")]
     [TestCase(
+        "private sealed class Prices { private readonly int[] values = { 7, 12, 20 }; "
+            + "public int this[int index] { get { return values[index]; } } } "
+            + "private static readonly int Standard = new Prices()[1];"
+    )]
+    [TestCase(
         "private sealed class Settings { public int Size { get; set; } } private static readonly int Limit; "
             + "static C() { var options = new Settings(); options.Size = 4; options.Size += 2; Limit = options.Size; }"
     )]
@@ -127,6 +132,15 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("public static readonly object Gate = Cycle.Back;")]
     [TestCase("private static readonly int Limit; static C() { if (System.Environment.ProcessorCount > 1) { Limit = 1; } }")]
     [TestCase("private static readonly Counter Instance = new Counter();")]
+    [TestCase(
+        "private sealed class Prices { private readonly int[] values = { 7, 12, 20 }; "
+            + "public int this[int index] { get { return values[index]; } } } "
+            + "private static readonly int Standard = new Prices()[3];"
+    )]
+    [TestCase(
+        "private sealed class Prices { public int this[int index] { get { Counter.Count++; return index; } } } "
+            + "private static readonly int Standard = new Prices()[1];"
+    )]
     [TestCase(
         "private sealed class Settings { public int Size { get; set; } } "
             + "private static class Cache { public static readonly Settings Shared = new Settings(); } "
@@ -354,6 +368,35 @@ internal sealed class TypeInitializerEffectTests
         {
             Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>());
             Assert.That(allocation.Outcome, Is.Null);
+        }
+    }
+
+    [TestCase("private static readonly System.Type Key = typeof(T[]);", true, false)]
+    [TestCase("private static readonly System.Type Key = typeof(System.Collections.Generic.List<T>);", true, false)]
+    [TestCase("private static readonly T[][] Empty = System.Array.Empty<T[]>();", true, false)]
+    [TestCase(
+        "private static readonly bool References = System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<T[]>();",
+        true,
+        true
+    )]
+    [TestCase("private static readonly System.Type Key = typeof(T[]); private static readonly int Hidden = ++Counter.Count;", false, false)]
+    [TestCase(
+        "private static readonly System.Collections.Generic.Dictionary<System.Type, int> Keys = new() { { typeof(T[]), 1 }, { typeof(int[]), 2 } };",
+        false,
+        false
+    )]
+    public async Task GenericCacheInitializationPreservesPurityAndAllocationEffects(string fields, bool pure, bool allocationFree)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var members = "private static class Cache<T> { " + fields + " internal static int Identity(int value) => value; }";
+        const string body = "public static int Target(int x) => Cache<int>.Identity(x);";
+        var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
+        var allocation = await VerifyAsync(members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync, body);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(purity.Outcome is ProvenOutcome, Is.EqualTo(pure), purity.Reason.ToString());
+            Assert.That(allocation.Outcome is ProvenOutcome, Is.EqualTo(allocationFree), allocation.Reason.ToString());
         }
     }
 

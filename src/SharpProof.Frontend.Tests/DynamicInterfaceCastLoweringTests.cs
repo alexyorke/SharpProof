@@ -112,6 +112,32 @@ public sealed class DynamicInterfaceCastLoweringTests
         Assert.That(InterfaceCasts(subject, lowering), Is.Empty);
     }
 
+    [TestCase("System.IComparable", "text")]
+    [TestCase("System.IConvertible", "(System.IConvertible)text")]
+    [TestCase("System.Collections.Generic.IEnumerable<char>", "text")]
+    public void AStringInterfaceViewRetainsIdentityAndNull(string type, string expression)
+    {
+        using var subject = TypedProgramSubject.Create(
+            $"bool Target(string text) {{ {type} view = {expression}; return object.ReferenceEquals(view, text); }}"
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(InterfaceCasts(subject, lowered), Is.Empty);
+        var entry = subject.Context.Parameters.Single().Entry;
+        foreach (var text in new string?[] { null, "", "name" })
+        {
+            var value = text == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(text);
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowered.Program,
+                System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value)
+            );
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([text!])));
+        }
+    }
+
     private static IrOpaqueCallEffects[] InterfaceCasts(TypedProgramSubject subject, FrontendProgramLoweringResult lowering)
     {
         return
