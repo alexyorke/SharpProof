@@ -1263,7 +1263,52 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         Assert.That(disabled.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("var item = new Row(7); return item.Number;", 7)]
+    [TestCase("var item = new Packet(7); return item.Number + item.Offset;", 39)]
+    public void StaticFreeConstructionUsesTheSelectedConstructorAndItsInitializers(string body, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        const string types = """
+            public class Base { }
+            public sealed class Row : Base
+            {
+                static readonly int Signal = System.Environment.ProcessorCount;
+                public readonly int Number;
+                public Row(int number) { Number = number; }
+            }
+            public sealed class Packet
+            {
+                static readonly int Signal = System.Environment.ProcessorCount;
+                public readonly int Offset = 4 * 8;
+                public readonly int Number;
+                public Packet(int number) { Number = number; }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int divisor) { _ = 10 / divisor; " + body + " }",
+            types, admitsUnknownCalls: true
+        );
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        Assert.That(result.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(result.SourceInitializationEffectsComplete, Is.False);
+        Assert.That(result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+
+        Assert.That(subject.Invoke([2]), Is.EqualTo(expected));
+        var replay = subject.Execute(result, [2]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
+        Assert.That(subject.Invoke([0]), Is.TypeOf<DivideByZeroException>());
+        var fault = subject.Execute(result, [0]);
+        Assert.That(fault.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+        Assert.That(fault.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.That(fault.ConsumedApproximation, Is.False);
+    }
+
     [TestCase("public int Value = Seed;")]
+    [TestCase("public int Value = Seed; public Item() { }")]
+    [TestCase("public int Value = GetSeed(); public Item() { } static int GetSeed() => Seed;")]
     [TestCase("public int Value; public Item() { Value = Seed; }")]
     [TestCase("public int Value; public Item() { Value = GetSeed(); } static int GetSeed() => Seed;")]
     [TestCase("public int Value; public Item() { Value = Read(); } public virtual int Read() => Seed;")]
