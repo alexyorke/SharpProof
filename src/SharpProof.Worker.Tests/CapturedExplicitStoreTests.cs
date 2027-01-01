@@ -62,6 +62,12 @@ public sealed class CapturedExplicitStoreTests
     [TestCase(
         "[DoesNotThrow] public void M(Box b, Box other, bool x) { Contract.Requires(b != null && b.Next != null); b.Next!.N = ((b.Next = other) != null && x) ? 1 : 2; }"
     )]
+    [TestCase(
+        "public int M(bool x) { Contract.Ensures(Contract.Result<int>() == (x ? 1 : 2)); var s = new Sv(); s.N = x ? 1 : 2; return s.N; }"
+    )]
+    [TestCase(
+        "public int M(bool x) { Contract.Ensures(Contract.Result<int>() == 0); var s = new Sv(); var previous = s; s.N = x ? 1 : 2; return previous.N; }"
+    )]
     public async Task AStoreThroughAReceiverWithABranchingValueGoesToTheReceiverEvaluatedFirst(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -78,7 +84,10 @@ public sealed class CapturedExplicitStoreTests
         "public int M(Box b, bool x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); b.N = x ? 1 : 2; return b.N; }"
     )]
     [TestCase(
-        "public int M(bool x) { Contract.Ensures(Contract.Result<int>() == (x ? 1 : 2)); var s = new Sv(); s.N = x ? 1 : 2; return s.N; }"
+        "public int M(bool x) { Contract.Ensures(Contract.Result<int>() == 1); var s = new Sv(); s.N = x ? 1 : 2; return s.N; }"
+    )]
+    [TestCase(
+        "public int M(bool x) { Contract.Ensures(Contract.Result<int>() == (x ? 1 : 2)); var s = new Sv(); var previous = s; s.N = x ? 1 : 2; return previous.N; }"
     )]
     [TestCase(
         "public int M(Box a, Box c, bool x) { Contract.Requires(a != null && c != null); Contract.Ensures(Contract.Result<int>() == ((c != null && x) ? 1 : 2)); var p = a; p.N = ((p = c) != null && x) ? 1 : 2; return c.N; }"

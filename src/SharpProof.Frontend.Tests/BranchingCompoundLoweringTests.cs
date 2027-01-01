@@ -170,6 +170,10 @@ public sealed class BranchingCompoundLoweringTests
     [TestCase("short Target(short t, bool h) { t -= (short)(h ? 1 : 2); return t; }", 5, false)]
     [TestCase("int Target(int t, bool h) { int? c = h ? 3 : (int?)null; t -= c ?? 10; return t; }", 20, true)]
     [TestCase("int Target(int t, bool h) { int? c = h ? 3 : (int?)null; t -= c ?? 10; return t; }", 20, false)]
+    [TestCase("int Target(int t, bool h) { int? n = t; n += h ? (n = 5) : 1; return n ?? -1; }", 4, true)]
+    [TestCase("int Target(int t, bool h) { int? n = t; n += h ? (n = 5) : 1; return n ?? -1; }", 4, false)]
+    [TestCase("int Target(int t, bool h) { int? n = null; n += h ? (n = 5) : 1; return n ?? -1; }", 4, true)]
+    [TestCase("int Target(int t, bool h) { int? n = t; var r = (n += h ? n : null); return (r ?? -1) * 10 + (n ?? -1); }", 4, false)]
     public void ABranchingCompoundAssignmentRunsLikeTheCompiledCode(string member, int argument, bool flag)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -210,7 +214,10 @@ public sealed class BranchingCompoundLoweringTests
         true
     )]
     [TestCase("int Target(bool h) { var a = new byte[2]; a[0] = 5; return a[0] |= h ? (byte)8 : (byte)16; }", false)]
-    public void BranchingByteArrayUpdatePreservesTheOriginalLocationAndValue(string member, bool flag)
+    [TestCase("int Target(bool h) { var a = new int[1]; a[0] = 3; a[0] += h ? (a[0] = 5) : 1; return a[0]; }", true)]
+    [TestCase("int Target(bool h) { var a = new int[2]; a[0] = 3; int i = 0; a[i++] += h ? (a[0] = 5) : 1; return a[0] * 10 + i; }", true)]
+    [TestCase("int Target(bool h) { var a = new int[1]; a[0] = 3; var saved = a; a[0] += h ? (a = new int[4]).Length : 1; return saved[0]; }", true)]
+    public void BranchingArrayUpdatePreservesTheOriginalLocationAndValue(string member, bool flag)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -259,6 +266,10 @@ public sealed class BranchingCompoundLoweringTests
     [TestCase("int Target(int t, bool h) { checked { t += h ? 1 : 2; } return t; }", int.MaxValue, true)]
     [TestCase("int Target(int t, bool h) { checked { t *= h ? 2 : 3; } return t; }", int.MaxValue, false)]
     [TestCase("int Target(int t, bool h) { unchecked { t += h ? 1 : 2; } return t; }", int.MaxValue, true)]
+    [TestCase("int Target(int t, bool h) { int? n = h ? t : null; checked { n += h ? 1 : 2; } return n ?? -1; }", int.MaxValue, true)]
+    [TestCase("int Target(int t, bool h) { int? n = h ? t : null; checked { n += h ? 1 : 2; } return n ?? -1; }", int.MaxValue, false)]
+    [TestCase("int Target(int t, bool h) { int? n = null; n /= h ? 0 : 1; return n ?? -1; }", 4, true)]
+    [TestCase("int Target(int t, bool h) { int? n = null; n += h ? 1 / t : 0; return n ?? -1; }", 0, true)]
     public void ABranchingCompoundAssignmentFaultsLikeTheCompiledCode(string member, int argument, bool flag)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -285,8 +296,34 @@ public sealed class BranchingCompoundLoweringTests
         }
     }
 
+    [Test]
+    public void ABranchingCompoundAssignmentRetainsTheNullableResult()
+    {
+        using var subject = TypedProgramSubject.Create("int? Target(int? t, bool h) { t += h ? 1 : 2; return t; }");
+        var lowered = subject.Lower();
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ABranchingCompoundAssignmentThroughARefLocalReadsTheOriginalValue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int t, bool h) { int? n = t; ref int? r = ref n; r += h ? (n = 5) : 1; return n ?? -1; }"
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        foreach (var flag in new[] { true, false })
+        {
+            var execution = subject.Execute(lowered, [4, flag]);
+            Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(execution.ConsumedApproximation, Is.False);
+            Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)subject.Invoke([4, flag])!)));
+        }
+    }
+
     [TestCase("decimal? Target(decimal? t, bool h) { t += h ? 1.5m : 2.5m; return t; }")]
-    [TestCase("int? Target(int? t, bool h) { t += h ? 1 : 2; return t; }")]
     public void ABranchingCompoundAssignmentOfAnotherTypeIsRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

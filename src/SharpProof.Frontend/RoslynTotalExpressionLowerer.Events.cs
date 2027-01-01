@@ -6,19 +6,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var @event = read.Event;
-        if (!AllowOpaqueCalls || !IsValueUse(read) || !@event.IsStatic && !IsClassOwnedEvent(@event))
+        if (!AllowOpaqueCalls || !IsValueUse(read) || !@event.IsStatic && !IsClassOrStructOwnedEvent(@event))
         { return null; }
         if (!TryStaticEventInitializer(@event, metadataExempt: false, out var initializer))
         { return null; }
         if (initializer != null)
         { block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation; }
         IrTerm? receiver = null;
-        if (read.Instance != null && !IsImplicitThis(read.Instance))
+        if (read.Instance != null && !IsThisInstance(read.Instance))
         {
             var lowered = LowerBodyValue(read.Instance, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(read, lowered.Continuation, lowered.Classification.Abstention); }
-            receiver = lowered.Value;
+            receiver = read.Instance.Type?.IsValueType == true ? null : lowered.Value;
             block = lowered.Continuation;
         }
         var value = _context.Temporary(_context.Type(read.Type));
@@ -61,9 +61,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return owner.StaticConstructors.Length == 0 || !ShadowCallSkeleton &&
             (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner));
     }
-
-    private static bool IsClassOwnedEvent(IEventSymbol @event)
-    { return @event.ContainingType.TypeKind == TypeKind.Class; }
 
     private static bool IsClassOrStructOwnedEvent(IEventSymbol @event)
     { return @event.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct; }

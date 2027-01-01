@@ -212,9 +212,9 @@ internal static class DotnetApiInventory
             {
                 evidence.Add("intrinsic=typed-sz-array-clear-state");
             }
-            if (CSharpOperationSemantics.IsIntegralConvertToInt64(method))
+            if (CSharpOperationSemantics.IsIntegralConvert(method))
             {
-                evidence.Add("intrinsic=checked-integral-to-int64");
+                evidence.Add("intrinsic=checked-integral-conversion");
             }
 
             if (CSharpOperationSemantics.IsObjectReferenceEquals(method))

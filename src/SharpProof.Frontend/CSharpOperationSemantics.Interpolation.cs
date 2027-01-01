@@ -35,26 +35,12 @@ internal static partial class CSharpOperationSemantics
                 parts.Add(InterpolationPart.Text);
                 continue;
             }
-            if (part is not IInterpolationOperation hole || InterpolationValue(hole).Type is not { } type ||
+            if (part is not IInterpolationOperation { Expression.Type: { } type } ||
                 HoleKind(type) is not { } kind)
             { return default; }
             parts.Add(kind);
         }
         return parts.MoveToImmutable();
-    }
-
-    internal static IOperation InterpolationValue(IInterpolationOperation hole)
-    {
-        hole = RepositoryParameterGuard.NotNull(hole, nameof(hole));
-        return hole is
-        {
-            Alignment: null, FormatString: null, Parent: IInterpolatedStringOperation { Parts.Length: 1 },
-            Expression: IConversionOperation
-            {
-                IsImplicit: false, IsTryCast: false, OperatorMethod: null, Conversion.IsIdentity: true,
-                Type.TypeKind: TypeKind.Dynamic, Operand.Type.SpecialType: SpecialType.System_Object
-            } conversion
-        } ? conversion.Operand : hole.Expression;
     }
 
     internal static bool IsShapedHole(IOperation part)
@@ -109,11 +95,8 @@ internal static partial class CSharpOperationSemantics
                 ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
             } span && span.TypeArguments[0].SpecialType == SpecialType.System_Char && IsFrameworkSymbol(span.OriginalDefinition))
         { return InterpolationPart.CharSpan; }
-        if (type is not ITypeParameterSymbol && type.IsReferenceType)
-        {
-            return type.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.Delegate
-                ? InterpolationPart.Reference : null;
-        }
+        if (type is not ITypeParameterSymbol && type.IsReferenceType && type.TypeKind != TypeKind.Error)
+        { return InterpolationPart.Reference; }
         return type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
             type is { TypeKind: TypeKind.Struct, IsRefLikeType: false } ? InterpolationPart.Value : null;
     }

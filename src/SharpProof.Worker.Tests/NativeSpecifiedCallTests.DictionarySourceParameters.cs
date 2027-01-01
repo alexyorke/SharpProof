@@ -63,6 +63,17 @@ internal sealed partial class NativeSpecifiedCallTests
         "static void Store<K, V>(System.Collections.Generic.Dictionary<K, V> data, K key, V value) { data[key] = value; }",
         1
     )]
+    [TestCase(
+        "var data = new System.Collections.Generic.Dictionary<int, int>(); data.Add(1, 17); return Read(data, 1);",
+        "static V Read<K, V>(System.Collections.Generic.IReadOnlyDictionary<K, V> data, K key) => data[key];",
+        17
+    )]
+    [TestCase(
+        "var data = new System.Collections.Generic.Dictionary<long, int>(); Store(data, long.MaxValue, 31); return Read(data, long.MaxValue);",
+        "static void Store<K, V>(System.Collections.Generic.IDictionary<K, V> data, K key, V value) { data[key] = value; } "
+            + "static V Read<K, V>(System.Collections.Generic.IReadOnlyDictionary<K, V> data, K key) => data[key];",
+        31
+    )]
     public async Task DefaultDictionarySourceParametersShareCallerStorage(string body, string helper, int expected)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -94,6 +105,19 @@ internal sealed partial class NativeSpecifiedCallTests
                 + ">(data, 3, second); return data.Count;",
             WorkerClaimOutcome.Proven,
             members: "static void Put<K, V>(System.Collections.Generic.Dictionary<K, V> data, K key, V value) { data[key] = value; }"
+        );
+    }
+
+    [Test]
+    public async Task ReassignedDictionaryViewParametersLoseCallerOrigin()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.IReadOnlyDictionary<int, int> incoming",
+            "Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Dictionary<int, int>(); "
+                + "data.Add(1, 17); return Read(data, incoming);",
+            WorkerClaimOutcome.Unknown,
+            members: "static int Read(System.Collections.Generic.IReadOnlyDictionary<int, int> data, "
+                + "System.Collections.Generic.IReadOnlyDictionary<int, int> other) { data = other; return data[1]; }"
         );
     }
 

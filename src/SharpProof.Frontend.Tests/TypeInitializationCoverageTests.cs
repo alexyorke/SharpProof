@@ -52,6 +52,73 @@ internal sealed class TypeInitializationCoverageTests
         Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, token), Is.EqualTo(expected), name);
     }
 
+    [TestCase(
+        "class Page { public int Count; public Page() : this(2) {} private Page(int count) { Count = count; } }",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "class Page : Base { public int Count; public Page() : this(size: 2, id: 1) {} "
+            + "private Page(int id, int size) : base(size) { Count = id; } }",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "class Page { public int Count; public Page() : this(Statics.Count++) {} private Page(int count) {} }",
+        InitializationEffect.Effectful
+    )]
+    [TestCase(
+        "class Page : Base { public int Count; public Page() : this(2) {} private Page(int size) : base(size) { Statics.Count = size; } }",
+        InitializationEffect.Effectful
+    )]
+    [TestCase(
+        "class Parent { static Parent() { Statics.Count++; } } "
+            + "class Page : Parent { public int Count; public Page() : this(2) {} private Page(int size) {} }",
+        InitializationEffect.Effectful
+    )]
+    [TestCase(
+        "class Parent { public int Stamp = Statics.Count++; protected Parent() : this(2) {} private Parent(int size) {} } "
+            + "class Page : Parent { public int Count; }",
+        InitializationEffect.Effectful
+    )]
+    [TestCase(
+        "class Parent { public virtual int Size { get; set; } protected Parent() : this(2) {} private Parent(int size) { Size = size; } } "
+            + "class Page : Parent { public int Count; public override int Size { get => 0; set => Statics.Count = value; } }",
+        InitializationEffect.Effectful
+    )]
+    public void DelegatedConstructionIncludesEveryInitializerAndBody(string declarations, InitializationEffect expected)
+    {
+        ArgumentNullException.ThrowIfNull(declarations);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var (compilation, type) = Compile(declarations + " static readonly Page Default = new Page { Count = 3 };");
+
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(expected));
+    }
+
+    [TestCase(
+        "class Page<T> { public readonly T Item; public readonly int Count; public Page(T item) : this(item, 1) {} "
+            + "private Page(T item, int count) { Item = item; Count = count; } }",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "class Page<T> : Base { public readonly T Item; public Page(T item) : this(count: 2, item: item) {} "
+            + "private Page(T item, int count) : base(count) { Item = item; } }",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "class Page<T> { public readonly T Item; public Page(T item) : this(item, Statics.Count++) {} "
+            + "private Page(T item, int count) { Item = item; } }",
+        InitializationEffect.Effectful
+    )]
+    public void GenericConstructorDelegationPreservesItsArgumentEffects(string declarations, InitializationEffect expected)
+    {
+        ArgumentNullException.ThrowIfNull(declarations);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var (compilation, type) = Compile(declarations + " static readonly Page<int> Default = new Page<int>(7);");
+
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(expected));
+    }
+
     [TestCase("static readonly object R = new object(); static C() { (R, _) = (new object(), 1); }")]
     [TestCase("static readonly object R = new object(); static C() { Set(ref R); } static void Set(ref object value) { }")]
     [TestCase("static readonly object R = new object(); static C() { ref object alias = ref R; alias = new object(); }")]
@@ -255,7 +322,7 @@ internal sealed class TypeInitializationCoverageTests
         yield return new TestCaseData(
             "struct-holder",
             "static readonly Holder R = new Holder();",
-            InitializationEffect.FreshValues
+            InitializationEffect.None
         ).SetName("struct-holder");
         yield return new TestCaseData(
             "interface-instance",
