@@ -12,6 +12,16 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("public class Cell { public int[] data=new int[3]; }", "var item=new Cell();", 64)]
     [TestCase("public class Cell { public int[] Data { get; } = new int[3]; }", "var item=new Cell();", 64)]
     [TestCase(
+        "public sealed class Cell { private readonly int[] data=new int[3]; public int[] Data => data; }",
+        "var copy=new Cell().Data;",
+        64
+    )]
+    [TestCase(
+        "public sealed class Cell { public int[] Data { get; } = new int[3]; public int Size => Data.Length; }",
+        "var item=new Cell();",
+        64
+    )]
+    [TestCase(
         "public class Cell { public int value; public Cell(int n) { value=n; for(int i=0;i<n;i++) { var a=new int[2]; } } }",
         "var item=new Cell(3);",
         120
@@ -54,6 +64,11 @@ internal sealed partial class NativeResourceContractTests
     }
 
     [TestCase("public class Cell { public extern decimal Value {get;set;} }", "var item=new Cell();")]
+    [TestCase("public sealed class Cell { public int[] Data => new int[3]; }", "var copy=new Cell().Data;")]
+    [TestCase(
+        "public sealed class Cell { private int[] data=new int[3]; public int[] Data { get { data = new int[4]; return data; } } }",
+        "var copy=new Cell().Data;"
+    )]
     [TestCase("public class Cell { public extern Cell(); }", "var item=new Cell();")]
     [TestCase("public class Cell { public Cell(__arglist) {} }", "var item=new Cell(__arglist(n));")]
     public async Task UnmodeledPropertyStorageOrConstructorBodiesHaveNoPartialByteVerdict(string declarations, string body)
@@ -256,6 +271,11 @@ internal sealed partial class NativeResourceContractTests
 
     [TestCase("public class Cell { public int[] data; }", "var item=new Cell { data=new int[3] };", 64)]
     [TestCase("public class Cell { public int[] data=new int[3]; }", "var item=new Cell { data=new int[4] };", 104)]
+    [TestCase(
+        "public sealed class Cell { private readonly int[] data=new int[3]; public int[] Data { get { return this.data; } } }",
+        "var copy=new Cell().Data;",
+        64
+    )]
     [TestCase("public class Cell { public int[] data; public Cell() { data=new int[3]; } }", "var item=new Cell { data=new int[4] };", 104)]
     [TestCase("public partial class Cell { public int[] data=new int[3]; } public partial class Cell {}", "var item=new Cell();", 64)]
     public async Task ObjectFieldInitializersFollowConstructorExecution(string declaration, string body, int bytes)

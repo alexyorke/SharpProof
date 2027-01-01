@@ -25,6 +25,14 @@ public sealed partial class ResourceBoundsTests
         "(max(0, n) * 2)"
     )]
     [TestCase("public class Cell { public int[] data=new int[3]; }", "var cell=new Cell();", "0", "1", "3")]
+    [TestCase("public class Cell { public int Data => 3; }", "var cell=new Cell();", "0", "0", "0")]
+    [TestCase(
+        "public class Cell { private readonly int[] data=new int[3]; public int[] Data => data; }",
+        "var values=new Cell().Data;",
+        "0",
+        "1",
+        "3"
+    )]
     [TestCase("public class Cell { public int[] Data { get; } = new int[3]; }", "var cell=new Cell();", "0", "1", "3")]
     [TestCase("public class Cell { public int[] data; }", "var cell=new Cell { data=new int[3] };", "0", "1", "3")]
     [TestCase("public class Cell { public int[] data; public Cell(int[] a) { data=a; } }", "var cell=new Cell(new int[3]);", "0", "1", "3")]
@@ -96,7 +104,7 @@ public sealed partial class ResourceBoundsTests
     )]
     [TestCase("public class Cell { public decimal value; }", "UnsupportedManagedFieldStorage")]
     [TestCase("public class Cell { ~Cell() { var a=new int[3]; } }", "UnsupportedManagedLayout")]
-    [TestCase("public class Cell { public int Data => 3; }", "UnsupportedManagedLayout")]
+    [TestCase("public partial class Cell { public partial int[] Data { get; } public partial int[] Data { get => field; } = new int[3]; }", "UnsupportedManagedLayout")]
     public void UnsupportedObjectStorageAndConstructionStayUnknown(string declarations, string reason)
     {
         ArgumentNullException.ThrowIfNull(declarations);
