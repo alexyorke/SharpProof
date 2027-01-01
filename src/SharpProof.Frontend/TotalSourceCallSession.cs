@@ -248,12 +248,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private static bool IsUnscopedRefAttribute(AttributeData attribute)
     { return MetadataTypeName.Matches(attribute.AttributeClass, "System.Diagnostics.CodeAnalysis.UnscopedRefAttribute"); }
 
-    // The receiver of a direct construction has no caller slot to update.
-    // Keep the opaque call within the temporary's lifetime and exclude any
-    // parameter or return that could expose its storage.
+    // A member on a newly constructed receiver cannot expose its storage through
+    // the constructor inputs, member arguments or result.
     internal static bool IsTemporaryStructReceiver(IMethodSymbol method, IOperation? instance)
     {
-        return method is { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, RefKind: RefKind.None,
+        return method is { MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet, IsStatic: false, IsAsync: false, RefKind: RefKind.None,
                 ContainingType.TypeKind: TypeKind.Struct, DeclaringSyntaxReferences.Length: 1 } &&
             instance is IObjectCreationOperation { Initializer: null, Constructor: { IsImplicitlyDeclared: false } constructor } creation &&
             SymbolEqualityComparer.Default.Equals(constructor.ContainingType, method.ContainingType) &&
@@ -261,30 +260,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             constructor.Parameters.All(static parameter => IsOrdinaryValue(parameter.Type)) &&
             method.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsOrdinaryValue(parameter.Type)) &&
             IsOrdinaryValue(method.ReturnType);
-
-        static bool IsOrdinaryValue(ITypeSymbol type) => !MayBeRefLike(type) && !CSharpOperationSemantics.IsPointerType(type);
     }
 
-    private bool HasConstructedLocalReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
-    {
-        static bool HasByValueInputs(IMethodSymbol symbol)
-        {
-            return symbol.Parameters.All(static p => p.RefKind == RefKind.None && !MayBeRefLike(p.Type) &&
-                !CSharpOperationSemantics.IsPointerType(p.Type));
-        }
+    private static bool IsOrdinaryValue(ITypeSymbol type) => !MayBeRefLike(type) && !CSharpOperationSemantics.IsPointerType(type);
 
-        // The opaque call path invalidates a mutable receiver on both normal and exceptional exits.
-        if (method is not { MethodKind: MethodKind.Ordinary, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } ||
-            !method.ReturnsVoid && !CSharpOperationSemantics.IsScalar(method.ReturnType) &&
-                !CSharpOperationSemantics.IsReferenceDomain(method.ReturnType) ||
-            !HasByValueInputs(method) ||
-            instance is not ILocalReferenceOperation
+    private bool HasConstructedLocalReceiver(IMethodSymbol method, IOperation? instance)
+    {
+        if (instance is not ILocalReferenceOperation
             {
-                Local: { RefKind: RefKind.None, ScopedKind: ScopedKind.None, IsUsing: false, IsForEach: false,
-                    DeclaringSyntaxReferences.Length: 1 } local
+                Local: { RefKind: RefKind.None, ScopedKind: ScopedKind.None, DeclaringSyntaxReferences.Length: 1 } local
             } ||
             Root is not { DeclaringSyntaxReferences.Length: 1 } root ||
-            !SymbolEqualityComparer.Default.Equals(caller.Target, root) ||
             !SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, root) ||
             local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not VariableDeclaratorSyntax
             {
@@ -293,10 +279,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
 
         var model = CompilationModelProvider.GetSemanticModel(_compilation, creation.SyntaxTree);
-        if (model.GetOperation(creation, cancellationToken) is not IObjectCreationOperation
-            {
-                Constructor: { IsImplicitlyDeclared: false } constructor, Initializer: null
-            } || !HasByValueInputs(constructor))
+        if (!IsTemporaryStructReceiver(method, model.GetOperation(creation, cancellationToken)))
         { return false; }
 
         var members = method.ContainingType.GetMembers();
@@ -312,7 +295,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         foreach (var operation in body.DescendantsAndSelf())
         {
             if (!Spend() || operation is ILocalReferenceOperation use && SymbolEqualityComparer.Default.Equals(use.Local, local) &&
-                (use.Parent is not IInvocationOperation invocation || !ReferenceEquals(invocation.Instance, use)))
+                !(use.Parent is IInvocationOperation invocation && ReferenceEquals(invocation.Instance, use) ||
+                  use.Parent is IPropertyReferenceOperation { Property: { RefKind: RefKind.None, SetMethod: null } } property &&
+                      ReferenceEquals(property.Instance, use) && IsOrdinaryValue(property.Property.Type)))
             { return false; }
         }
         return true;
@@ -320,12 +305,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
     private bool CanUseOpaqueStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
-        if (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller) ||
-            IsRoot(caller.Target) && IsTemporaryStructReceiver(method, instance))
+        if (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller))
         { return true; }
-
-        if (method.MethodKind == MethodKind.Ordinary)
-        { return HasConstructedLocalReceiver(method, instance, caller); }
+        if (!IsRoot(caller.Target))
+        { return false; }
+        if (IsTemporaryStructReceiver(method, instance) || HasConstructedLocalReceiver(method, instance))
+        { return true; }
 
         // A readonly receiver with only scalars and managed references cannot carry an alias to a caller slot.
         // A getter returning one of those values cannot extend the receiver's lifetime either.
@@ -336,8 +321,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             {
                 MethodKind: MethodKind.PropertyGet, IsStatic: false, IsReadOnly: true, Parameters.IsEmpty: true,
                 ReturnsByRef: false, ReturnsByRefReadonly: false, ContainingType.IsReadOnly: true
-            } || !HasIndependentLifetime(method.ReturnType) ||
-            !SymbolEqualityComparer.Default.Equals(caller.Target, Root))
+            } || !HasIndependentLifetime(method.ReturnType))
         { return false; }
         ISymbol? storage = instance switch
         {
@@ -1214,6 +1198,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 argument.ArgumentKind == ArgumentKind.ParamCollection && (!opaqueCallable || !parameter.IsParams || argument.Value is not ICollectionExpressionOperation) ||
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol && argument.ArgumentKind != ArgumentKind.ParamCollection &&
                     (argument.ArgumentKind != ArgumentKind.Explicit || argument.IsImplicit || !argument.InConversion.IsIdentity) ||
+                !contractOnly && parameter.RefKind is RefKind.Ref or RefKind.Out && MayBeRefLike(parameter.Type) &&
+                    !HasCallerLifetime(argument.Value, parameter.RefKind, caller) ||
                 argument.ArgumentKind == ArgumentKind.DefaultValue &&
                     (!argument.Value.ConstantValue.HasValue && !CSharpOperationSemantics.IsOmittedOpaqueDefault(argument)))
             { return false; }
