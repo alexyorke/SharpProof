@@ -210,13 +210,94 @@ public sealed class MacOsHostContractTests
         Assert.That(File.Exists(loadedPath), Is.False, "The loaded snapshot must not remain writable by pathname.");
     }
 
+    [Test]
+    public async Task SymlinkedToolsDirectoryResolvesAndLoadsVerifiedPayloads()
+    {
+        using var payload = await Payload.CreateAsync(loadLibrary: static _ => new IntPtr(7));
+        var linkRoot = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(payload.ManagedPath)!)!)!, "pkg-link");
+        var realTools = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(payload.ManagedPath)!)!);
+        Directory.CreateSymbolicLink(linkRoot, realTools);
+        var linkedContract = payload.CreateContractAt(Path.Combine(linkRoot, "net10", "SharpProof.Host.dll"));
+
+        Assert.That(await linkedContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(payload.NativePath));
+        Assert.That(await linkedContract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(payload.NativeDigest));
+        Assert.That(await linkedContract.LoadZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(new IntPtr(7)));
+    }
+
+    [Test]
+    public async Task ToolsSymlinkToNonToolsDirectoryIsRejected()
+    {
+        using var payload = await Payload.CreateAsync();
+        var root = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(payload.ManagedPath)!)!)!;
+        var realTools = Path.Combine(root, "tools");
+        var disguised = Path.Combine(root, "disguised");
+        Directory.Move(realTools, disguised);
+        Directory.CreateSymbolicLink(realTools, disguised);
+
+        await Assert.ThatAsync(
+            async () => await payload.Contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
+    }
+
+    [TestCase("libraryBytes", "0")]
+    [TestCase("librarySha256", "null")]
+    [TestCase("librarySha256", "\"short\"")]
+    [TestCase("librarySha256", "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"")]
+    [TestCase("librarySha256", "\"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg\"")]
+    public async Task MalformedNativePinsAreRejected(string property, string jsonValue)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(jsonValue);
+
+        var pinJson = property == "libraryBytes"
+            ? $"{{\"libraryBytes\":{jsonValue},\"librarySha256\":\"{new string('a', 64)}\"}}"
+            : $"{{\"libraryBytes\":1,\"librarySha256\":{jsonValue}}}";
+        var catalog = Encoding.UTF8.GetBytes(
+            $$"""
+            {
+              "z3": {
+                "version": "5.4.2",
+                "managedAssemblyBytes": 1,
+                "managedAssemblySha256": "{{new string('a', 64)}}"
+              },
+              "macos": {
+                "arm64": {{pinJson}},
+                "x64": {{pinJson}}
+              },
+              "support": { "verifierPackageId": "SharpProof.Verifier" }
+            }
+            """);
+        var contract = new MacOsHostContract(true, Architecture.X64, Architecture.X64, openToolchain: () => new MemoryStream(catalog, writable: false));
+
+        await Assert.ThatAsync(
+            async () => await contract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
+    }
+
     private sealed class Payload : IDisposable
     {
         private readonly string root = Path.Combine(Path.GetTempPath(), "SharpProof.MacHost." + Guid.NewGuid().ToString("N"));
+        private readonly Architecture architecture;
+        private readonly ImmutableArray<byte> catalog;
+        private readonly Func<string, IntPtr>? loadLibrary;
         internal string NativePath { get; }
         internal string ManagedPath { get; }
         internal string NativeDigest { get; }
         internal MacOsHostContract Contract { get; }
+
+        internal MacOsHostContract CreateContractAt(string assemblyLocation)
+        {
+            return new MacOsHostContract(
+                true,
+                architecture,
+                architecture,
+                assemblyLocation,
+                () => new MemoryStream(catalog.ToArray(), writable: false),
+                loadLibrary
+            );
+        }
 
         internal static async Task<Payload> CreateAsync(
             Architecture architecture = Architecture.X64,
@@ -274,14 +355,10 @@ public sealed class MacOsHostContractTests
                     }
                 )
                 .ToImmutableArray();
-            Contract = new MacOsHostContract(
-                true,
-                architecture,
-                architecture,
-                Path.Combine(root, "tools", "net10", "SharpProof.Host.dll"),
-                () => new MemoryStream(catalog.ToArray(), writable: false),
-                loadLibrary
-            );
+            this.architecture = architecture;
+            this.catalog = catalog;
+            this.loadLibrary = loadLibrary;
+            Contract = CreateContractAt(Path.Combine(root, "tools", "net10", "SharpProof.Host.dll"));
         }
 
         public void Dispose()

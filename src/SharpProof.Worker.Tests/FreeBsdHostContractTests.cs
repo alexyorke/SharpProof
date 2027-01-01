@@ -231,6 +231,108 @@ public sealed class FreeBsdHostContractTests
         );
     }
 
+    [Test]
+    public async Task SymlinkedToolsDirectoryResolvesAndLoadsVerifiedPayloads()
+    {
+        using var directory = new TempDirectory("SharpProof.FreeBsdHostContract.Link.");
+        var tools = Path.Combine(directory.FullName, "tools");
+        var link = Path.Combine(directory.FullName, "pkg-link");
+        var runtimeDirectory = Path.Combine(tools, "net10");
+        var nativeDirectory = Path.Combine(tools, "native", "freebsd-x64");
+        Directory.CreateDirectory(runtimeDirectory);
+        Directory.CreateDirectory(nativeDirectory);
+        Directory.CreateSymbolicLink(link, tools);
+
+        var managedBytes = Encoding.UTF8.GetBytes("managed-z3-payload");
+        var nativeBytes = Encoding.UTF8.GetBytes("native-freebsd-z3-payload");
+        var nativePath = Path.Combine(nativeDirectory, "libz3.so");
+        await File.WriteAllBytesAsync(Path.Combine(runtimeDirectory, "Microsoft.Z3.dll"), managedBytes, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(nativePath, nativeBytes, TestContext.CurrentContext.CancellationToken);
+        var managedSha = Convert.ToHexStringLower(SHA256.HashData(managedBytes));
+        var nativeSha = Convert.ToHexStringLower(SHA256.HashData(nativeBytes));
+        var toolchainJson = BuildToolchainJson(managedBytes.Length, managedSha, nativeBytes.Length, nativeSha);
+        var contract = new FreeBsdHostContract(
+            true,
+            Architecture.X64,
+            Architecture.X64,
+            Path.Combine(link, "net10", "SharpProof.Host.dll"),
+            () => new MemoryStream(Encoding.UTF8.GetBytes(toolchainJson)),
+            static _ => new IntPtr(99)
+        );
+
+        Assert.That(await contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(nativePath));
+        Assert.That(await contract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(nativeSha));
+        Assert.That(await contract.LoadZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(new IntPtr(99)));
+    }
+
+    [Test]
+    public async Task ToolsSymlinkToNonToolsDirectoryIsRejected()
+    {
+        using var directory = new TempDirectory("SharpProof.FreeBsdHostContract.Disguised.");
+        var disguised = Path.Combine(directory.FullName, "disguised");
+        var tools = Path.Combine(directory.FullName, "tools");
+        var runtimeDirectory = Path.Combine(disguised, "net10");
+        var nativeDirectory = Path.Combine(disguised, "native", "freebsd-x64");
+        Directory.CreateDirectory(runtimeDirectory);
+        Directory.CreateDirectory(nativeDirectory);
+        Directory.CreateSymbolicLink(tools, disguised);
+
+        var managedBytes = Encoding.UTF8.GetBytes("managed");
+        var nativeBytes = Encoding.UTF8.GetBytes("native");
+        await File.WriteAllBytesAsync(Path.Combine(runtimeDirectory, "Microsoft.Z3.dll"), managedBytes, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(nativeDirectory, "libz3.so"), nativeBytes, TestContext.CurrentContext.CancellationToken);
+        var toolchainJson = BuildToolchainJson(
+            managedBytes.Length,
+            Convert.ToHexStringLower(SHA256.HashData(managedBytes)),
+            nativeBytes.Length,
+            Convert.ToHexStringLower(SHA256.HashData(nativeBytes))
+        );
+        var contract = new FreeBsdHostContract(
+            true,
+            Architecture.X64,
+            Architecture.X64,
+            Path.Combine(tools, "net10", "SharpProof.Host.dll"),
+            () => new MemoryStream(Encoding.UTF8.GetBytes(toolchainJson))
+        );
+
+        await Assert.ThatAsync(
+            async () => await contract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
+    }
+
+    [Test]
+    public async Task SnapshotCaptureRejectsPayloadLengthMismatch()
+    {
+        using var directory = new TempDirectory("SharpProof.FreeBsdHostContract.Snapshot.");
+        var sourcePath = Path.Combine(directory.FullName, "libz3.so");
+        var nativeBytes = Encoding.UTF8.GetBytes("native-payload-grown");
+        await File.WriteAllBytesAsync(sourcePath, nativeBytes, TestContext.CurrentContext.CancellationToken);
+        var shortContract = new ContainerContractInfo(
+            1,
+            "freebsd-x64",
+            "host",
+            "5.4.2",
+            nativeBytes.Length - 1,
+            Convert.ToHexStringLower(SHA256.HashData(nativeBytes)),
+            "SharpProof.Verifier"
+        );
+        await using var source = File.OpenRead(sourcePath);
+
+        await Assert.ThatAsync(
+            async () =>
+                await ContainerContract.LoadPosixSnapshotAsync(
+                    source,
+                    shortContract,
+                    "libz3.so",
+                    "FreeBSD",
+                    static _ => new IntPtr(1),
+                    TestContext.CurrentContext.CancellationToken
+                ),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("pinned length")
+        );
+    }
+
     private static string BuildToolchainJson(long managedBytes, string managedSha, long nativeBytes, string nativeSha)
     {
         return $$"""
