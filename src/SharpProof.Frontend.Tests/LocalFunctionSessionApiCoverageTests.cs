@@ -32,6 +32,34 @@ public sealed class LocalFunctionSessionApiCoverageTests
         Assert.That(subject.Invoke([3]), Is.EqualTo(33));
     }
 
+    [TestCase("", true)]
+    [TestCase("offset++;", false)]
+    [TestCase("void Bump() { offset++; }", false)]
+    [TestCase("System.Action bump = () => offset++;", false)]
+    [TestCase("int other = 0; (offset, other) = (other, offset);", false)]
+    [TestCase("ref int alias = ref offset; alias = 0;", false)]
+    public async Task LoopInitializerCaptureRequiresAStableCell(string extra, bool stable)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { for (int offset = n; ; ) { int Read(int step) => offset + step; " + extra + " return Read(2); } }"
+        );
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var function = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LocalFunctionStatementSyntax>()
+            .Single(local => local.Identifier.ValueText == "Read");
+        var method = SourceBodyGraphs.BodySymbol(function, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method);
+        var graph = SourceBodyGraphs.CreateGraph(function, method, model, token, standaloneContext: context);
+
+        Assert.That(graph != null, Is.EqualTo(stable));
+        if (graph != null)
+        {
+            Assert.That(context.EntryVariables.Distinct().Count(), Is.EqualTo(2));
+            Assert.That(RoslynProgramLowering.LowerCandidate(graph, context).IsExact, Is.True);
+        }
+    }
+
     [TestCase("step => step * 100 + value * 10 + y")]
     [TestCase("delegate(int step) { return step * 100 + value * 10 + y; }")]
     public async Task StandaloneDelegateDistinguishesArgumentAndEnclosingInputs(string expression)
