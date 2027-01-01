@@ -22,7 +22,7 @@ internal sealed partial class TotalLoweringContext
         if (!TrackingBases(graph).Arrays && (_arrayReceivers == null || _arrayReceivers.Count == 0) &&
             (_arrayCaptures == null || _arrayCaptures.Count == 0))
         { return; }
-        var inventory = CollectReceiverDefinitions(FactsOf(graph), excludeRefDeclarators: false);
+        var inventory = CollectReceiverDefinitions(FactsOf(graph).All);
         var definitions = inventory.Definitions;
         var definitionOrder = inventory.DefinitionOrder;
         var captures = inventory.Captures;
@@ -93,7 +93,7 @@ internal sealed partial class TotalLoweringContext
             (_entryNullableDefaultComparers == null || _entryNullableDefaultComparers.Count == 0) &&
             !TrackingBases(graph).Comparers)
         { return; }
-        var inventory = CollectReceiverDefinitions(FactsOf(graph), excludeRefDeclarators: true);
+        var inventory = CollectReceiverDefinitions(FactsOf(graph).All);
         var definitions = inventory.Definitions;
         var definitionOrder = inventory.DefinitionOrder;
         var captures = inventory.Captures;
@@ -215,7 +215,7 @@ internal sealed partial class TotalLoweringContext
         }
     }
 
-    private sealed class ReceiverDefinitionInventory
+    internal sealed class ReceiverDefinitionInventory
     {
         internal ImmutableDictionary<ISymbol, ImmutableArray<IOperation>.Builder>.Builder Definitions { get; } =
             ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<IOperation>.Builder>(SymbolEqualityComparer.Default);
@@ -229,134 +229,89 @@ internal sealed partial class TotalLoweringContext
 
         internal ImmutableHashSet<ISymbol>.Builder Excluded { get; } = EmptySymbolSet.Default.ToBuilder();
 
-        internal ImmutableHashSet<CaptureId>.Builder ExcludedCaptures { get; } = ImmutableHashSet.CreateBuilder<CaptureId>();
+        internal bool Preserves(IParameterSymbol parameter, Func<IOperation, bool> matches)
+        {
+            return !Excluded.Contains(parameter) &&
+                (!Definitions.TryGetValue(parameter, out var writes) || parameter.RefKind == RefKind.None && writes.All(matches));
+        }
     }
 
-    // Receiver-kind-independent inventory shared by array, comparer, and fresh
-    // collection tracking: assignment definitions and flow captures, minus symbols
-    // whose storage may be aliased or mutated elsewhere. Kind-specific resolution
-    // (array element type, default comparer, collection origin) stays with each
-    // caller. excludeRefDeclarators preserves the comparer pass's ref-declarator
-    // exclusion. deepExclusions (fresh collections) selects the divergent semantics
-    // behind opt-in flags: one pass over all operations, simple/coalesce-only
-    // definitions, deep exclusion with excluded captures and escape propagation;
-    // identityOnly gates three exclusion triggers and isIndexerStateMember is the
-    // indexer-state skip predicate. The shallow two-pass mode is unchanged.
-    private ReceiverDefinitionInventory CollectReceiverDefinitions(GraphFacts facts, bool excludeRefDeclarators,
-        bool deepExclusions = false, bool identityOnly = false, Func<IMethodSymbol, bool>? isIndexerStateMember = null)
+    // Source parameters, locals and flow captures share the same storage inventory.
+    // Publishing a collection can invalidate its contents without rebinding its receiver.
+    internal ReceiverDefinitionInventory CollectReceiverDefinitions(IEnumerable<IOperation> operations,
+        bool identityOnly = true, Func<IMethodSymbol, bool>? isIndexerStateMember = null)
     {
-        facts = RepositoryParameterGuard.NotNull(facts, nameof(facts));
+        operations = RepositoryParameterGuard.NotNull(operations, nameof(operations));
         var inventory = new ReceiverDefinitionInventory();
         var definitions = inventory.Definitions;
         var definitionOrder = inventory.DefinitionOrder;
         var captures = inventory.Captures;
         var captureOrder = inventory.CaptureOrder;
         var excluded = inventory.Excluded;
-        var excludedCaptures = inventory.ExcludedCaptures;
+        var excludedCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
         var escapedSymbols = ImmutableQueue<ISymbol>.Empty;
         var escapedCaptures = ImmutableQueue<CaptureId>.Empty;
-        if (deepExclusions)
+        foreach (var operation in operations)
         {
-            foreach (var operation in facts.All)
+            if (operation is IAssignmentOperation assignment)
             {
-                if (operation is IAssignmentOperation assignment &&
-                    assignment is ISimpleAssignmentOperation or ICoalesceAssignmentOperation)
+                if (Symbol(assignment.Target) is { } target)
                 {
-                    if (Symbol(assignment.Target) is { } target)
-                    { AddDefinition(target, assignment.Value); }
-                    else if (!identityOnly && assignment.Target is not IFlowCaptureReferenceOperation &&
-                        !CSharpOperationSemantics.IsScalar(assignment.Value.Type))
-                    { ExcludeDeep(assignment.Value); }
+                    // Only a simple or coalescing assignment copies the right-hand value into the slot.
+                    AddDefinition(target, assignment is ISimpleAssignmentOperation { IsRef: false } or ICoalesceAssignmentOperation
+                        ? assignment.Value : assignment);
                 }
-                if (operation is IFlowCaptureOperation capture)
-                { AddCapture(capture.Id, capture.Value); }
-                if (operation is IArgumentOperation argument && !CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
-                    (!identityOnly || argument.Parameter?.RefKind != RefKind.None))
-                { ExcludeDeep(argument.Value); }
-                if (IsDynamicReferenceArgument(operation))
-                { ExcludeDeep(operation); }
-                if (operation is ISimpleAssignmentOperation { IsRef: true } referenceAssignment)
-                { ExcludeDeep(referenceAssignment.Value); }
-                if (operation is IConditionalOperation { IsRef: true } conditional)
-                { ExcludeDeep(conditional); }
-                if (operation is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer })
-                { ExcludeDeep(initializer.Value); }
-                if (operation is IDeconstructionAssignmentOperation deconstruction)
-                {
-                    ExcludeDeep(deconstruction.Target);
-                    if (!identityOnly || deconstruction.Value.Type?.IsTupleType != true)
-                    { ExcludeDeep(deconstruction.Value); }
-                }
-                if (operation is IAnonymousFunctionOperation ||
-                    operation is ILocalFunctionOperation local &&
-                    !SymbolEqualityComparer.Default.Equals(local.Symbol, Target))
-                { ExcludeDeep(operation, capturesReceiver: true); }
+                else if (!identityOnly && assignment.Target is not IFlowCaptureReferenceOperation &&
+                    !CSharpOperationSemantics.IsScalar(assignment.Value.Type))
+                { ExcludeDeep(assignment.Value); }
             }
-            while (!escapedSymbols.IsEmpty || !escapedCaptures.IsEmpty)
-            {
-                if (!escapedSymbols.IsEmpty)
-                {
-                    escapedSymbols = escapedSymbols.Dequeue(out var symbol);
-                    if (TryGetStoredValue(definitions, symbol, out var values))
-                    {
-                        foreach (var value in values)
-                        { ExcludeDeep(value); }
-                    }
-                }
-                else
-                {
-                    escapedCaptures = escapedCaptures.Dequeue(out var capture);
-                    if (TryGetStoredValue(captures, capture, out var values))
-                    {
-                        foreach (var value in values)
-                        { ExcludeDeep(value); }
-                    }
-                }
-            }
-            return inventory;
-        }
-        foreach (var operation in facts.Original)
-        {
-            if (operation is IConditionalOperation { IsRef: true } conditional)
-            {
-                foreach (var reference in conditional.DescendantsAndSelf())
-                { Exclude(reference); }
-            }
-            else if (operation is IDeconstructionAssignmentOperation deconstruction)
-            {
-                foreach (var reference in deconstruction.Target.DescendantsAndSelf())
-                { Exclude(reference); }
-            }
-            else if (operation is IAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
-            { AddDefinition(target, assignment.Value); }
-            if (excludeRefDeclarators &&
-                operation is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer })
-            { Exclude(initializer.Value); }
-            if (operation is IArgumentOperation { Parameter.RefKind: not RefKind.None } argument)
-            { Exclude(argument.Value); }
-            if (IsDynamicReferenceArgument(operation))
-            { Exclude(operation); }
-            if (operation is IAnonymousFunctionOperation ||
-                operation is ILocalFunctionOperation localFunction && !SymbolEqualityComparer.Default.Equals(localFunction.Symbol, Target))
-            {
-                foreach (var reference in operation.Descendants())
-                { Exclude(reference); }
-            }
-        }
-        foreach (var operation in facts.Flow)
-        {
-            if (operation is ISimpleAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
-            { AddDefinition(target, assignment.Value); }
             if (operation is IFlowCaptureOperation capture)
             { AddCapture(capture.Id, capture.Value); }
+            if (operation is IArgumentOperation argument && !CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
+                (!identityOnly || argument.Parameter?.RefKind != RefKind.None))
+            { ExcludeDeep(argument.Value); }
+            if (IsDynamicReferenceArgument(operation))
+            { ExcludeDeep(operation); }
+            if (operation is ISimpleAssignmentOperation { IsRef: true } referenceAssignment)
+            { ExcludeDeep(referenceAssignment.Value); }
+            if (operation is IConditionalOperation { IsRef: true } conditional)
+            { ExcludeDeep(conditional); }
+            if (operation is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer })
+            { ExcludeDeep(initializer.Value); }
+            if (operation is IDeconstructionAssignmentOperation deconstruction)
+            {
+                ExcludeDeep(deconstruction.Target);
+                if (!identityOnly || deconstruction.Value.Type?.IsTupleType != true)
+                { ExcludeDeep(deconstruction.Value); }
+            }
+            if (operation is IAnonymousFunctionOperation ||
+                operation is ILocalFunctionOperation local &&
+                !SymbolEqualityComparer.Default.Equals(local.Symbol, Target))
+            { ExcludeDeep(operation, capturesReceiver: true); }
+        }
+        while (!escapedSymbols.IsEmpty || !escapedCaptures.IsEmpty)
+        {
+            if (!escapedSymbols.IsEmpty)
+            {
+                escapedSymbols = escapedSymbols.Dequeue(out var symbol);
+                if (TryGetStoredValue(definitions, symbol, out var values))
+                {
+                    foreach (var value in values)
+                    { ExcludeDeep(value); }
+                }
+            }
+            else
+            {
+                escapedCaptures = escapedCaptures.Dequeue(out var capture);
+                if (TryGetStoredValue(captures, capture, out var values))
+                {
+                    captures.Remove(capture);
+                    foreach (var value in values)
+                    { ExcludeDeep(value); }
+                }
+            }
         }
         return inventory;
-
-        void Exclude(IOperation operation)
-        {
-            if (Symbol(operation) is { } symbol)
-            { excluded.Add(symbol); }
-        }
 
         void ExcludeDeep(IOperation operation, bool capturesReceiver = false)
         {

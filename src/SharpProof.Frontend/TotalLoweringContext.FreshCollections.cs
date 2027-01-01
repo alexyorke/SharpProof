@@ -273,7 +273,7 @@ internal sealed partial class TotalLoweringContext
         var state = GetOrCreateCollectionOriginState(kind);
         var tracked = state.Symbols;
         var trackedCaptures = state.Captures;
-        var inventory = CollectReceiverDefinitions(FactsOf(graph), excludeRefDeclarators: true, deepExclusions: true,
+        var inventory = CollectReceiverDefinitions(FactsOf(graph).All,
             identityOnly: identityOnly,
             isIndexerStateMember: getter => lists ? CSharpOperationSemantics.IsListStateMember(getter) : CSharpOperationSemantics.IsDefaultDictionaryStateMember(getter));
         var definitions = inventory.Definitions;
@@ -281,7 +281,6 @@ internal sealed partial class TotalLoweringContext
         var definitionOrder = inventory.DefinitionOrder;
         var captureOrder = inventory.CaptureOrder;
         var excluded = inventory.Excluded;
-        var excludedCaptures = inventory.ExcludedCaptures;
         var remaining = 4096;
         foreach (var key in definitionOrder)
         {
@@ -296,7 +295,7 @@ internal sealed partial class TotalLoweringContext
         {
             if (!TryGetStoredValue(captures, key, out var capturedValues))
             { continue; }
-            if (!Contains(excludedCaptures, key) && All(capturedValues, 0))
+            if (All(capturedValues, 0))
             {
                 trackedCaptures.Add(key);
             }
@@ -322,7 +321,7 @@ internal sealed partial class TotalLoweringContext
                 return !Contains(excluded, symbol) && (identityOnly && symbol is IParameterSymbol && Contains(tracked, symbol) ||
                     symbol is ILocalSymbol && TryGetStoredValue(definitions, symbol, out var values) && All(values, depth + 1));
             }
-            if (operation is IFlowCaptureReferenceOperation capture && !Contains(excludedCaptures, capture.Id) && TryGetStoredValue(captures, capture.Id, out var captured))
+            if (operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(captures, capture.Id, out var captured))
             { return All(captured, depth + 1); }
             return hashSetOrigins ? CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation) :
                 lists ? CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation) : CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation);

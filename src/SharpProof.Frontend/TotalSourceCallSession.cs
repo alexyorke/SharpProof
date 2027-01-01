@@ -1015,21 +1015,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return rule.Classification.IsExact && rule.Throws.IsEmpty;
     }
 
-    private static bool IsCapturedParameterUse(IParameterReferenceOperation use)
-    {
-        for (var parent = use.Parent; parent != null; parent = parent.Parent)
-        {
-            if (parent is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } or IConditionalOperation { IsRef: true })
-            { return true; }
-            if (parent is IDeconstructionAssignmentOperation assignment && assignment.Target.DescendantsAndSelf().Contains(use))
-            { return true; }
-            if (parent is IAnonymousFunctionOperation lambda && !SymbolEqualityComparer.Default.Equals(lambda.Symbol, use.Parameter.ContainingSymbol) ||
-                parent is ILocalFunctionOperation local && !SymbolEqualityComparer.Default.Equals(local.Symbol, use.Parameter.ContainingSymbol))
-            { return true; }
-        }
-        return false;
-    }
-
     private static string IlKey(IMethodSymbol method)
     { return method.ContainingAssembly.Identity + "/" + method.ContainingModule.Name + "/" + method.MetadataToken; }
 
@@ -1480,13 +1465,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             caller.IsIntegerComparerType(argument.Parameter.Type) && caller.IsNullableDefaultIntegerComparer(argument.Value) ||
             method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type is ITypeParameterSymbol && KnownSourceValue(argument.Parameter.Type) != null ||
             TotalLoweringContext.IsCollectionReceiverType(method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type)).ToImmutableArray();
-        ImmutableArray<IOperation> declarationOperations = [];
+        var source = frame;
+        TotalLoweringContext.ReceiverDefinitionInventory? definitions = null;
         if (receiverArguments.Length != 0)
         {
             try
             {
-                declarationOperations = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree)
-                    .GetOperation(declaration, cancellationToken)?.DescendantsAndSelf().ToImmutableArray() ?? [];
+                var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
+                if (model.GetOperation(declaration, cancellationToken) is { } body)
+                { definitions = frame.CollectReceiverDefinitions(body.Descendants()); }
             }
             catch (ArgumentException)
             { frame = null; return false; }
@@ -1519,24 +1506,24 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     { frame.SpecializeTypeParameter(argumentType, actualType); }
                 }
             }
-            if (parameter.Type is IArrayTypeSymbol { IsSZArray: true } || declarationOperations.Length != 0 &&
-                !declarationOperations.OfType<IParameterReferenceOperation>().Any(use =>
-                    SymbolEqualityComparer.Default.Equals(use.Parameter, parameter) &&
-                    (use.Parent is IAssignmentOperation assignment && assignment.Target == use ||
-                     use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
-                     IsCapturedParameterUse(use))))
-            {
-                if (caller.ConcreteArray(argument.Value) is { } array)
-                { frame.SpecializeArrayParameter(parameter, array); }
-                if (caller.IsDefaultIntegerComparer(argument.Value))
-                { frame.SpecializeDefaultComparerParameter(parameter); }
-                if (TotalLoweringContext.IsListReceiverType(parameter.Type) && caller.IsExactList(argument.Value))
-                { frame.SpecializeListParameter(parameter); }
-                if (TotalLoweringContext.IsDictionaryReceiverType(parameter.Type) && caller.IsDefaultDictionaryOrigin(argument.Value))
-                { frame.SpecializeDictionaryOriginParameter(parameter); }
-                if (TotalLoweringContext.IsHashSetReceiverType(parameter.Type) && caller.IsDefaultHashSetOrigin(argument.Value))
-                { frame.SpecializeHashSetOriginParameter(parameter); }
-            }
+            if (caller.ConcreteArray(argument.Value) is { } array &&
+                (parameter.Type is IArrayTypeSymbol { IsSZArray: true } ||
+                    definitions?.Preserves(parameter, value => SymbolEqualityComparer.Default.Equals(source.ConcreteArray(value), array)) == true))
+            { frame.SpecializeArrayParameter(parameter, array); }
+            if (definitions == null)
+            { continue; }
+            if (caller.IsDefaultIntegerComparer(argument.Value) &&
+                definitions.Preserves(parameter, value => source.IsDefaultIntegerComparer(value)))
+            { frame.SpecializeDefaultComparerParameter(parameter); }
+            if (TotalLoweringContext.IsListReceiverType(parameter.Type) && caller.IsExactList(argument.Value) &&
+                definitions.Preserves(parameter, source.IsExactList))
+            { frame.SpecializeListParameter(parameter); }
+            if (TotalLoweringContext.IsDictionaryReceiverType(parameter.Type) && caller.IsDefaultDictionaryOrigin(argument.Value) &&
+                definitions.Preserves(parameter, source.IsDefaultDictionaryOrigin))
+            { frame.SpecializeDictionaryOriginParameter(parameter); }
+            if (TotalLoweringContext.IsHashSetReceiverType(parameter.Type) && caller.IsDefaultHashSetOrigin(argument.Value) &&
+                definitions.Preserves(parameter, source.IsDefaultHashSetOrigin))
+            { frame.SpecializeHashSetOriginParameter(parameter); }
         }
         if (frame.ForgetsReferenceOutputs && !sharedReferences.IsDefaultOrEmpty)
         {

@@ -12,6 +12,50 @@ namespace SharpProof.Worker.Test;
 
 internal sealed partial class NativeSpecifiedCallTests
 {
+    [TestCase("IList<int>", "List<int>", "data.Add(7); return data[0];", 7)]
+    [TestCase("ICollection<int>", "HashSet<int>", "data.Add(7); return data.Count;", 1)]
+    [TestCase("Dictionary<int, int>", "Dictionary<int, int>", "data[1] = 7; return data[1];", 7)]
+    public async Task SourceHelpersKeepTheReceiverImplementationAcrossFreshReplacements(
+        string view,
+        string implementation,
+        string read,
+        int expected
+    )
+    {
+        await CheckInterfaceArrayContractAsync(
+            "bool reset",
+            $"Contract.Ensures(Contract.Result<int>() == {expected}); return Read(new System.Collections.Generic.{implementation}(), reset);",
+            WorkerClaimOutcome.Proven,
+            members: $$"""
+                static int Read(System.Collections.Generic.{{view}} data, bool reset)
+                {
+                    if (reset) data = new System.Collections.Generic.{{implementation}}();
+                    {{read}}
+                }
+                """
+        );
+    }
+
+    [TestCase("data = incoming;")]
+    [TestCase("Replace(ref data, incoming);")]
+    public async Task UnknownReceiverReplacementsDoNotInheritTheEntryImplementation(string replacement)
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.IList<int> incoming",
+            "Contract.Ensures(Contract.Result<int>() == 7); return Read(new System.Collections.Generic.List<int>(), incoming);",
+            WorkerClaimOutcome.Unknown,
+            members: $$"""
+                static int Read(System.Collections.Generic.IList<int> data, System.Collections.Generic.IList<int> incoming)
+                {
+                    {{replacement}}
+                    return data[0];
+                }
+                static void Replace(ref System.Collections.Generic.IList<int> data, System.Collections.Generic.IList<int> incoming) =>
+                    data = incoming;
+                """
+        );
+    }
+
     [TestCase("System.Collections.Generic.IList<int> alias = values; return alias[0];")]
     [TestCase(
         "System.Collections.Generic.IList<int> alias = values; System.Collections.Generic.IList<int> second = alias; return second[0];"
