@@ -1,5 +1,5 @@
 merge_queue:
-  max_parallel_checks: 10
+  max_parallel_checks: 2
 
 defaults:
   queue_rule:
