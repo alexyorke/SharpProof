@@ -4091,6 +4091,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 : _context.IsWritableArrayReference(slot) || CSharpOperationSemantics.IsJaggedArrayInput(slot);
             return supported ? FrontendAbstention.None : FrontendAbstention.UnsupportedType;
         }
+        // A slot or conversion has an explicit storage type to validate.
+        // A composite operation that reached the fallback has no lowering rule.
+        var unsupported = target is ILocalReferenceOperation or IFlowCaptureReferenceOperation or
+            IMemberReferenceOperation or IArrayElementReferenceOperation or IConversionOperation
+            ? FrontendAbstention.UnsupportedType : FrontendAbstention.UnsupportedOperationKind;
         if (type?.TypeKind == TypeKind.Dynamic)
         {
             return AllowOpaqueCalls && target is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
@@ -4098,10 +4103,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 IConditionalOperation or IDefaultValueOperation or
                 IFieldReferenceOperation { Field.HasConstantValue: true, ConstantValue: { HasValue: true, Value: null } } ||
                 AllowOpaqueCalls && operation != target && target is IFieldReferenceOperation
-                ? FrontendAbstention.None : FrontendAbstention.UnsupportedType;
+                ? FrontendAbstention.None : unsupported;
         }
         if (!CSharpOperationSemantics.IsAdmittedArray(type))
-        { return FrontendAbstention.UnsupportedType; }
+        { return unsupported; }
 
         var supportedArray = target switch
         {
@@ -4118,7 +4123,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IInvocationOperation => Intrinsic != null && _context.IsJaggedResult(type),
             _ => _context.SupportsArray(operation)
         };
-        return supportedArray ? FrontendAbstention.None : FrontendAbstention.UnsupportedType;
+        return supportedArray ? FrontendAbstention.None : unsupported;
     }
 
     private GuardedExpression Failed(IOperation operation, FrontendAbstention reason)
