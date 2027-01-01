@@ -511,6 +511,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return Capture(operation, stack); }
         if (depth < 256 && QueueBody(operation, block, depth) is { } queue)
         { return Capture(operation, queue); }
+        if (depth < 256 && FreshCollection(operation, block, depth) is { } fresh)
+        { return Capture(operation, fresh); }
         if (depth < 256 && ListBody(operation, block, depth) is { } list)
         { return Capture(operation, list); }
         if (depth < 256 && DictionaryBody(operation, block, depth) is { } dictionary)
