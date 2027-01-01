@@ -1233,18 +1233,16 @@ internal sealed partial class RoslynTotalProgramLowerer
         bool allowMetadataBase = false, bool allowEventInitializers = false)
     {
         initializers = [];
-        // A user-defined record copy constructor runs its base call and body without member initializers.
-        if (CSharpOperationSemantics.IsUserDefinedRecordCopyConstructor(constructor))
+        // Only this constructor's own initializers belong here. A pure value
+        // still needs its store, even when it can run without static access.
+        if (CSharpOperationSemantics.IsUserDefinedRecordCopyConstructor(constructor) ||
+            CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
+            !CSharpOperationSemantics.HasInstanceMemberInitializer(constructor.ContainingType, _cancellationToken))
         { return true; }
         var openStruct = IsRootBody() && SymbolEqualityComparer.Default.Equals(constructor, _context.Target) &&
             CSharpOperationSemantics.CanLowerOpenStructConstructor(constructor);
-        // This inventory covers only the current type. The base call is
-        // lowered separately, even when this level has no initializers.
-        if (CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
-            !openStruct && (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase: true, allowMetadataBase: allowMetadataBase) ||
-            !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase)))
-        { return true; }
-        return TryHarvestConstructionInitializers(constructor, openStruct, out initializers, allowEventInitializers);
+        return (openStruct || CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase)) &&
+            TryHarvestConstructionInitializers(constructor, openStruct, out initializers, allowEventInitializers);
     }
 
     private bool TryHarvestConstructionInitializers(IMethodSymbol constructor, bool rejectPrimaryParameterList,

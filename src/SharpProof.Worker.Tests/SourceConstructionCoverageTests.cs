@@ -83,6 +83,11 @@ public sealed class SourceConstructionCoverageTests
         {
             public float Rate = 1.5f;
         }
+        public sealed class BeforeFieldInitEntry
+        {
+            public static int Token = 1;
+            public int Count = 41;
+        }
         public sealed class BrokenEntry
         {
             public static int State;
@@ -215,6 +220,18 @@ public sealed class SourceConstructionCoverageTests
         var result = await ResultAsync(member);
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("41", "Proven")]
+    [TestCase("0", "Refuted")]
+    public async Task BeforeFieldInitKeepsConstantInstanceStores(string expected, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var result = await ResultAsync(
+            "public static int M() { Contract.Ensures(Contract.Result<int>() == " + expected + "); return new BeforeFieldInitEntry().Count; }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
     }
 
     [TestCase("[EnforcePure] public static object M() => new BrokenEntry();")]

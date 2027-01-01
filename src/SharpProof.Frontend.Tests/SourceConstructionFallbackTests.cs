@@ -6,6 +6,25 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class SourceConstructionFallbackTests
 {
+    [TestCase("", false)]
+    [TestCase("", true)]
+    [TestCase("public Entry() { }", false)]
+    [TestCase("public Entry() { }", true)]
+    public void BeforeFieldInitKeepsConstantInstanceStores(string constructor, bool opaqueCalls)
+    {
+        ArgumentNullException.ThrowIfNull(constructor);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => new Entry().Count;",
+            "public sealed class Entry { public static int Token = 1; public int Count = 41; " + constructor + " }"
+        );
+        var result = subject.LowerSourceCalls(false, opaqueCalls: opaqueCalls);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var replay = subject.Execute(result, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([])));
+    }
+
     [TestCase("", "public volatile float Rate = 1.5f;", false)]
     [TestCase("public Entry() { }", "public volatile float Rate = 1.5f;", false)]
     [TestCase("", "public System.Linq.Expressions.Expression<System.Func<int, int>> Test = x => x + 1;", true)]
