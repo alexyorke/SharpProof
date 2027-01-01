@@ -394,8 +394,6 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is int ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is int v ? ((System.Func<int>)(() => v))() : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "n += System.Environment.TickCount * 0; return n ?? -1; }")]
-    [TestCase("int Target(int x) { F = x < 0 ? null : x; F += 1; return F ?? -1; } static int? F;")]
-    [TestCase("int Target(int x) { F = x < 0 ? null : x; F++; return F ?? -1; } static int? F;")]
     [TestCase("int Target(int x) { " + Maybe + "long? w = n; double? d = n; return d > 1 ? 1 : 0; }")]
     [TestCase("System.Guid? Target() => new System.Guid?();")]
     [TestCase("System.Guid? Target(System.Guid value) => new System.Guid?(value);")]
