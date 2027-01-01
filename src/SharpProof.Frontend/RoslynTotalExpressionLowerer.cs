@@ -242,7 +242,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 return LowerClause(core.First!, state, depth + 1);
             case CoreKind.Call:
                 var invocation = (IInvocationOperation)operation;
-                return Intrinsic?.Invoke(invocation, state) ?? ReferenceEqualsClause(invocation, state, depth) ?? IntegerComparisonClause(invocation, state, depth) ?? StringEqualsClause(invocation, state, depth) ??
+                return Intrinsic?.Invoke(invocation, state) ?? EqualityClause(invocation, state, depth) ?? IntegerComparisonClause(invocation, state, depth) ??
                     Failed(operation, FrontendAbstention.UnsupportedInvocationShape);
             case CoreKind.Select:
                 return SelectClause(operation, core, state, depth);
@@ -700,17 +700,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (CSharpOperationSemantics.IsObjectConstructorCall(operation))
         { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
-        if (depth < 256 && operation is IInvocationOperation { Instance: { } equalsReceiver, Arguments.Length: 1 } instanceEquals &&
-            CSharpOperationSemantics.IsStringInstanceEqualsCall(instanceEquals.TargetMethod))
-        {
-            var receiver = LowerBodyValue(equalsReceiver, block, depth + 1);
-            if (!receiver.Classification.IsExact)
-            { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
-            var argument = LowerBodyValue(instanceEquals.Arguments[0].Value, receiver.Continuation, depth + 1);
-            if (!argument.Classification.IsExact)
-            { return Approximate(operation, argument.Continuation, argument.Classification.Abstention); }
-            return ApplyRule(operation, CSharpOperationSemantics.StringInstanceEquals(_factory, receiver.Value, argument.Value), argument.Continuation);
-        }
         if (depth < 256 && operation is IInvocationOperation clearing &&
             ArrayClearBody(clearing, block, depth) is { } cleared)
         { return cleared; }
@@ -723,9 +712,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && AllowOpaqueCalls && operation is IInvocationOperation interlockedOrUnsafe &&
             InterlockedOrUnsafeBody(interlockedOrUnsafe, block, depth) is { } loweredRefCall)
         { return loweredRefCall; }
-        if (depth < 256 && operation is IInvocationOperation identity &&
-            ReferenceEqualsBody(identity, block, depth) is { } referenceEquality)
-        { return referenceEquality; }
+        if (depth < 256 && operation is IInvocationOperation equality &&
+            EqualityBody(equality, block, depth) is { } equal)
+        { return equal; }
         if (depth < 256 && operation is IInvocationOperation comparison &&
             IntegerComparisonBody(comparison, block, depth) is { } compared)
         { return compared; }
@@ -3292,32 +3281,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         return instance != null && CSharpOperationSemantics.IsFreshReceiver(instance.Syntax, _context.Compilation)
             ? _context.FreshWriteSite(operation) : _context.Site(operation);
-    }
-
-    private GuardedExpression? StringEqualsClause(IInvocationOperation invocation, TotalParameterState state, int depth)
-    {
-        if (invocation is { Instance: { } instance, Arguments.Length: 1 } &&
-            CSharpOperationSemantics.IsStringInstanceEqualsCall(invocation.TargetMethod))
-        {
-            var receiver = LowerClause(instance, state, depth + 1);
-            var argument = LowerClause(invocation.Arguments[0].Value, state, depth + 1);
-            return Compose(invocation, receiver, argument,
-                CSharpOperationSemantics.StringInstanceEquals(_factory, receiver.Value, argument.Value));
-        }
-        if (!CSharpOperationSemantics.IsStringEqualsCall(invocation.TargetMethod) || invocation.Arguments.Length != 2)
-        { return null; }
-        var arguments = ImmutableArray.CreateBuilder<GuardedExpression>(2);
-        arguments.Count = 2;
-        foreach (var argument in invocation.Arguments)
-        {
-            var parameter = argument.Parameter ?? throw new InvalidOperationException("A string equality argument has no parameter.");
-            arguments[parameter.Ordinal] = LowerClause(argument.Value, state, depth + 1);
-        }
-        var classification = First([arguments[0].Classification, arguments[1].Classification]);
-        return classification.IsExact
-            ? new(_factory.Binary(IrBinaryOperator.StringEquals, arguments[0].Value, arguments[1].Value),
-                And(arguments[0].SafeCondition, arguments[1].SafeCondition), classification)
-            : Failed(invocation, classification.Abstention);
     }
 
     private GuardedExpression Compose(IOperation operation, GuardedExpression receiver, GuardedExpression argument, TotalScalarRule rule)
