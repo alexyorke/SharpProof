@@ -8,12 +8,30 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class UnmodeledStructFieldStoreLoweringTests
 {
-    private const string Types = "public struct Vector { public float X; } public sealed class Body { public Vector Position; }";
+    private const string Types =
+        "public struct Vector { public float X; public int Count; } "
+        + "public sealed class Body { public Vector Position; } "
+        + "public struct Inner { public int X; public int Y; } "
+        + "public struct Outer { public float Tag; public Inner M; } "
+        + "public sealed class OuterHolder { public Outer O; } "
+        + "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] "
+        + "public sealed class ExplicitBody { [System.Runtime.InteropServices.FieldOffset(0)] public Vector Position; }";
 
     [TestCase("void Target(Vector v, float f) { v.X = f; }", true)]
     [TestCase("void Target(Body b, float f) { b.Position.X = f; }", true)]
+    [TestCase("void Target(Outer o) { o.M.X = 5; }", true)]
+    [TestCase("void Target(Outer o) { o.M.X += 2; }", true)]
+    [TestCase("void Target(OuterHolder h) { h.O.M.X = 5; }", true)]
+    [TestCase("void Target(Vector v) { v.Count++; }", true)]
+    [TestCase("void Target(Vector v) { v.Count += 2; }", true)]
+    [TestCase("void Target(Body b) { b.Position.Count += 2; }", true)]
+    [TestCase("void Target(Vector v, bool flag) { v.X = flag ? 1f : 2f; }", true)]
+    [TestCase("void Target(Body b, bool flag) { b.Position.X = flag ? 1f : 2f; }", true)]
+    [TestCase("void Target(((int A, int B) First, int Second) row) { row.First.B = 5; }", true)]
     [TestCase("void Target(Vector v, float f) { v.X = __refvalue(__makeref(f), float); }", false)]
     [TestCase("void Target(Body b) { __refvalue(__makeref(b), Body).Position.X = 1f; }", false)]
+    [TestCase("void Target(ExplicitBody b) { b.Position.X = 1f; }", false)]
+    [TestCase("void Target(Vector[] a) { a[0].X = 1f; }", false)]
     public void TheHolderAndTheValueMustLower(string members, bool exact)
     {
         ArgumentNullException.ThrowIfNull(members);
