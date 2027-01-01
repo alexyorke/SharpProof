@@ -22,13 +22,10 @@ internal static partial class CSharpOperationSemantics
 
     internal static bool IsFrameworkComparerType(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { TypeKind: TypeKind.Class, Arity: 1 } named &&
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, Arity: 1 } named &&
             named.DeclaringSyntaxReferences.IsEmpty &&
             IsFrameworkAssembly(named.ContainingAssembly) &&
-            ImplementsFrameworkGenericInterface(named, "IComparer`1", 1) &&
-            named.GetMembers("Default").OfType<IPropertySymbol>().Any(property =>
-                property.IsStatic && property.Parameters.IsEmpty && property.GetMethod != null &&
-                SymbolEqualityComparer.Default.Equals(property.Type, named));
+            ImplementsFrameworkGenericInterface(named, "IComparer`1", 1);
     }
 
     internal static bool IsGenericComparableDeclaration(IMethodSymbol method)
@@ -65,7 +62,7 @@ internal static partial class CSharpOperationSemantics
             Instance: null, Arguments.Length: 0,
             Property: { IsStatic: true, Name: "Default", GetMethod: { } getter }
         } property && IsFrameworkCollectionMember(getter) &&
-            property.Type is INamedTypeSymbol { TypeArguments.Length: 1 } type &&
+            property.Type is INamedTypeSymbol { TypeKind: TypeKind.Class, TypeArguments.Length: 1 } type &&
             IsFrameworkComparerType(type) &&
             SymbolEqualityComparer.Default.Equals(property.Property.ContainingType, type) ? type.TypeArguments[0] : null;
     }
