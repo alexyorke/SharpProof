@@ -968,34 +968,8 @@ internal static partial class CSharpOperationSemantics
 
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.Syntax.SyntaxTree);
         return model.GetOperation(reference.Syntax) is IMethodReferenceOperation { Instance: { } receiver } original &&
-            SymbolEqualityComparer.Default.Equals(method, original.Method) && IsReferenceDomain(receiver.Type) &&
-            IsAdmittedExtensionReceiver(receiver, depth: 0)
+            SymbolEqualityComparer.Default.Equals(method, original.Method) && IsReferenceDomain(receiver.Type)
             ? receiver : null;
-    }
-
-    private static bool IsAdmittedExtensionReceiver(IOperation receiver, int depth)
-    {
-        if (depth > 8)
-        { return false; }
-        return receiver switch
-        {
-            IParameterReferenceOperation or ILocalReferenceOperation or IInstanceReferenceOperation or
-                IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation or
-                IObjectCreationOperation or IArrayElementReferenceOperation or IArrayCreationOperation or
-                ILiteralOperation => true,
-            IParenthesizedOperation parenthesized => IsAdmittedExtensionReceiver(parenthesized.Operand, depth + 1),
-            IConversionOperation { ConstantValue: { HasValue: true, Value: null } } => true,
-            IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion =>
-                IsAdmittedExtensionReceiver(conversion.Operand, depth + 1),
-            IConditionalOperation { IsRef: false, WhenFalse: { } whenFalse } conditional =>
-                IsAdmittedExtensionReceiver(conditional.WhenTrue, depth + 1) &&
-                IsAdmittedExtensionReceiver(whenFalse, depth + 1),
-            ICoalesceOperation coalesce => IsReferenceDomain(coalesce.Value.Type) &&
-                IsReferenceDomain(coalesce.WhenNull.Type) &&
-                IsAdmittedExtensionReceiver(coalesce.Value, depth + 1) &&
-                IsAdmittedExtensionReceiver(coalesce.WhenNull, depth + 1),
-            _ => false
-        };
     }
 
     // The single receiver-kind gate below covers both branches; the ordinary

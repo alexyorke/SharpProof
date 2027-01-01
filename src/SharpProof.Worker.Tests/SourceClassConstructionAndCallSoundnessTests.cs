@@ -53,6 +53,30 @@ public sealed class SourceClassConstructionAndCallSoundnessTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("", true)]
+    [TestCase("public Box() { Other++; }", false)]
+    public async Task PartialConstructionPreservesBothInitializersAndLaterMutation(string constructor, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(constructor);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed partial class Box { public int Value = 7; }
+            public sealed partial class Box { public int Other = 8; {{constructor}} }
+            public static class C
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 15);
+                    var box = new Box();
+                    return box.Value + box.Other;
+                }
+            }
+            """;
+        var result = await VerifyPostconditionAsync(source, "C.M", TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted),
+            result.Reason.ToString());
+    }
+
     [Test]
     public async Task ChainedBaseConstructorWithVirtualDispatchInvalidatesDerivedField()
     {

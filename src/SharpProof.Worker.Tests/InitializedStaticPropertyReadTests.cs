@@ -109,6 +109,30 @@ public sealed class InitializedStaticPropertyReadTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("offset", true)]
+    [TestCase("selected", false)]
+    public async Task ComposedSelectorsPreserveEntryValuesAndForgetInitializerResults(string returned, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(returned);
+        var result = await ResultAsync($$"""
+            public static int M(string left, string right, int offset)
+            {
+                Contract.Ensures(Contract.Result<int>() == offset);
+                int selected = left.Length == right.Length ? SelectorCache<int>.Value : SelectorCache<int>.Direct;
+                return {{returned}};
+            }
+            """, """
+            public static class SelectorCache<T>
+            {
+                public static int Direct = System.Environment.TickCount;
+                public static int Value { get; set; }
+            }
+            """);
+
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody), result.Diagnostic?.ToString());
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 5); return Cache.Hits; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 5); return Cache.Misses; }")]
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() != null); return Cache.Items; }")]

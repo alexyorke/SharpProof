@@ -31,7 +31,9 @@ public sealed class TupleMemberResultLoweringTests
     [TestCase("void Target(Data data, int i, (int Index, Entry Item) pair) { pair.Item = data.Read(i); }")]
     [TestCase("(int Index, Entry Item) Target(Data data, int i) { var pair = data.Find(i); pair.Item = data.Read(i); return pair; }")]
     [TestCase("void Target(Data data, int i, (int, Record) pair) { pair.Item2 = data.ReadRecord(i); }")]
-    public void AStructResultCanBeStoredInATupleValue(string member)
+    [TestCase("void Target((int Index, string Name) row, string label) { row.Name = label; }")]
+    [TestCase("void Target((int Count, bool Enabled) row) { row.Count = 7; }")]
+    public void AValueCanBeStoredInATuple(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -43,11 +45,12 @@ public sealed class TupleMemberResultLoweringTests
         Assert.That(writes.Any(static write => write.Region == IrWriteRegion.Local), Is.True);
     }
 
-    [Test]
-    public void AClassFieldStoreKeepsTheCallAndTheContainingFieldWrite()
+    [TestCase("cache.State.Item = data.Read(i);")]
+    [TestCase("cache.State.Index = data.Find(i).Index;")]
+    public void AClassFieldStoreKeepsTheCallAndTheContainingFieldWrite(string assignment)
     {
         using var subject = TypedProgramSubject.Create(
-            "void Target(Cache cache, Data data, int i) { cache.State.Item = data.Read(i); }",
+            "void Target(Cache cache, Data data, int i) { " + assignment + " }",
             Types,
             admitsUnknownCalls: true
         );
@@ -61,11 +64,12 @@ public sealed class TupleMemberResultLoweringTests
         Assert.That(IrWriteSites.IsObservable(subject.Factory, write), Is.True);
     }
 
-    [Test]
-    public void SourceDefinedTupleStorageKeepsTheRefusal()
+    [TestCase("void Target(Data data, int i, (int, Entry) pair) { pair.Item2 = data.Read(i); }")]
+    [TestCase("void Target((int, string) pair) { pair.Item1 = 7; }")]
+    public void SourceDefinedTupleStorageKeepsTheRefusal(string member)
     {
         using var subject = TypedProgramSubject.Create(
-            "void Target(Data data, int i, (int, Entry) pair) { pair.Item2 = data.Read(i); }",
+            member,
             Types + """
                 namespace System
                 {
@@ -83,15 +87,16 @@ public sealed class TupleMemberResultLoweringTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    [Test]
-    public void TheReceiverFaultPrecedesTheRightHandSide()
+    [TestCase("cache.State.Item = Read(x++);")]
+    [TestCase("cache.State.Index = x++;")]
+    public void TheReceiverFaultPrecedesTheRightHandSide(string assignment)
     {
         using var subject = TypedProgramSubject.Create(
-            """
+            $$"""
             int Target(int x)
             {
                 Cache cache = null;
-                try { cache.State.Item = Read(x++); }
+                try { {{assignment}} }
                 catch (System.NullReferenceException) { return x; }
                 return -1;
             }

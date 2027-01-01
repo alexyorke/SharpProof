@@ -61,6 +61,7 @@ public sealed class RetainedReferenceTests
     [TestCase("ref int alias = ref Unsafe.Add(ref x, 0); int before = x; alias = before + 1; return x - before;")]
     [TestCase("ref int alias = ref Unsafe.As<int, int>(ref x); int before = x; alias = before + 1; return x - before;")]
     [TestCase("ref int alias = ref Library.Same(ref x); int before = x; alias++; return x - before;")]
+    [TestCase("ref int alias = ref Library.Same(ref x); ref int copy = ref alias; x = 0; copy = 1; return x;")]
     [TestCase("ref int alias = ref Library.Same(ref x); int before = x; alias += 2; return x - before;")]
     [TestCase("ref int alias = ref Library.Second(ref x, ref y); int before = y; alias = before + 1; return y - before;")]
     [TestCase("ref int alias = ref Library.Input(ref x, in y); int before = y; alias = before + 1; return y - before;")]

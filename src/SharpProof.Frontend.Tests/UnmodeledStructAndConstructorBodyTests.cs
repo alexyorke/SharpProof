@@ -12,6 +12,7 @@ public sealed class UnmodeledStructAndConstructorBodyTests
 {
     [TestCase("public readonly struct Point { public double X { get; } public double Y { get; } public Point(double x, double y) { X = x; Y = y; } }")]
     [TestCase("public struct Box<T> { private T _value; public Box(T value) { _value = value; } }")]
+    [TestCase("public struct Position { public (int X, int Y) Point; public Position(int x, int y) { Point.X = x; Point.Y = y; } }")]
     [TestCase("public struct S<T> { public T Value; public S(T v) { Value = v; Use(this); } static void Use(S<T> value) { } }")]
     [TestCase("public readonly struct S { public readonly System.TimeSpan Stamp; public S(System.TimeSpan v) { Stamp = v; System.Console.WriteLine(this); } }")]
     [TestCase("public class Outer<T> { public struct Inner { public int X; public Inner(int x) { X = x; } } }")]
@@ -158,13 +159,28 @@ public sealed class UnmodeledStructAndConstructorBodyTests
     }
 
     [Test]
-    public async Task UnmodeledStructPartialInitializersAndUnsupportedFieldsAbstainSoundly()
+    public async Task UnmodeledStructPartialInitializersPreserveIndependentWrites()
     {
         var partialWithInit = await LowerPublicConstructorAsync(
             "public partial struct Split { public double A = 1.0; } public partial struct Split { public double B = 2.0; public Split() { } }",
             opaqueCalls: true
         );
-        Assert.That(partialWithInit.Lowered.IsExact, Is.False);
+        Assert.That(partialWithInit.Lowered.IsExact, Is.True, partialWithInit.Lowered.Classification.Abstention.ToString());
+        var writes = partialWithInit.Lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(2));
+        Assert.That(writes.All(static write => !write.IsFieldStore), Is.True);
+
+        var overlapping = await LowerPublicConstructorAsync(
+            """
+            using System.Runtime.InteropServices;
+            [StructLayout(LayoutKind.Explicit)]
+            public partial struct Split { [FieldOffset(0)] public int A = 1; }
+            public partial struct Split { [FieldOffset(0)] public int B = 2; public Split() { } }
+            """,
+            opaqueCalls: true
+        );
+        Assert.That(overlapping.Lowered.IsExact, Is.False);
 
         var refFieldWrite = await LowerPublicConstructorAsync(
             "public ref struct RefHolder { private ref int _slot; public RefHolder(ref int x) { _slot = ref x; _slot = 1; } }",
@@ -227,12 +243,6 @@ public sealed class UnmodeledStructAndConstructorBodyTests
     [TestCase(
         "public class Base<T> { int seed = 1; public Base() { } } "
             + "public sealed class Derived : Base<int> { int x = 1; public Derived() { x = 2; } }",
-        false,
-        false
-    )]
-    [TestCase(
-        "public partial class Base { int seed = 1; public Base() { } } public partial class Base { int other = 2; } "
-            + "public sealed class Derived : Base { int x = 1; public Derived() { x = 2; } }",
         false,
         false
     )]
@@ -326,6 +336,22 @@ public sealed class UnmodeledStructAndConstructorBodyTests
 
         var strict = await LowerPublicConstructorAsync(source, opaqueCalls: false, typeName: "Derived");
         Assert.That(strict.Lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public async Task PartialBaseInitializersRunBeforeTheDerivedBody()
+    {
+        const string source =
+            "public partial class Base { int seed = 1; public Base() { } } public partial class Base { int other = 2; } "
+            + "public sealed class Derived : Base { int x = 1; public Derived() { x = 2; } }";
+        var (context, lowered) = await LowerPublicConstructorAsync(source, opaqueCalls: false, typeName: "Derived");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore)
+            .Select(write => context.Factory.GetOperationInfo(write.Operation).SourceSpan!.Start);
+        Assert.That(stores, Is.EqualTo(new[] { "1; public Derived", "1; public Base", "2; } public sealed", "x = 2" }
+            .Select(marker => source.IndexOf(marker, StringComparison.Ordinal))));
     }
 
     [Test]

@@ -31,9 +31,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         for (var index = 0; index < tuple.Elements.Length; index++)
         {
             if (method.Parameters[index + first] is not { RefKind: RefKind.Out, Type: var type } ||
-                !TryCollectLocalTupleTargets(tuple.Elements[index], type, targets, depth + 1))
+                !TryCollectTupleTargets(tuple.Elements[index], type, targets, depth + 1))
             { return null; }
         }
+        if (targets.Any(static target => target is not (ILocalReferenceOperation or IDiscardOperation)))
+        { return null; }
         var declaredHere = !method.DeclaringSyntaxReferences.IsEmpty;
         if (declaredHere
                 ? (TypeInitializationFree?.Invoke(method.ContainingType) != true && Calls?.HasNoNestedFieldInitialization(method.ContainingType) != true) || HasNoPreconditions?.Invoke(method, _context) != true
@@ -53,10 +55,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var call = EmitOpaqueCall(operation, method, values.MoveToImmutable(), block, null,
             (dispatched || declaredHere ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
-        StoreUnknownElements(targets.ToImmutable(), call.Continuation, byCall: true);
-        var result = _context.Temporary(_context.Type(operation.Type));
-        _builder!.Havoc(call.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, result);
-        return new(_factory.Variable(result), call.Continuation, FrontendSubsetClassification.Exact);
+        StoreUnknownElements(targets.ToImmutable(), call, depth, byCall: true);
+        return new(Unknown(operation, call.Continuation, _context.Type(operation.Type)), call.Continuation, FrontendSubsetClassification.Exact);
     }
 
     private IMethodSymbol? DeconstructMethod(IDeconstructionAssignmentOperation operation)
