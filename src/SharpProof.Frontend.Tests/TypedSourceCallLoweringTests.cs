@@ -3915,7 +3915,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Read(1, null)", "double[][,]? grid = null", true)]
     [TestCase("Read(1, new int[0, 0])", "int[,]? grid = null", true)]
     [TestCase("Read(1, new int[0, 0, 0])", "int[,,]? grid = null", true)]
-    [TestCase("Read(1, new System.Guid[0, 0, 0])", "System.Guid[,,]? grid = null", false)]
+    [TestCase("Read(1, new System.Guid[0, 0, 0])", "System.Guid[,,]? grid = null", true)]
     [TestCase("Read(1, default)", "int[][]? grid = null", true)]
     [TestCase("Read(1, default)", "double[][,]? grid = null", true)]
     [TestCase("Read(1, count: 2)", "int[][]? grid = null, int count = 0", true)]
