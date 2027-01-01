@@ -1764,29 +1764,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private bool IsSynthesizedRecordCall(IMethodSymbol method)
     {
-        if (!method.IsImplicitlyDeclared || method.ContainingType is not { IsRecord: true } owner)
+        if (method is not { IsImplicitlyDeclared: true, MethodKind: MethodKind.Ordinary, IsStatic: false, ContainingType: { IsRecord: true } owner })
         { return false; }
-        if (owner.TypeKind == TypeKind.Struct)
-        {
-            // Roslyn attaches the record declaration to Equals(T), but there is no source body.
-            // EqualityComparer<T>.Default can execute user code, so retain the full call effects.
-            return method is { MethodKind: MethodKind.Ordinary, IsReadOnly: true, Name: nameof(object.Equals),
-                ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 1 } &&
-                method.Parameters[0].RefKind == RefKind.None &&
-                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, owner) &&
-                (IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true);
-        }
-        if (owner.TypeKind != TypeKind.Class || method.Name != "<Clone>$" || !method.Parameters.IsEmpty)
-        { return false; }
+        if (owner.IsValueType)
+        { return method.IsReadOnly && (IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true); }
+
+        // A synthesized member may invoke a user-defined copy constructor in the record hierarchy.
         for (var type = owner; type is { IsRecord: true }; type = type.BaseType)
         {
-            foreach (var constructor in type.InstanceConstructors)
-            {
-                if (!constructor.IsImplicitlyDeclared && constructor.Parameters.Length == 1 &&
-                    SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, type) &&
-                    HasNoPreconditions?.Invoke(constructor, _context) != true)
-                { return false; }
-            }
+            if (type.InstanceConstructors.Any(constructor => CSharpOperationSemantics.IsUserDefinedRecordCopyConstructor(constructor) &&
+                HasNoPreconditions?.Invoke(constructor, _context) != true))
+            { return false; }
         }
         return true;
     }

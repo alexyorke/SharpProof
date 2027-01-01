@@ -1079,6 +1079,66 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase(
+        "bool Target(Quote first, Quote other) => first.Equals(other);",
+        "public sealed record Quote(int Amount);", "Equals", 0
+    )]
+    [TestCase(
+        "int Target(Pair pair) { pair.Deconstruct(out var x, out var y); return x + y; }",
+        "public readonly record struct Pair(int X, int Y);", "Deconstruct", 2
+    )]
+    public void SynthesizedRecordMembersKeepOpaqueEffectsAndOutputs(string member, string declaration, string name, int outputs)
+    {
+        using var subject = TypedProgramSubject.Create(member, declaration);
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain(name));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(outputs));
+    }
+
+    [Test]
+    public void DeclaredRecordEqualityRetainsItsStaticWrite()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(Quote first, Quote other) => first.Equals(other);",
+            """
+            public readonly record struct Quote(int Amount)
+            {
+                public static int Calls;
+                public bool Equals(Quote other) { Calls++; return Amount == other.Amount; }
+            }
+            """
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(static write => write.Region == IrWriteRegion.Static), Is.True);
+    }
+
+    [Test]
+    public void RecordCloneRetainsEffectsOfItsCopyConstructor()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "Quote Target(Quote quote) => quote with { Amount = 4 };",
+            """
+            public sealed record Quote(int Amount)
+            {
+                public static int Copies;
+                private Quote(Quote previous) { Copies++; Amount = previous.Amount; }
+            }
+            """
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("readonly record struct Pair(System.Type First, System.Type Second);")]
     [TestCase("record struct Pair(int Value);")]
     [TestCase("record struct Pair { public int Value; }")]
