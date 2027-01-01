@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
@@ -359,5 +360,74 @@ public sealed class ConversionAndUserOperatorLoweringTests
             .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name))
             .ToArray();
         Assert.That(calls, Has.Length.EqualTo(2));
+    }
+
+    [TestCase("public static Wrapper Target(int x) => x;", "public static implicit operator Wrapper(double value) { SharpProof.Attributes.Contract.Requires(true); return default; }", true)]
+    [TestCase("public static Wrapper Target(int x) => x;", "public static implicit operator Wrapper(double value) => default;", false)]
+    public async Task SourceUserConversionWithStandardStepEnforcesPreconditionGateInSession(
+        string targetMember,
+        string operatorMember,
+        bool hasPrecondition)
+    {
+        ArgumentNullException.ThrowIfNull(targetMember);
+        ArgumentNullException.ThrowIfNull(operatorMember);
+
+        var source =
+            "public readonly struct Wrapper { "
+            + operatorMember
+            + " } public static class Subject { "
+            + targetMember
+            + " }";
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "UserConv.cs", cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "UserConvPreconditions",
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var root = await tree.GetRootAsync(token);
+        var targetSyntax = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static method => method.Identifier.ValueText == "Target");
+        var operatorSyntax = root.DescendantNodes().OfType<ConversionOperatorDeclarationSyntax>().Single();
+        var targetSymbol = model.GetDeclaredSymbol(targetSyntax, token)!;
+        var operatorSymbol = model.GetDeclaredSymbol(operatorSyntax, token)!;
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, targetSymbol) { Compilation = compilation };
+        var targetGraph = ControlFlowGraph.Create(targetSyntax, model, token)!;
+        var operatorGraph = ControlFlowGraph.Create(operatorSyntax, model, token)!;
+        var preparedCount = 0;
+
+        bool Prepare(TotalLoweringContext candidate)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(candidate.Target, operatorSymbol.OriginalDefinition))
+            { return false; }
+            preparedCount++;
+            var binding = new TotalContractBinder(compilation, factory).BindTotal(candidate);
+            Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
+            candidate.SourceCallPreconditions =
+            [
+                .. binding.Clauses
+                    .Where(static clause => clause.Kind == BoundContractKind.Requires)
+                    .Select(static clause => new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation)),
+            ];
+            return RoslynProgramLowering.LowerCandidate(operatorGraph, candidate, static _ => true, null, token, opaqueCalls: true).IsExact;
+        }
+
+        var session = new TotalSourceCallSession(compilation, Prepare, null, token, opaqueCalls: true);
+        var lowered = new RoslynTotalProgramLowerer(context, token, session).Lower(targetGraph);
+
+        Assert.That(preparedCount, Is.GreaterThanOrEqualTo(1));
+        if (hasPrecondition)
+        {
+            // TotalSourceCallSession.TryPrepare continues to refuse conversions with preconditions.
+            Assert.That(lowered.IsExact, Is.False);
+        }
+        else
+        {
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+            Assert.That(lowered.CallPreconditions, Is.Empty);
+        }
     }
 }
