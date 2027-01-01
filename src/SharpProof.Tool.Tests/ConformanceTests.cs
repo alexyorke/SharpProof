@@ -146,6 +146,65 @@ public sealed class ConformanceTests
     }
 
     [Test]
+    public async Task ChainedComponentReferencesAndRequestBodyReferencesAreFollowed()
+    {
+        const string document = """
+            {"openapi":"3.0.1","paths":{
+              "/items":{"get":{"parameters":[{"$ref":"#/components/parameters/AliasLimit"}],"responses":{"200":{"description":"OK"}}}},
+              "/orders":{"post":{"requestBody":{"$ref":"#/components/requestBodies/AliasOrder"},"responses":{"200":{"description":"OK"}}}}
+            },
+            "components":{
+              "parameters":{
+                "AliasLimit":{"$ref":"#/components/parameters/Limit"},
+                "Limit":{"name":"limit","in":"query","schema":{"$ref":"#/components/schemas/AliasBound"}}
+              },
+              "requestBodies":{
+                "AliasOrder":{"$ref":"#/components/requestBodies/Order"},
+                "Order":{"content":{"application/json":{"schema":{"type":"object","properties":{"quantity":{"$ref":"#/components/schemas/AliasBound"}}}}}}
+              },
+              "schemas":{
+                "AliasBound":{"$ref":"#/components/schemas/Bound"},
+                "Bound":{"type":"integer","minimum":1,"maximum":10}
+              }
+            }}
+            """;
+        using var service = new FakeService((uri, body) =>
+            (uri.AbsolutePath == "/items" ? QueryInt(uri, "limit") : Quantity(body)) is >= 1 and <= 8 ? 200 : 400
+        );
+        var result = await RunAsync(document, service, "--allow-writes");
+
+        Assert.That(result.Skipped, Is.Empty);
+        Assert.That(result.Probes, Is.EqualTo(8));
+        Assert.That(
+            result.Findings.Select(static finding => (finding.Operation, finding.Parameter, finding.Value)),
+            Is.EqualTo(new[] { ("GET /items", "limit", "10"), ("POST /orders", "quantity", "10") })
+        );
+    }
+
+    [TestCase(
+        """{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"$ref":"#/components/requestBodies/Missing"},"responses":{"200":{"description":"OK"}}}}}}""",
+        "request body reference"
+    )]
+    [TestCase(
+        """{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/LoopA"}}}},"responses":{"200":{"description":"OK"}}}}},"components":{"schemas":{"LoopA":{"$ref":"#/components/schemas/LoopB"},"LoopB":{"$ref":"#/components/schemas/LoopA"}}}}""",
+        "schema cannot be read"
+    )]
+    [TestCase(
+        """{"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"$ref":"#/components/parameters/Self"}],"responses":{"200":{"description":"OK"}}}}},"components":{"parameters":{"Self":{"$ref":"#/components/parameters/Self"}}}}""",
+        "parameter reference"
+    )]
+    [TestCase(
+        """{"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"$ref":"#/components/schemas/WrongSection"}],"responses":{"200":{"description":"OK"}}}}},"components":{"schemas":{"WrongSection":{"name":"x","in":"query","schema":{"type":"integer"}}}}}""",
+        "parameter reference"
+    )]
+    public void CyclicMissingOrCrossSectionReferencesSkipSafely(string document, string reason)
+    {
+        var operation = OpenApiProbeModel.Read(document)[0];
+
+        Assert.That(operation.SkipReason, Does.Contain(reason));
+    }
+
+    [Test]
     public async Task ACombinationOfSampleValuesIsFoundWhenParametersDependOnEachOther()
     {
         const string document = """
