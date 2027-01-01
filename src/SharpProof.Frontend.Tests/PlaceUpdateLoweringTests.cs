@@ -48,6 +48,12 @@ public sealed class PlaceUpdateLoweringTests
     [TestCase("int Target(int x) { var b = new Box(); b.Value += x > 0 ? new R(1) : new R(2); return b.Value.V; }")]
     [TestCase("int Target(int x) { var b = new Box(); var c = b; b.Value += x > 0 ? (b = new Box()).Value : new R(2); return c.Value.V * 100 + b.Value.V; }")]
     [TestCase("int Target(int x) { var b = new Box(); b.Next = new Box(); ref R r = ref b.Next.Value; r += new R(x); return b.Next.Value.V; }")]
+    [TestCase("int Target(int x) { var b = new Box(); b.Maybe += x; return b.Maybe.HasValue ? 1 : 0; }")]
+    [TestCase("int Target(int x) { var b = new Box(); b.Maybe = 2; b.Maybe += x; return b.Maybe.Value; }")]
+    [TestCase("int Target(int x) { var b = new Box(); b.Maybe = 2; b.Maybe += (b.Maybe = 5) + x; return b.Maybe.Value; }")]
+    [TestCase("int Target(int x) { var b = new Box(); b.Maybe = 2; int? none = null; b.Maybe *= none; return b.Maybe == null ? x : -1; }")]
+    [TestCase("int Target(int x) { var b = new Box(); b.Flag |= x > 0; return b.Flag == true ? 1 : b.Flag == null ? 2 : 3; }")]
+    [TestCase("int Target(int x) { var b = new Box(); b.Next = new Box(); b.Next.Line.Count = 1; var n = b.Next; ref int? r = ref b.Next.Maybe; b.Next = b; r = 1; r += x; return n.Maybe.Value; }")]
     public void AnUpdateReplaysAsCompiled(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
@@ -63,16 +69,9 @@ public sealed class PlaceUpdateLoweringTests
         }
     }
 
-    // A nullable field has no modeled storage, so its value after a store is unknown and only the lowering can be checked.
-    [TestCase("int Target(int x) { var b = new Box(); b.Maybe += x; return b.Maybe.HasValue ? 1 : 0; }")]
-    [TestCase("int Target(int x) { var b = new Box(); b.Maybe = 2; b.Maybe += x; return b.Maybe.Value; }")]
-    [TestCase("int Target(int x) { var b = new Box(); b.Maybe = 2; b.Maybe += (b.Maybe = 5) + x; return b.Maybe.Value; }")]
-    [TestCase("int Target(int x) { var b = new Box(); b.Maybe = 2; int? none = null; b.Maybe *= none; return b.Maybe == null ? x : -1; }")]
-    [TestCase("int Target(int x) { var b = new Box(); b.Flag |= x > 0; return b.Flag == true ? 1 : b.Flag == null ? 2 : 3; }")]
-    [TestCase("int Target(int x) { var b = new Box(); b.Next = new Box(); b.Next.Line.Count = 1; var n = b.Next; ref int? r = ref b.Next.Maybe; b.Next = b; r = 1; r += x; return n.Maybe.Value; }")]
     [TestCase("int Target(int x) { F = x < 0 ? null : x; F += 1; return F ?? -1; } static int? F;")]
     [TestCase("int Target(int x) { F = x < 0 ? null : x; F++; return F ?? -1; } static int? F;")]
-    public void AnUpdateOfANullableFieldLowers(string member)
+    public void AnUpdateOfAStaticNullableFieldLowers(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
 

@@ -419,7 +419,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private bool HasModeledFieldStorageInTargetAssembly(IFieldSymbol field)
     {
-        return HasModeledFieldStorage(field) && FieldMember(field) != null &&
+        return HasStorageOwnerType(field.ContainingType) && FieldMember(field) != null &&
             SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, _context.Target.ContainingAssembly);
     }
 
