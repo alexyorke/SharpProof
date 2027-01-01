@@ -4019,16 +4019,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var missed = _builder.CreateBlock("slice:missed");
             var join = _builder.CreateBlock("slice:join");
             var result = _context.Temporary(_factory.BooleanType);
-            if (bound.Reads.Count != 0)
-            {
-                var characters = _builder.CreateBlock("slice:characters");
-                _builder.Branch(block, site, shape, characters, missed);
-                foreach (var (item, character) in bound.Reads)
-                { _builder.Havoc(characters, _context.Site(item), IrHavocKind.Variables, IrHavocOrigin.Approximation, character); }
-                _builder.Branch(characters, site, tests, matched, missed);
-            }
-            else
-            { _builder.Branch(block, site, shape, matched, missed); }
+            var characters = _builder.CreateBlock("slice:characters");
+            _builder.Branch(block, site, shape, characters, missed);
+            foreach (var (item, character) in bound.Reads)
+            { _builder.Havoc(characters, _context.Site(item), IrHavocKind.Variables, IrHavocOrigin.Approximation, character); }
+            _builder.Branch(characters, site, tests, matched, missed);
             var start = _factory.Integer(slice);
             var end = _factory.Binary(IrBinaryOperator.Subtract, length, _factory.Integer(count - slice));
             var text = SliceAllocation(bound.Part, bound.Method, value, start, end, matched);
