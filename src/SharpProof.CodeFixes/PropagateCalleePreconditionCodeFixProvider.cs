@@ -117,7 +117,6 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
             block.Statements.Select(static s => s.NormalizeWhitespace().ToFullString()),
             StringComparer.Ordinal);
         var builder = ImmutableArray.CreateBuilder<StatementSyntax>();
-        var useIsNotNull = model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp9 };
         var flow = model.AnalyzeDataFlow(block);
 
         foreach (var argument in call.Arguments)
@@ -143,17 +142,7 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
                 var identifier = name.WithoutTrivia();
                 ExpressionSyntax? condition = attrClass.Name switch
                 {
-                    "NonNullAttribute" => callerParameter.Type.SpecialType == SpecialType.System_String || !useIsNotNull
-                        ? SyntaxFactory.BinaryExpression(
-                            SyntaxKind.NotEqualsExpression,
-                            callerParameter.Type.SpecialType is SpecialType.System_String or SpecialType.System_Object ? identifier :
-                                SyntaxFactory.CastExpression(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)), identifier),
-                            SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression))
-                        : SyntaxFactory.IsPatternExpression(
-                            identifier,
-                            SyntaxFactory.UnaryPattern(
-                                SyntaxFactory.ConstantPattern(
-                                    SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)))),
+                    "NonNullAttribute" => ContractPrologueRefactoringProvider.CreateNonNullCondition(identifier, callerParameter.Type, model),
                     "PositiveAttribute" => SyntaxFactory.BinaryExpression(
                         SyntaxKind.GreaterThanExpression,
                         identifier,
