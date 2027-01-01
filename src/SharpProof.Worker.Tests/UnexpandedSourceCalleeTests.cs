@@ -628,6 +628,14 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("System.Span<int> data", "int i = 0; Write(data.Slice(i++), out var n); return i == 1;", "Proven")]
     [TestCase("System.Span<int> data", "Write(data.Slice(1), out var n); return n == 1;", "Unknown")]
     [TestCase("System.Span<int> data, int[] a", "int old = a[0]; Write(data.Slice(1, 2), out var n); return a[0] == old;", "Unknown")]
+    [TestCase("System.Span<int> data", "int i = 0; Write(data.Slice(i++).Slice(i++), out var n); return i == 2;", "Proven")]
+    [TestCase("System.Span<int> data", "int i = 0; Write(data[i++..].Slice(i++), out var n); return i == 2;", "Proven")]
+    [TestCase("System.Span<int> data, int[] a", "int old = a[0]; Write(data.Slice(0).Slice(0), out var n); return a[0] == old;", "Unknown")]
+    [TestCase(
+        "System.Span<int> data",
+        "int i = 0; try { Write(data.Slice(1).Slice(i++), out var n); } catch { return i == 1; } return true;",
+        "Unknown"
+    )]
     [TestCase(
         "System.Span<int> data",
         "int i = 0; try { Write(data.Slice(1), out var n, i++); } catch { return i == 1; } return true;",
