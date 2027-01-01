@@ -19,6 +19,9 @@ public sealed class FieldAndPropertyAssignmentTests
             public int Total;
         }
 
+        public struct Cell { public int N { get; set; } }
+        public sealed class CellHolder { public Cell S; }
+
         public sealed class Box<T>
         {
             public T Value;
@@ -156,6 +159,8 @@ public sealed class FieldAndPropertyAssignmentTests
 
     [TestCase("[EnforcePure] public static void M(StructHolder h, Point p) { Contract.Requires(h != null); h.P = p; }")]
     [TestCase("[EnforcePure] public static void M(Bucket[] a) { Contract.Requires(a != null && a.Length > 0); a[0].Value.X = 42; }")]
+    [TestCase("[EnforcePure] public static void M(CellHolder[] hs) { Contract.Requires(hs != null && hs.Length > 0); hs[0].S.N++; }")]
+    [TestCase("[EnforcePure] public static void M(StructHolder[] hs, bool h) { Contract.Requires(hs != null && hs.Length > 0); hs[0].P.X += h ? 1 : 2; }")]
     [TestCase("[EnforcePure] public static void M<T>(Box<T> b, T v) { Contract.Requires(b != null); b.Value = v; }")]
     [TestCase("[EnforcePure] public static void M(VolatileFlag f) { Contract.Requires(f != null); f.Disposed = true; }")]
     [TestCase("[EnforcePure] public static void M() { var f = new VolatileFlag(); f.Disposed = true; }")]
@@ -207,6 +212,22 @@ public sealed class FieldAndPropertyAssignmentTests
             TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("hs[i++].S.N += h ? 1 : 2;", 1, true)]
+    [TestCase("hs[i++].S.N += h ? 1 : 2;", 2, false)]
+    [TestCase("hs[i++].S.N += 3;", 1, true)]
+    [TestCase("hs[i++].S.N += 3;", 0, false)]
+    [TestCase("hs[i++].S.N++;", 1, true)]
+    [TestCase("hs[i++].S.N++;", 2, false)]
+    public async Task StructUpdatesOnIndexedReceiversEvaluateTheIndexOnce(string update, int expected, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        var member = "public static int M(CellHolder[] hs, bool h) { Contract.Requires(hs != null && hs.Length > 0); "
+            + "Contract.Ensures(Contract.Result<int>() == " + expected + "); int i = 0; " + update + " return i; }";
+        var result = await VerifySingleClaimAsync(member, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> VerifySingleClaimAsync(string member, CancellationToken cancellationToken)

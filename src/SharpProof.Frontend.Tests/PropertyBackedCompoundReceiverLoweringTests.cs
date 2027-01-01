@@ -37,14 +37,19 @@ public sealed class PropertyBackedCompoundReceiverLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    [TestCase("int Target(H2[] hs, int v) { hs[0].S.N += v; return hs[0].S.N; }")] // struct-field place via array (candidate (c))
-    [TestCase("int Target(H2[] hs) { hs[0].S.N++; return hs[0].S.N; }")] // struct auto-prop inc via computed receiver
-    public void NegativeShapesStayRefused(string member)
+    [TestCase("int Target(H2[] hs, int v) { hs[0].S.N += v; return hs[0].S.N; }")]
+    [TestCase("int Target(H2[] hs) { hs[0].S.N++; return hs[0].S.N; }")]
+    public void IndexedStructReceiversStoreTheContainingField(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
-        Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var write = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+            .Single(instruction => IrWriteSites.IsObservable(subject.Factory, instruction));
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Field));
+        Assert.That(write.IsFieldStore, Is.True);
+        Assert.That(write.Target, Is.TypeOf<IrCastTerm>());
     }
 
     [TestCase("int Target(int v) { var a = new Box(); var inner = new Box(); a.Inner = inner; a.Inner.CountProp += v; return inner.CountProp; }")]

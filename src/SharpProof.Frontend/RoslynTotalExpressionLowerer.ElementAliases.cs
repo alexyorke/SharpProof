@@ -508,7 +508,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 place = AddressOfPlace(operation, projected.Field, projected.Instance!, ref block, depth, out var failure);
                 if (place is { } projection)
-                { return new(projection.Root, block, FrontendSubsetClassification.Exact); }
+                { return new(ReadRoot(projection), block, FrontendSubsetClassification.Exact); }
                 if (failure is { } stopped)
                 { return stopped; }
             }
@@ -524,8 +524,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     var address = ElementAccess(element, null, location.Continuation, depth, addressOnly: true,
                         readOnlyAddress: declared.RefKind == RefKind.RefReadOnly);
                     if (operation.Value == element && declared.RefKind == RefKind.Ref && !ApproximateElementReads &&
-                        address.Classification.IsExact && address.Value is IrSequenceAccessTerm)
-                    { place = new(element, address.Value); }
+                        address.Classification.IsExact && address.Value is IrSequenceAccessTerm indexed)
+                    { place = new(element, Location: new IrSequenceLocation(indexed.Type, indexed.Sequence, indexed.Index)); }
                     return address;
                 }
 
@@ -544,7 +544,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     if (declared.RefKind == RefKind.Ref && !field.Field.IsStatic && !field.Field.IsReadOnly &&
                         CSharpOperationSemantics.IsMutableModeledStruct(field.Field.Type) &&
                         HasModeledFieldStorageInTargetAssembly(field.Field) && owner != null)
-                    { place = new(field, _factory.PureOpaque(FieldMember(field.Field)!.Value, AsObject(owner))); }
+                    { place = new(field, Location: new IrMemberLocation(_context.Type(field.Field.Type), FieldMember(field.Field)!.Value, AsObject(owner), [])); }
                     return new(_factory.Boolean(false), current, FrontendSubsetClassification.Exact);
                 }
 
@@ -668,7 +668,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     var symbol = target is ILocalReferenceOperation localTarget
                         ? (ISymbol)localTarget.Local
                         : ((IParameterReferenceOperation)target).Parameter;
-                    var place = new Place(target, _factory.Variable(_context.Variable(symbol)));
+                    var place = new Place(target, _context.Variable(symbol));
                     return isRead ? Capture(operation, new(ReadPlace(operation, place, block), block, FrontendSubsetClassification.Exact))
                         : MutatePlace(operation, place, block, depth, original?.Value);
                 }

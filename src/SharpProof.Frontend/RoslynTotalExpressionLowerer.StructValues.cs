@@ -89,7 +89,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // A place keeps its location, so a later load observes writes made by the RHS.
     // Struct projections are ordered from the leaf back toward that location.
-    private readonly record struct Place(IOperation Source, IrTerm Root, List<IFieldSymbol>? Fields = null);
+    private readonly record struct Place(IOperation Source, IrVarId Slot = default, IrLocation? Location = null,
+        List<IFieldSymbol>? Fields = null);
     private Dictionary<CaptureId, Place>? _capturedPlaces;
 
     private TotalBodyValue? StructMutation(IOperation operation, IrBlockId block, int depth)
@@ -160,7 +161,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (place is not { } address)
             { return failure; }
             (_capturedPlaces ??= [])[capture.Id] = address;
-            return new(compound ? ReadPlace(target, address, block) : address.Root, block, FrontendSubsetClassification.Exact);
+            return new(compound ? ReadPlace(target, address, block) : ReadRoot(address), block, FrontendSubsetClassification.Exact);
         }
         if (instance.Type is not { IsReferenceType: true })
         { return null; }
@@ -177,7 +178,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         TotalBodyValue next;
         if (operation is ISimpleAssignmentOperation simple)
         {
-            next = place.Fields == null && place.Root is IrVariableTerm && _context.ConcreteArray(place.Source) != null
+            next = place.Fields == null && !place.Slot.IsDefault && _context.ConcreteArray(place.Source) != null
                 ? LowerReceiverValue(simple.Value, block, depth + 1)
                 : LowerBodyValue(simple.Value, block, depth + 1);
         }
@@ -214,7 +215,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             instance = parent;
         }
         if (TryStructStorage(instance, out var storage))
-        { return new(instance, _factory.Variable(storage), fields); }
+        { return new(instance, storage, Fields: fields); }
         if (instance is ILocalReferenceOperation { Local.RefKind: RefKind.Ref } alias &&
             RefTarget(alias) is { } target && _boundAliases?.TryGetValue(target, out var bound) == true && bound is { } boundPlace)
         {
@@ -224,18 +225,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (instance is IFlowCaptureReferenceOperation capture && operation is ISimpleAssignmentOperation &&
             _context.StorageCaptureSymbol(capture.Id) == null && _context.ResolvedCapturedStore(capture) == null)
-        { return new(instance, _factory.Variable(_context.Capture(capture.Id, instance.Type)), fields); }
+        { return new(instance, _context.Capture(capture.Id, instance.Type), Fields: fields); }
         if (instance is IArrayElementReferenceOperation element && !ApproximateElementReads &&
             CSharpOperationSemantics.IsModeledVectorElementAccess(element))
         {
             var address = ElementAccess(element, null, block, depth, addressOnly: true);
-            if (!address.Classification.IsExact || address.Value is not IrSequenceAccessTerm)
+            if (!address.Classification.IsExact || address.Value is not IrSequenceAccessTerm indexed)
             {
                 failure = Approximate(operation, address.Continuation, FrontendAbstention.UnsupportedOperationKind);
                 return null;
             }
             block = address.Continuation;
-            return new(element, address.Value, fields);
+            return new(element, Location: new IrSequenceLocation(indexed.Type, indexed.Sequence, indexed.Index), Fields: fields);
         }
         if (instance is not IFieldReferenceOperation { Field.ContainingType.IsReferenceType: true, Instance: { } receiver } outer)
         { return null; }
@@ -244,12 +245,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !HasModeledFieldStorageInTargetAssembly(root) ||
             !TryLowerStructPlaceOwner(operation, receiver, block, depth, out var owner, out block, out failure))
         { return null; }
-        return new(outer, _factory.PureOpaque(FieldMember(root)!.Value, AsObject(owner!)), fields);
+        return new(outer, Location: new IrMemberLocation(_context.Type(root.Type), FieldMember(root)!.Value, AsObject(owner!), []), Fields: fields);
+    }
+
+    private IrTerm ReadRoot(Place place)
+    {
+        return place.Location switch
+        {
+            null => _factory.Variable(place.Slot),
+            IrSequenceLocation element => _factory.SequenceAccess(element.Sequence, element.Index),
+            IrMemberLocation field => _factory.PureOpaque(field.Member, field.Receiver),
+            _ => throw new InvalidOperationException("The place is not readable.")
+        };
     }
 
     private IrTerm ReadPlace(IOperation operation, Place place, IrBlockId block)
     {
-        var value = place.Root;
+        var value = ReadRoot(place);
         if (place.Fields is not { } fields)
         { return value; }
         for (var index = fields.Count - 1; index >= 0; index--)
@@ -260,14 +272,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return value;
     }
 
-    private void WritePlace(IOperation operation, Place place, IrTerm value, IrBlockId block)
+    private void WritePlace(IOperation operation, Place place, IrTerm value, IrBlockId block, OperationId? writeSite = null)
     {
         // Rebuild from the storage at write time. A nested assignment can have
         // changed another member, even when the old leaf value was pinned.
         if (place.Fields is { Count: > 0 } fields)
         {
             var parents = new IrTerm[fields.Count];
-            parents[parents.Length - 1] = place.Root;
+            parents[parents.Length - 1] = ReadRoot(place);
             for (var index = parents.Length - 1; index > 0; index--)
             {
                 var field = fields[index];
@@ -279,18 +291,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 value = CopyStruct(operation, field.ContainingType, parents[index], block, field, value);
             }
         }
-        switch (place.Root)
+        switch (place.Location)
         {
-            case IrVariableTerm local:
-                StoreLocal(operation, place.Source, local.Variable, new(value, block, FrontendSubsetClassification.Exact));
+            case null:
+                StoreLocal(operation, place.Source, place.Slot, new(value, block, FrontendSubsetClassification.Exact));
                 break;
-            case IrSequenceAccessTerm element:
-                _builder!.ElementStore(block, ElementWriteSite(operation, place.Source), element.Sequence, element.Index,
+            case IrSequenceLocation element:
+                _builder!.ElementStore(block, writeSite ?? ElementWriteSite(operation, place.Source), element.Sequence, element.Index,
                     _context.BridgeValue(value, element.Type));
                 break;
-            case IrOpaqueTerm { Receiver: { } receiver } when place.Source is IFieldReferenceOperation field:
+            case IrMemberLocation { Receiver: { } receiver } member when place.Source is IFieldReferenceOperation field:
                 Store(block, ReceiverWriteSite(operation, field.Instance), FieldStoreWriteRegion(field.Field, field.Instance),
-                    field.Field, receiver, _context.BridgeValue(value, place.Root.Type));
+                    field.Field, receiver, _context.BridgeValue(value, member.Type));
                 break;
             default:
                 throw new InvalidOperationException("The place has no writable storage.");

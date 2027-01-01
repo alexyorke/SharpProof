@@ -1165,7 +1165,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 return LowerBodyValue(assignment.Value, block, depth + 1);
             case ISimpleAssignmentOperation { IsRef: false } assignment when TryStorage(assignment.Target, out var target) ||
                 _context.CapturedStorage(assignment.Target) is { } captured && (target = captured) == captured:
-                return MutatePlace(operation, new(assignment.Target, _factory.Variable(target)), block, depth);
+                return MutatePlace(operation, new(assignment.Target, target), block, depth);
             case ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation field } assignment
                 when CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
                     IsInitializedStaticWrite(field.Field, simpleAssignment: true) ||
@@ -1183,12 +1183,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 return FieldWrite(assignment, BoundField(backing), property.Instance, block, depth);
             case ICompoundAssignmentOperation { Target: IFlowCaptureReferenceOperation variableCapture }
                 when _context.CapturedStorage(variableCapture) is { } capturedVariable:
-                return MutatePlace(operation, new(variableCapture, _factory.Variable(capturedVariable)), block, depth,
+                return MutatePlace(operation, new(variableCapture, capturedVariable), block, depth,
                     _factory.Variable(_context.Capture(variableCapture.Id, variableCapture.Type)));
             case IIncrementOrDecrementOperation increment when TryStorage(increment.Target, out var target):
-                return MutatePlace(operation, new(increment.Target, _factory.Variable(target)), block, depth);
+                return MutatePlace(operation, new(increment.Target, target), block, depth);
             case ICompoundAssignmentOperation compound when TryStorage(compound.Target, out var target):
-                return MutatePlace(operation, new(compound.Target, _factory.Variable(target)), block, depth);
+                return MutatePlace(operation, new(compound.Target, target), block, depth);
             case IConditionalOperation { WhenFalse: { } whenFalse } conditional:
                 return Conditional(operation, LowerBodyValue(conditional.Condition, block, depth + 1),
                     conditional.WhenTrue, whenFalse, depth);
@@ -2584,7 +2584,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             block = lowered.Continuation;
         }
         var site = _context.Site(mutation ?? access);
-        var writeSite = mutation == null ? site : ElementWriteSite(mutation, access);
+        var writeSite = mutation == null ? site : ElementWriteSite(mutation, access, site);
         TotalBodyValue? stored = tupleElement is { } component ? new(component.Value, block, FrontendSubsetClassification.Exact) : null;
         if (mutation is ISimpleAssignmentOperation assignment)
         {
@@ -2633,9 +2633,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 block = ApplyGuard(access, new TotalScalarRule(_factory.Boolean(true),
                     [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block);
             }
-            var place = modeled ? new Place(access, _factory.SequenceAccess(array.Value, indices[0])) : (Place?)null;
+            var place = modeled ? new Place(access, Location: new IrSequenceLocation(_context.Type(elementType), array.Value, indices[0])) : (Place?)null;
             if (addressOnly)
-            { return new(place?.Root ?? guarded.Value, block, guarded.Classification); }
+            { return new(place is { } address ? ReadRoot(address) : guarded.Value, block, guarded.Classification); }
 
             IrTerm? old = null;
             TotalBodyValue next;
@@ -2651,9 +2651,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 { old = previous; }
                 else if (place is { } location && !ApproximateElementReads)
                 {
+                    var read = ReadRoot(location);
                     if (managedReceiver)
-                    { _context.RecordManagedValueLocation(access, location.Root); }
-                    old = Pin(access, location.Root, block);
+                    { _context.RecordManagedValueLocation(access, read); }
+                    old = Pin(access, read, block);
                 }
                 else
                 {
@@ -2667,8 +2668,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             if (!next.Classification.IsExact)
             { return next; }
-            if (place is { } writable && next.Value.Type == writable.Root.Type)
-            { WritePlace(mutation!, writable, next.Value, next.Continuation); }
+            if (place is { } writable && next.Value.Type == writable.Location!.Type)
+            { WritePlace(mutation!, writable, next.Value, next.Continuation, writeSite); }
             else
             { ElementWrite(next.Continuation, writeSite, array.Value); }
             return old == null ? next : MutationResult(mutation!, old, next.Value, next.Continuation);
@@ -2676,11 +2677,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return guarded;
     }
 
-    private OperationId ElementWriteSite(IOperation operation, IOperation access)
+    private OperationId ElementWriteSite(IOperation operation, IOperation access, OperationId? site = null)
     {
         return access.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ElementAccessExpressionSyntax element &&
             CSharpOperationSemantics.IsFreshReceiver(element.Expression, _context.Compilation)
-            ? _context.FreshWriteSite(operation) : _context.Site(operation);
+            ? _context.FreshWriteSite(operation) : site ?? _context.Site(operation);
     }
 
     private void ElementWrite(IrBlockId block, OperationId site, IrTerm array)
