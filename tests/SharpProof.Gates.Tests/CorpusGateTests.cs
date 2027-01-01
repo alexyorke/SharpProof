@@ -1161,9 +1161,9 @@ public sealed class CorpusGateTests
                 )
             );
             Assert.That(result.SupportedUnknownCount, Is.Zero);
-            Assert.That(result.UnknownCount, Is.EqualTo(423));
+            Assert.That(result.UnknownCount, Is.EqualTo(424));
             Assert.That(result.SilentUnknownCount, Is.Zero);
-            Assert.That(result.TotalUnknownCount, Is.EqualTo(423));
+            Assert.That(result.TotalUnknownCount, Is.EqualTo(424));
             Assert.That(
                 ImmutableDictionaryCapture.Create(result.UnknownReasons, static item => item.Reason, static item => item.Count),
                 Is.EquivalentTo(
