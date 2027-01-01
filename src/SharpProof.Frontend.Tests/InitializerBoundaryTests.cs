@@ -53,6 +53,97 @@ public sealed class InitializerBoundaryTests
     }
 
     [Test]
+    public void ForwardedArgumentsRunBeforeTheFilterAndFinally()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            int Target(int x)
+            {
+                try
+                {
+                    try { throw new Failure<int>(name: (x = 1) == 1 ? "key" : "other", detail: (x = 2) == 2 ? "bad" : "other"); }
+                    finally { x = x * 10 + 4; }
+                }
+                catch (Failure<int>) when ((x = x * 10 + 3) == 23) { return x; }
+            }
+            """,
+            """
+            public sealed class Failure<T> : System.ArgumentException
+            {
+                public Failure(string detail, string name) : base(paramName: name, message: detail) { }
+            }
+            """
+        );
+        var lowered = subject.Lower();
+
+        Assert.That(subject.Invoke([0]), Is.EqualTo(234));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [0]);
+        Assert.That(replay.Status, Is.EqualTo(SharpProof.Ir.IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(234)));
+    }
+
+    [TestCase(
+        "public sealed class Failure<T> : System.Exception { public Failure(string detail = \"bad\") : base(message: detail) { } }",
+        "new Failure<int>()",
+        true
+    )]
+    [TestCase(
+        "public static class Group { public sealed class Failure : System.Exception { public Failure(string text) : base(text) { } } }",
+        "new Group.Failure(\"bad\")",
+        true
+    )]
+    [TestCase(
+        "public sealed partial class Failure : System.Exception { public Failure(string text) : base(text) { } } public sealed partial class Failure { }",
+        "new Failure(\"bad\")",
+        true
+    )]
+    [TestCase(
+        "public sealed class Failure : System.ArgumentNullException { public Failure(string key, string detail) : base(message: detail, paramName: key) { } }",
+        "new Failure(detail: \"bad\", key: \"item\")",
+        true
+    )]
+    [TestCase(
+        "public sealed class Failure : System.ArgumentNullException { public Failure(string key, string detail) : base(message: key, paramName: detail) { } }",
+        "new Failure(detail: \"bad\", key: null!)",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure<T> : System.AggregateException { public Failure(string text, System.Exception inner) : base(innerException: inner, message: text) { } }",
+        "new Failure<int>(\"bad\", null!)",
+        false
+    )]
+    [TestCase(
+        "public static class Group { public sealed class Failure : System.Exception { static Failure() { throw new System.Exception(); } public Failure(string text) : base(text) { } } }",
+        "new Group.Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public class Parent<T> : System.Exception { public Parent(string text) : base(text) { throw new System.Exception(); } } "
+            + "public sealed class Failure<T> : Parent<T> { public Failure(string text) : base(text) { } }",
+        "new Failure<int>(\"bad\")",
+        false
+    )]
+    public async Task ExceptionForwardingRequiresCorrespondingBoundArguments(string declarations, string expression, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(expression);
+        var compilation = Compile(declarations + " public static class C { public static object Make() => " + expression + "; }");
+        CompilationAssert.NoErrors(compilation);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = compilation.SyntaxTrees.Single();
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
+        var creation = (IObjectCreationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax, token)!;
+        var target = CSharpOperationSemantics.ForwardedCoreExceptionConstructor(creation, compilation, token);
+
+        Assert.That(target != null, Is.EqualTo(admitted));
+        if (target != null)
+        {
+            Assert.That(SymbolEqualityComparer.Default.Equals(target.ContainingType, creation.Constructor!.ContainingType.BaseType), Is.True);
+        }
+    }
+
+    [Test]
     public async Task APrimaryConstructorCaptureHasNoBodyToScan()
     {
         var compilation = Compile("public sealed class C(int x) { public System.Func<int> F = () => x; }");
