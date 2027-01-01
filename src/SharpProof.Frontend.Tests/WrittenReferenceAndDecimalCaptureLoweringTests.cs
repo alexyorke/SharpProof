@@ -53,7 +53,7 @@ public sealed class WrittenReferenceAndDecimalCaptureLoweringTests
             Is.Null,
             "standalone entry without modeled capture inputs");
         Assert.That(
-            SourceBodyGraphs.SharedOwnerStorage(local, method, subject.Context.Target, LocalModel(subject), default),
+            SourceBodyGraphs.SharedOwnerStorage(local, method, subject.Context.Target, LocalModel(subject), default).Captures,
             Is.Not.Empty);
 
         var lowered = subject.LowerSourceCalls();
@@ -76,7 +76,7 @@ public sealed class WrittenReferenceAndDecimalCaptureLoweringTests
         var method = (IMethodSymbol)LocalModel(subject).GetDeclaredSymbol(local)!;
 
         Assert.That(
-            SourceBodyGraphs.SharedOwnerStorage(local, method, subject.Context.Target, LocalModel(subject), default)
+            SourceBodyGraphs.SharedOwnerStorage(local, method, subject.Context.Target, LocalModel(subject), default).Captures
                 .IsDefault,
             Is.True);
     }
