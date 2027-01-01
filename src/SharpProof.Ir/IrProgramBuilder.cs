@@ -279,7 +279,7 @@ internal sealed class IrProgramBuilder(IrFactory factory)
 
     internal IrHavocInstruction HavocSnapshot(
         IrBlockId block, OperationId operation, IrHavocKind havocKind,
-        IrHavocOrigin origin, ImmutableArray<IrVarId> variables)
+        IrHavocOrigin origin, ImmutableArray<IrVarId> variables, bool nonNull = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
@@ -288,10 +288,7 @@ internal sealed class IrProgramBuilder(IrFactory factory)
             .Distinct()
             .OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))
             .ToImmutableArray();
-        return Append(
-            block,
-            new IrHavocInstruction(
-                NextInstructionId(), operation, havocKind, distinct, origin));
+        return Append(block, new IrHavocInstruction(NextInstructionId(), operation, havocKind, distinct, origin, nonNull));
     }
 
     public IrBranchInstruction Branch(
@@ -386,7 +383,7 @@ internal sealed class IrProgramBuilder(IrFactory factory)
             IrWriteInstruction write =>
                 new IrWriteInstruction(id, site, write.Region),
             IrHavocInstruction havoc =>
-                new IrHavocInstruction(id, site, havoc.HavocKind, copy.Variables(havoc.Variables), havoc.Origin),
+                new IrHavocInstruction(id, site, havoc.HavocKind, copy.Variables(havoc.Variables), havoc.Origin, havoc.NonNull),
             IrCallInstruction call => CloneCall(id, call),
             IrBranchInstruction branch =>
                 new IrBranchInstruction(id, site, copy.Term(branch.Condition), targetBlock, falseBlock),
@@ -624,6 +621,10 @@ internal sealed class IrProgramBuilder(IrFactory factory)
                 ? "Memory havoc cannot name variables."
                 : "Variable havoc requires at least one variable.", "variables");
         }
+        if (value.NonNull && (value.HavocKind != IrHavocKind.Variables || value.Origin != IrHavocOrigin.Approximation ||
+            value.Variables.Length != 1 || _factory.GetTypeInfo(_factory.GetVariableInfo(value.Variables[0]).Type).Kind
+                is not (IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String)))
+        { throw InvalidArgument("Non-null havoc requires a single approximated reference.", "variables"); }
 
         foreach (var variableId in value.Variables)
         {

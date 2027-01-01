@@ -45,7 +45,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private void AddSharedCapturedCell(IrVarId variable)
     { (_sharedCapturedCells ??= []).Add(variable); }
-    private SourceCallFrame? _frame;
     private OperationId? _regionStructural;
     private IrBlockId _ordinaryExceptionalExit;
     private bool _constructionLimitExceeded;
@@ -996,7 +995,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         // Entry stores are never the leading operation, so the guard is the
         // branch itself even when it reads a copy of the parameter.
-        if (_regionGraph != null || _frame != null || _preserveSourceCall != null ||
+        if (_regionGraph != null || _externalFilterSearch || _preserveSourceCall != null ||
             _context.Target.MethodKind != MethodKind.Ordinary ||
             NullableAccessorInput(guard, "HasValue", nullableInputOf) is not { } input ||
             first.BranchValue != guard || !block.Operations.IsEmpty ||
@@ -1880,7 +1879,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             PinElementReads = _calls?.PinElementReads == true,
             DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
             InitializedAtEntry = _initializedCallOwner,
-            ExceptionTarget = _regionGraph == null && _frame == null ? null : ExpressionExceptionTarget
+            ExceptionTarget = _regionGraph == null && !_externalFilterSearch ? null : ExpressionExceptionTarget
         };
         if (graph != null)
         { _expressions.PlanCapturedHoles(graph); }
@@ -1890,12 +1889,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         if (_regionGraph == null)
-        { return _frame!.Search(kind, site, static target => target.IsDefault ? throw new ArgumentOutOfRangeException(nameof(target)) : target); }
+        { return DeferSearch(kind, site); }
         return EnclosingRegionFilter(_regionSource.EnclosingRegion) is { } filter
             ? filter.Rejected : RegionExceptionTarget(_regionSource.EnclosingRegion, Token(kind, site));
     }
 
-    private void LowerCore(ControlFlowGraph graph, Func<IrBlockId, SourceCallFrame>? createFrame = null)
+    private void LowerCore(ControlFlowGraph graph)
     {
         _cancellationToken.ThrowIfCancellationRequested();
         if (_context.Target.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
@@ -1903,7 +1902,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             !_context.Target.IsStatic && _context.Target.ContainingType.IsValueType)
         { throw new RegionIncompleteException(); }
         if (TotalLoweringContext.IsIteratorGraph(graph))
-        { LowerIteratorCall(graph.OriginalOperation, createFrame); return; }
+        { LowerIteratorCall(graph.OriginalOperation); return; }
         _emissionCompilation = _context.Compilation ??= graph.OriginalOperation.SemanticModel?.Compilation;
         _emission = _emissionCompilation == null ? null : new(_emissionCompilation);
         _compilerElision = new(graph, _context, _emission, _regionWork, _emissionCompilation);
@@ -1969,10 +1968,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { _constructionLimitExceeded = true; throw new RegionIncompleteException(); }
         var structural = _context.Factory.CreateOperation("candidate:cfg");
         var entry = _builder.CreateBlock("entry");
-        if (createFrame == null)
-        { _builder.SetEntry(entry); }
-        else
-        { _frame = createFrame(entry); }
+        _builder.SetEntry(entry);
         if (_context.HasScalarSignature && _context.OwnsBody(graph.OriginalOperation))
         { PrepareBaseFinalizer(graph.OriginalOperation); }
         if (_context.HasScalarSignature && _context.OwnsBody(graph.OriginalOperation) &&
@@ -2174,7 +2170,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
-    private void LowerIteratorCall(IOperation root, Func<IrBlockId, SourceCallFrame>? createFrame)
+    private void LowerIteratorCall(IOperation root)
     {
         root = RepositoryParameterGuard.NotNull(root, nameof(root));
         if (!_context.HasScalarSignature || _context.Target.IsAsync && !TotalLoweringContext.IsAsyncIterator(_context.Target) || !_context.OwnsBody(root) ||
@@ -2182,10 +2178,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { throw new RegionIncompleteException(FrontendAbstention.UnsupportedStatement); }
         var structural = _context.Factory.CreateOperation("candidate:cfg");
         var entry = _builder.CreateBlock("entry");
-        if (createFrame == null)
-        { _builder.SetEntry(entry); }
-        else
-        { _frame = createFrame(entry); }
+        _builder.SetEntry(entry);
         foreach (var binding in _context.Inputs)
         {
             _builder.Assign(entry, structural, binding.Current, _context.Factory.Variable(binding.Entry));
@@ -2213,40 +2206,35 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        if (_frame == null)
+        if (!unreachable && _baseFinalizerSite is { } finalizerSite && _baseFinalizerMember is { } finalizerMember)
         {
-            if (!unreachable && _baseFinalizerSite is { } finalizerSite && _baseFinalizerMember is { } finalizerMember)
+            if (_baseFinalizerNormalExit.IsDefault)
             {
-                if (_baseFinalizerNormalExit.IsDefault)
-                {
-                    SpendRegion();
-                    var callBlock = _builder.CreateBlock("base-finalizer:return");
-                    var thrown = _builder.CreateBlock("base-finalizer:throw");
-                    var returned = _builder.CreateBlock("base-finalizer:done");
-                    var rawExit = _builder.CreateBlock("base-finalizer:exceptional-exit");
-                    _builder.ExceptionalExit(rawExit, _regionStructural ?? site);
-                    _builder.Call(callBlock, finalizerSite, null, finalizerMember, null);
-                    var flag = _context.Temporary(_context.Factory.BooleanType);
-                    _builder.Havoc(callBlock, finalizerSite, IrHavocKind.Variables, IrHavocOrigin.Approximation, flag);
-                    _builder.Branch(callBlock, finalizerSite, _context.Factory.Variable(flag), thrown, returned);
-                    _builder.Throw(thrown, finalizerSite, IrExceptionKind.Unknown, rawExit);
-                    _builder.Return(returned, site, value);
-                    _baseFinalizerNormalExit = callBlock;
-                }
-                _builder.Goto(block, site, _baseFinalizerNormalExit);
-                return;
+                SpendRegion();
+                var callBlock = _builder.CreateBlock("base-finalizer:return");
+                var thrown = _builder.CreateBlock("base-finalizer:throw");
+                var returned = _builder.CreateBlock("base-finalizer:done");
+                var rawExit = _builder.CreateBlock("base-finalizer:exceptional-exit");
+                _builder.ExceptionalExit(rawExit, _regionStructural ?? site);
+                _builder.Call(callBlock, finalizerSite, null, finalizerMember, null);
+                var flag = _context.Temporary(_context.Factory.BooleanType);
+                _builder.Havoc(callBlock, finalizerSite, IrHavocKind.Variables, IrHavocOrigin.Approximation, flag);
+                _builder.Branch(callBlock, finalizerSite, _context.Factory.Variable(flag), thrown, returned);
+                _builder.Throw(thrown, finalizerSite, IrExceptionKind.Unknown, rawExit);
+                _builder.Return(returned, site, value);
+                _baseFinalizerNormalExit = callBlock;
             }
-            if (!unreachable && _asyncVoidCompletion is { } completion)
-            { EmitAsyncCall(block, completion, AsyncVoidCompleteMember); }
-            if (!unreachable && _taskLikeCompletion is { } builderCompletion)
-            {
-                EmitTaskLikeExit(block, site, builderCompletion, "async-builder-result");
-                return;
-            }
-            _builder.Return(block, site, value);
+            _builder.Goto(block, site, _baseFinalizerNormalExit);
+            return;
         }
-        else
-        { _frame.Return(block, site, value); }
+        if (!unreachable && _asyncVoidCompletion is { } completion)
+        { EmitAsyncCall(block, completion, AsyncVoidCompleteMember); }
+        if (!unreachable && _taskLikeCompletion is { } builderCompletion)
+        {
+            EmitTaskLikeExit(block, site, builderCompletion, "async-builder-result");
+            return;
+        }
+        _builder.Return(block, site, value);
     }
 
     private IIncrementOrDecrementOperation? DiscardedFieldMutation(IOperation operation)
@@ -2519,7 +2507,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private FrontendProgramLoweringResult Result(IrProgram? program = null)
     {
         program ??= _builder.Build();
-        program = InvalidateReferenceInputs(program);
+        if (!_externalFilterSearch)
+        { program = InvalidateReferenceInputs(program); }
         var instructions = 0;
         foreach (var block in program.Blocks)
         {
