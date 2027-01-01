@@ -9,63 +9,65 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? TypeParameterConversion(IConversionOperation conversion, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || conversion.OperatorMethod != null || !conversion.IsTryCast && !conversion.Conversion.Exists || conversion.Conversion.IsUserDefined ||
-            conversion.Type is not { } target || conversion.Operand.Type is not { } source ||
-            !IsConvertibleSide(source))
+        if (conversion.OperatorMethod != null || conversion.Conversion.IsUserDefined || !conversion.IsTryCast && !conversion.Conversion.Exists ||
+            conversion.Type is not { } declaredTarget || conversion.Operand.Type is not { } declaredSource ||
+            declaredSource is not ITypeParameterSymbol && declaredTarget is not ITypeParameterSymbol &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(declaredTarget) is not ITypeParameterSymbol)
         { return null; }
-        var nullable = CompilerIdentityBridge.GetNullableUnderlyingType(target);
-        if (!IsParameterConversion(conversion, source, target, nullable) ||
-            IsSpecialized(target) || IsSpecialized(source))
+        var source = _context.KnownSourceSpecialization(_context.RuntimeType(declaredSource));
+        var target = _context.KnownSourceSpecialization(_context.RuntimeType(declaredTarget));
+        if (source == null || target == null || CSharpOperationSemantics.IsPointerType(source) || CSharpOperationSemantics.IsPointerType(target))
         { return null; }
+        var bound = !SymbolEqualityComparer.Default.Equals(source, declaredSource) ||
+            !SymbolEqualityComparer.Default.Equals(target, declaredTarget);
+        var references = source.IsReferenceType && target.IsReferenceType;
+        var asks = AsksObject(conversion.Operand, source, target);
+        if (bound && (!references || target is IArrayTypeSymbol) || !AllowOpaqueCalls && (!bound || asks))
+        { return null; }
+
         var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
         if (!operand.Classification.IsExact)
         { return Approximate(conversion, operand.Continuation, operand.Classification.Abstention); }
-        var type = _context.Type(target);
+        var type = _context.Type(declaredTarget);
         var value = operand.Value;
         var current = operand.Continuation;
-        if (conversion.Conversion.IsIdentity)
+        if (conversion.Conversion.IsIdentity || source.IsReferenceType && value.Type == type && SymbolEqualityComparer.Default.Equals(source, target))
         { return new(value.Type == type ? value : Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact); }
-        var sourceIsReference = source.IsReferenceType;
-        var keeps = sourceIsReference && target.IsReferenceType &&
+        var keeps = references &&
             (value.Type == type || _factory.GetTypeInfo(type).Kind != IrTypeKind.Sequence && _factory.CanCast(type, value));
-        if (AsksObject(conversion.Operand, source, target))
+        if (asks)
         { current = AskObject(conversion, value, current); }
-        if (!sourceIsReference)
+        if (!source.IsReferenceType)
         { AllocationMayHappen(conversion, current, "boxing"); }
-        if (conversion.IsTryCast)
+        if (conversion.IsTryCast && !keeps)
+        { return new(Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact); }
+        if (conversion.IsTryCast || !conversion.Conversion.IsImplicit)
         {
-            return keeps
-                ? Capture(conversion, new(_factory.Conditional(Unknown(conversion, current), _context.BridgeValue(value, type),
-                    _factory.Null(type)), current, FrontendSubsetClassification.Exact))
-                : new(Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact);
-        }
-        var isNull = sourceIsReference ? _factory.Binary(IrBinaryOperator.Equal, value, _factory.Null(value.Type)) : null;
-        if (!conversion.Conversion.IsImplicit)
-        {
+            var fits = keeps && !asks && !RuntimeTypeRelationsIsOpen(target)
+                ? RuntimeTest(value, target, RuntimeTypeRelations.TestKind.Reference) : Unknown(conversion, current);
+            if (conversion.IsTryCast)
+            {
+                return Capture(conversion, new(_factory.Conditional(fits, _factory.Cast(type, value), _factory.Null(type)),
+                    current, FrontendSubsetClassification.Exact));
+            }
+
             var faults = ImmutableArray.CreateBuilder<TotalThrow>();
+            var isNull = source.IsReferenceType ? _factory.Binary(IrBinaryOperator.Equal, value, _factory.Null(value.Type)) : null;
             var sourceCanBeNull = !source.IsValueType || CompilerIdentityBridge.GetNullableUnderlyingType(source) != null;
-            if (!target.IsReferenceType && nullable == null && sourceCanBeNull)
+            if (!target.IsReferenceType && CompilerIdentityBridge.GetNullableUnderlyingType(target) == null && sourceCanBeNull)
             {
                 var unboxesNull = isNull == null ? Unknown(conversion, current) :
                     target.IsValueType ? isNull : And(isNull, Unknown(conversion, current));
                 faults.Add(new(IrExceptionKind.NullReference, unboxesNull));
             }
-            var fails = Unknown(conversion, current);
-            faults.Add(new(IrExceptionKind.InvalidCast, isNull == null ? fails : And(Not(isNull), fails)));
+            faults.Add(new(IrExceptionKind.InvalidCast, isNull == null ? Not(fits) : And(Not(isNull), Not(fits))));
             current = ApplyRule(conversion, new TotalScalarRule(_factory.Boolean(true), faults.ToImmutable(),
                 FrontendSubsetClassification.Exact), current).Continuation;
         }
-        return keeps
-            ? Capture(conversion, new(_context.BridgeValue(value, type), current, FrontendSubsetClassification.Exact))
-            : new(Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact);
-    }
-
-    private static bool IsParameterConversion(IConversionOperation conversion, ITypeSymbol source, ITypeSymbol target, ITypeSymbol? underlying)
-    {
-        if (underlying == null)
-        { return (source is ITypeParameterSymbol || target is ITypeParameterSymbol) && IsConvertibleSide(target); }
-        return source is ITypeParameterSymbol && !underlying.IsRefLikeType && CSharpOperationSemantics.IsValueDomain(underlying) ||
-            source.IsReferenceType && underlying is ITypeParameterSymbol { AllowsRefLikeType: false };
+        if (!keeps)
+        { return new(Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact); }
+        var view = conversion.Conversion.IsImplicit ? _context.BridgeValue(value, type) : _factory.Cast(type, value);
+        return Capture(conversion, new(view, current, FrontendSubsetClassification.Exact));
     }
 
     private bool IsSpecialized(ITypeSymbol type)
@@ -73,30 +75,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return !SymbolEqualityComparer.Default.Equals(_context.SpecializeSourceType(type), type);
     }
 
-    private static bool IsConvertibleSide(ITypeSymbol type)
-    {
-        return type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
-            type is { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate } ||
-            type is IArrayTypeSymbol && CSharpOperationSemantics.IsReferenceDomain(type) ||
-            type is { IsValueType: true, IsRefLikeType: false } && CSharpOperationSemantics.IsValueDomain(type);
-    }
-
-    private TotalBodyValue? TypeParameterCreation(ITypeParameterObjectCreationOperation creation, IrBlockId block)
+    private TotalBodyValue? DefaultConstruction(IOperation creation, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || creation.Initializer != null ||
-            creation.Type is not ITypeParameterSymbol { AllowsRefLikeType: false } parameter ||
-            IsSpecialized(parameter))
-        { return null; }
-        const string boundary = "type-parameter-new";
-        var site = _context.OpaqueCallSite(creation, IrOpaqueCallEffects.All, boundary);
-        var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-            IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
-        _builder!.Call(block, site, null, member, null);
-        var throws = Unknown(creation, block);
-        var created = Fresh(creation, _context.Type(parameter), block);
-        return ApplyRule(creation, new TotalScalarRule(created, [new(IrExceptionKind.Unknown, throws)],
-            FrontendSubsetClassification.Exact), block);
+        var constructor = creation is IObjectCreationOperation direct ? direct.Constructor :
+            (_context.KnownValueType(creation.Type) as INamedTypeSymbol)?.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty);
+        if (constructor is { IsImplicitlyDeclared: true, Parameters.IsEmpty: true, ContainingType: { IsValueType: true } value } &&
+            (creation is IObjectCreationOperation || value is { IsRefLikeType: false, StaticConstructors.IsEmpty: true }))
+        {
+            var type = _context.Type(value);
+            if (CSharpOperationSemantics.IsScalar(value) || CSharpOperationSemantics.IsModeledStruct(value) ||
+                CSharpOperationSemantics.ModeledNullableUnderlying(value) != null)
+            { return new(CSharpOperationSemantics.DefaultValue(_factory, type), block, FrontendSubsetClassification.Exact); }
+            if (AllowOpaqueCalls && value.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+            { return new(Fresh(creation, type, block), block, FrontendSubsetClassification.Exact); }
+        }
+        return AllowOpaqueCalls && creation is ITypeParameterObjectCreationOperation { Type: ITypeParameterSymbol parameter } && !IsSpecialized(parameter)
+            ? EmitUnknownRuntimeCall(creation, [], parameter, block, "type-parameter-new") : null;
     }
 
     private IrVariableTerm Fresh(IOperation operation, IrTypeId type, IrBlockId block)

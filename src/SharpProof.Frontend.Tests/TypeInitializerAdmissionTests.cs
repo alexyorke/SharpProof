@@ -325,7 +325,7 @@ internal sealed class TypeInitializerAdmissionTests
         "private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.OrdinalIgnoreCase, \"abc\", \"XYZ\");",
         InitializationEffect.FreshValues
     )]
-    [TestCase("private static readonly (int, string) Pair = (1, \"a\");", InitializationEffect.None)]
+    [TestCase("private static readonly (int, string) Pair = (1, \"a\");", InitializationEffect.FreshValues)]
     [TestCase("private static readonly (int, object) Pair = (1, new object());", InitializationEffect.FreshValues)]
     [TestCase(
         "private static readonly Box Empty = new(); private sealed class Box { private readonly int[] _t; public Box() { _t = Other.Table; } }",
@@ -341,7 +341,7 @@ internal sealed class TypeInitializerAdmissionTests
     )]
     [TestCase(
         "private static readonly Tag Default = new(1); private readonly record struct Tag(int Id);",
-        InitializationEffect.FreshValues
+        InitializationEffect.None
     )]
     [TestCase(
         "private static readonly Primary Default = new(3); private sealed class Primary(int x) { public readonly int X = x; }",
@@ -388,7 +388,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly double MinMag = System.Math.ScaleB(1d, -200);", InitializationEffect.None)]
     [TestCase(
         "private static readonly SseLineVal Empty = SseLineVal.Empty; private readonly struct SseLineVal { private readonly string _orig; private readonly int _idx; public string? EventName { get; } internal static SseLineVal Empty { get; } = new(string.Empty, 0, false, null); internal SseLineVal(string o, int c, bool s, string? e) { _orig = o; _idx = c >= 0 ? c + (s ? 2 : 1) : -1; if (_idx >= _orig.Length) { _idx = -1; } EventName = e; } }",
-        InitializationEffect.None
+        InitializationEffect.FreshValues
     )]
     [TestCase(
         "private static readonly PdfNameVal Empty = PdfNameVal.Empty; private class PdfBase { } private sealed class PdfNameVal : PdfBase { private readonly string _v; public static readonly PdfNameVal Empty = new PdfNameVal(\"/\"); public PdfNameVal(string v) { if (v == null) throw new System.ArgumentNullException(nameof(v)); if (v.Length == 0 || v[0] != '/') throw new System.ArgumentException(); _v = v; } }",
@@ -402,7 +402,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.DateTime MaxDate = System.DateTime.MaxValue.Date;", InitializationEffect.None)]
     [TestCase(
         "private static readonly System.Threading.Tasks.ValueTask Done = System.Threading.Tasks.ValueTask.CompletedTask;",
-        InitializationEffect.None
+        InitializationEffect.FreshValues
     )]
     [TestCase(
         "private static readonly System.Threading.Tasks.TaskScheduler DefaultScheduler = System.Threading.Tasks.TaskScheduler.Default;",

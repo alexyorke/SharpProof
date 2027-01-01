@@ -56,6 +56,45 @@ public sealed class TypedCyclicRegionLoweringTests
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
+    [TestCase(0, 0, false)]
+    [TestCase(3, 2, false)]
+    [TestCase(3, 0, false)]
+    [TestCase(1, 0, true)]
+    public void DivisionHandlerContinuesTheLoopOrRethrowsTheOriginalFault(int n, int d, bool escapes)
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            int Target(int n, int d) {
+                int i = 0;
+                while (i < n) {
+                    try { int quotient = 10 / d; }
+                    catch (System.DivideByZeroException) { if (n == 1) throw; }
+                    i++;
+                }
+                return i;
+            }
+            """
+        );
+        var actual = subject.Invoke([n, d]);
+        var lowered = subject.Lower();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [n, d]);
+        if (escapes)
+        {
+            Assert.That(actual, Is.TypeOf<DivideByZeroException>());
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+            Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+            var span = subject.Factory.GetOperationInfo(replay.Instruction!.Operation).SourceSpan!;
+            Assert.That(subject.Source.Substring(span.Start, span.Length), Is.EqualTo("10 / d"));
+        }
+        else
+        {
+            Assert.That(actual, Is.EqualTo(n));
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(n)));
+        }
+    }
+
     [Test]
     public void CompiledNestedRethrowThroughLoopKeepsOriginalKind()
     {

@@ -24,8 +24,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IsLanguageOperator(increment, compound) && !AdmitStringAppend(operation) && !delegateUpdate &&
                 !CSharpOperationSemantics.IsScalar(property.Type))
         { return null; }
-        if (RootBody?.Invoke() == false)
-        { return null; }
         var receiver = target.Instance;
         if (!TryPinPropertyReceiver(target, captured == null, ref block, out var held, out var pinFailure))
         { return null; }
@@ -36,12 +34,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (captured == null && PinIndexerArguments(operation, target.Arguments, ref block, depth) is { } failed)
             { return failed; }
             // A branching RHS has already evaluated the receiver, arguments and getter.
-            var read = captured == null ? LowerBodyValue(target, block, depth + 1)
-                : new TotalBodyValue(_factory.Variable(_context.Capture(captured.Id, target.Type)), block, FrontendSubsetClassification.Exact);
+            var original = captured == null ? null : _context.CapturedPlace(captured).Original;
+            if (captured != null && original == null)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedMutation); }
+            var read = original == null ? LowerBodyValue(target, block, depth + 1)
+                : new TotalBodyValue(original, block, FrontendSubsetClassification.Exact);
             if (!read.Classification.IsExact)
             { return Approximate(operation, read.Continuation, read.Classification.Abstention); }
             var old = Pin(target, read.Value, read.Continuation);
-            var next = MemberUpdate(operation, old, read.Continuation, depth);
+            var next = UpdateValue(operation, old, read.Continuation, depth);
             if (!next.Classification.IsExact)
             { return next; }
             var computed = Pin(operation, next.Value, next.Continuation);
@@ -69,7 +70,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             finally
             { _context.ReleaseOperand(operation); }
             return stored is { Classification.IsExact: true } done
-                ? new(increment is { IsPostfix: true } ? old : computed, done.Continuation, FrontendSubsetClassification.Exact)
+                ? MutationResult(operation, old, computed, done.Continuation)
                 : Approximate(operation, stored?.Continuation ?? next.Continuation,
                     stored?.Classification.Abstention ?? FrontendAbstention.UnsupportedOperationKind);
         }
@@ -82,18 +83,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    private TotalBodyValue MemberUpdate(IOperation operation, IrTerm old, IrBlockId block, int depth)
+    private TotalBodyValue UpdateValue(IOperation operation, IrTerm old, IrBlockId block, int depth)
     {
         if (operation is IIncrementOrDecrementOperation increment)
-        {
-            return IsLiftedIncrement(increment)
-                ? LiftedMemberIncrement(increment, old, block)
-                : ApplyClassifiedRule(operation, IncrementRule(increment, old, block), block);
-        }
+        { return ApplyIncrementUpdate(increment, old, block); }
         var compound = (ICompoundAssignmentOperation)operation;
-        if (AdmitStringAppend(compound))
+        var target = _context.ResolvedCapturedStore(compound.Target) ?? compound.Target;
+        if (RefLocalOf(compound.Target) is { } local && RefTarget(local) is { } bound)
+        { target = bound; }
+        var member = target is IFieldReferenceOperation or
+            IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } };
+        var slot = target is ILocalReferenceOperation or IParameterReferenceOperation ||
+            target is IFlowCaptureReferenceOperation capture && _context.StorageCaptureSymbol(capture.Id) != null;
+        if (AdmitStringAppend(compound) && (slot || member || target is IArrayElementReferenceOperation or
+            IImplicitIndexerReferenceOperation { IndexerSymbol: IPropertySymbol { ReturnsByRef: false, ReturnsByRefReadonly: false } }))
         { return AppendString(compound, old, block, depth); }
-        if (compound.OperatorMethod is { } method)
+        if ((slot || member) && compound.OperatorMethod is { } method)
         {
             // The call lowerer consumes the already evaluated target as its first argument.
             _context.PinOperand(compound.Target, old);
@@ -108,7 +113,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var right = LowerBodyValue(compound.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-        if (compound.IsLifted && (!compound.InConversion.Exists || compound.InConversion.IsIdentity) &&
+        return IsDelegateUpdate(compound) && (member || IsLocalDelegateUpdate(compound))
+            ? ApplyDelegateUpdate(compound, old, right)
+            : ApplyCompoundUpdate(compound, old, right);
+    }
+
+    private TotalBodyValue ApplyIncrementUpdate(IIncrementOrDecrementOperation increment, IrTerm old, IrBlockId block)
+    {
+        if (increment is not { IsLifted: true, OperatorMethod: null } ||
+            CSharpOperationSemantics.ModeledNullableUnderlying(increment.Target.Type) is not { } stepped ||
+            !CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(stepped), out _))
+        { return ApplyClassifiedRule(increment, IncrementRule(increment, old, block), block); }
+        var parts = ReferenceParts(increment.Target.Type!, old);
+        var rule = CSharpOperationSemantics.IntegerArithmetic(_factory,
+            increment.Kind == OperationKind.Increment ? IrBinaryOperator.Add : IrBinaryOperator.Subtract,
+            parts.Value, _factory.Integer(parts.Value.Type, 1L), increment.IsChecked);
+        return MaterializeNullable(increment, increment.Target.Type!, parts.HasValue, present => ApplyRule(increment, rule, present), block);
+    }
+
+    private TotalBodyValue ApplyCompoundUpdate(ICompoundAssignmentOperation compound, IrTerm old, TotalBodyValue right)
+    {
+        if (compound is { IsLifted: true, OperatorMethod: null } &&
+            (!compound.InConversion.Exists || compound.InConversion.IsIdentity) &&
             (!compound.OutConversion.Exists || compound.OutConversion.IsIdentity) &&
             CSharpOperationSemantics.ModeledNullableUnderlying(compound.Target.Type) is { } targetType)
         {
@@ -127,50 +153,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     present => ApplyRule(compound, rule, present), right.Continuation)
                 : Approximate(compound, right.Continuation, rule.Classification.Abstention);
         }
-        return IsDelegateUpdate(compound)
-            ? ApplyDelegateUpdate(compound, old, right)
-            : ApplyClassifiedRule(operation, CompoundRule(compound, old, right.Value, right.Continuation), right.Continuation);
+        return ApplyClassifiedRule(compound, CompoundRule(compound, old, right.Value, right.Continuation), right.Continuation);
     }
 
-    // Shared receiver discipline for property read-modify-write and captured
-    // property stores, for instance and static properties alike: a static
-    // property has no receiver to pin, an implicit `this` receiver needs a
-    // reference-type target, and any other receiver must be a reference-type
-    // place whose value is pinned before the getter or right-hand side can
-    // replace it. Returns false when the receiver shape is not admissible;
-    // a failed pin is reported through `failure` for the caller to abstain
-    // with its own operation. `held` follows the pin attempt so callers can
-    // release the pinned operand exactly as before.
+    // Keep the original receiver through the getter, RHS and setter. A captured
+    // place already holds its receiver, and the frame owns this directly.
     private bool TryPinPropertyReceiver(IPropertyReferenceOperation target, bool pin, ref IrBlockId block,
         out bool held, out TotalBodyValue? failure)
     {
-        held = false;
-        failure = null;
         var receiver = target.Instance;
+        var self = IsImplicitThis(receiver);
+        held = receiver != null && !self;
+        failure = null;
         if (target.Property.IsStatic)
+        { return receiver == null; }
+        var owner = self ? _context.Target.ContainingType : receiver?.Type;
+        if (owner is not { IsReferenceType: true } || receiver is IInstanceReferenceOperation && !self)
+        { return false; }
+        if (held && pin)
         {
-            return receiver == null;
+            var pinned = PinStoreReceiver(receiver!, block);
+            block = pinned.Continuation;
+            failure = pinned.Classification.IsExact ? null : pinned;
         }
-        if (IsImplicitThis(receiver))
-        {
-            return _context.Target.ContainingType.IsReferenceType;
-        }
-        if (receiver is null or IInstanceReferenceOperation || receiver.Type is not { IsReferenceType: true })
-        {
-            return false;
-        }
-        held = true;
-        if (!pin)
-        {
-            return true;
-        }
-        var pinned = PinStoreReceiver(receiver, block);
-        if (!pinned.Classification.IsExact)
-        {
-            failure = pinned;
-            return true;
-        }
-        block = pinned.Continuation;
         return true;
     }
 

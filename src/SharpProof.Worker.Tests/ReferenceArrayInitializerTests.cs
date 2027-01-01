@@ -87,6 +87,27 @@ public sealed class ReferenceArrayInitializerTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("Cell[] cells = [copy, copy = second];", "~n", true)]
+    [TestCase("var cells = new[] { copy, copy = second };", "~n", true)]
+    [TestCase("Cell[] cells = [copy, copy = second];", "n", false)]
+    [TestCase("var cells = new[] { copy, second }; cells[0] = second;", "n", true)]
+    [TestCase("var cells = new[] { copy, second }; cells[0] = second;", "~n", false)]
+    public async Task AStructInitializerCapturesValuesInOrder(string initializer, string expected, bool proven)
+    {
+        var source = "using SharpProof.Attributes; public struct Cell { public int N; } "
+            + "public static class C { public static int M(int n) { Contract.Ensures(Contract.Result<int>() == " + expected + "); "
+            + "Cell copy = default; copy.N = n; Cell second = default; second.N = ~n; "
+            + initializer + " return copy.N; } }";
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        var callable = project.Snapshot.Callables.Single();
+        Assert.That(callable.Total?.IsBodyAbstraction, Is.False, $"{callable.FailureReason} {callable.Diagnostic?.Code}");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
     [TestCase(
         "public static int M(Box o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<int>() == 1); var a = new object[] { o }; return a[0] == o ? 1 : 0; }"
     )]

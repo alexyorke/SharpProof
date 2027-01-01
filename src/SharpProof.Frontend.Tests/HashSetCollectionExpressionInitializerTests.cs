@@ -7,14 +7,24 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class HashSetCollectionExpressionInitializerTests
 {
-    [TestCase("[\"a\"]")]
-    [TestCase("[\"a\", \"b\", \"a\"]")]
-    public void LiteralFrameworkStringSetIsFresh(string expression)
+    [TestCase("string", "[\"a\"]", "")]
+    [TestCase("string", "[\"a\", \"b\", \"a\"]", "")]
+    [TestCase("string", "[Other.Value]", "public static class Other { public const string Value = \"a\"; static Other() { throw new System.Exception(); } }")]
+    [TestCase("int", "[1]", "")]
+    [TestCase("int", "[17, 23, 17]", "")]
+    [TestCase("bool", "[true, false, true]", "")]
+    [TestCase("char", "['a', 'e']", "")]
+    [TestCase("Shade", "[Shade.Red, Shade.Dark]", "public enum Shade { Red, Dark }")]
+    [TestCase("System.Type", "[typeof(int), typeof(string)]", "")]
+    public void FrameworkSetsWithProvenKeysAreFresh(string element, string expression, string additionalSource)
     {
+        ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(additionalSource);
 
         var source =
-            "public static class Subject { private static readonly System.Collections.Generic.HashSet<string> Values = "
+            additionalSource
+            + " public static class Subject { private static readonly System.Collections.Generic.HashSet<" + element + "> Values = "
             + expression
             + "; }";
 
@@ -24,7 +34,7 @@ public sealed class HashSetCollectionExpressionInitializerTests
     [TestCase("[System.Environment.MachineName]", "")]
     [TestCase("[.. Other.Values()]", "public static class Other { public static string[] Values() => throw new System.Exception(); }")]
     [TestCase("[null!]", "")]
-    [TestCase("[Other.Value]", "public static class Other { public const string Value = \"a\"; }")]
+    [TestCase("[Other.Value]", "public static class Other { public static string Value => throw new System.Exception(); }")]
     [TestCase(
         "[new Evil()]",
         "public readonly struct Evil { public static implicit operator string(Evil value) { throw new System.Exception(); } }"
@@ -53,11 +63,26 @@ public sealed class HashSetCollectionExpressionInitializerTests
         Assert.That(Classify(source), Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    [Test]
-    public void OtherSetElementTypesRemainRefused()
+    [TestCase("int", "[Other.Read()]", "public static class Other { private static int Count; public static int Read() => ++Count; }")]
+    [TestCase("object", "[1]", "")]
+    [TestCase("decimal", "[0.5m]", "")]
+    [TestCase(
+        "System.Type",
+        "[typeof(Packed)]",
+        "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] "
+            + "public struct Packed { [System.Runtime.InteropServices.FieldOffset(0)] public int Value; }"
+    )]
+    public void UnreviewedKeyDomainsAndTypeLoadsRemainEffectful(string element, string expression, string additionalSource)
     {
-        const string source =
-            "public static class Subject { private static readonly System.Collections.Generic.HashSet<int> Values = [1]; }";
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(additionalSource);
+
+        var source =
+            additionalSource
+            + " public static class Subject { private static readonly System.Collections.Generic.HashSet<" + element + "> Values = "
+            + expression
+            + "; }";
 
         Assert.That(Classify(source), Is.EqualTo(InitializationEffect.Effectful));
     }

@@ -28,9 +28,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private readonly ImmutableHashSet<string>.Builder _activeIl = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
     private readonly ImmutableDictionary<IMethodSymbol, bool>.Builder _iterators = ImmutableDictionary.CreateBuilder<IMethodSymbol, bool>(SymbolEqualityComparer.Default);
     private readonly Dictionary<IMethodSymbol, ImmutableArray<ISymbol>> _capturedStorage = new(SymbolEqualityComparer.Default);
-    private readonly ImmutableDictionary<INamedTypeSymbol, bool>.Builder _typeInitialization = ImmutableDictionary.CreateBuilder<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, InitializationEffect> _typeInitialization = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<IMethodSymbol, bool> _beforeFieldInitStaticFree = new(SymbolEqualityComparer.Default);
-    private readonly HashSet<INamedTypeSymbol> _allocatingInitialization = new(SymbolEqualityComparer.Default);
     private readonly LoweringWorkBudget _budget = new(cancellationToken);
 
     internal bool HasUncheckedStaticInitializer { get; private set; }
@@ -248,12 +247,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private static bool IsUnscopedRefAttribute(AttributeData attribute)
     { return MetadataTypeName.Matches(attribute.AttributeClass, "System.Diagnostics.CodeAnalysis.UnscopedRefAttribute"); }
 
-    // The receiver of a direct construction has no caller slot to update.
-    // Keep the opaque call within the temporary's lifetime and exclude any
-    // parameter or return that could expose its storage.
+    // A member on a newly constructed receiver cannot expose its storage through
+    // the constructor inputs, member arguments or result.
     internal static bool IsTemporaryStructReceiver(IMethodSymbol method, IOperation? instance)
     {
-        return method is { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, RefKind: RefKind.None,
+        return method is { MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet, IsStatic: false, IsAsync: false, RefKind: RefKind.None,
                 ContainingType.TypeKind: TypeKind.Struct, DeclaringSyntaxReferences.Length: 1 } &&
             instance is IObjectCreationOperation { Initializer: null, Constructor: { IsImplicitlyDeclared: false } constructor } creation &&
             SymbolEqualityComparer.Default.Equals(constructor.ContainingType, method.ContainingType) &&
@@ -261,30 +259,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             constructor.Parameters.All(static parameter => IsOrdinaryValue(parameter.Type)) &&
             method.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsOrdinaryValue(parameter.Type)) &&
             IsOrdinaryValue(method.ReturnType);
-
-        static bool IsOrdinaryValue(ITypeSymbol type) => !MayBeRefLike(type) && !CSharpOperationSemantics.IsPointerType(type);
     }
 
-    private bool HasConstructedLocalReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
-    {
-        static bool HasByValueInputs(IMethodSymbol symbol)
-        {
-            return symbol.Parameters.All(static p => p.RefKind == RefKind.None && !MayBeRefLike(p.Type) &&
-                !CSharpOperationSemantics.IsPointerType(p.Type));
-        }
+    private static bool IsOrdinaryValue(ITypeSymbol type) => !MayBeRefLike(type) && !CSharpOperationSemantics.IsPointerType(type);
 
-        // The opaque call path invalidates a mutable receiver on both normal and exceptional exits.
-        if (method is not { MethodKind: MethodKind.Ordinary, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } ||
-            !method.ReturnsVoid && !CSharpOperationSemantics.IsScalar(method.ReturnType) &&
-                !CSharpOperationSemantics.IsReferenceDomain(method.ReturnType) ||
-            !HasByValueInputs(method) ||
-            instance is not ILocalReferenceOperation
+    private bool HasConstructedLocalReceiver(IMethodSymbol method, IOperation? instance)
+    {
+        if (instance is not ILocalReferenceOperation
             {
-                Local: { RefKind: RefKind.None, ScopedKind: ScopedKind.None, IsUsing: false, IsForEach: false,
-                    DeclaringSyntaxReferences.Length: 1 } local
+                Local: { RefKind: RefKind.None, ScopedKind: ScopedKind.None, DeclaringSyntaxReferences.Length: 1 } local
             } ||
             Root is not { DeclaringSyntaxReferences.Length: 1 } root ||
-            !SymbolEqualityComparer.Default.Equals(caller.Target, root) ||
             !SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, root) ||
             local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not VariableDeclaratorSyntax
             {
@@ -293,10 +278,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
 
         var model = CompilationModelProvider.GetSemanticModel(_compilation, creation.SyntaxTree);
-        if (model.GetOperation(creation, cancellationToken) is not IObjectCreationOperation
-            {
-                Constructor: { IsImplicitlyDeclared: false } constructor, Initializer: null
-            } || !HasByValueInputs(constructor))
+        if (!IsTemporaryStructReceiver(method, model.GetOperation(creation, cancellationToken)))
         { return false; }
 
         var members = method.ContainingType.GetMembers();
@@ -312,7 +294,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         foreach (var operation in body.DescendantsAndSelf())
         {
             if (!Spend() || operation is ILocalReferenceOperation use && SymbolEqualityComparer.Default.Equals(use.Local, local) &&
-                (use.Parent is not IInvocationOperation invocation || !ReferenceEquals(invocation.Instance, use)))
+                !(use.Parent is IInvocationOperation invocation && ReferenceEquals(invocation.Instance, use) ||
+                  use.Parent is IPropertyReferenceOperation { Property: { RefKind: RefKind.None, SetMethod: null } } property &&
+                      ReferenceEquals(property.Instance, use) && IsOrdinaryValue(property.Property.Type)))
             { return false; }
         }
         return true;
@@ -320,12 +304,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
     private bool CanUseOpaqueStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
-        if (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller) ||
-            IsRoot(caller.Target) && IsTemporaryStructReceiver(method, instance))
+        if (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller))
         { return true; }
-
-        if (method.MethodKind == MethodKind.Ordinary)
-        { return HasConstructedLocalReceiver(method, instance, caller); }
+        if (!IsRoot(caller.Target))
+        { return false; }
+        if (IsTemporaryStructReceiver(method, instance) || HasConstructedLocalReceiver(method, instance))
+        { return true; }
 
         // A readonly receiver with only scalars and managed references cannot carry an alias to a caller slot.
         // A getter returning one of those values cannot extend the receiver's lifetime either.
@@ -336,8 +320,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             {
                 MethodKind: MethodKind.PropertyGet, IsStatic: false, IsReadOnly: true, Parameters.IsEmpty: true,
                 ReturnsByRef: false, ReturnsByRefReadonly: false, ContainingType.IsReadOnly: true
-            } || !HasIndependentLifetime(method.ReturnType) ||
-            !SymbolEqualityComparer.Default.Equals(caller.Target, Root))
+            } || !HasIndependentLifetime(method.ReturnType))
         { return false; }
         ISymbol? storage = instance switch
         {
@@ -367,41 +350,27 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }));
     }
 
-    private static bool IsStaticInterfaceMethod(IMethodSymbol method)
-    {
-        return method.IsStatic && method.ContainingType.TypeKind == TypeKind.Interface &&
-            !method.IsAbstract && !method.IsVirtual;
-    }
-
+    // The body and its builder run as unknown code. Only the returned value needs a known shape.
     private static bool CanBindOpaqueAsync(IMethodSymbol method)
     {
-        method = method.PartialImplementationPart ?? method;
-        return method.MethodKind == MethodKind.Ordinary &&
-            (method.ContainingType.TypeKind == TypeKind.Class || !method.IsStatic && method.ContainingType.IsExtension ||
-                method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false } ||
-                IsStaticInterfaceMethod(method)) &&
-            (method.ReturnsVoid && (!TotalLoweringContext.HasMethodBuilder(method) ||
-                TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true)) ||
-                TotalLoweringContext.IsCustomTaskLike(method) ||
-                TotalLoweringContext.IsAsyncIterator(method) ||
-                method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
-                type.DeclaringSyntaxReferences.IsEmpty &&
-                TotalLoweringContext.HasSupportedTaskBuilder(method, allowPooling: true) &&
-                (TotalLoweringContext.IsTaskType(type) || IsExtensionsValueTask(type))) &&
-            HasOnlyNonRefLikeByValueParameters(method);
+        return method.ReturnsVoid || TotalLoweringContext.IsAsyncIterator(method) ||
+            TotalLoweringContext.IsTaskType(method.ReturnType) || TotalLoweringContext.IsCustomTaskLike(method);
     }
 
-    private static bool CanBindOpaqueTask(IMethodSymbol method)
+    // An unknown call can run a nested function directly, or one that an earlier call stored or suspended.
+    // Forget every enclosing cell that nested functions change at each unknown call in the frames that own the cells.
+    internal bool ForgetsNestedWrites(TotalLoweringContext caller, SyntaxNode declaration)
     {
-        method = method.PartialImplementationPart ?? method;
-        if (method.MethodKind != MethodKind.Ordinary || !HasOnlyNonRefLikeByValueParameters(method))
+        if (caller.OwnerCapturedStorage(() => Spend(), this).IsDefault ||
+            CompilationModelProvider.GetSemanticModel(_compilation, declaration.SyntaxTree).GetOperation(declaration, cancellationToken) is not { } body)
         { return false; }
-        if (method.ContainingType.TypeKind == TypeKind.Class || !method.IsStatic && method.ContainingType.IsExtension ||
-            IsStaticInterfaceMethod(method))
-        { return method.ReturnType.IsReferenceType && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition); }
-        return method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
-            TotalLoweringContext.HasSupportedTaskBuilder(method, allowPooling: true) &&
-            TotalLoweringContext.IsTaskType(method.ReturnType);
+        while (body.Parent is { } parent)
+        { body = parent; }
+        if (AnonymousFunctionCreation.NestedWrites(body, () => Spend(), cancellationToken) is not { } written)
+        { return false; }
+        for (var frame = caller; frame != null; frame = frame.CaptureOwner)
+        { frame.ForgetAtUnknownCalls(written); }
+        return true;
     }
 
     internal static bool IsExtensionsValueTask(ITypeSymbol type)
@@ -411,21 +380,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             MetadataTypeName.IsNamespace(type.ContainingNamespace, "System.Threading.Tasks") && type.ContainingAssembly?.Name == "System.Threading.Tasks.Extensions";
     }
 
-    internal static bool IsAdmittedLocalAsync(IMethodSymbol method, bool allowPooling = false)
-    {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return TotalLoweringContext.IsAdmittedAsync(method) ||
-            method.IsAsync && method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
-            type.DeclaringSyntaxReferences.IsEmpty &&
-            (IsExtensionsValueTask(type) || allowPooling) &&
-            TotalLoweringContext.HasSupportedTaskBuilder(method, allowPooling) &&
-            (method.IsStatic || method.ContainingType.IsReferenceType || method.ContainingType.TypeKind == TypeKind.Struct) &&
-            MetadataTypeName.IsNamespace(type.ContainingNamespace, "System.Threading.Tasks");
-    }
-
     internal bool RunsUnexpanded(IMethodSymbol method, IOperation operation, TotalLoweringContext caller, IOperation? instance,
-        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences,
-        bool opaqueTask = false)
+        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -445,14 +401,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             if (!OpaqueCalls || !UnknownInitializerCalls || method.ReturnType.IsRefLikeType ||
                 Root is not { MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation, ContainingType.TypeKind: TypeKind.Class or TypeKind.Struct } ||
                 Root.ContainingType.IsRefLikeType ||
-                !Root.IsAsync && Root.ContainingType.TypeKind == TypeKind.Struct && method is { IsAsync: true, IsStatic: false } ||
-                (Root.IsAsync
-                    ? !opaqueTask || !method.IsAsync || !IsAdmittedLocalAsync(method, allowPooling: true)
-                    : method.IsAsync && !ImmediatelyReturnsTask(method, operation, caller)) ||
+                method.IsAsync && !CanBindOpaqueAsync(method) ||
                 !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, Root) ||
-                (method.IsAsync || dispatchedReferences) && (writesReferences || readsReferences) ||
-                method.Parameters.Any(static p => MayBeRefLike(p.Type) ||
-                    p.RefKind != RefKind.None && !(p.RefKind is RefKind.Ref or RefKind.Out || p.RefKind.IsReadOnlyParameter())))
+                dispatchedReferences && (writesReferences || readsReferences) ||
+                method.Parameters.Any(static p => MayBeRefLike(p.Type)))
             { return false; }
             if (RefusesExpansion && !method.IsStatic && (writesReferences || readsReferences))
             {
@@ -473,7 +425,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var structStatic = instance == null && method.ContainingType.TypeKind == TypeKind.Struct &&
             method.MethodKind == MethodKind.Ordinary;
         var effectiveMethod = method.PartialImplementationPart ?? method;
-        if (!OpaqueCalls || effectiveMethod.IsAsync && !CanBindOpaqueAsync(effectiveMethod) && !(opaqueTask && CanBindOpaqueTask(effectiveMethod)) ||
+        if (!OpaqueCalls || effectiveMethod.IsAsync && !CanBindOpaqueAsync(effectiveMethod) ||
             method.ContainingType.IsRefLikeType && !structStatic && !(structInstance && CanUseOpaqueStructReceiver(method, instance, caller)) ||
             MayBeRefLike(method.ReturnType) && !ReturnsCallerSpan(method, instance) &&
                 ((method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class) &&
@@ -543,47 +495,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     }));
     }
 
-    private bool ImmediatelyReturnsTask(IMethodSymbol method, IOperation operation, TotalLoweringContext caller)
-    {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
-        if (!IsAdmittedLocalAsync(method) || method.Parameters.Length != 0 ||
-            Root is not { } owner || !SymbolEqualityComparer.Default.Equals(owner.ReturnType, method.ReturnType) ||
-            owner.Parameters.Any(static p => p.RefKind != RefKind.None) ||
-            operation.Syntax is not InvocationExpressionSyntax
-            {
-                Parent: ReturnStatementSyntax { Parent: BlockSyntax { Parent: MethodDeclarationSyntax } body }
-            })
-        { return false; }
-        var functions = new HashSet<string>(body.Statements.OfType<LocalFunctionStatementSyntax>().Select(static local => local.Identifier.ValueText),
-            StringComparer.Ordinal);
-        foreach (var statement in body.Statements)
-        {
-            if (statement is LocalFunctionStatementSyntax || statement == operation.Syntax.Parent ||
-                statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax clause } &&
-                    caller.IsExcludedSpecificationSyntax(clause))
-            { continue; }
-            if (statement is not (LocalDeclarationStatementSyntax { UsingKeyword.RawKind: 0, AwaitKeyword.RawKind: 0 } or
-                ExpressionStatementSyntax or IfStatementSyntax))
-            { return false; }
-            foreach (var node in statement.DescendantNodesAndSelf())
-            {
-                if (!Spend() || node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax or
-                    UsingStatementSyntax or TryStatementSyntax or LockStatementSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
-                    AwaitExpressionSyntax or YieldStatementSyntax or GotoStatementSyntax or LabeledStatementSyntax or
-                    RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or
-                    RefValueExpressionSyntax or RefTypeExpressionSyntax or StackAllocArrayCreationExpressionSyntax or
-                    ImplicitStackAllocArrayCreationExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: not 0 } ||
-                    CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
-                    node.IsKind(SyntaxKind.AddressOfExpression) ||
-                    node is IdentifierNameSyntax name && functions.Contains(name.Identifier.ValueText))
-                { return false; }
-            }
-        }
-        return true;
-    }
-
     private bool ReturnsCallerSpan(IMethodSymbol getter, IOperation? instance)
     {
         return getter is
@@ -629,37 +540,33 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         if (kind != RefKind.None && value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasCallerLifetimeReceiver(value, caller))
         { return true; }
-        if (kind == RefKind.None && value is ICollectionExpressionOperation { Type: INamedTypeSymbol { Arity: 1 } span } &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _compilation)))
-        { return true; }
-        if (kind == RefKind.None && value is IPropertyReferenceOperation { Property.GetMethod: { } getter } read &&
-            ReturnsCallerSpan(getter, read.Instance))
-        { return true; }
-        if (kind == RefKind.None && (CSharpOperationSemantics.IsStringSpan(value, _compilation) ||
-                CSharpOperationSemantics.IsArraySpan(value, _compilation)))
-        { return true; }
-        if (kind == RefKind.None && value is IConversionOperation spanToReadOnly &&
-            CSharpOperationSemantics.IsSpanToReadOnlySpan(spanToReadOnly, _compilation))
-        { value = spanToReadOnly.Operand; }
-        if (kind == RefKind.None && value is IInvocationOperation
+        // Slices and readonly views borrow the same storage as their source.
+        while (kind == RefKind.None)
+        {
+            var (slice, source) = value switch
             {
-                TargetMethod: { Name: "Slice", IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } slice,
-                Instance: IParameterReferenceOperation source
-            } && slice.Parameters.Length is 1 or 2 &&
-            slice.Parameters.All(static p => p is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 }) &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.Span`1", _compilation)))
-        { value = source; }
-        if (kind == RefKind.None && value is IImplicitIndexerReferenceOperation
-            {
-                Instance: IParameterReferenceOperation implicitSource,
-                IndexerSymbol: IMethodSymbol { Name: "Slice", IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 2 } implicitSlice
-            } &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(implicitSlice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(implicitSlice.ContainingType, "System.Span`1", _compilation)))
-        { value = implicitSource; }
-        if (kind == RefKind.None && value is ILocalReferenceOperation local && IsBufferWriterSpan(local.Local))
+                IInvocationOperation call => (call.TargetMethod, call.Instance),
+                IImplicitIndexerReferenceOperation { IndexerSymbol: IMethodSymbol method } indexer => (method, indexer.Instance),
+                _ => default
+            };
+            if (value is IConversionOperation conversion && CSharpOperationSemantics.IsSpanToReadOnlySpan(conversion, _compilation))
+            { source = conversion.Operand; }
+            else if (source == null || slice is not { Name: "Slice", IsStatic: false, RefKind: RefKind.None, Parameters.Length: 1 or 2 } ||
+                !slice.Parameters.All(static p => p is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 }) ||
+                !SymbolEqualityComparer.Default.Equals(slice.ReturnType, slice.ContainingType) ||
+                !(CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
+                    CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.Span`1", _compilation)))
+            { break; }
+            if (!Spend())
+            { return false; }
+            value = source;
+        }
+        if (kind == RefKind.None && (value is ICollectionExpressionOperation { Type: INamedTypeSymbol { Arity: 1 } span } &&
+                (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _compilation) ||
+                    CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _compilation)) ||
+            value is IPropertyReferenceOperation { Property.GetMethod: { } getter } read && ReturnsCallerSpan(getter, read.Instance) ||
+            CSharpOperationSemantics.IsStringSpan(value, _compilation) || CSharpOperationSemantics.IsArraySpan(value, _compilation) ||
+            value is ILocalReferenceOperation local && IsBufferWriterSpan(local.Local)))
         { return true; }
         return value is IParameterReferenceOperation { Parameter.ScopedKind: ScopedKind.None } input &&
             SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root) &&
@@ -950,7 +857,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.ReturnType.IsRefLikeType ||
             !HasOnlyNonRefLikeByValueParameters(method) ||
             CSharpOperationSemantics.IsSupportedArrayCreation(array) ||
-            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(array))
+            array.Type is IArrayTypeSymbol { ElementType: { IsReferenceType: false } and not ITypeParameterSymbol } &&
+                CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(array))
         { return false; }
         return true;
     }
@@ -1005,21 +913,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return rule.Classification.IsExact && rule.Throws.IsEmpty;
     }
 
-    private static bool IsCapturedParameterUse(IParameterReferenceOperation use)
-    {
-        for (var parent = use.Parent; parent != null; parent = parent.Parent)
-        {
-            if (parent is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } or IConditionalOperation { IsRef: true })
-            { return true; }
-            if (parent is IDeconstructionAssignmentOperation assignment && assignment.Target.DescendantsAndSelf().Contains(use))
-            { return true; }
-            if (parent is IAnonymousFunctionOperation lambda && !SymbolEqualityComparer.Default.Equals(lambda.Symbol, use.Parameter.ContainingSymbol) ||
-                parent is ILocalFunctionOperation local && !SymbolEqualityComparer.Default.Equals(local.Symbol, use.Parameter.ContainingSymbol))
-            { return true; }
-        }
-        return false;
-    }
-
     private static string IlKey(IMethodSymbol method)
     { return method.ContainingAssembly.Identity + "/" + method.ContainingModule.Name + "/" + method.MetadataToken; }
 
@@ -1042,8 +935,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         ImmutableArray<IArgumentOperation> arguments, out TotalLoweringContext? frame, out ControlFlowGraph? graph,
         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
         bool referenceArguments = false, IMethodSymbol? dispatchSlot = null, bool readOnlyArguments = false,
-        ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
-        bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false, bool opaqueTask = false,
+        ImmutableArray<(int Ordinal, IrVarId Storage, bool Observable)> sharedReferences = default, bool awaited = false, bool detached = false,
+        bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false,
         bool chainedConstructor = false, INamedTypeSymbol? initializedOwner = null, bool projectReferenceReturn = false,
         bool staticFreeConstruction = false)
     {
@@ -1051,10 +944,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         var effectiveMethod = method.PartialImplementationPart ?? method;
         var asyncIterator = TotalLoweringContext.IsAsyncIterator(effectiveMethod);
-        var opaqueAsync = contractOnly && (unexpanded || unknownInitializer) && (detached || awaited || asyncIterator) && effectiveMethod.IsAsync &&
-            (CanBindOpaqueAsync(effectiveMethod) || opaqueTask && (awaited || detached) && CanBindOpaqueTask(effectiveMethod) ||
-                (!awaited || opaqueTask) && effectiveMethod.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(effectiveMethod, allowPooling: awaited && opaqueTask) ||
-                unknownInitializer && TotalLoweringContext.IsAdmittedAsync(effectiveMethod.OriginalDefinition));
+        var opaqueAsync = contractOnly && (unexpanded || unknownInitializer) && effectiveMethod.IsAsync && CanBindOpaqueAsync(effectiveMethod);
         var opaqueAwait = opaqueAsync && awaited;
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
         detached = asynchronous && !awaited;
@@ -1070,27 +960,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         graph = null;
         if (mismatched || !Spend(method.Parameters.Length + 1))
         { return false; }
-        // Match each declared array layer before binding the remaining type to T.
-        bool IsArraySpecialization(ITypeSymbol actual, ITypeSymbol declared)
-        {
-            if (!CSharpOperationSemantics.IsAdmittedArray(actual))
-            { return false; }
-            while (actual is IArrayTypeSymbol array && declared is IArrayTypeSymbol definition)
-            {
-                if (array.Rank != definition.Rank || array.IsSZArray != definition.IsSZArray)
-                { return false; }
-                actual = array.ElementType;
-                declared = definition.ElementType;
-            }
-            return declared is ITypeParameterSymbol && caller.KnownSourceSpecialization(actual) != null;
-        }
         var nativeImplementation = method.PartialImplementationPart is { IsExtern: true } nativePart && nativePart.GetDllImportData() != null;
         var nativeImport = contractOnly && unexpanded && method.IsExtern && method.IsStatic &&
             method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
             !method.IsVararg && (method.GetDllImportData() != null || nativeImplementation);
-        var valueReturnSpecialization = method.OriginalDefinition.ReturnType is ITypeParameterSymbol &&
-            caller.KnownSourceSpecialization(method.ReturnType) != null ||
-            IsArraySpecialization(method.ReturnType, method.OriginalDefinition.ReturnType);
         var opaqueMethod = contractOnly && (unexpanded || unknownInitializer) && method.MethodKind == MethodKind.Ordinary;
         var opaqueLocalCall = contractOnly && unexpanded && method.MethodKind == MethodKind.LocalFunction;
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
@@ -1099,8 +972,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var opaqueCallable = opaqueMethod || opaqueLocalCall || opaqueConstructor || opaqueOperator ||
             contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
-        var vectorCall = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction or
-            MethodKind.PropertyGet or MethodKind.PropertySet && !method.IsAsync && !method.IsExtern;
         var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
         if (extension && (!UnknownInitializerCalls || method.IsAsync && !opaqueAwait || method.IsExtern ||
             method.ReturnType.IsRefLikeType || method.ReturnsByRef || method.ReturnsByRefReadonly ||
@@ -1154,7 +1025,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     implementation.Parameters.Length == method.Parameters.Length &&
                     implementation.Parameters.All(p => p.RefKind == method.Parameters[p.Ordinal].RefKind &&
                         SymbolEqualityComparer.Default.Equals(p.Type, method.Parameters[p.Ordinal].Type))) ||
-            !CSharpOperationSemantics.SharesValueDomain(method.ReturnType, method.OriginalDefinition.ReturnType) && !valueReturnSpecialization && !opaqueCallable ||
             method.Parameters.Any(parameter => !IsCoveredReferenceKind(parameter.RefKind, referenceArguments, readOnlyArguments) ||
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
                     !(opaqueCallable && parameter.Type is INamedTypeSymbol) ||
@@ -1164,12 +1034,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !(projectedReferenceReturn && parameter.RefKind != RefKind.None &&
                         SymbolEqualityComparer.Default.Equals(parameter.Type, method.ReturnType) &&
                         !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(reference => reference.Ordinal == parameter.Ordinal)) &&
-                    !(vectorCall && method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
+                    !(method is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsAsync: false, IsExtern: false } &&
                         parameter.RefKind != RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
                     !(opaqueCallable &&
                         IsOmittedNullReference(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal)))) ||
             !method.ReturnsVoid && !projectedReferenceReturn && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
-                !(vectorCall && CSharpOperationSemantics.HasJaggedReturn(method)) &&
+                (method.IsExtern || !CSharpOperationSemantics.HasJaggedReturn(method)) &&
                 !(method.ReturnType.TypeKind == TypeKind.Dynamic &&
                     (opaqueCallable || method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction or MethodKind.PropertyGet)) ||
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
@@ -1188,20 +1058,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         }
 
         var useCallSiteArguments = extension || referenceCopy || (opaqueMethod || opaqueLocalCall) && readOnlyArguments && referenceArguments;
-        foreach (var parameter in method.Parameters)
-        {
-            var declared = method.OriginalDefinition.Parameters[parameter.Ordinal].Type;
-            if (CSharpOperationSemantics.SharesValueDomain(parameter.Type, declared) ||
-                parameter.RefKind == RefKind.None && IsArraySpecialization(parameter.Type, declared))
-            { continue; }
-            if (!(assigned && parameter.Ordinal == method.Parameters.Length - 1) &&
-                (declared is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } ||
-                 declared is ITypeParameterSymbol && caller.KnownSourceSpecialization(parameter.Type) != null))
-            { continue; }
-            if (!opaqueCallable || parameter.RefKind != RefKind.None && !HasCompatibleStructStorage(parameter))
-            { return false; }
-            useCallSiteArguments = true;
-        }
         var ordinals = ImmutableHashSet.CreateBuilder<int>();
         foreach (var argument in arguments)
         {
@@ -1249,8 +1105,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 (argument.Value is IInvocationOperation { TargetMethod: { Name: "Empty", ContainingType.SpecialType: SpecialType.System_Array }, Arguments.IsEmpty: true } ||
                     CSharpOperationSemantics.EmptyCollectionElement(argument.Value) != null))
             { continue; }
-            if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } declaredArray &&
-                !IsArraySpecialization(parameter.Type, declaredArray) &&
+            if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
+                !CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
                  caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)))
             {
@@ -1286,22 +1142,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var opaqueLocal = method.MethodKind == MethodKind.LocalFunction && contractOnly && unexpanded;
         if (opaqueLocal)
         {
-            if (!SymbolEqualityComparer.Default.Equals(caller.Target, Root))
+            if (!SymbolEqualityComparer.Default.Equals(caller.Target, Root) || !method.IsStatic && !ForgetsNestedWrites(caller, declaration))
             { return false; }
-            if (!method.IsStatic)
-            {
-                if (caller.OwnerCapturedStorage(() => Spend(), this) is not { IsDefault: false } captures ||
-                    !opaqueAsync && !caller.TryTrackOpaqueLocalCaptures(captures))
-                { return false; }
-                if (opaqueTask && !captures.IsEmpty)
-                {
-                    // Havoc at the call cannot cover an escaping callback that reassigns a captured
-                    // variable later. Check the owner as a whole, including sibling local functions.
-                    var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
-                    if (!HasStableOwnerCaptures(declaration, model, captures))
-                    { return false; }
-                }
-            }
         }
         else if (declaration is LocalFunctionStatementSyntax localFunction)
         {
@@ -1310,22 +1152,20 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken);
             if (localGraph == null && DeclaredByCaptureAncestor(method.OriginalDefinition, caller))
             {
-                sharesOwner = !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken).IsDefault;
+                // Constructing an iterator runs none of its body. A later enumeration can, as an unknown call.
+                if (OpaqueCalls && canYield && TryCheckOwnBodyIterator(method, declaration, out var deferred) && deferred)
+                {
+                    if (!ForgetsNestedWrites(caller, declaration))
+                    { return false; }
+                    sharesOwner = true;
+                }
+                else
+                { sharesOwner = !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken).IsDefault; }
                 if (!sharesOwner && OpaqueCalls && UnknownInitializerCalls && !method.IsStatic && caller.Receiver != null &&
                     caller.Target.MethodKind == MethodKind.Ordinary && caller.Target.ContainingType.TypeKind == TypeKind.Class &&
                     !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken, allowReceiver: true).IsDefault)
                 {
                     capturesReceiver = true;
-                }
-                if (!sharesOwner && !capturesReceiver && !method.IsStatic &&
-                    OpaqueCalls && UnknownInitializerCalls && caller.Target.MethodKind == MethodKind.Ordinary &&
-                    caller.Target.ContainingType.TypeKind == TypeKind.Class && SymbolEqualityComparer.Default.Equals(caller.Target, Root) &&
-                    canYield && TryCheckOwnBodyIterator(method, declaration, out var deferred) && deferred &&
-                    caller.OwnerCapturedStorage(() => Spend(), this) is { IsDefault: false } captures)
-                {
-                    // Constructing the iterator does not execute its nested functions. A later
-                    // enumeration can run them, so no captured cell may be reassigned by a closure.
-                    sharesOwner = HasStableOwnerCaptures(declaration, model, captures);
                 }
                 if (sharesOwner || capturesReceiver)
                 { localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken, shareOwnerStorage: true); }
@@ -1383,10 +1223,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var initializes = unknownInitializer || coversInitializer && mayInitialize;
         var uncheckedStaticInitializer = beforeFieldInitStatic || beforeFieldInitChainedConstructor ||
             unknownInitializer && HasNoExplicitStaticConstructor(method.ContainingType);
-        // When the guard is false, unknownInitializer is false, so
-        // uncheckedStaticInitializer is false too and marking is a no-op.
-        if (initializes || beforeFieldInitStatic || beforeFieldInitChainedConstructor)
-        { MarkInitializerTaken(uncheckedStaticInitializer); }
         if (!Spend(method.Parameters.Length * 3 + 1))
         { return false; }
         frame = caller.CreateFrame(method.OriginalDefinition);
@@ -1447,6 +1283,36 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { frame = null; return false; }
             BindTypeArguments(frame!, owner.OriginalDefinition.TypeParameters, owner.TypeArguments);
         }
+        // A constructed value can use the frame's substituted storage only when
+        // every input and the result are independent of borrowed storage.
+        var byValueFrame = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction &&
+            !method.IsAsync && method.RefKind == RefKind.None && !MayBeRefLike(method.ReturnType) &&
+            HasOnlyNonRefLikeByValueParameters(method);
+        bool MatchesSpecializedStorage(TotalLoweringContext bound, ITypeSymbol actual, ITypeSymbol declared)
+        {
+            return (declared is IArrayTypeSymbol ? CSharpOperationSemantics.IsAdmittedArray(actual) :
+                    declared is ITypeParameterSymbol || byValueFrame) &&
+                caller.KnownSourceSpecialization(actual) is { } known && caller.Type(known) == bound.Type(declared);
+        }
+        var declaredReturn = method.OriginalDefinition.ReturnType;
+        if (!opaqueCallable && !CSharpOperationSemantics.SharesValueDomain(method.ReturnType, declaredReturn) &&
+            !MatchesSpecializedStorage(frame, method.ReturnType, declaredReturn))
+        { frame = null; return false; }
+        foreach (var parameter in method.Parameters)
+        {
+            var declared = method.OriginalDefinition.Parameters[parameter.Ordinal].Type;
+            var assignedSlot = assigned && parameter.Ordinal == method.Parameters.Length - 1;
+            if (CSharpOperationSemantics.SharesValueDomain(parameter.Type, declared) ||
+                (declared is IArrayTypeSymbol ? parameter.RefKind == RefKind.None : !assignedSlot) &&
+                    MatchesSpecializedStorage(frame, parameter.Type, declared) ||
+                !assignedSlot && declared is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol })
+            { continue; }
+            if (!opaqueCallable || parameter.RefKind != RefKind.None && !HasCompatibleStructStorage(parameter))
+            { frame = null; return false; }
+            useCallSiteArguments = true;
+        }
+        if (initializes || beforeFieldInitStatic || beforeFieldInitChainedConstructor)
+        { MarkInitializerTaken(uncheckedStaticInitializer); }
         foreach (var argument in arguments)
         {
             if (IsEmptyParamsArray(argument) && argument.Value.Type is IArrayTypeSymbol empty)
@@ -1464,13 +1330,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             caller.ConcreteArray(argument.Value) != null || caller.IsDefaultIntegerComparer(argument.Value) ||
             caller.IsIntegerComparerType(argument.Parameter.Type) && caller.IsNullableDefaultIntegerComparer(argument.Value) ||
             TotalLoweringContext.IsCollectionReceiverType(method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type)).ToImmutableArray();
-        ImmutableArray<IOperation> declarationOperations = [];
+        var source = frame;
+        TotalLoweringContext.ReceiverDefinitionInventory? definitions = null;
         if (receiverArguments.Length != 0)
         {
             try
             {
-                declarationOperations = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree)
-                    .GetOperation(declaration, cancellationToken)?.DescendantsAndSelf().ToImmutableArray() ?? [];
+                var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
+                if (model.GetOperation(declaration, cancellationToken) is { } body)
+                { definitions = frame.CollectReceiverDefinitions(body.Descendants()); }
             }
             catch (ArgumentException)
             { frame = null; return false; }
@@ -1482,28 +1350,28 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { frame.SpecializeSourceReferenceType(parameter.Type, caller.SpecializeSourceType(argument.Parameter.Type)!); }
             if (caller.IsIntegerComparerType(argument.Parameter.Type) && caller.IsNullableDefaultIntegerComparer(argument.Value))
             { frame.SpecializeNullableDefaultComparerParameter(parameter); }
-            if (parameter.Type is IArrayTypeSymbol { IsSZArray: true } || declarationOperations.Length != 0 &&
-                !declarationOperations.OfType<IParameterReferenceOperation>().Any(use =>
-                    SymbolEqualityComparer.Default.Equals(use.Parameter, parameter) &&
-                    (use.Parent is IAssignmentOperation assignment && assignment.Target == use ||
-                     use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
-                     IsCapturedParameterUse(use))))
-            {
-                if (caller.ConcreteArray(argument.Value) is { } array)
-                { frame.SpecializeArrayParameter(parameter, array); }
-                if (caller.IsDefaultIntegerComparer(argument.Value))
-                { frame.SpecializeDefaultComparerParameter(parameter); }
-                if (TotalLoweringContext.IsListReceiverType(parameter.Type) && caller.IsExactList(argument.Value))
-                { frame.SpecializeListParameter(parameter); }
-                if (TotalLoweringContext.IsDictionaryReceiverType(parameter.Type) && caller.IsDefaultDictionaryOrigin(argument.Value))
-                { frame.SpecializeDictionaryOriginParameter(parameter); }
-                if (TotalLoweringContext.IsHashSetReceiverType(parameter.Type) && caller.IsDefaultHashSetOrigin(argument.Value))
-                { frame.SpecializeHashSetOriginParameter(parameter); }
-            }
+            if (caller.ConcreteArray(argument.Value) is { } array &&
+                (parameter.Type is IArrayTypeSymbol { IsSZArray: true } ||
+                    definitions?.Preserves(parameter, value => SymbolEqualityComparer.Default.Equals(source.ConcreteArray(value), array)) == true))
+            { frame.SpecializeArrayParameter(parameter, array); }
+            if (definitions == null)
+            { continue; }
+            if (caller.IsDefaultIntegerComparer(argument.Value) &&
+                definitions.Preserves(parameter, value => source.IsDefaultIntegerComparer(value)))
+            { frame.SpecializeDefaultComparerParameter(parameter); }
+            if (TotalLoweringContext.IsListReceiverType(parameter.Type) && caller.IsExactList(argument.Value) &&
+                definitions.Preserves(parameter, source.IsExactList))
+            { frame.SpecializeListParameter(parameter); }
+            if (TotalLoweringContext.IsDictionaryReceiverType(parameter.Type) && caller.IsDefaultDictionaryOrigin(argument.Value) &&
+                definitions.Preserves(parameter, source.IsDefaultDictionaryOrigin))
+            { frame.SpecializeDictionaryOriginParameter(parameter); }
+            if (TotalLoweringContext.IsHashSetReceiverType(parameter.Type) && caller.IsDefaultHashSetOrigin(argument.Value) &&
+                definitions.Preserves(parameter, source.IsDefaultHashSetOrigin))
+            { frame.SpecializeHashSetOriginParameter(parameter); }
         }
         frame.RefreshSourceBindingTypes();
         var represented = true;
-        foreach (var (ordinal, storage) in sharedReferences.IsDefault ? [] : sharedReferences)
+        foreach (var (ordinal, storage, observable) in sharedReferences.IsDefault ? [] : sharedReferences)
         {
             var binding = frame.Parameters.Single(item => item.Parameter.Ordinal == ordinal);
             var same = caller.Factory.GetVariableInfo(storage).Type == frame.Factory.GetVariableInfo(binding.Entry).Type;
@@ -1513,7 +1381,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             else
             { represented &= same || useCallSiteArguments && HasCompatibleStructStorage(method.Parameters[ordinal]); }
             if (same)
-            { frame.ShareReference(binding.Parameter, storage); }
+            { frame.ShareReference(binding.Parameter, storage, observable); }
         }
         if (instance != null && !extension || capturesReceiver || constructorInitializers && method.MethodKind == MethodKind.Constructor)
         { frame.ModelReceiver(); }
@@ -1562,60 +1430,29 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
-    // An allocation alone does not trigger a beforefieldinit initializer. A
-    // plain constructor can run in an unchecked frame if it never reads static
-    // state. Exclude instance initializers and base calls outside its body.
+    // Check the selected constructor and each implicit base call before
+    // treating a beforefieldinit allocation as free of static accesses.
     internal bool CanConstructWithoutStaticAccess(IMethodSymbol constructor)
     {
         var type = constructor.ContainingType;
-        var result = type is { TypeKind: TypeKind.Class, IsRecord: false } &&
-            CanTakeLeadingInitializer(type) && HasNoExplicitStaticConstructor(type) &&
-            ((type.BaseType is { SpecialType: SpecialType.System_Object } &&
-                ((CSharpOperationSemantics.IsPlainConstructor(constructor, cancellationToken) &&
-                    (constructor.IsImplicitlyDeclared || constructor.DeclaringSyntaxReferences.Length == 1 &&
-                        !CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _compilation, cancellationToken) &&
-                        HasNoBeforeFieldInitStaticAccess(constructor, constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)))) ||
-                 constructor.IsImplicitlyDeclared && HasSafeInstanceInitializersForConstruction(type))) ||
-             (constructor.IsImplicitlyDeclared && type.BaseType is not { SpecialType: SpecialType.System_Object } &&
-                HasStaticFreeBaseChain(type, null)) ||
-             constructor is { IsImplicitlyDeclared: false, Parameters.IsEmpty: true } &&
-                HasStaticFreeBaseChain(type, constructor));
-        return result;
-    }
-
-    // A constructor over a source base chain runs without triggering the
-    // beforefieldinit initializer when every level's instance initializers
-    // avoid its own statics and every explicit parameterless constructor in
-    // the chain is static-free (no this-chaining, no base-call arguments).
-    // The first level uses the given constructor when supplied (explicit
-    // top-level admission) and otherwise its implicit parameterless one.
-    // Record levels keep the refusal conservative. A single terminal
-    // metadata level is admitted: source levels (and the allocation itself)
-    // never trigger the derived beforefieldinit initializer, while the
-    // metadata parameterless base constructor stays an opaque call whose
-    // own initializer effects that call models.
-    private bool HasStaticFreeBaseChain(INamedTypeSymbol type, IMethodSymbol? firstConstructor)
-    {
-        if (type.SpecialType == SpecialType.System_Object || type.BaseType is { SpecialType: SpecialType.System_Object })
+        if (!CanTakeLeadingInitializer(type))
         { return false; }
-        var first = true;
         for (var level = type; level != null && level.SpecialType != SpecialType.System_Object; level = level.BaseType)
         {
             if (!Spend() || level.TypeKind != TypeKind.Class || level.IsRecord)
             { return false; }
             if (!SymbolEqualityComparer.Default.Equals(level.OriginalDefinition.ContainingAssembly, _compilation.Assembly))
             {
-                if (first || level.DeclaringSyntaxReferences.Length != 0)
+                if (level.DeclaringSyntaxReferences.Length != 0)
                 { return false; }
-                return level.InstanceConstructors.Count(static constructor => constructor.Parameters.IsEmpty) == 1 &&
-                    level.InstanceConstructors.FirstOrDefault(static constructor => constructor.Parameters.IsEmpty)
+                return level.InstanceConstructors.Count(static candidate => candidate.Parameters.IsEmpty) == 1 &&
+                    level.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty)
                         is { DeclaredAccessibility: not Accessibility.Private };
             }
             if (!HasNoExplicitStaticConstructor(level) || !HasSafeInstanceInitializersForConstruction(level))
             { return false; }
-            var levelConstructor = first && firstConstructor != null ? firstConstructor :
-                level.InstanceConstructors.FirstOrDefault(static constructor => constructor.Parameters.IsEmpty);
-            first = false;
+            var levelConstructor = SymbolEqualityComparer.Default.Equals(level, type) ? constructor :
+                level.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty);
             if (levelConstructor == null)
             { return false; }
             if (levelConstructor.IsImplicitlyDeclared)
@@ -1624,6 +1461,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 !_compilation.ContainsSyntaxTree(levelConstructor.DeclaringSyntaxReferences[0].SyntaxTree) ||
                 levelConstructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not ConstructorDeclarationSyntax declaration ||
                 declaration.Initializer is { ArgumentList.Arguments.Count: > 0 } ||
+                CSharpOperationSemantics.HasThisConstructorInitializer(declaration) ||
                 CSharpOperationSemantics.ConstructorDispatchesOnThis(levelConstructor, _compilation, cancellationToken) ||
                 !HasNoBeforeFieldInitStaticAccess(levelConstructor, declaration))
             { return false; }
@@ -1631,9 +1469,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
-    // An implicit constructor whose instance initializers never access the
-    // type's own static storage (or allocate the type itself) runs without
-    // triggering the beforefieldinit initializer, like a plain constructor.
     private bool HasSafeInstanceInitializersForConstruction(INamedTypeSymbol type)
     {
         foreach (var reference in type.DeclaringSyntaxReferences)
@@ -1721,13 +1556,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, cancellationToken);
     }
 
-    private bool HasStableOwnerCaptures(SyntaxNode declaration, SemanticModel model, ImmutableArray<ISymbol> captures)
-    {
-        return declaration.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Body is { } ownerBody &&
-            model.GetOperation(ownerBody, cancellationToken) is { } body &&
-            AnonymousFunctionCreation.HasStableNestedCaptures(body, captures, () => Spend(), cancellationToken);
-    }
-
     private bool TryCheckOwnBodyIterator(IMethodSymbol method, SyntaxNode declaration, out bool iterator)
     {
         var definition = method.OriginalDefinition;
@@ -1765,6 +1593,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return true; }
             if (!method.IsExtern && TryCheckOwnBodyIterator(method, syntax, out var isIterator) && isIterator)
             { return true; }
+            if (method.MethodKind == MethodKind.Constructor && syntax is ConstructorDeclarationSyntax ctor &&
+                !CSharpOperationSemantics.HasThisConstructorInitializer(ctor) && !HasSafeInstanceInitializers(method.ContainingType))
+            { return false; }
             var model = CompilationModelProvider.GetSemanticModel(_compilation, syntax.SyntaxTree);
             var operation = model.GetOperation(syntax, cancellationToken);
             if (operation == null)
@@ -1854,14 +1685,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             }
             if (ctor.DeclaringSyntaxReferences.Length != 1 || !_compilation.ContainsSyntaxTree(ctor.DeclaringSyntaxReferences[0].SyntaxTree))
             { return false; }
-            var syntax = ctor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
-            if (syntax is ConstructorDeclarationSyntax ctorDecl)
-            {
-                var chainsToThis = CSharpOperationSemantics.HasThisConstructorInitializer(ctorDecl);
-                return (chainsToThis || HasSafeInstanceInitializers(type)) &&
-                    HasNoBeforeFieldInitStaticAccess(ctor, ctorDecl, ctorDepth + 1);
-            }
-            return false;
+            return ctor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is ConstructorDeclarationSyntax ctorDecl &&
+                HasNoBeforeFieldInitStaticAccess(ctor, ctorDecl, ctorDepth + 1);
         }
 
         bool IsSafeStaticPropertyRead(IPropertyReferenceOperation propRef, IPropertySymbol property)
@@ -2051,48 +1876,36 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         var effect = TypeInitialization.Classify(compilation, type, cancellationToken, includeContainingTypes: false,
             admitThreadStaticFields: true);
-        if (effect == InitializationEffect.FreshValues)
-        { SourceInitializationAllocates = true; }
+        SourceInitializationAllocates |= effect == InitializationEffect.FreshValues;
         return effect != InitializationEffect.Effectful;
     }
 
     internal bool HasNoTypeInitialization(INamedTypeSymbol type)
     {
-        if (_typeInitialization.TryGetValue(type, out var eligible))
+        if (!_typeInitialization.TryGetValue(type, out var effect))
         {
-            if (eligible && _allocatingInitialization.Contains(type))
-            { SourceInitializationAllocates = true; }
-            return Spend() && eligible;
+            if (!TryCheckTypeInitialization(type, out effect))
+            { return false; }
+            if (effect == InitializationEffect.Effectful && _compilation is CSharpCompilation compilation)
+            { effect = TypeInitialization.Classify(compilation, type, cancellationToken); }
+            _typeInitialization[type] = effect;
+            _unrepeatable++;
         }
-        if (!TryCheckTypeInitialization(type, out eligible))
+        else if (!Spend())
         { return false; }
-        if (eligible && _allocatingInitialization.Contains(type))
-        { SourceInitializationAllocates = true; }
-        if (!eligible && _compilation is CSharpCompilation compilation &&
-            TypeInitialization.Classify(compilation, type, cancellationToken) is var effect && effect != InitializationEffect.Effectful)
-        {
-            eligible = true;
-            if (effect == InitializationEffect.FreshValues)
-            {
-                _allocatingInitialization.Add(type);
-                SourceInitializationAllocates = true;
-            }
-        }
-        _typeInitialization[type] = eligible;
-        _unrepeatable++;
-        return eligible;
+        SourceInitializationAllocates |= effect == InitializationEffect.FreshValues;
+        return effect != InitializationEffect.Effectful;
     }
 
-    private bool TryCheckTypeInitialization(INamedTypeSymbol type, out bool eligible)
+    private bool TryCheckTypeInitialization(INamedTypeSymbol type, out InitializationEffect effect)
     {
-        eligible = false;
+        effect = InitializationEffect.None;
         for (var current = type; current != null; current = current.ContainingType)
         {
             if (current.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared))
             {
-                if (!Spend())
-                { return false; }
-                return true;
+                effect = InitializationEffect.Effectful;
+                return Spend();
             }
             foreach (var member in current.GetMembers())
             {
@@ -2100,6 +1913,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 { return false; }
                 if (!member.IsStatic || member is IFieldSymbol { IsConst: true })
                 { continue; }
+                if (TypeInitialization.IsBoxedStatic(member))
+                { effect = InitializationEffect.FreshValues; }
                 foreach (var reference in member.DeclaringSyntaxReferences)
                 {
                     if (!Spend())
@@ -2108,7 +1923,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     var value = InstanceInitializerClauses.MemberInitializerClause(syntax)?.Value;
                     if (value != null && (!CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree).GetConstantValue(value, cancellationToken).HasValue ||
                         !CSharpOperationSemantics.IsScalar(member is IFieldSymbol field ? field.Type : (member as IPropertySymbol)?.Type)))
-                    { return true; }
+                    { effect = InitializationEffect.Effectful; return true; }
                     if (value == null)
                     { continue; }
                     if (member is IFieldSymbol perThread && CSharpOperationSemantics.HasThreadStaticAttribute(perThread) ||
@@ -2119,11 +1934,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                             CSharpOperationSemantics.HasThreadStaticAttribute(backing))
                     { MarkInitializerTaken(markUnchecked: false); }
                     else if (member is IFieldSymbol { IsReadOnly: false } or IPropertySymbol { SetMethod: not null })
-                    { _allocatingInitialization.Add(type); }
+                    { effect = InitializationEffect.FreshValues; }
                 }
             }
         }
-        eligible = true;
         return true;
     }
 }

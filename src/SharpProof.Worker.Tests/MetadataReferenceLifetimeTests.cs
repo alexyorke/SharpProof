@@ -13,6 +13,41 @@ public sealed class MetadataReferenceLifetimeTests
     private const string Converter =
         "System.Text.Json.Serialization.JsonConverter<string> converter, ref System.Text.Json.Utf8JsonReader reader";
 
+    [TestCase("decimal[]")]
+    [TestCase("int?[]")]
+    [TestCase("int[][]")]
+    [TestCase("object[][]")]
+    public async Task ResizingALocalSetsItsLengthForAnySource(string arrayType)
+    {
+        var result = await ResultAsync(
+            arrayType + " source",
+            "Contract.Ensures(Contract.Result<int>() == 2); var local = source; System.Array.Resize(ref local, 2); return local.Length;"
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("decimal[]", 1, 0, true)]
+    [TestCase("decimal[]", 1, 1, false)]
+    [TestCase("int?[]", 2, 1, true)]
+    [TestCase("int?[]", 2, 0, false)]
+    [TestCase("object[][]", 2, 1, true)]
+    [TestCase("object[][]", 1, 1, false)]
+    public async Task ResizeReusesTheSourceOnlyWhenItsLengthMatches(string arrayType, int length, int expected, bool proven)
+    {
+        var result = await ResultAsync(
+            arrayType + " source",
+            $"Contract.Requires(source != null && source.Length == {length}); Contract.Ensures(Contract.Result<int>() == {expected}); "
+                + "var local = source; System.Array.Resize(ref local, 2); return local == source ? 1 : 0;"
+        );
+
+        Assert.That(
+            result.Outcome,
+            proven ? Is.EqualTo(WorkerClaimOutcome.Proven) : Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+            result.Reason.ToString()
+        );
+    }
+
     [TestCase(Resize, "System.Array.Resize(ref buffer, size);")]
     [TestCase(Converter, "converter.Read(ref reader, typeof(string), null);")]
     [TestCase("System.Threading.SpinLock gate", "bool taken = false; gate.Enter(ref taken);")]

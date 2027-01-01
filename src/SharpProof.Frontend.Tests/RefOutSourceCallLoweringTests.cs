@@ -239,6 +239,45 @@ public sealed class RefOutSourceCallLoweringTests
         }
         """;
 
+    [TestCase("Step(ref c);", "static void Step(ref Counter value) => value.Bump();", 33)]
+    [TestCase(
+        "Forward(ref c);",
+        "static void Forward(ref Counter value) => Step(ref value); static void Step(ref Counter value) => value.Bump();",
+        33
+    )]
+    [TestCase("Reset(out c);", "static void Reset(out Counter value) { value.Value = 1; value.Bump(); }", 23)]
+    [TestCase(
+        "Step(ref c, c.Value = 7);",
+        "static void Step(ref Counter value, int unused) => value.Bump();",
+        83
+    )]
+    [TestCase(
+        "Step(ref c, ref other);",
+        "static void Step(ref Counter first, ref Counter second) { ref Counter alias = ref first; " +
+            "alias.Bump(); alias = ref second; alias.Bump(); }",
+        34
+    )]
+    public void PrivateStructOutputsReplayAfterSourceCalls(string call, string helper, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(helper);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { Counter c = default, other = default; c.Value = 2; other.Value = 3; " +
+                call + " return c.Value * 10 + other.Value; } " + helper,
+            "public struct Counter { public int Value; public void Bump() { Value++; } }"
+        );
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+
+        var execution = subject.Execute(lowered, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+    }
+
     [TestCase("int Target(int x) { ModeledReadOnly.Step(ref x); return x; }")]
     [TestCase("ModeledReadOnly Target(in ModeledReadOnly a, in ModeledReadOnly b) { ModeledReadOnly.Add(in a, in b, out var r); return r; }")]
     [TestCase("int Target(in ModeledReadOnly a) => ModeledReadOnly.Combine(in a, in a);")]
@@ -264,6 +303,31 @@ public sealed class RefOutSourceCallLoweringTests
         var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
         Assert.That(calls, Has.Length.EqualTo(1));
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("Bucket[] a = null; int i = 0; try { Set(out a[i++].Value.X, i++); } catch (System.NullReferenceException) { return i; } return -1;")]
+    [TestCase("var a = new Bucket[0]; int i = 0; try { Update(ref a[i++].Value.X, i++); } catch (System.IndexOutOfRangeException) { return i; } return -1;")]
+    [TestCase("Bucket[] a = null; int i = 0; try { Set(out a[checked(int.MaxValue + ++i)].Value.X, i++); } catch (System.OverflowException) { return i; } return -1;")]
+    [TestCase("var a = new Bucket[1]; int i = 0; try { Set(out a[i++].Value.X, a[i++].Value.X); } catch (System.IndexOutOfRangeException) { return i; } return -1;")]
+    public void NestedArrayAddressesFaultBeforeLaterArguments(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { " + body + " } "
+            + "static void Set(out int x, int n) { var marker = __makeref(n); x = n; } "
+            + "static void Update(ref int x, int n) { var marker = __makeref(n); x = n; }",
+            "public struct Leaf { public int X; } public struct Bucket { public Leaf Value; }", admitsUnknownCalls: true);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+
+        var expected = subject.Invoke([]);
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)expected!)));
     }
 
     [TestCase("int Target(int x) { int n = x; return Copy(n, out n); }")]

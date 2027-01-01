@@ -55,6 +55,27 @@ public sealed class StringSliceLoweringTests
         }
     }
 
+    [TestCase("(i = -1)..(first ? ++i : i++)")]
+    [TestCase("^(-i)..(first ? ++i : i++)")]
+    [TestCase("i++..(first ? (i = 0) : (i = 1))")]
+    public void CapturedArrayBoundsFaultAtTheirOriginalEvaluationPoints(string range)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(bool first) { int i = 2; var data = new int[4]; try { _ = data[" + range
+            + "]; return 42; } catch (System.ArgumentOutOfRangeException) { return i; } }",
+            admitsUnknownCalls: true
+        );
+        var lowering = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        foreach (var first in new[] { false, true })
+        {
+            var replay = subject.Execute(lowering, [first]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([first])));
+        }
+    }
+
     [TestCase("System.Index i = a; return s[i];")]
     [TestCase("System.Range r = a..b; return s[r].Length;")]
     [TestCase("System.Index i = a; return s[i..].Length;")]

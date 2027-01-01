@@ -11,7 +11,8 @@ internal sealed partial class BvEncoder
     {
         var info = factory.GetTypeInfo(access.Type);
         var classification = Classify(info);
-        if (classification is not (ScalarEncodingKind.Boolean or ScalarEncodingKind.Integer))
+        if (classification is not (ScalarEncodingKind.Boolean or ScalarEncodingKind.Integer) &&
+            !(classification == ScalarEncodingKind.Reference && factory.IsValueStructType(access.Type)))
         { throw new UnsupportedIrEncodingException(); }
         var array = Encode(access.Sequence, meter);
         var index = (BitVecExpr)Encode(access.Index, meter);
@@ -19,15 +20,26 @@ internal sealed partial class BvEncoder
         if (!_elements.TryGetValue(storageType, out var element))
         {
             using var indexSort = context.MkBitVecSort(32);
-            using Sort valueSort = classification == ScalarEncodingKind.Boolean ? context.MkBoolSort() : context.MkBitVecSort((uint)info.Width);
-            element = context.MkFuncDecl("element" + _elements.Count.ToString(CultureInfo.InvariantCulture), [ReferenceSort, indexSort], valueSort);
+            using Sort? ownedSort = classification switch
+            {
+                ScalarEncodingKind.Boolean => context.MkBoolSort(),
+                ScalarEncodingKind.Integer => context.MkBitVecSort((uint)info.Width),
+                _ => null
+            };
+            element = context.MkFuncDecl("element" + _elements.Count.ToString(CultureInfo.InvariantCulture), [ReferenceSort, indexSort],
+                ownedSort ?? ReferenceSort);
             _elements.Add(storageType, element);
             _elementOrder.Add(element);
         }
         var length = (BitVecExpr)EncodeLength(array, meter);
         var valid = owner.Own(context.MkAnd(owner.Own(context.MkNot(owner.Own(context.MkEq(array, NullReference)))),
             owner.Own(context.MkBVSGE(index, owner.Own(context.MkBV(0, 32)))), owner.Own(context.MkBVSLT(index, length))));
-        Expr empty = classification == ScalarEncodingKind.Boolean ? owner.Own(context.MkFalse()) : owner.Own(context.MkBV(0, (uint)info.Width));
+        Expr empty = classification switch
+        {
+            ScalarEncodingKind.Boolean => owner.Own(context.MkFalse()),
+            ScalarEncodingKind.Integer => owner.Own(context.MkBV(0, (uint)info.Width)),
+            _ => NullReference
+        };
         if (_arrayAccesses.Add(access))
         {
             _arrayAccessOrder.Add(access);
@@ -35,7 +47,8 @@ internal sealed partial class BvEncoder
         return owner.Own(context.MkITE(valid, owner.Own(context.MkApp(element, array, index)), empty));
     }
 
-    private Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>> DecodeArrayObservations(Model model, SmtQueryResourceMeter meter)
+    private void DecodeArrayObservations(Model model, SmtQueryResourceMeter meter,
+        Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>> result, Func<IrTypeId, Expr, IrValue> decode)
     {
         var observations = new Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>.Builder>();
         foreach (var access in _arrayAccessOrder)
@@ -48,7 +61,7 @@ internal sealed partial class BvEncoder
                 length is not BitVecNum size || number.UInt64 >= size.UInt64)
             { continue; }
             using var value = model.Evaluate(Encode(access, meter), true);
-            var decoded = CreateValue(factory, access.Type, value) ?? throw new UnsupportedIrEncodingException();
+            var decoded = decode(access.Type, value) ?? throw new UnsupportedIrEncodingException();
             var key = (ArrayStorageType(access.Type), array.ToString());
             if (!observations.TryGetValue(key, out var elements))
             {
@@ -57,10 +70,8 @@ internal sealed partial class BvEncoder
             }
             elements[(int)number.UInt64] = decoded;
         }
-        var result = new Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>>(observations.Count);
         foreach (var entry in observations)
         { result.Add(entry.Key, entry.Value.ToImmutable()); }
-        return result;
     }
 
     private IrTypeId ArrayStorageType(IrTypeId type)
