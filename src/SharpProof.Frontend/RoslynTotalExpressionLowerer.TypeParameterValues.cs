@@ -75,22 +75,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return !SymbolEqualityComparer.Default.Equals(_context.SpecializeSourceType(type), type);
     }
 
-    private TotalBodyValue? TypeParameterCreation(ITypeParameterObjectCreationOperation creation, IrBlockId block)
+    private TotalBodyValue? DefaultConstruction(IOperation creation, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || creation.Initializer != null ||
-            creation.Type is not ITypeParameterSymbol { AllowsRefLikeType: false } parameter ||
-            IsSpecialized(parameter))
-        { return null; }
-        const string boundary = "type-parameter-new";
-        var site = _context.OpaqueCallSite(creation, IrOpaqueCallEffects.All, boundary);
-        var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-            IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
-        _builder!.Call(block, site, null, member, null);
-        var throws = Unknown(creation, block);
-        var created = Fresh(creation, _context.Type(parameter), block);
-        return ApplyRule(creation, new TotalScalarRule(created, [new(IrExceptionKind.Unknown, throws)],
-            FrontendSubsetClassification.Exact), block);
+        var constructor = creation is IObjectCreationOperation direct ? direct.Constructor :
+            (_context.KnownValueType(creation.Type) as INamedTypeSymbol)?.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty);
+        if (constructor is { IsImplicitlyDeclared: true, Parameters.IsEmpty: true, ContainingType: { IsValueType: true } value } &&
+            (creation is IObjectCreationOperation || value is { IsRefLikeType: false, StaticConstructors.IsEmpty: true }))
+        {
+            var type = _context.Type(value);
+            if (CSharpOperationSemantics.IsScalar(value) || CSharpOperationSemantics.IsModeledStruct(value) ||
+                CSharpOperationSemantics.ModeledNullableUnderlying(value) != null)
+            { return new(CSharpOperationSemantics.DefaultValue(_factory, type), block, FrontendSubsetClassification.Exact); }
+            if (AllowOpaqueCalls && value.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+            { return new(Fresh(creation, type, block), block, FrontendSubsetClassification.Exact); }
+        }
+        return AllowOpaqueCalls && creation is ITypeParameterObjectCreationOperation { Type: ITypeParameterSymbol parameter } && !IsSpecialized(parameter)
+            ? EmitUnknownRuntimeCall(creation, [], parameter, block, "type-parameter-new") : null;
     }
 
     private IrVariableTerm Fresh(IOperation operation, IrTypeId type, IrBlockId block)
