@@ -281,14 +281,18 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    [TestCase("name => new[] { System.Text.Encoding.ASCII.GetBytes(name), System.Text.Encoding.Unicode.GetBytes(name) }")]
-    [TestCase("name => { return new[] { new byte[] { 1 }, new byte[] { 2 } }; }")]
-    public async Task AnonymousByteRowSelectorPreservesArrayWrites(string lambda)
+    [TestCase("string, IEnumerable<byte[]>", "name => new[] { System.Text.Encoding.ASCII.GetBytes(name), System.Text.Encoding.Unicode.GetBytes(name) }")]
+    [TestCase("string, IEnumerable<byte[]>", "name => { return new[] { new byte[] { 1 }, new byte[] { 2 } }; }")]
+    [TestCase("int[], IEnumerable<int[]>", "row => new[] { row, row }")]
+    [TestCase("int, IReadOnlyList<int>", "x => new[] { x, 0 }")]
+    [TestCase("int[][], IReadOnlyCollection<int[][]>", "rows => { return new[] { rows, rows }; }")]
+    public async Task AnonymousArrayResultPreservesArrayWrites(string signature, string lambda)
     {
+        ArgumentNullException.ThrowIfNull(signature);
         ArgumentNullException.ThrowIfNull(lambda);
 
         var (_, lowered) = await LowerAnonymousAsync(
-            "public class C { " + "public System.Func<string, System.Collections.Generic.IEnumerable<byte[]>> Target() => " + lambda + "; }"
+            "using System.Collections.Generic; public class C { public System.Func<" + signature + "> Target() => " + lambda + "; }"
         );
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
