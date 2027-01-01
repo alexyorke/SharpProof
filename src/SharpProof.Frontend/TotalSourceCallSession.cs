@@ -950,7 +950,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.ReturnType.IsRefLikeType ||
             !HasOnlyNonRefLikeByValueParameters(method) ||
             CSharpOperationSemantics.IsSupportedArrayCreation(array) ||
-            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(array))
+            array.Type is IArrayTypeSymbol { ElementType: { IsReferenceType: false } and not ITypeParameterSymbol } &&
+                CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(array))
         { return false; }
         return true;
     }

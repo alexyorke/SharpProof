@@ -92,8 +92,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     SymbolEqualityComparer.Default.Equals(array.ElementType, target.TypeArguments[0]));
     }
 
-    private bool AdmitReferenceArray(IOperation array)
+    private bool AdmitElementwiseArray(IOperation array)
     {
+        if (array.Type is not IArrayTypeSymbol { ElementType: not ITypeParameterSymbol } vector)
+        { return false; }
+        if (!vector.ElementType.IsReferenceType)
+        { return true; }
         var sourceResult = _context.Target.IsStatic && _context.Target.MethodKind == MethodKind.Ordinary &&
             _context.IsJaggedResult(array.Type);
         if (RootBody?.Invoke() == false && !sourceResult || InConstructionInitializer?.Invoke() == true)
@@ -449,8 +453,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !collectionConversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(collectionConversion.Type, converted.Type) &&
             (CSharpOperationSemantics.EmptyCollectionElement(converted) != null ||
                 CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
-                CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted) ||
-                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted) && AdmitReferenceArray(collectionConversion) ||
+                CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted) && AdmitElementwiseArray(collectionConversion) ||
                 AdmittedUnknownCollection(converted) != null))
         { return LowerBodyValue(converted, block, depth + 1); }
         if (depth < 256 && operation is ICollectionExpressionOperation emptyCollection &&
@@ -485,12 +488,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             rectangular.DimensionSizes.All(static size => CSharpOperationSemantics.IsSupportedArrayDimensionType(size.Type)))
         { return LowerRectangularArrayCreation(rectangular, block, depth, bytesPerElement); }
         if (depth < 256 && operation is IArrayCreationOperation initializedVector &&
-            (CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(initializedVector) ||
-                CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(initializedVector) && AdmitReferenceArray(initializedVector)))
-        { return LowerReferenceArrayInitializer(initializedVector, block, depth); }
+            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(initializedVector) && AdmitElementwiseArray(initializedVector))
+        { return LowerVectorInitializer(initializedVector, block, depth); }
         if (depth < 256 && operation is ICollectionExpressionOperation elementwiseCollection &&
-            (CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(elementwiseCollection) ||
-                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(elementwiseCollection) && AdmitReferenceArray(elementwiseCollection)))
+            CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(elementwiseCollection) && AdmitElementwiseArray(elementwiseCollection))
         { return LowerElementwiseArray(operation, elementwiseCollection.Elements, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation valueCreation && AdmittedValueArray(valueCreation))
         { return UnknownValueArray(valueCreation, block, depth); }
@@ -1943,19 +1944,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         var value = CSharpOperationSemantics.OpaqueArgument(argument.Value);
         // Passing a nested sequence to an unknown callee can expose its rows.
-        if (!allowNestedVector && CSharpOperationSemantics.IsAdmittedArray(value.Type))
+        if (value.Type is not IArrayTypeSymbol { ElementType: { IsReferenceType: true } and not ITypeParameterSymbol } ||
+            !allowNestedVector && CSharpOperationSemantics.IsAdmittedArray(value.Type))
         { return null; }
         if (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
             !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
         { value = converted; }
-        if (value is IArrayCreationOperation array && CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(array))
-        { return LowerReferenceArrayInitializer(array, block, depth); }
-        if (value is ICollectionExpressionOperation collection && CSharpOperationSemantics.IsSupportedReferenceArrayCollection(collection))
+        if (value is IArrayCreationOperation array && CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(array))
+        { return LowerVectorInitializer(array, block, depth); }
+        if (value is ICollectionExpressionOperation collection && CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(collection))
         { return LowerElementwiseArray(collection, collection.Elements, block, depth); }
         return null;
     }
 
-    private TotalBodyValue LowerReferenceArrayInitializer(IArrayCreationOperation creation, IrBlockId block, int depth)
+    private TotalBodyValue LowerVectorInitializer(IArrayCreationOperation creation, IrBlockId block, int depth)
     {
         var dimension = LowerBodyValue(creation.DimensionSizes[0], block, depth + 1);
         return dimension.Classification.IsExact
