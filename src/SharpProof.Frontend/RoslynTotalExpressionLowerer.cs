@@ -297,6 +297,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Failed(operation, FrontendAbstention.UnsupportedType); }
             return new(_factory.Conditional(condition.Value, first.Value, second.Value),
                 And(condition.SafeCondition, _factory.Conditional(condition.Value, first.SafeCondition, second.SafeCondition)), classification);
+        }
         var skippedValue = core.Second == null;
         var builtIn = operation is IBinaryOperation { OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean };
         if (builtIn && condition.Classification.IsExact && condition.Value is IrBooleanTerm known && known.Value == skippedValue)
