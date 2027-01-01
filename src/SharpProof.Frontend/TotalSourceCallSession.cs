@@ -740,8 +740,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.IsGenericMethod || IsInGenericType(method.ContainingType) ||
             method.Parameters.Length > 128 ||
-            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || parameter.IsParams ||
-                !CSharpOperationSemantics.IsValueDomain(parameter.Type)))
+            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(parameter.Type)))
         { return null; }
         var frame = caller.CreateFrame(method);
         return prepareMetadataCallee(frame) &&
@@ -766,10 +765,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var frame = caller.CreateFrame(method.OriginalDefinition);
         frame.AwaitsAsync = method.IsAsync;
         frame.BindsEventAccessorContract = method.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove;
-        frame.BindsInterfaceDeclarationContract = method is
+        frame.BindsDeclarationContract = method is
         {
-            IsStatic: false, IsAbstract: true, MethodKind: MethodKind.Ordinary, ContainingType.TypeKind: TypeKind.Interface
-        };
+            IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke,
+            ContainingType.TypeKind: TypeKind.Interface or TypeKind.Delegate
+        } && (method.IsAbstract || method.IsImplicitlyDeclared);
         frame.WritesBackReferences = true;
         frame.ForgetsReferenceOutputs = true;
         return prepareCallee != null && Spend(method.Parameters.Length + 1) && prepareCallee(frame) &&

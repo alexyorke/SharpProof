@@ -10,13 +10,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            access.Instance.Type?.SpecialType != SpecialType.System_String)
+            access.Instance.Type?.SpecialType != SpecialType.System_String || access.Argument is not IRangeOperation range)
         { return null; }
-        var range = access.Argument as IRangeOperation;
-        ImmutableArray<IOperation?> ends = range != null ? [range.LeftOperand, range.RightOperand] : [access.Argument];
+        ImmutableArray<IOperation?> ends = [range.LeftOperand, range.RightOperand];
         var written = ends.Select(StringSliceBound).ToImmutableArray();
-        if (ends.Zip(written, static (end, bound) => end != null && bound == null).Any(static unknown => unknown) ||
-            range == null && written[0] is not { FromEnd: true })
+        if (ends.Zip(written, static (end, bound) => end != null && bound == null).Any(static unknown => unknown))
         { return null; }
         var receiver = LowerBodyValue(access.Instance, block, depth + 1);
         if (!receiver.Classification.IsExact)
@@ -37,8 +35,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var length = _factory.Length(receiver.Value);
         var isNull = _factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type));
-        if (range == null)
-        { return SliceCharacter(access, receiver.Value, values[0]!, length, block); }
         IrTerm outside = _factory.Boolean(false);
         foreach (var value in values)
         {
@@ -84,22 +80,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
             // (String.Manipulation.cs:2217/:2238 in dotnet/runtime f9324eef).
             method.GetDocumentationCommentId() is not (
                 "M:System.String.Substring(System.Int32)" or
-                "M:System.String.Substring(System.Int32,System.Int32)") ||
-            StringListPattern(list, value, block, depth, slice) is not { } lengthMatches)
+                "M:System.String.Substring(System.Int32,System.Int32)"))
+        { return null; }
+        var reads = new List<IrVarId>();
+        if (ListPattern(list, value, block, depth, (slice, reads)) is not { } match)
         { return null; }
         var site = _context.Site(list);
         var matched = _builder!.CreateBlock("slice:matched");
         var missed = _builder.CreateBlock("slice:missed");
         var join = _builder.CreateBlock("slice:join");
         var result = _context.Temporary(_factory.BooleanType);
-        if (list.Patterns.Any(static item => item is not (IDiscardPatternOperation or ISlicePatternOperation)))
+        if (reads.Count != 0)
         {
             var characters = _builder.CreateBlock("slice:characters");
-            _builder.Branch(block, site, lengthMatches, characters, missed);
-            _builder.Branch(characters, site, Unknown(list, characters, _factory.BooleanType), matched, missed);
+            _builder.Branch(block, site, match.Shape, characters, missed);
+            _builder.Havoc(characters, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, [.. reads]);
+            _builder.Branch(characters, site, match.Elements, matched, missed);
         }
         else
-        { _builder.Branch(block, site, lengthMatches, matched, missed); }
+        { _builder.Branch(block, site, match.Shape, matched, missed); }
         var start = _factory.Integer(list.Patterns.Length - 1);
         SliceAllocation(slice, method, value, start, _factory.Length(value), matched);
         BindPatternLocal(slice, local, NonNullString(slice, matched), matched);
@@ -109,17 +108,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         _builder.Assign(missed, site, result, _factory.Boolean(false));
         _builder.Goto(missed, site, join);
         return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
-    }
-
-    private TotalBodyValue SliceCharacter(IImplicitIndexerReferenceOperation access, IrTerm receiver, IrTerm back, IrTerm length,
-        IrBlockId block)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver, null, Outside(back, _factory.Integer(1), length));
-        block = ApplyGuard(access, guard, block);
-        var value = _context.Temporary(_context.Type(access.Type));
-        _builder!.Havoc(block, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
     private IrTerm Outside(IrTerm value, IrTerm least, IrTerm most)

@@ -18,45 +18,34 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue? LowerDynamicInvocation(IDynamicInvocationOperation invocation, IrBlockId block, int depth)
     {
-        if (invocation.Type?.TypeKind != TypeKind.Dynamic ||
-            invocation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax ||
-            syntax.ArgumentList.Arguments.Count != invocation.Arguments.Length)
+        if (invocation.Language != LanguageNames.CSharp || invocation.Type?.TypeKind != TypeKind.Dynamic)
         { return null; }
 
-        IOperation? receiver;
-        if (invocation.Operation is IDynamicMemberReferenceOperation member)
+        IOperation? receiver = invocation.Operation;
+        if (receiver is IDynamicMemberReferenceOperation member)
         {
             receiver = member.Instance;
-            if (receiver?.Type?.TypeKind != TypeKind.Dynamic)
-            {
-                if ((receiver?.Type ?? member.ContainingType) is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsComImport: false } owner ||
-                    !CanDispatchStaticallyNamedGroup(owner, member.MemberName, receiver == null))
-                { return null; }
-            }
+            if (receiver?.Type?.TypeKind != TypeKind.Dynamic &&
+                ((receiver?.Type ?? member.ContainingType) is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsComImport: false } owner ||
+                    !CanDispatchStaticallyNamedGroup(owner, member.MemberName, receiver == null)))
+            { return null; }
         }
-        else if (invocation.Operation.Type?.TypeKind == TypeKind.Dynamic)
-        { receiver = invocation.Operation; }
-        else if (invocation.Operation.Type is INamedTypeSymbol
-            {
-                TypeKind: TypeKind.Delegate, DelegateInvokeMethod: { RefKind: RefKind.None, IsVararg: false } invoke
-            } && !invoke.ReturnType.IsRefLikeType && (invoke.ReturnsVoid || IsAdmittedCallType(invoke.ReturnType)) &&
-            invoke.Parameters.All(static parameter =>
-                parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType && IsAdmittedCallType(parameter.Type)) &&
-            syntax.ArgumentList.Arguments.All(static argument => argument.RefKindKeyword.RawKind == 0) &&
-            CanBindDynamically(invoke))
-        { receiver = invocation.Operation; }
-        else
+        else if (receiver.Type?.TypeKind != TypeKind.Dynamic &&
+            (receiver.Type is not INamedTypeSymbol { DelegateInvokeMethod: { RefKind: RefKind.None, IsVararg: false } invoke } ||
+                invoke.ReturnType.IsRefLikeType || !invoke.ReturnsVoid && !IsAdmittedCallType(invoke.ReturnType) ||
+                invoke.Parameters.Any(static p => p.RefKind.IsReadOnlyParameter() || p.Type.IsRefLikeType || !IsAdmittedCallType(p.Type)) ||
+                !CanBindDynamically(invoke)))
         { return null; }
 
+        // DynamicBinding validates each argument in evaluation order and exposes ref/out storage on both exits.
         return DynamicBinding(invocation, receiver, invocation.Arguments, null, block, depth, DynamicDispatchBoundary);
     }
 
     private TotalBodyValue? LowerDynamicConstruction(IDynamicObjectCreationOperation creation, IrBlockId block, int depth)
     {
         if (creation is not { Type: INamedTypeSymbol { TypeKind: TypeKind.Class, IsComImport: false, IsAbstract: false } owner } ||
-            creation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax { ArgumentList: { } arguments } ||
+            creation.Language != LanguageNames.CSharp ||
             creation.Initializer != null && InRootConstructionInitializer?.Invoke() != true ||
-            arguments.Arguments.Count != creation.Arguments.Length ||
             owner.InstanceConstructors.IsEmpty || owner.InstanceConstructors.Any(constructor => !CanBindDynamically(constructor)))
         { return null; }
         var constructed = DynamicBinding(creation, null, creation.Arguments, null, block, depth, DynamicConstructionBoundary);
