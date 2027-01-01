@@ -2385,6 +2385,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             foreach (var item in initializer.Initializers)
             {
                 Spend?.Invoke();
+                var assignment = item as ISimpleAssignmentOperation;
+                var directTarget = assignment is { IsRef: false, Target: IMemberReferenceOperation
+                    { Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } } target }
+                    ? target : null;
+                if (directTarget == null &&
+                    (!AllowOpaqueCalls || InRootConstructionInitializer?.Invoke() != true || initializer.Type?.IsReferenceType != true))
+                { return Approximate(initializer, block, FrontendAbstention.UnsupportedOperationKind); }
                 if (item is IMemberInitializerOperation memberInitializer)
                 {
                     var member = LowerBodyValue(memberInitializer.InitializedMember, block, depth + 1);
@@ -2398,9 +2405,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     block = nested.Continuation;
                     continue;
                 }
-                var step = LowerBodyValue(item, block, depth + 1);
+                var field = initializer.Parent is IObjectCreationOperation &&
+                    directTarget is IFieldReferenceOperation { Field: { IsVolatile: false, RefKind: RefKind.None } storage }
+                    ? storage : null;
+                var operand = field == null ? item : assignment!.Value;
+                var step = LowerBodyValue(operand, block, depth + 1);
                 if (!step.Classification.IsExact)
                 { return Approximate(initializer, step.Continuation, step.Classification.Abstention); }
+                if (field != null && !StoreInitializer(field, pinned.Value, operand, step.Value, step.Continuation))
+                { return Approximate(initializer, step.Continuation, FrontendAbstention.UnsupportedOperationKind); }
                 block = step.Continuation;
             }
             return new(pinned.Value, block, FrontendSubsetClassification.Exact);
