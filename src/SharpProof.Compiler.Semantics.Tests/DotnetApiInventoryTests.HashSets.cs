@@ -98,7 +98,7 @@ public sealed partial class DotnetApiInventoryTests
         var type = compilation.GetTypeByMetadataName("System.Collections.Generic.ICollection`1")!;
         foreach (var member in type.GetMembers())
         {
-            Assert.That(CSharpOperationSemantics.IsHashSetInterfaceStateDeclaration(member), Is.False);
+            Assert.That(CSharpOperationSemantics.IsHashSetStateDeclaration(member), Is.False);
             if (member is IMethodSymbol method)
             {
                 Assert.That(CSharpOperationSemantics.IsHashSetStateMember(method), Is.False);
@@ -107,14 +107,17 @@ public sealed partial class DotnetApiInventoryTests
 
         Assert.That(TotalLoweringContext.IsHashSetReceiverType(type), Is.False);
         Assert.That(TotalLoweringContext.IsHashSetReceiverType(null), Is.False);
-        Assert.Throws<ArgumentNullException>(() => CSharpOperationSemantics.IsHashSetInterfaceStateDeclaration(null!));
+        Assert.Throws<ArgumentNullException>(() => CSharpOperationSemantics.IsHashSetStateDeclaration(null!));
     }
 
-    [Test]
-    public async Task HashSetInterfaceCountClausesRequireProvenReceiverIdentity()
+    [TestCase("ICollection")]
+    [TestCase("IReadOnlyCollection")]
+    [TestCase("IReadOnlySet")]
+    public async Task HashSetInterfaceCountClausesRequireProvenReceiverIdentity(string view)
     {
+        ArgumentNullException.ThrowIfNull(view);
         var tree = CSharpSyntaxTree.ParseText(
-            "public static class Probe { public static int Target(System.Collections.Generic.ICollection<int> data) => data.Count; }"
+            "public static class Probe { public static int Target(System.Collections.Generic." + view + "<int> data) => data.Count; }"
         );
         var compilation = CSharpCompilation.Create(
             "HashSetInterfaceClause",
