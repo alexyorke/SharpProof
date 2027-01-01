@@ -3,49 +3,34 @@ namespace SharpProof.Frontend;
 internal static partial class CSharpOperationSemantics
 {
     internal static ICollectionExpressionOperation? ExpandedStringSeparators(IInvocationOperation invocation, Compilation? compilation)
-    {
-        invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
-        if (invocation is not
-            {
-                Instance.Type.SpecialType: SpecialType.System_String,
-                TargetMethod:
-                {
-                    IsStatic: false, ContainingType.SpecialType: SpecialType.System_String,
-                    ReturnType: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String }
-                } method,
-                Arguments.Length: 1
-            } || !IsFrameworkCollectionMember(method) ||
-            method.GetDocumentationCommentId() != "M:System.String.Split(System.ReadOnlySpan{System.Char})")
-        { return null; }
-        return invocation.Arguments[0] is
-        {
-            ArgumentKind: ArgumentKind.ParamCollection, Parameter: { IsParams: true, RefKind: RefKind.None },
-            Value: ICollectionExpressionOperation { Type: INamedTypeSymbol { TypeArguments.Length: 1 } span } separators
-        } && span.TypeArguments[0].SpecialType == SpecialType.System_Char &&
-            IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation) &&
-            separators.Elements.All(static element => element.Type?.SpecialType == SpecialType.System_Char && element is not ISpreadOperation)
-            ? separators : null;
-    }
+        => ExpandedStringSpanArgument(invocation, compilation) is { } match && invocation.Instance != null ? match.Collection : null;
 
-    // The nine public System.String span overloads (String.Manipulation.cs in
-    // dotnet/runtime f9324eef: Concat :88/:390, Format :490/:532/:635,
-    // Join :739/:764/:853/:876) are the only framework methods matching the
-    // shape below, so documentation identity replaces the simple-name check.
+    // The ten public System.String ReadOnlySpan<T> overloads (instance Split(char)
+    // plus static Concat/Format/Join over string or object) share one expanded
+    // or explicit collection-expression argument rule.
     internal static (IArgumentOperation Argument, ICollectionExpressionOperation Collection)? ExpandedStringStaticSpanArgument(
+        IInvocationOperation invocation, Compilation? compilation)
+        => ExpandedStringSpanArgument(invocation, compilation) is { } match && invocation.Instance == null ? match : null;
+
+    private static (IArgumentOperation Argument, ICollectionExpressionOperation Collection)? ExpandedStringSpanArgument(
         IInvocationOperation invocation, Compilation? compilation)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
-        if (invocation is not
+        if (invocation.TargetMethod is not
             {
-                Instance: null,
-                TargetMethod:
-                {
-                    IsStatic: true,
-                    ContainingType.SpecialType: SpecialType.System_String,
-                    ReturnType.SpecialType: SpecialType.System_String
-                } method
-            } || !IsFrameworkCollectionMember(method) ||
+                ContainingType.SpecialType: SpecialType.System_String,
+                Parameters.IsEmpty: false
+            } method ||
+            !IsFrameworkCollectionMember(method) ||
+            invocation.Arguments.Length != method.Parameters.Length ||
+            method.Parameters[method.Parameters.Length - 1] is not
+            {
+                RefKind: RefKind.None,
+                Type: INamedTypeSymbol { TypeArguments.Length: 1 } span
+            } ||
+            !IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation) ||
             method.GetDocumentationCommentId() is not (
+                "M:System.String.Split(System.ReadOnlySpan{System.Char})" or
                 "M:System.String.Concat(System.ReadOnlySpan{System.Object})" or
                 "M:System.String.Concat(System.ReadOnlySpan{System.String})" or
                 "M:System.String.Format(System.String,System.ReadOnlySpan{System.Object})" or
@@ -54,18 +39,16 @@ internal static partial class CSharpOperationSemantics
                 "M:System.String.Join(System.Char,System.ReadOnlySpan{System.String})" or
                 "M:System.String.Join(System.String,System.ReadOnlySpan{System.String})" or
                 "M:System.String.Join(System.Char,System.ReadOnlySpan{System.Object})" or
-                "M:System.String.Join(System.String,System.ReadOnlySpan{System.Object})") ||
-            method.Parameters.IsEmpty || invocation.Arguments.Length != method.Parameters.Length ||
-            method.Parameters[method.Parameters.Length - 1] is not
-            {
-                RefKind: RefKind.None,
-                Type: INamedTypeSymbol { TypeArguments.Length: 1 } span
-            } ||
-            span.TypeArguments[0].SpecialType is not (SpecialType.System_String or SpecialType.System_Object) ||
-            !IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation))
+                "M:System.String.Join(System.String,System.ReadOnlySpan{System.Object})"))
         { return null; }
 
         var spanOrdinal = method.Parameters.Length - 1;
+        var isSplit = !method.IsStatic;
+        if (isSplit ? invocation.Instance?.Type?.SpecialType != SpecialType.System_String ||
+                span.TypeArguments[0].SpecialType != SpecialType.System_Char
+            : invocation.Instance != null ||
+                span.TypeArguments[0].SpecialType is not (SpecialType.System_String or SpecialType.System_Object))
+        { return null; }
         return invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == spanOrdinal) is
         {
             ArgumentKind: ArgumentKind.ParamCollection or ArgumentKind.Explicit
@@ -74,7 +57,8 @@ internal static partial class CSharpOperationSemantics
             {
                 OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted
             } ? converted : spanArgument.Value) is ICollectionExpressionOperation elements &&
-            elements.Elements.All(static element => element is not ISpreadOperation) &&
+            elements.Elements.All(element => element is not ISpreadOperation &&
+                (!isSplit || element.Type?.SpecialType == SpecialType.System_Char)) &&
             invocation.Arguments.All(argument => argument == spanArgument ||
                 argument.Parameter is { RefKind: RefKind.None } &&
                 argument.ArgumentKind is ArgumentKind.Explicit or ArgumentKind.DefaultValue)
