@@ -44,10 +44,6 @@ internal sealed class AnalyzerSession
         _reportedRejectedControlAttributes = new();
     private readonly ConcurrentDictionary<IMethodSymbol, byte>
         _executableAnalyses = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<IMethodSymbol, byte>
-        _selectedSemicolonAccessors = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<IMethodSymbol, byte>
-        _semanticOutcomes = new(SymbolEqualityComparer.Default);
 
     internal AnalyzerSession(
         Compilation compilation,
@@ -181,32 +177,7 @@ internal sealed class AnalyzerSession
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         method = NormalizeMethod(method);
-        _semanticOutcomes.TryAdd(method, 0);
         _outcomeObserver?.Invoke(method, outcome);
-    }
-
-    internal void RegisterSelectedSemicolonAccessor(IMethodSymbol method)
-    {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        _selectedSemicolonAccessors.TryAdd(NormalizeMethod(method), 0);
-    }
-
-    internal ImmutableArray<IMethodSymbol> GetUnrecordedSelectedSemicolonAccessors()
-    {
-        return [.. _selectedSemicolonAccessors.Keys
-            .Where(method => !_semanticOutcomes.ContainsKey(method))
-            .Select(static method =>
-            {
-                method = RepositoryParameterGuard.NotNull(method, nameof(method));
-                var reference = method.DeclaringSyntaxReferences.FirstOrDefault();
-                return (
-                    Method: method,
-                    FilePath: reference?.SyntaxTree.FilePath,
-                    SpanStart: reference?.Span.Start ?? int.MaxValue);
-            })
-            .OrderBy(static item => item.FilePath, StringComparer.Ordinal)
-            .ThenBy(static item => item.SpanStart)
-            .Select(static item => item.Method)];
     }
 
     internal bool TryMarkAttributeValidated(AttributeData attribute)
