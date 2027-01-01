@@ -84,26 +84,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private bool IsByRefPropertyValueUse(IPropertyReferenceOperation element, bool isReadOnlyRef)
     {
         IOperation current = element;
-        var parent = element.Parent;
-        while (parent is IParenthesizedOperation)
-        {
-            current = parent;
-            parent = parent.Parent;
-        }
-        var keepsReference = parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or
-                ISimpleAssignmentOperation { IsRef: true } or
-                IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } or
-                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } } or
-                IConditionalOperation { IsRef: true } or
-                IAddressOfOperation ||
-            parent is IFlowCaptureOperation capture && _context.IsStoreTargetCapture(capture.Id) && !IsAdmittedSpanElement(element) ||
-            parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly);
-        if (keepsReference)
-        { return false; }
-        if (parent is ISimpleAssignmentOperation simple && simple.Target == current ||
-            parent is ICompoundAssignmentOperation compound && compound.Target == current ||
-            parent is IIncrementOrDecrementOperation step && step.Target == current ||
-            parent is ICoalesceAssignmentOperation coalesce && coalesce.Target == current)
+        while (current.Parent is IParenthesizedOperation parenthesized)
+        { current = parenthesized; }
+        var parent = current.Parent;
+        if (!IsValueUse(current) ||
+            parent is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } ||
+            parent is IFlowCaptureOperation capture && _context.IsStoreTargetCapture(capture.Id) && !IsAdmittedSpanElement(element))
         { return false; }
         if (element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
             CSharpOperationSemantics.IsFloatingPoint(element.Type))

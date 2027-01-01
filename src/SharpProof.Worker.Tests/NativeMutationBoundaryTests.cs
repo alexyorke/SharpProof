@@ -41,6 +41,39 @@ internal sealed class NativeMutationBoundaryTests
         Assert.That(result.Outcome, exact ? Is.TypeOf<ProvenOutcome>() : Is.Null, result.Reason.ToString());
     }
 
+    [TestCase("values != null && i >= 0 && i < values.Length && item == null", "values[i] = item;", true)]
+    [TestCase("values != null && i >= 0 && i < values.Length", "values[i] = item;", false)]
+    [TestCase("values != null && values.Length > 0", "if (item == null) values[0] = item;", true)]
+    [TestCase("values != null && values.Length > 0", "values[^1] = null;", true)]
+    [TestCase("values != null && values.Length > 0", "values[0] = new object();", false)]
+    [TestCase("values != null && values.Length > 0", "ref object slot = ref values[0]; slot = null;", false)]
+    [TestCase("values != null && values.Length > 0", "System.Span<object> span = values;", false)]
+    public async Task CovarianceDependsOnTheValueOrWritableExposure(string condition, string body, bool proven)
+    {
+        var preparation = Prepare(
+            "[DoesNotThrow] public static void Target(object[] values, int i, object item) { Contract.Requires(" +
+            condition + "); " + body + " }");
+        Assert.That(preparation.Total, Is.Not.Null);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(result.Outcome is ProvenOutcome, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ClearingACallerArrayStillWritesToTheHeap()
+    {
+        var preparation = Prepare(
+            "[EnforcePure] public static void Target(object[] values) { " +
+            "Contract.Requires(values != null && values.Length > 0); values[0] = null; }");
+        Assert.That(preparation.Total, Is.Not.Null);
+        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>());
+    }
+
     [Test]
     public void RuntimeVariantDelegateArrayRejectsIncompatibleStore()
     {

@@ -376,11 +376,27 @@ public sealed class NullableValueLoweringTests
 
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
 
-        Assert.That(instructions.OfType<IrHavocInstruction>(), Has.Exactly(1).Items);
-
-        var write = instructions.OfType<IrWriteInstruction>().Single(item => item.Region == IrWriteRegion.Field && !item.IsStore);
-
+        Assert.That(instructions.OfType<IrHavocInstruction>(), Is.Empty);
+        var type = subject.Context.Type(subject.Context.Target.ReturnType);
+        var write = instructions.OfType<IrWriteInstruction>().Single(item => item.IsFieldStore && item.Value!.Type == type);
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Field).Or.EqualTo(IrWriteRegion.Parameter));
+        Assert.That(subject.Factory.GetMemberInfo(write.Field!.Value).ReturnType, Is.EqualTo(type));
         Assert.That(write.Target, Is.Not.Null);
+
+        var reads = new HashSet<IrId>();
+        foreach (var term in instructions.SelectMany(IrInstructionFacts.ReadTerms))
+        {
+            IrTraversal.Any(term, child =>
+            {
+                if (child is IrOpaqueTerm read && read.Member == write.Field)
+                {
+                    Assert.That(read.Receiver, Is.EqualTo(write.Target));
+                    reads.Add(read.Id);
+                }
+                return false;
+            });
+        }
+        Assert.That(reads, Has.Count.EqualTo(1));
         Assert.That(
             lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrBranchInstruction>().Count(),
             Is.GreaterThanOrEqualTo(2)

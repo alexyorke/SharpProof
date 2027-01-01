@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using NUnit.Framework;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
@@ -65,6 +67,49 @@ public sealed class CapturedStoreReceiverLoweringTests
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(result.ConsumedApproximation, Is.False);
         Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)subject.Invoke([flag])!)));
+    }
+
+    [TestCase("/=")]
+    [TestCase("=")]
+    public void CallerArrayFaultsPreserveTheStorePhase(string assignment)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int[] a, int i, bool h) { " +
+            "SharpProof.Attributes.Contract.Ensures(SharpProof.Attributes.Contract.Result<int>() == -1 || SharpProof.Attributes.Contract.Result<int>() == 0); " +
+            "SharpProof.Attributes.Contract.Ensures(SharpProof.Attributes.Contract.Result<int>() == -1 || SharpProof.Attributes.Contract.Result<int>() == (h ? 2 : 0)); " +
+            "int n = 0; try { a[i] " + assignment + " h ? (n = 2) : 1; } " +
+            "catch (System.NullReferenceException) { return n; } catch (System.IndexOutOfRangeException) { return n; } return -1; }",
+            references: TestMetadataReferences.WithSharpProof);
+        var binding = new TotalContractBinder(subject.Compilation, subject.Factory).BindTotal(subject.Context);
+        Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
+        Assert.That(binding.Clauses, Has.Length.EqualTo(2));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = subject.Factory;
+        var parameters = subject.Context.Parameters;
+        var arrayType = factory.GetVariableInfo(parameters[0].Entry).Type;
+        var elementType = factory.GetTypeInfo(arrayType).ElementType!.Value;
+        int[]?[] arrays = [null, [], [3], [int.MaxValue, int.MinValue], [int.MinValue, -1], [3, 5, 8]];
+        foreach (var values in arrays)
+        {
+            foreach (var index in new[] { -1, 0, 1, 2, int.MaxValue })
+            {
+                foreach (var flag in new[] { false, true })
+                {
+                    var array = values == null ? factory.CreateNullValue(arrayType) :
+                        factory.CreateSequenceValue(arrayType, values.Select(value => factory.CreateIntegerValue(elementType, value)));
+                    var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+                        .Add(parameters[0].Entry, array)
+                        .Add(parameters[1].Entry, subject.Value(parameters[1].Entry, index))
+                        .Add(parameters[2].Entry, subject.Value(parameters[2].Entry, flag));
+                    var result = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs);
+                    var expected = subject.Invoke([values?.Clone()!, index, flag]);
+                    Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), result.Unsupported?.Detail);
+                    Assert.That(result.ConsumedApproximation, Is.False);
+                    Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)expected!)));
+                }
+            }
+        }
     }
 
     private static void RunsLikeTheCompiledCode(string body, bool opaqueCalls)
@@ -187,6 +232,64 @@ public sealed class CapturedStoreReceiverLoweringTests
             Assert.That(initializer.Id.Value, Is.LessThan(read.Id.Value));
             Assert.That(instructions.OfType<IrBranchInstruction>().Any(branch => branch.Id.Value > read.Id.Value), Is.True);
         }
+    }
+
+    [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? \"a\" : \"b\"; }", false)]
+    [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? \"a\" : \"b\"; }", true)]
+    [TestCase("string Target(string[] a, int i, string x) => a[i++] = x ?? \"b\";", null)]
+    [TestCase("string Target(string[] a, int i, string x) => a[i++] = x ?? \"b\";", "value")]
+    public void StringStoresUpdateTheCapturedSlotInTheCallerHeap(string member, object? argument)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var parameters = subject.Context.Parameters;
+        var type = factory.GetVariableInfo(parameters[0].Entry).Type;
+        var value = argument switch
+        {
+            bool flag => factory.CreateBooleanValue(flag),
+            string text => factory.CreateStringValue(text),
+            _ => factory.CreateNullValue(factory.StringType),
+        };
+        foreach (var initial in new string?[][] { [null], [null, "untouched"] })
+        {
+            var native = initial.ToArray();
+            var expected = subject.Invoke([native, 0, argument!]);
+            var array = factory.CreateSequenceValue(type, initial.Select(item =>
+                item == null ? factory.CreateNullValue(factory.StringType) : factory.CreateStringValue(item)));
+            var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+                .Add(parameters[0].Entry, array)
+                .Add(parameters[1].Entry, factory.CreateIntegerValue(0))
+                .Add(parameters[2].Entry, value);
+            var replay = new IrProgramInterpreter(factory).Execute(lowering.Program, inputs);
+
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue?.Payload, Is.EqualTo(expected));
+            for (var index = 0; index < native.Length; index++)
+            {
+                Assert.That(replay.Heap!.TryReadElement(array, index, out var stored), Is.True);
+                Assert.That(stored.Payload, Is.EqualTo(native[index]));
+            }
+        }
+    }
+
+    [TestCase("K", true)]
+    [TestCase("object", false)]
+    [TestCase("System.Func<object>", false)]
+    public void ReferenceStoresRequireACompatibleRuntimeElementType(string element, bool hasSlot)
+    {
+        using var subject = TypedProgramSubject.Create($"void Target({element}[] a, {element} value) {{ a[0] = value; }}", Types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var write = instructions.OfType<IrWriteInstruction>().Single(item => item.Region == IrWriteRegion.Element);
+        Assert.That(write.IsElementStore, Is.EqualTo(hasSlot));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(item => item.ExceptionKind == IrExceptionKind.Unknown),
+            Is.EqualTo(!hasSlot));
     }
 
     [Test]

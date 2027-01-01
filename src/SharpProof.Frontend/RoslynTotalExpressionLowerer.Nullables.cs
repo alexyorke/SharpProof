@@ -101,7 +101,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private (NullableParts Parts, TotalBodyValue Lowered)? BodyParts(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var underlying = CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type);
+        var nullable = _context.KnownValueType(operation.Type);
+        var underlying = CSharpOperationSemantics.ModeledNullableUnderlying(nullable);
         var identity = IdentityOperand(operation);
         if (underlying == null || identity != null)
         { return underlying == null ? null : BodyParts(identity!, block, depth + 1); }
@@ -128,7 +129,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return (new(_factory.Boolean(true), checkedOperand.Value), checkedOperand);
         }
         var reference = LowerBodyValue(operation, block, depth + 1);
-        return (reference.Classification.IsExact ? ReferenceParts(operation.Type!, reference.Value) : none, reference);
+        return (reference.Classification.IsExact ? ReferenceParts(nullable!, reference.Value) : none, reference);
     }
 
     private TotalBodyValue WrapNullable(IOperation operation, ITypeSymbol nullable, IrTerm value, IrBlockId block)
@@ -366,10 +367,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return LiftedUnary(unary, block, depth);
             case IUnaryOperation { IsLifted: true, OperatorMethod: { } liftedUnaryOperator } liftedUnary when AllowOpaqueCalls:
                 return EmitLiftedMetadataOperator(liftedUnary, liftedUnaryOperator, [liftedUnary.Operand], block, depth);
-            case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false } } boxing when
-                (boxing.Type?.SpecialType == SpecialType.System_Object || boxing.Type?.TypeKind == TypeKind.Dynamic) &&
-                CSharpOperationSemantics.ModeledNullableUnderlying(boxing.Operand.Type) is { } boxed && IsBoxableValue(boxed):
-                return BoxedNullable(operation, boxing.Operand, boxed, block, depth);
             case IInvocationOperation { Instance: { } instance, Arguments.Length: <= 1 } member when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { } underlying && CSharpOperationSemantics.IsScalar(underlying) &&
                 member.TargetMethod.ContainingType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
@@ -458,13 +455,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             new(Not(parts.HasValue), current, FrontendSubsetClassification.Exact));
     }
 
-    private TotalBodyValue? BoxedNullable(IOperation operation, IOperation operand, ITypeSymbol boxed, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return WithParts(operation, operand, block, depth, (parts, current) => BoxNullable(operation, parts, current, boxed));
-    }
-
-    private TotalBodyValue BoxNullable(IOperation operation, NullableParts parts, IrBlockId block, ITypeSymbol? boxed = null)
+    private TotalBodyValue BoxNullable(IOperation operation, NullableParts parts, IrBlockId block, ITypeSymbol boxed)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var type = _context.Type(operation.Type);
@@ -476,7 +467,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var absent = _builder.CreateBlock("nullable:box-null");
         var join = _builder.CreateBlock("nullable:box-join");
         _builder.Branch(block, site, parts.HasValue, present, absent);
-        var box = boxed != null ? AllocateBox(operation, boxed, parts.Value, present) : AllocateValue(operation, present);
+        var box = AllocateBox(operation, boxed, parts.Value, present);
         _builder.Assign(box.Continuation, site, result, box.Value);
         _builder.Goto(box.Continuation, site, join);
         _builder.Assign(absent, site, result, _factory.Null(type));

@@ -27,6 +27,29 @@ public sealed class NullableValueTests
         }
         """;
 
+    private const string GenericBox = "static object Box<T>(T n) => n; ";
+
+    [TestCase(
+        "public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == n.HasValue); return Box(n) != null; } "
+            + GenericBox, true
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = x; return (int)Box(n); } "
+            + GenericBox, true
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); "
+            + "int? n = x; System.IComparable value = n; return (int)value; }", true
+    )]
+    [TestCase("[DoesNotThrow] public static int M(int? n) => (int)Box(n); " + GenericBox, false)]
+    [TestCase("[ZeroAllocations] public static object M(int? n) { Contract.Requires(n.HasValue); return Box(n); } " + GenericBox, false)]
+    public async Task BoundNullableBoxingPreservesPayloadAndAllocation(string member, bool proven)
+    {
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = x; return n.Value; }")]
     [TestCase("[DoesNotThrow] public static string M() { Header? h = null; return h; }")]
     [TestCase(
@@ -120,6 +143,7 @@ public sealed class NullableValueTests
         "public static int M(System.DayOfWeek? day) { Contract.Requires(day.HasValue); Contract.Ensures(Contract.Result<int>() == unchecked((int)day)); return unchecked((int)day.Value + 1); }"
     )]
     [TestCase("[DoesNotThrow] public static bool M(int? n) => checked((Port?)n).HasValue; public enum Port : byte { First = 1 }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); int? n = 17; return Box(n) == null; } " + GenericBox)]
     public async Task WrongNullableClaimsAreRefuted(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
