@@ -15,7 +15,7 @@ internal sealed partial class ResourceBoundsAnalysis
         return null;
     }
 
-    private Bound? StringSize(IOperation operation, bool charged = false)
+    private Bound? StringSize(IOperation operation)
     {
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
         if (operation.Type?.SpecialType != SpecialType.System_String)
@@ -27,10 +27,6 @@ internal sealed partial class ResourceBoundsAnalysis
         }
         if (operation.ConstantValue is { HasValue: true } constant)
         { return constant.Value is string text ? Bound.Number(text.Length) : constant.Value is null ? Bound.Zero : null; }
-        if (charged && operation is IObjectCreationOperation creation && CSharpOperationSemantics.IsRepeatedCharacterStringCreation(creation))
-        {
-            return Size(RepeatedStringCount(creation), charged);
-        }
         return null;
     }
 
@@ -45,7 +41,8 @@ internal sealed partial class ResourceBoundsAnalysis
         value = ArgumentNullGuard.NotNull(value, nameof(value));
         _scalarArguments.Add(parameter, Size(value, charged: true));
         _arrayArguments.Add(parameter, ArraySize(value, charged: true));
-        _stringArguments.Add(parameter, StringSize(value, charged: true));
+        _stringArguments.Add(parameter, value is IObjectCreationOperation creation && CSharpOperationSemantics.IsRepeatedCharacterStringCreation(creation)
+            ? Size(RepeatedStringCount(creation), charged: true) : StringSize(value));
     }
 
     private void RemoveArgumentBounds(IParameterSymbol parameter)

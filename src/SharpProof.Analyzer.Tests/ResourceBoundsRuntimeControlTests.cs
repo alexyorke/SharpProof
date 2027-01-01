@@ -179,6 +179,15 @@ public sealed partial class ResourceBoundsTests
     }
 
     [Test]
+    public void StringAllocationInALoopStartCannotUseOnlyArrayCounts()
+    {
+        var result = Analyze("for(int i=new string('x',4).Length;i>1;i--) { }");
+
+        Assert.That(result.Bounds, Is.Null);
+        Assert.That(result.UnknownReason, Is.EqualTo("UnprovedLoopProgress"));
+    }
+
+    [Test]
     public void AnAllocatingDimensionInsideAChargedArgumentStaysUnknown()
     {
         var result = AnalyzeSource(

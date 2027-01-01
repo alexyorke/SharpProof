@@ -93,11 +93,22 @@ public sealed class ResourceBoundRuntimeOracleTests
         Assert.That(result.Failures, Has.All.Property(nameof(FuzzFailure.Detail)).Contains(metric + " "));
     }
 
+    [TestCase("for (int k = new string('x', 4).Length; k > 1; k--) { }")]
+    [TestCase("int k = new string('x', 64).Length; while (k > 0) { k--; }")]
+    public void AllocatingStringLengthsDoNotEstablishLoopRanks(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var result = ResourceBoundRuntimeOracle.Check([Case(body)], 1, static claim => claim, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Proven, Is.Zero);
+        Assert.That(result.Failures, Is.Empty);
+    }
+
     [Test]
     public void AnAllocationNoCountMarksFailsOnMeasuredBytes()
     {
         var result = ResourceBoundRuntimeOracle.Check(
-            [Case("int k = new string('x', 64).Length; while (k > 0) { k--; }")],
+            [Case("_ = new string('x', 64);")],
             1,
             static claim => claim,
             TestContext.CurrentContext.CancellationToken

@@ -356,7 +356,7 @@ internal sealed partial class ResourceBoundsAnalysis
             case IArrayElementReferenceOperation element when Primitive(element.Type):
                 result = Visit(element.ArrayReference, depth + 1).Add(Sequence(element.Indices, depth));
                 break;
-            case IPropertyReferenceOperation property when IsArrayLength(property) || IsStringLength(property):
+            case IPropertyReferenceOperation property when IsSequenceLength(property):
                 result = Visit(property.Instance!, depth + 1);
                 break;
             case IPropertyReferenceOperation property when !property.Property.IsStatic && property.Instance != null && property.Arguments.IsEmpty &&
@@ -415,17 +415,12 @@ internal sealed partial class ResourceBoundsAnalysis
         };
     }
 
-    private static bool IsArrayLength(IPropertyReferenceOperation property)
+    private static bool IsSequenceLength(IPropertyReferenceOperation property)
     {
         property = ArgumentNullGuard.NotNull(property, nameof(property));
-        return property.Property.Name == "Length" && property.Property.ContainingType.SpecialType == SpecialType.System_Array &&
-            property.Instance?.Type is IArrayTypeSymbol { Rank: 1, IsSZArray: true };
-    }
-
-    private static bool IsStringLength(IPropertyReferenceOperation property)
-    {
-        property = ArgumentNullGuard.NotNull(property, nameof(property));
-        return property.Instance?.Type?.SpecialType == SpecialType.System_String && CSharpOperationSemantics.IsLength(property);
+        return property.Type?.SpecialType == SpecialType.System_Int32 &&
+            property.Instance?.Type is not IArrayTypeSymbol { IsSZArray: false } &&
+            CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
     }
 
     private Bound? Size(IOperation operation, bool charged = false)
@@ -443,8 +438,8 @@ internal sealed partial class ResourceBoundsAnalysis
             IParameterReferenceOperation parameter when _scalarArguments.TryGetValue(parameter.Parameter, out var argument) => argument,
             IParameterReferenceOperation parameter when IsCounterInteger(parameter.Parameter.Type.SpecialType) =>
                 Bound.Parameter(parameter.Parameter, ResourceInputKind.NonNegativeScalar),
-            IPropertyReferenceOperation property when IsArrayLength(property) => ArraySize(property.Instance!, charged),
-            IPropertyReferenceOperation property when IsStringLength(property) => StringSize(property.Instance!, charged),
+            IPropertyReferenceOperation { Instance: { } instance } property when IsSequenceLength(property) =>
+                instance.Type is IArrayTypeSymbol ? ArraySize(instance, charged) : StringSize(instance),
             ILocalReferenceOperation local when _counters.TryGetValue(local.Local, out var bound) => bound,
             IConversionOperation conversion when conversion.Conversion.IsNumeric && !conversion.Conversion.IsUserDefined &&
                 conversion.Type?.SpecialType == SpecialType.System_Int64 &&
