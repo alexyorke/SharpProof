@@ -83,6 +83,8 @@ internal sealed class ScalarPatternFlowTests
     )]
     [TestCase("for (int i = 0; i < 2; i++) { if (i is 1) x = 10 / (x - 7); } return x;", WorkerClaimOutcome.Refuted)]
     [TestCase("return x is var k ? 10 / (k - k) : 0;", WorkerClaimOutcome.Refuted)]
+    [TestCase("int? n = x < 0 ? null : x; return n is int v and > 0 ? 10 / v : 0;", WorkerClaimOutcome.Proven)]
+    [TestCase("int? n = x < 0 ? null : x; return n is int v and >= 0 ? 10 / v : 0;", WorkerClaimOutcome.Refuted)]
     public async Task DoesNotThrowMatchesExecution(string body, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(body);
