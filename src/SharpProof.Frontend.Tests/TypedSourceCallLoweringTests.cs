@@ -77,6 +77,22 @@ public sealed class TypedSourceCallLoweringTests
         2
     )]
     [TestCase("public record struct Box { public int Value; public Box(int x) { Value=x; } }", "var x=new Box(3); var y=x; y.Value++; return x.Value*10+y.Value;", 34)]
+    [TestCase(
+        "public readonly record struct Price(int Units, int Rate);",
+        "var p = new Price(2, 3); var q = p with { Units = 4 }; return p.Units * 100 + q.Units * 10 + q.Rate;",
+        243
+    )]
+    [TestCase(
+        "public readonly record struct Price(int Units, int Rate);",
+        "var p = new Price(2, 3); var q = (p with { Units = 4 }) with { Rate = p.Units }; return p.Rate * 100 + q.Units * 10 + q.Rate;",
+        342
+    )]
+    [TestCase(
+        "public readonly struct Price { public int Units { get; init; } public int Rate { get; init; } " +
+            "public Price(int units, int rate) { Units = units; Rate = rate; } }",
+        "var p = new Price(2, 3); var q = p with { Units = 4 }; return p.Units * 100 + q.Units * 10 + q.Rate;",
+        243
+    )]
     public void RecordStructConstructionPreservesFieldValuesAndCopySemantics(string declaration, string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(declaration);
