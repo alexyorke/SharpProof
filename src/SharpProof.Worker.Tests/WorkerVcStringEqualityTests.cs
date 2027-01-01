@@ -66,6 +66,41 @@ internal sealed class WorkerVcStringEqualityTests
                 Contract.Ensures(Contract.Result<bool>() == (left == right));
                 return left.Equals(right);
             }
+            public static bool StaticOrdinal(string? left, string? right) {
+                Contract.Ensures(Contract.Result<bool>() == (left == right));
+                return string.Equals(left, right, System.StringComparison.Ordinal);
+            }
+            public static bool InstanceOrdinal(string left, string? right) {
+                Contract.Requires(left != null);
+                Contract.Ensures(Contract.Result<bool>() == (left == right));
+                const System.StringComparison mode = System.StringComparison.Ordinal;
+                return left.Equals(right, mode);
+            }
+            public static int OrdinalClauseLength(string value) {
+                Contract.Requires(string.Equals(value, "abc", System.StringComparison.Ordinal));
+                Contract.Ensures(Contract.Result<int>() == 3);
+                return value.Length;
+            }
+            public static bool OrdinalReceiverBeforeAssignment(string value) {
+                Contract.Requires(value == "before");
+                Contract.Ensures(!Contract.Result<bool>());
+                return value.Equals(value = "after", System.StringComparison.Ordinal);
+            }
+            public static bool WrongOrdinalEquality(string? left, string? right) {
+                Contract.Ensures(Contract.Result<bool>() != (left == right));
+                return string.Equals(left, right, System.StringComparison.Ordinal);
+            }
+            [DoesNotThrow]
+            public static bool NullOrdinalReceiver(string? value) => value!.Equals("x", System.StringComparison.Ordinal);
+            public static bool CaseInsensitive(string value) {
+                Contract.Requires(value == "A");
+                Contract.Ensures(!Contract.Result<bool>());
+                return value.Equals("a", System.StringComparison.OrdinalIgnoreCase);
+            }
+            public static bool RuntimeMode(string left, string right, System.StringComparison mode) {
+                Contract.Ensures(Contract.Result<bool>() == (left == right));
+                return string.Equals(left, right, mode);
+            }
             [DoesNotThrow]
             public static bool InstanceEqualsMayThrow(string left) => left.Equals("x");
             [DoesNotThrow]
@@ -109,6 +144,12 @@ internal sealed class WorkerVcStringEqualityTests
     [TestCase("InstanceEqualsMayThrow", WorkerClaimOutcome.Refuted)]
     [TestCase("InstanceEqualsOnNonNull", WorkerClaimOutcome.Proven)]
     [TestCase("InstanceEqualsInClause", WorkerClaimOutcome.Proven)]
+    [TestCase("StaticOrdinal", WorkerClaimOutcome.Proven)]
+    [TestCase("InstanceOrdinal", WorkerClaimOutcome.Proven)]
+    [TestCase("OrdinalClauseLength", WorkerClaimOutcome.Proven)]
+    [TestCase("OrdinalReceiverBeforeAssignment", WorkerClaimOutcome.Proven)]
+    [TestCase("WrongOrdinalEquality", WorkerClaimOutcome.Refuted)]
+    [TestCase("NullOrdinalReceiver", WorkerClaimOutcome.Refuted)]
     public void ContentEqualityIsDecided(string method, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -116,6 +157,13 @@ internal sealed class WorkerVcStringEqualityTests
         var claim = Claim(method);
 
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
+    }
+
+    [TestCase("CaseInsensitive")]
+    [TestCase("RuntimeMode")]
+    public void NonOrdinalComparisonsDoNotInheritOrdinalEquality(string method)
+    {
+        Assert.That(Claim(method).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [Test]

@@ -58,6 +58,37 @@ public sealed class TypedReferenceProgramLoweringTests
         yield return Case("bool Target(int[] x, int[] y) => x == y;", [shared, shared], true);
         yield return Case("bool Target(int[] x, int[] y) => x == y;", [shared, shared.ToArray()], false);
         yield return Case("int Target(int[] x) => x.Length;", [shared], 2);
+        yield return Case(
+            "bool Target(string x, string y) => string.Equals(x, y, System.StringComparison.Ordinal);",
+            [null!, null!],
+            true
+        );
+        yield return Case(
+            "bool Target(string x, string y) => x.Equals(y, System.StringComparison.Ordinal);",
+            [new string('a', 1), new string('a', 1)],
+            true
+        );
+        yield return Case(
+            "bool Target(string x) => x.Equals(\"a\", System.StringComparison.Ordinal);",
+            [null!],
+            typeof(NullReferenceException)
+        );
+        yield return Case(
+            "bool Target(string x) => x.Equals(x = \"new\", System.StringComparison.Ordinal);",
+            ["old"],
+            false
+        );
+        yield return Case(
+            "bool Target(string x) => string.Equals(b: x, a: x = \"new\", comparisonType: System.StringComparison.Ordinal);",
+            ["old"],
+            false
+        );
+        yield return Case(
+            "int Target(string x, int n) { try { return x.Equals(1 / n == 1 ? \"a\" : \"b\", System.StringComparison.Ordinal) ? 1 : 0; } "
+                + "catch (System.DivideByZeroException) { return 8; } catch (System.NullReferenceException) { return 9; } }",
+            [null!, 0],
+            8
+        );
         yield return Case("int Target(string x) => x.Length;", [""], 0);
         yield return Case("int Target(string x) => x.Length;", ["\ud83d\ude00a"], 3);
         yield return Case("int Target(string x) => x.Length;", ["\ud800"], 1);
@@ -131,6 +162,16 @@ public sealed class TypedReferenceProgramLoweringTests
                 Is.EqualTo(expected)
             );
         }
+    }
+
+    [TestCase("bool Target(string x, string y) => string.Equals(x, y, System.StringComparison.OrdinalIgnoreCase);")]
+    [TestCase("bool Target(string x, string y) => x.Equals(y, System.StringComparison.CurrentCulture);")]
+    [TestCase("bool Target(string x, string y, System.StringComparison mode) => string.Equals(x, y, mode);")]
+    public void StringEqualityRequiresAProvenOrdinalMode(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
     [Test]
