@@ -1039,6 +1039,83 @@ internal sealed class ContractBinderTests
         Assert.That(localKey, same ? Is.EqualTo(inheritedKey) : Is.Not.EqualTo(inheritedKey));
     }
 
+    [TestCase("(a, b) == (0, 0)", "(a, b) != (0, 0)", false)]
+    [TestCase("(a, b) == (0, 0)", "(a, b) == (0, 0)", true)]
+    [TestCase("x.GetType() == new int[0].GetType()", "x.GetType() == new string[0].GetType()", false)]
+    [TestCase("x.GetType() == new int[0].GetType()", "x.GetType() == new int[0].GetType()", true)]
+    [TestCase("Equals(x, new System.Func<int, bool>(Check))", "Equals(x, new System.Predicate<int>(Check))", false)]
+    [TestCase("Equals(x, new System.Func<int, bool>(Check))", "Equals(x, new System.Func<int, bool>(Check))", true)]
+    [TestCase("Equals(x, new { A = a })", "Equals(x, new { B = a })", false)]
+    [TestCase("Equals(x, new { A = a })", "Equals(x, new { A = a })", true)]
+    [TestCase("s[..a] == \"ab\"", "s[a..] == \"ab\"", false)]
+    [TestCase("s[..a] == \"ab\"", "s[..a] == \"ab\"", true)]
+    public void OverrideRequiresStructuralKeysDistinguishDistinctOperations(string baseCondition, string overrideCondition, bool same)
+    {
+        ArgumentNullException.ThrowIfNull(baseCondition);
+        ArgumentNullException.ThrowIfNull(overrideCondition);
+
+        var subject = ContractSubject.Create(
+            $$"""
+            using SharpProof.Attributes;
+            public class Base {
+                public static bool Check(int value) => value > 0;
+                public virtual void Read(int a, int b, object x, string s) {
+                    Contract.Requires({{baseCondition}});
+                }
+            }
+            public class Derived : Base {
+                public override void Read(int a, int b, object x, string s) {
+                    Contract.Requires({{overrideCondition}});
+                }
+            }
+            """
+        );
+        var inherited = subject.BindRequires("Base", "Read");
+        var local = subject.BindRequires("Derived", "Read");
+
+        Assert.That(inherited.IsSuccess, Is.True, inherited.Failure.ToString());
+        Assert.That(local.IsSuccess, Is.True, local.Failure.ToString());
+
+        var inheritedKey = inherited.Contracts!.Clauses.Single().ComparisonKey;
+        var localKey = local.Contracts!.Clauses.Single().ComparisonKey;
+
+        Assert.That(localKey, same ? Is.EqualTo(inheritedKey) : Is.Not.EqualTo(inheritedKey));
+    }
+
+    [TestCase("Equals(x, new T())", "Equals(x, new U())", false)]
+    [TestCase("Equals(x, new T())", "Equals(x, new T())", true)]
+    public void OverrideRequiresStructuralKeysDistinguishTypeParameterObjectCreations(string baseCondition, string overrideCondition, bool same)
+    {
+        ArgumentNullException.ThrowIfNull(baseCondition);
+        ArgumentNullException.ThrowIfNull(overrideCondition);
+
+        var subject = ContractSubject.Create(
+            $$"""
+            using SharpProof.Attributes;
+            public class Base {
+                public virtual void Read<T, U>(object x) where T : new() where U : new() {
+                    Contract.Requires({{baseCondition}});
+                }
+            }
+            public class Derived : Base {
+                public override void Read<T, U>(object x) {
+                    Contract.Requires({{overrideCondition}});
+                }
+            }
+            """
+        );
+        var inherited = subject.BindRequires("Base", "Read");
+        var local = subject.BindRequires("Derived", "Read");
+
+        Assert.That(inherited.IsSuccess, Is.True, inherited.Failure.ToString());
+        Assert.That(local.IsSuccess, Is.True, local.Failure.ToString());
+
+        var inheritedKey = inherited.Contracts!.Clauses.Single().ComparisonKey;
+        var localKey = local.Contracts!.Clauses.Single().ComparisonKey;
+
+        Assert.That(localKey, same ? Is.EqualTo(inheritedKey) : Is.Not.EqualTo(inheritedKey));
+    }
+
     [Test]
     public void ExactGenericCompanionIsDiscoveredAndBound()
     {
