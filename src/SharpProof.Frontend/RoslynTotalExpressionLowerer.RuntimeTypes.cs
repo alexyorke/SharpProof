@@ -30,12 +30,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             (CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsModeledStruct(type));
     }
 
-    private ITypeSymbol? BoxedValueType(ITypeSymbol? type)
-    {
-        var known = type is ITypeParameterSymbol ? _context.KnownValueType(type) : type;
-        return IsBoxableValue(known) ? known : null;
-    }
-
     private IrTerm RuntimeTest(IrTerm value, ITypeSymbol target, RuntimeTypeRelations.TestKind kind)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
@@ -108,25 +102,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
         switch (operation)
         {
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsImplicit: true, IsUserDefined: false } } boxing when
-                BoxedValueType(boxing.Operand.Type) is { } boxedType && boxing.Type is { IsReferenceType: true } &&
-                boxing.Type is not ITypeParameterSymbol:
+                boxing.Type is { IsReferenceType: true } and not ITypeParameterSymbol &&
+                _context.KnownValueType(boxing.Operand.Type) is { IsValueType: true } source:
                 {
+                    var underlying = CSharpOperationSemantics.ModeledNullableUnderlying(source);
+                    if (!IsBoxableValue(underlying ?? source))
+                    { return null; }
+                    if (underlying != null)
+                    {
+                        return WithParts(operation, boxing.Operand, block, depth,
+                            (parts, current) => BoxNullable(operation, parts, current, underlying));
+                    }
                     var value = LowerBodyValue(boxing.Operand, block, depth + 1);
-                    return value.Classification.IsExact ? AllocateBox(operation, boxedType, value.Value, value.Continuation)
+                    return value.Classification.IsExact ? AllocateBox(operation, source, value.Value, value.Continuation)
                         : Approximate(operation, value.Continuation, value.Classification.Abstention);
                 }
-            case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false } } unboxing when
-                IsReferenceInput(unboxing.Operand.Type) &&
-                (IsBoxableValue(unboxing.Type) || CSharpOperationSemantics.ModeledNullableUnderlying(unboxing.Type) is { } nullableTarget && IsBoxableValue(nullableTarget)):
-                return Unboxing(operation, unboxing, block, depth);
+            case IConversionOperation { OperatorMethod: null, Conversion: { Exists: true, IsUserDefined: false } } unboxing when
+                IsReferenceInput(unboxing.Operand.Type) && _context.KnownValueType(unboxing.Type) is { IsValueType: true, IsRefLikeType: false } target:
+                return Unboxing(unboxing, target, block, depth);
             case IConversionOperation { OperatorMethod: null, IsTryCast: true } tryCast when IsReferenceInput(tryCast.Operand.Type) &&
-                tryCast.Type is { } asType && (asType.IsReferenceType && asType is not ITypeParameterSymbol &&
-                        (asType is not IArrayTypeSymbol || AllowOpaqueCalls &&
-                            (CSharpOperationSemantics.IsReferenceDomain(asType) ||
-                                CSharpOperationSemantics.IsJaggedObjectCast(tryCast) && _context.SupportsArray(tryCast))) ||
-                    CSharpOperationSemantics.ModeledNullableUnderlying(asType) is { } asValue && IsBoxableValue(asValue) ||
-                    AllowOpaqueCalls && CompilerIdentityBridge.GetNullableUnderlyingType(asType) is { } opaqueAsValue &&
-                        IsOpaqueStructPatternTarget(opaqueAsValue)):
+                tryCast.Type is { IsReferenceType: true } asType && asType is not ITypeParameterSymbol &&
+                (asType is not IArrayTypeSymbol || AllowOpaqueCalls &&
+                    (CSharpOperationSemantics.IsReferenceDomain(asType) ||
+                        CSharpOperationSemantics.IsJaggedObjectCast(tryCast) && _context.SupportsArray(tryCast))):
                 return TryCast(operation, tryCast, block, depth);
             case IIsTypeOperation { ValueOperand: var tested, TypeOperand: var typeOperand } isType when
                 PatternInputType(tested.Type) is { IsReferenceType: true } testedType && TypeTestTarget(typeOperand) is { } matched:
@@ -152,7 +150,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return VarPattern(operation, varDeclaration, varInput, block, depth);
             case IIsPatternOperation { Value: var input } pattern when
                 PatternInputType(input.Type) is { } inputType && NullPatternPolarity(pattern.Pattern) == null &&
-                (input.Type?.TypeKind != TypeKind.Dynamic || TryExtractTypePattern(pattern.Pattern, out _, out _, out _)) &&
+                (input.Type?.TypeKind != TypeKind.Dynamic || TryExtractTypePattern(pattern.Pattern, out _, out _)) &&
                 (inputType.IsReferenceType || CSharpOperationSemantics.IsScalar(inputType) ||
                     IsOpenPatternParameter(inputType) && CSharpOperationSemantics.OpaqueTypeTestOperand(operation) == null) &&
                 IsTypeTestPattern(inputType, pattern.Pattern, 0):
@@ -181,60 +179,37 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    private TotalBodyValue Unboxing(IOperation operation, IConversionOperation unboxing, IrBlockId block, int depth)
+    private TotalBodyValue? Unboxing(IConversionOperation conversion, ITypeSymbol target, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var source = LowerBodyValue(unboxing.Operand, block, depth + 1);
-        if (!source.Classification.IsExact)
-        { return Approximate(operation, source.Continuation, source.Classification.Abstention); }
-        var isNull = _factory.Binary(IrBinaryOperator.Equal, source.Value, _factory.Null(source.Value.Type));
-        if (CSharpOperationSemantics.ModeledNullableUnderlying(unboxing.Type) is { } underlying)
-        {
-            var fits = RuntimeTest(source.Value, underlying, RuntimeTypeRelations.TestKind.Box);
-            var checkedFit = ApplyRule(operation, new TotalScalarRule(_factory.Boolean(false),
-                [new(IrExceptionKind.InvalidCast, And(Not(isNull), Not(fits)))], FrontendSubsetClassification.Exact), source.Continuation);
-            return MaterializeNullable(operation, unboxing.Type!, Not(isNull),
-                present => new(BoxRead(source.Value, underlying, fits), present, FrontendSubsetClassification.Exact), checkedFit.Continuation);
-        }
-        var unboxes = RuntimeTest(source.Value, unboxing.Type!, RuntimeTypeRelations.TestKind.Unbox);
-        return ApplyRule(operation, new TotalScalarRule(BoxRead(source.Value, unboxing.Type!, unboxes),
-            [new(IrExceptionKind.NullReference, isNull), new(IrExceptionKind.InvalidCast, And(Not(isNull), Not(unboxes)))],
-            FrontendSubsetClassification.Exact), source.Continuation);
-    }
+        var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(target);
+        var payload = underlying ?? target;
+        var modeled = IsBoxableValue(payload);
+        if (conversion.IsTryCast && underlying == null ||
+            !modeled && (!AllowOpaqueCalls || payload is not { TypeKind: TypeKind.Struct, IsRefLikeType: false } ||
+                !conversion.IsTryCast && (RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true)))
+        { return null; }
 
-    private TotalBodyValue? OpaqueUnboxing(IConversionOperation unboxing, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            unboxing is not { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false } } ||
-            !IsReferenceInput(unboxing.Operand.Type) ||
-            unboxing.Type is not { IsValueType: true, TypeKind: TypeKind.Struct, IsRefLikeType: false } target ||
-            IsBoxableValue(target) || CSharpOperationSemantics.ModeledNullableUnderlying(target) != null ||
-            !CSharpOperationSemantics.IsValueDomain(target))
-        { return null; }
-        var nullableUnderlying = CompilerIdentityBridge.GetNullableUnderlyingType(target);
-        if (nullableUnderlying is ITypeParameterSymbol)
-        { return null; }
-        var source = LowerBodyValue(unboxing.Operand, block, depth + 1);
+        var source = LowerBodyValue(conversion.Operand, block, depth + 1);
         if (!source.Classification.IsExact)
-        { return Approximate(unboxing, source.Continuation, source.Classification.Abstention); }
+        { return Approximate(conversion, source.Continuation, source.Classification.Abstention); }
+        var current = source.Continuation;
         var isNull = _factory.Binary(IrBinaryOperator.Equal, source.Value, _factory.Null(source.Value.Type));
-        IrBlockId continuation;
-        if (nullableUnderlying is { } underlying)
+        var kind = underlying == null ? RuntimeTypeRelations.TestKind.Unbox : RuntimeTypeRelations.TestKind.Box;
+        var fits = RuntimeTest(source.Value, payload, kind);
+        if (!conversion.IsTryCast)
         {
-            var fits = RuntimeTest(source.Value, underlying, RuntimeTypeRelations.TestKind.Box);
-            continuation = ApplyRule(unboxing, new TotalScalarRule(_factory.Boolean(false),
-                [new(IrExceptionKind.InvalidCast, And(Not(isNull), Not(fits)))],
-                FrontendSubsetClassification.Exact), source.Continuation).Continuation;
+            var invalid = new TotalThrow(IrExceptionKind.InvalidCast, And(Not(isNull), Not(fits)));
+            current = ApplyFaults(conversion,
+                underlying == null ? [new(IrExceptionKind.NullReference, isNull), invalid] : [invalid], current);
         }
-        else
-        {
-            var unboxes = RuntimeTest(source.Value, target, RuntimeTypeRelations.TestKind.Unbox);
-            continuation = ApplyRule(unboxing, new TotalScalarRule(_factory.Boolean(false),
-                [new(IrExceptionKind.NullReference, isNull), new(IrExceptionKind.InvalidCast, And(Not(isNull), Not(unboxes)))],
-                FrontendSubsetClassification.Exact), source.Continuation).Continuation;
-        }
-        return Capture(unboxing, new(Unknown(unboxing, continuation, _context.Type(target)), continuation, FrontendSubsetClassification.Exact));
+        if (!modeled)
+        { return Capture(conversion, new(Unknown(conversion, current, _context.Type(target)), current, FrontendSubsetClassification.Exact)); }
+        var read = BoxRead(source.Value, payload, fits);
+        return underlying == null
+            ? Capture(conversion, new(read, current, FrontendSubsetClassification.Exact))
+            : MaterializeNullable(conversion, target, conversion.IsTryCast ? fits : Not(isNull),
+                present => new(read, present, FrontendSubsetClassification.Exact), current);
     }
 
     private IrTerm NonNullSequence(IOperation operation, IrTypeId type, IrBlockId block)
@@ -287,15 +262,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var source = LowerBodyValue(tryCast.Operand, block, depth + 1);
         if (!source.Classification.IsExact)
         { return Approximate(operation, source.Continuation, source.Classification.Abstention); }
-        if (CSharpOperationSemantics.ModeledNullableUnderlying(tryCast.Type) is { } underlying)
-        {
-            var fits = RuntimeTest(source.Value, underlying, RuntimeTypeRelations.TestKind.Box);
-            return MaterializeNullable(operation, tryCast.Type!, fits,
-                present => new(BoxRead(source.Value, underlying, fits), present, FrontendSubsetClassification.Exact), source.Continuation);
-        }
         var type = _context.Type(tryCast.Type);
-        if (CompilerIdentityBridge.GetNullableUnderlyingType(tryCast.Type) != null)
-        { return Capture(operation, new(Unknown(operation, source.Continuation, type), source.Continuation, FrontendSubsetClassification.Exact)); }
         var current = source.Continuation;
         var asks = AsksObject(tryCast.Operand, tryCast.Operand.Type, tryCast.Type);
         if (asks && !AllowOpaqueCalls)
@@ -342,10 +309,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         _builder.Write(block, mutation.Operation, IrWriteRegion.Local);
     }
 
-    private static bool TryExtractTypePattern(IPatternOperation pattern, out ITypeSymbol matched, out ILocalSymbol? declared, out bool negated)
+    private static bool TryExtractTypePattern(IPatternOperation pattern, out ITypeSymbol matched, out ILocalSymbol? declared)
     {
         var core = pattern is INegatedPatternOperation not ? not.Pattern : pattern;
-        negated = core != pattern;
         (matched, declared) = core switch
         {
             IDeclarationPatternOperation { MatchesNull: false } declaration =>
@@ -486,7 +452,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return IsTypeTestPattern(inputType, binary.LeftPattern, depth + 1) &&
                 IsTypeTestPattern(inputType, binary.RightPattern, depth + 1);
         }
-        if (TryExtractTypePattern(pattern, out var matched, out var declared, out _))
+        if (TryExtractTypePattern(pattern, out var matched, out var declared))
         {
             return (matched is not ITypeParameterSymbol || IsOpenPatternParameter(matched)) &&
                 (!CSharpOperationSemantics.IsScalar(inputType) || SymbolEqualityComparer.Default.Equals(inputType, matched)) &&
@@ -513,7 +479,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsFloatingPoint(constantType) && constant.Value.ConstantValue.HasValue);
     }
 
-    private IrTerm? TypeTestPattern(IIsPatternOperation operation, IPatternOperation pattern, ITypeSymbol inputType, IrTerm value,
+    private IrTerm? TypeTestPattern(IOperation operation, IPatternOperation pattern, ITypeSymbol inputType, IrTerm value,
         ref IrBlockId block, int depth)
     {
         if (pattern is INegatedPatternOperation negated)
@@ -551,9 +517,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 _factory.Binary(IrBinaryOperator.Equal, BoxRead(value, constantType, _factory.Boolean(true)), literal),
                 _factory.Boolean(false));
         }
-        var typed = TryExtractTypePattern(pattern, out var matched, out var declared, out _);
+        var typed = TryExtractTypePattern(pattern, out var matched, out var declared);
         var target = typed ? matched : pattern.InputType;
-        var test = EvaluatePatternTypeTest(operation, operation.Value, inputType, target, value, ref block);
+        var test = EvaluatePatternTypeTest(operation, (operation as IIsPatternOperation)?.Value, inputType, target, value, ref block);
         if (test == null)
         { return null; }
         if (declared != null)

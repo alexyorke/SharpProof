@@ -13,12 +13,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue AppendString(ICompoundAssignmentOperation operation, IrTerm old, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return AppendStringValue(operation, old, block, depth);
-    }
-
-    private TotalBodyValue AppendStringValue(ICompoundAssignmentOperation operation, IrTerm old, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (operation.Value is IInterpolatedStringOperation { ConstantValue.HasValue: false } interpolated &&
             CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolated) is { IsDefault: false } &&
             interpolated.Parts.Length > 4 && !LacksInterpolationHandler(interpolated))

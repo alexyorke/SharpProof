@@ -9,6 +9,45 @@ namespace SharpProof.Worker.Test;
 internal sealed class TypeInitializerEffectTests
 {
     private const string Body = "public static int Target(int x) { return x; }";
+    private const string ForwardedPage =
+        "private class Header { public readonly string Title; "
+        + "protected Header(string title) { Title = title ?? throw new System.ArgumentNullException(nameof(title)); } } "
+        + "private sealed class Page<T> : Header { public readonly T Item; "
+        + "public Page(T item, string title) : this(title: title, count: 1, item: item) {} "
+        + "private Page(T item, string title, int count) : base(title) { Item = item; } }";
+
+    private const string FreshEntryEffects =
+        "SharpProofEffect.Allocates | SharpProofEffect.ReadsStaticState | SharpProofEffect.WritesStaticState";
+
+    [TestCase("private static readonly int[] Cache = new int[3];", FreshEntryEffects, Body, true)]
+    [TestCase("private static int Size = 1;", FreshEntryEffects, Body, true)]
+    [TestCase("private static readonly int[] Cache = Admitted.Data;", FreshEntryEffects, Body, true)]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3];",
+        "SharpProofEffect.ReadsStaticState | SharpProofEffect.WritesStaticState", Body, false
+    )]
+    [TestCase("private static int Size = 1;", "SharpProofEffect.Allocates | SharpProofEffect.ReadsStaticState", Body, false)]
+    [TestCase(
+        "private static readonly int[] Cache = Admitted.Data;",
+        "SharpProofEffect.Allocates | SharpProofEffect.WritesStaticState", Body, false
+    )]
+    [TestCase("static C() { System.Console.WriteLine(); }", FreshEntryEffects, Body, false)]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3];", FreshEntryEffects,
+        "public static int Target(int[] a) { Contract.Requires(a != null && a.Length > 0); a[0] = 1; return 0; }", false
+    )]
+    [TestCase(
+        "private static readonly int[] Cache = new int[3];", FreshEntryEffects,
+        "public static int Target(int x) { return 1 / x; }", false
+    )]
+    public async Task ExplicitEffectsMustCoverBothInitializationAndTheBody(string members, string effects, string body, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(effects);
+        var result = await VerifyAsync(
+            members, "[EffectContract(" + effects + ", Complete = true)]", NativeEffectSiteVerifier.VerifyEffectContractAsync, body
+        );
+        Assert.That(result.Outcome, proven ? Is.TypeOf<ProvenOutcome>() : Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+    }
 
     [TestCase("private static readonly int[] Cache = new int[3];")]
     [TestCase("private static readonly string[] Names = [\"First\", \"Second\"];")]
@@ -17,8 +56,34 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("public static System.Func<int, int> Twice { get; } = x => x * 2;")]
     [TestCase("private static readonly System.Func<int, int> Same = Identity; private static int Identity(int x) => x;")]
     [TestCase("private static readonly Era Common = new Era(\"CE\");")]
-    [TestCase("private static readonly Point Origin = new Point(0);")]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private sealed class Page { public int Count; public Page() : this(2) {} private Page(int count) { Count = count; } }"
+    )]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private class Header { public int Size; protected Header(int size) { Size = size; } } "
+            + "private sealed class Page : Header { public int Count; public Page() : this(size: 2, id: 1) {} "
+            + "private Page(int id, int size) : base(size) { Count = id; } }"
+    )]
+    [TestCase(
+        "private static readonly Page<int> Default = new Page<int>(7); "
+            + "private sealed class Page<T> { public readonly T Item; public readonly int Count; public Page(T item) : this(item, 1) {} "
+            + "private Page(T item, int count) { Item = item; Count = count; } }"
+    )]
+    [TestCase(
+        "private static readonly Page<int> Default = new Page<int>(7); "
+            + "private class Header { public readonly int Count; protected Header(int count) { Count = count; } } "
+            + "private sealed class Page<T> : Header { public readonly T Item; public Page(T item) : this(count: 2, item: item) {} "
+            + "private Page(T item, int count) : base(count) { Item = item; } }"
+    )]
+    [TestCase("private static readonly Page<int> Default = new Page<int>(7, \"first\"); " + ForwardedPage)]
     [TestCase("private static readonly object Gate; static C() { Gate = new object(); }")]
+    [TestCase(
+        "private static readonly int Cached = Load(); static int Load() { int x = Data.Value.Number; return x; } "
+            + "private static class Data { public static readonly Cell Value; } "
+            + "private readonly struct Cell { public readonly int Number; public readonly object Reference; }"
+    )]
     [TestCase(
         "private sealed class Prices { private readonly int[] values = { 7, 12, 20 }; "
             + "public int this[int index] { get { return values[index]; } } } "
@@ -33,10 +98,12 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly Era[] NoEras = System.Array.Empty<Era>();")]
     [TestCase("private static readonly Era[] NoEras = [];")]
     [TestCase("private static readonly System.Type Key = typeof(Era);")]
+    [TestCase("private static readonly int Months = new[] { new System.DateTime(2024, 1, 1), new System.DateTime(2024, 4, 1) }.Length;")]
     [TestCase("private static readonly System.Type[] NoTypes = System.Type.EmptyTypes;")]
     [TestCase("private static readonly System.Collections.Generic.IEqualityComparer<string> Names = System.StringComparer.Ordinal;")]
     [TestCase("private static readonly object Half = 0.5m;")]
     [TestCase("private static readonly System.Globalization.IdnMapping Mapping = new();")]
+    [TestCase("private static readonly int Mask = (int)(((System.Numerics.BigInteger.One << 70) | 9) & 15);")]
     [TestCase("private static readonly System.Buffers.SearchValues<char> Chars = System.Buffers.SearchValues.Create(\"<>&\");")]
     [TestCase("private static readonly System.TimeSpan Window = System.TimeSpan.FromSeconds(30);")]
     [TestCase("private static readonly System.Threading.AsyncLocal<Era> Current = new();")]
@@ -108,8 +175,15 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly string Name = \"CE\";")]
     [TestCase("static C() { }")]
     [TestCase("private static readonly int Limit; static C() { Limit = 3; }")]
+    [TestCase("private static readonly Point Origin = new Point(0);")]
+    [TestCase(
+        "private static readonly int Cached = Load(); static int Load() { int x = Data.Value.Number; return x; } "
+            + "private static class Data { public static readonly Cell Value; } "
+            + "private readonly struct Cell { public readonly int Number; }"
+    )]
     [TestCase("private static readonly string Empty = string.Empty;")]
     [TestCase("private static readonly string Separator = System.Environment.NewLine;")]
+    [TestCase("private static readonly int Count; static C() { byte n = 250; n += 10; Count = n; }")]
     [TestCase(
         "private static readonly double Scale = 3 / 1024.0; private static readonly long Bits = (long)System.Math.Ceiling(-Scale * 8);"
     )]
@@ -127,6 +201,26 @@ internal sealed class TypeInitializerEffectTests
     )]
     [TestCase("private static readonly System.Collections.Generic.Dictionary<int, int> Map = new() { { 1, 2 }, { 1, 3 } };")]
     [TestCase("private static readonly int[] Copy = Effectful.Data;")]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private sealed class Page { public int Count; public Page() : this(Counter.Count++) {} private Page(int count) {} }"
+    )]
+    [TestCase(
+        "private static readonly Page<int> Default = new Page<int>(7); "
+            + "private sealed class Page<T> { public readonly T Item; public Page(T item) : this(item, Counter.Count++) {} "
+            + "private Page(T item, int count) { Item = item; } }"
+    )]
+    [TestCase("private static readonly Page<int> Default = new Page<int>(7, null); " + ForwardedPage)]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private class Header { public int Stamp = Counter.Count++; protected Header() : this(2) {} private Header(int size) {} } "
+            + "private sealed class Page : Header { public int Count; }"
+    )]
+    [TestCase(
+        "private static readonly Page Default = new Page { Count = 3 }; "
+            + "private class Header { public virtual int Size { get; set; } protected Header() : this(2) {} private Header(int size) { Size = size; } } "
+            + "private sealed class Page : Header { public int Count; public override int Size { get => 0; set => Counter.Count = value; } }"
+    )]
     [TestCase("private static readonly object Value = (object)null ?? throw new System.InvalidOperationException();")]
     [TestCase("static C() { throw new System.InvalidOperationException(); }")]
     [TestCase("public static readonly object Gate = Cycle.Back;")]

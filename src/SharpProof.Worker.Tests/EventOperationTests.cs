@@ -85,11 +85,37 @@ public sealed class EventOperationTests
     }
 
     [TestCase("public struct Box { public event System.Action E; ", "public bool Has() { return E != null; }")]
-    public async Task AnEventReadThatDoesNotLowerStaysUnknown(string type, string member)
+    public async Task AGuardedStructEventReadCanBeProven(string type, string member)
     {
         var result = await VerifyAsync(Probed(member, "!probe || !Contract.Result<bool>()", type));
 
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public struct Box { public event System.Action E; [DoesNotThrow] public bool Has() => E != null; }", true)]
+    [TestCase("public struct Box { public event System.Action E; [EnforcePure] public bool Has(Box other) => other.E != null; }", true)]
+    [TestCase("public class Box { public event System.Action E; [DoesNotThrow] public bool Has(Box other) => other.E != null; }", false)]
+    [TestCase("public sealed class Holder { public Box Value; } public struct Box { public event System.Action E; " +
+        "[DoesNotThrow] public bool Has(Holder holder) => holder.Value.E != null; }", false)]
+    [TestCase("public struct Box { public event System.Action E; [DoesNotThrow] public void Raise() { E?.Invoke(); } }", false)]
+    [TestCase(
+        "public class Box { public event System.Action E { add { throw new System.InvalidOperationException(); } remove { } } " +
+        "[DoesNotThrow] public void Subscribe(System.Action h) { E += h; } }", false)]
+    public async Task EventReadsPreserveReceiverAndAccessorEffects(string source, bool proven)
+    {
+        var result = await VerifyAsync(source, WorkerClaimKind.Effect);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
+    [TestCase("probe || Contract.Result<bool>()")]
+    [TestCase("probe || !Contract.Result<bool>()")]
+    public async Task StructEventReadsKeepBothDelegateStates(string claim)
+    {
+        var result = await VerifyAsync(Probed("public bool Has() { return E != null; }", claim,
+            "public struct Box { public event System.Action E; "));
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
     [Test]

@@ -81,6 +81,44 @@ public sealed partial class ResourceBoundsTests
         Assert.That(result.Bounds!.LoopIterations.Text, Is.EqualTo("(max(0, n) * (1 + max(0, n)))"));
     }
 
+    [TestCase("new int[] { Make(), 2 }")]
+    [TestCase("new[] { Make(), 2 }")]
+    public void InitializedArrayArgumentsRetainElementEffectsAndLength(string argument)
+    {
+        ArgumentNullException.ThrowIfNull(argument);
+        var result = AnalyzeSource(
+            "public static class C { public static void Root() { Expand(" + argument + "); } "
+                + "static int Make() { var scratch = new int[3]; return 1; } "
+                + "static void Expand(int[] data) { var output = new int[data.Length]; } }"
+        );
+
+        Assert.That(result.Proven, Is.True, result.UnknownReason);
+        Assert.That(result.Bounds!.Arrays.Text, Is.EqualTo("3"));
+        Assert.That(result.Bounds.Elements.Text, Is.EqualTo("7"));
+    }
+
+    [TestCase("var data = new[] { System.Environment.TickCount, 2 };")]
+    [TestCase("for (int i = 0; i < new[] { 1, 2 }.Length; i++) {}")]
+    public void InitializedArraysWithUnchargedEffectsHaveNoPartialBound(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var result = Analyze("var prefix = new int[3]; " + body);
+
+        Assert.That(result.Proven, Is.False);
+        Assert.That(result.Bounds, Is.Null);
+    }
+
+    [Test]
+    public void OmittedParamsArraysDoNotInventAnAllocation()
+    {
+        var result = AnalyzeSource(
+            "public static class C { public static void Root() { Expand(); } static void Expand(params int[] data) {} }"
+        );
+
+        Assert.That(result.Bounds, Is.Null);
+        Assert.That(result.UnknownReason, Is.EqualTo("UnsupportedOperation:ArrayCreation"));
+    }
+
     [Test]
     public void NamedArgumentsAndMultiLevelSummariesCompose()
     {

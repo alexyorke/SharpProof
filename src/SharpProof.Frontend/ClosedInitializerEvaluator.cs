@@ -217,7 +217,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 case IMethodSymbol { MethodKind: MethodKind.StaticConstructor, IsImplicitlyDeclared: false } constructor:
                     staticConstructor = constructor;
                     continue;
-                case IFieldSymbol { IsStatic: true, IsConst: false }:
+                case IFieldSymbol { IsStatic: true, IsConst: false } field:
+                    run.Allocates |= TypeInitialization.IsBoxedStatic(field);
                     break;
                 case IEventSymbol { IsStatic: true }:
                     return false;
@@ -383,10 +384,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             case ISimpleAssignmentOperation { IsRef: false } assignment:
                 return Target(assignment.Target, frame, out var assigned) &&
                     Evaluate(assignment.Value, frame, out value) && StoreAt(assigned, Copy(value));
-            case ICompoundAssignmentOperation compound:
-                return Compound(compound, frame, out value);
-            case IIncrementOrDecrementOperation increment:
-                return Increment(increment, frame, out value);
+            case ICompoundAssignmentOperation { OperatorMethod: null, IsLifted: false, InConversion.IsUserDefined: false, OutConversion.IsUserDefined: false }:
+            case IIncrementOrDecrementOperation { OperatorMethod: null, IsLifted: false }:
+                return Update(operation, frame, out value);
             default:
                 return false;
         }
@@ -448,6 +448,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     {
         return value switch
         {
+            BigInteger v => v,
             sbyte v => v,
             byte v => v,
             short v => v,
@@ -537,11 +538,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private bool IsBigInteger(ITypeSymbol type)
     {
-        return type is INamedTypeSymbol
-        {
-            Name: "BigInteger", Arity: 0,
-            ContainingNamespace: { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-        } && IsLibrary(type);
+        return CSharpOperationSemantics.IsBoundFrameworkType(type, "System.Numerics.BigInteger", _compilation);
     }
 
     private bool IsWideInteger(ITypeSymbol type)
@@ -671,31 +668,17 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private bool Binary(IBinaryOperation binary, Frame frame, out object? value)
     {
         value = null;
-        object? right = null;
         if (binary.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr ||
-            !Evaluate(binary.LeftOperand, frame, out var left) || !Evaluate(binary.RightOperand, frame, out right) ||
-            binary.OperatorMethod == null && binary.Type == null)
+            !Evaluate(binary.LeftOperand, frame, out var left) || !Evaluate(binary.RightOperand, frame, out var right) ||
+            binary.Type is not { } type)
         { return false; }
         if (binary.OperatorMethod is { } method)
         {
             if (!IsLibrary(method.ContainingType))
             { return Call(method, null, [left, right], out value); }
-            if (left is BigInteger shifted && right is int shift && binary.OperatorKind == BinaryOperatorKind.LeftShift &&
-                IsBigInteger(method.ContainingType))
-            {
-                if (shift < 0 || shift > MaximumBigIntegerBytes * 8 ||
-                    shifted.ToByteArray().Length + (shift + 7) / 8 > MaximumBigIntegerBytes)
-                { return false; }
-                Current.Allocates = true;
-                value = shifted << shift;
-                return true;
-            }
-            if (left is not BigInteger l || right is not BigInteger r || !BigBinary(binary.OperatorKind, l, r, out value))
+            if (!IsBigInteger(method.ContainingType) || left is not BigInteger && right is not BigInteger)
             { return false; }
-            Current.Allocates |= value is BigInteger;
-            return true;
         }
-        var type = binary.Type!;
         if (IsFloating(type) && left is Opaque && right is Opaque && binary.LeftOperand.Type is { } leftType && IsFloating(leftType) &&
             binary.RightOperand.Type is { } rightType && IsFloating(rightType) &&
             binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
@@ -722,44 +705,44 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             value = ReferenceEquals(left, right) == (binary.OperatorKind == BinaryOperatorKind.Equals);
             return true;
         }
-        if (left == null || right == null || !IsIntegralValue(left) || !IsIntegralValue(right) ||
-            binary.LeftOperand.Type is not { } operandType || !IsIntegral(operandType))
+        if (left == null || right == null || left is not BigInteger && !IsIntegralValue(left) ||
+            right is not BigInteger && !IsIntegralValue(right) ||
+            binary.OperatorMethod == null && (binary.LeftOperand.Type is not { } operandType || !IsIntegral(operandType)))
         { return false; }
         var x = ToBig(left);
         var y = ToBig(right);
-        switch (binary.OperatorKind)
-        {
-            case BinaryOperatorKind.Equals:
-                value = x == y;
-                return true;
-            case BinaryOperatorKind.NotEquals:
-                value = x != y;
-                return true;
-            case BinaryOperatorKind.LessThan:
-                value = x < y;
-                return true;
-            case BinaryOperatorKind.LessThanOrEqual:
-                value = x <= y;
-                return true;
-            case BinaryOperatorKind.GreaterThan:
-                value = x > y;
-                return true;
-            case BinaryOperatorKind.GreaterThanOrEqual:
-                value = x >= y;
-                return true;
-        }
-        if (!IsIntegral(type) || !Arithmetic(binary.OperatorKind, x, y, type, out var exact))
+        var fixedWidthType = binary.OperatorMethod == null ? type : null;
+        if (fixedWidthType == null && (x.ToByteArray().Length > MaximumBigIntegerBytes || y.ToByteArray().Length > MaximumBigIntegerBytes))
         { return false; }
-        return FromBig(exact, type, binary.IsChecked && CanOverflow(binary.OperatorKind), out value);
+        value = binary.OperatorKind switch
+        {
+            BinaryOperatorKind.Equals => x == y,
+            BinaryOperatorKind.NotEquals => x != y,
+            BinaryOperatorKind.LessThan => x < y,
+            BinaryOperatorKind.LessThanOrEqual => x <= y,
+            BinaryOperatorKind.GreaterThan => x > y,
+            BinaryOperatorKind.GreaterThanOrEqual => x >= y,
+            _ => null
+        };
+        if (value != null)
+        { return true; }
+        if (fixedWidthType != null && !IsIntegral(fixedWidthType) ||
+            !Arithmetic(binary.OperatorKind, x, y, fixedWidthType, out var exact))
+        { return false; }
+        if (fixedWidthType != null)
+        { return FromBig(exact, fixedWidthType, binary.IsChecked && CanOverflow(binary.OperatorKind), out value); }
+        Current.Allocates = true;
+        value = exact;
+        return true;
     }
 
     private static bool CanOverflow(BinaryOperatorKind kind)
     { return kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply; }
 
-    private static bool Arithmetic(BinaryOperatorKind kind, BigInteger x, BigInteger y, ITypeSymbol type, out BigInteger result)
+    private static bool Arithmetic(BinaryOperatorKind kind, BigInteger x, BigInteger y, ITypeSymbol? type, out BigInteger result)
     {
         result = BigInteger.Zero;
-        var (bits, signed) = Width(type);
+        var (bits, signed) = type == null ? (0, false) : Width(type);
         switch (kind)
         {
             case BinaryOperatorKind.Add:
@@ -786,7 +769,11 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 result = x ^ y;
                 return true;
             default:
-                var count = (int)(y & (bits - 1));
+                if (type == null && (kind == BinaryOperatorKind.UnsignedRightShift ||
+                    BigInteger.Abs(y) > MaximumBigIntegerBytes * 8 ||
+                    x.ToByteArray().Length + (BigInteger.Abs(y) + 7) / 8 > MaximumBigIntegerBytes))
+                { return false; }
+                var count = type == null ? (int)y : (int)(y & (bits - 1));
                 if (kind == BinaryOperatorKind.LeftShift)
                 {
                     result = x << count;
@@ -800,29 +787,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     }
 
     private const int MaximumBigIntegerBytes = 1 << 10;
-
-    private static bool BigBinary(BinaryOperatorKind kind, BigInteger x, BigInteger y, out object? value)
-    {
-        value = null;
-        if (x.ToByteArray().Length > MaximumBigIntegerBytes || y.ToByteArray().Length > MaximumBigIntegerBytes)
-        { return false; }
-        value = kind switch
-        {
-            BinaryOperatorKind.Add => x + y,
-            BinaryOperatorKind.Subtract => x - y,
-            BinaryOperatorKind.Multiply => x * y,
-            BinaryOperatorKind.Divide when !y.IsZero => BigInteger.Divide(x, y),
-            BinaryOperatorKind.Remainder when !y.IsZero => BigInteger.Remainder(x, y),
-            BinaryOperatorKind.Equals => x == y,
-            BinaryOperatorKind.NotEquals => x != y,
-            BinaryOperatorKind.LessThan => x < y,
-            BinaryOperatorKind.LessThanOrEqual => x <= y,
-            BinaryOperatorKind.GreaterThan => x > y,
-            BinaryOperatorKind.GreaterThanOrEqual => x >= y,
-            _ => null
-        };
-        return value != null;
-    }
 
     private bool Unary(IUnaryOperation unary, Frame frame, out object? value)
     {
@@ -862,32 +826,27 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 : unary.OperatorKind == UnaryOperatorKind.BitwiseNegation && FromBig(-x - 1, type, isChecked: false, out value);
     }
 
-    private bool Compound(ICompoundAssignmentOperation compound, Frame frame, out object? value)
+    private bool Update(IOperation operation, Frame frame, out object? value)
     {
         value = null;
-        if (compound.OperatorMethod != null || compound.InConversion.Exists && !compound.InConversion.IsIdentity ||
-            compound.OutConversion.Exists && !compound.OutConversion.IsIdentity || compound.Target.Type is not { } type ||
-            !IsIntegral(type) || !Target(compound.Target, frame, out var place) ||
-            !ReadAt(compound.Target, place, frame, out var current) || !Evaluate(compound.Value, frame, out var operand) ||
-            current == null || operand == null || !IsIntegralValue(current) || !IsIntegralValue(operand) ||
-            !Arithmetic(compound.OperatorKind, ToBig(current), ToBig(operand), type, out var exact) ||
-            !FromBig(exact, type, compound.IsChecked && CanOverflow(compound.OperatorKind), out value))
+        var compound = operation as ICompoundAssignmentOperation;
+        var increment = operation as IIncrementOrDecrementOperation;
+        var target = compound?.Target ?? increment!.Target;
+        if (target.Type is not { } type || !IsIntegral(type) || !Target(target, frame, out var place) ||
+            !ReadAt(target, place, frame, out var current) || current == null || !IsIntegralValue(current))
         { return false; }
-        return StoreAt(place, value);
-    }
-
-    private bool Increment(IIncrementOrDecrementOperation increment, Frame frame, out object? value)
-    {
-        value = null;
-        if (increment.OperatorMethod != null || increment.Target.Type is not { } type || !IsIntegral(type) ||
-            !Target(increment.Target, frame, out var place) ||
-            !ReadAt(increment.Target, place, frame, out var current) || current == null || !IsIntegralValue(current))
+        object? operand = 1;
+        if (compound != null && !Evaluate(compound.Value, frame, out operand) || operand == null || !IsIntegralValue(operand))
         { return false; }
-        var delta = increment.Kind == OperationKind.Increment ? BigInteger.One : BigInteger.MinusOne;
-        if (!FromBig(ToBig(current) + delta, type, increment.IsChecked, out var next) ||
+        var kind = compound?.OperatorKind ?? (operation.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract);
+        var promoted = Width(type).Bits < 32 ? _compilation.GetSpecialType(SpecialType.System_Int32) : type;
+        var checkedStore = CSharpOperationSemantics.CheckedContext(operation, _compilation.Options.CheckOverflow) == true;
+        if (!Arithmetic(kind, ToBig(current), ToBig(operand), promoted, out var exact) ||
+            !FromBig(exact, promoted, checkedStore && CanOverflow(kind), out var calculated) ||
+            !FromBig(ToBig(calculated!), type, checkedStore, out var next) ||
             !StoreAt(place, next))
         { return false; }
-        value = increment.IsPostfix ? current : next;
+        value = increment?.IsPostfix == true ? current : next;
         return true;
     }
 
@@ -1345,28 +1304,25 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             !Evaluate(array.DimensionSizes[0], frame, out var size) || size == null || !IsIntegralValue(size))
         { return false; }
         var length = ToBig(size);
-        if (length.Sign < 0 || length > MaximumArrayLength)
+        var initializer = array.Initializer;
+        if (length.Sign < 0 || length > MaximumArrayLength ||
+            initializer != null && initializer.ElementValues.Length != (int)length)
         { return false; }
         var items = new object?[(int)length];
         for (var index = 0; index < items.Length; index++)
         {
             if (!Step())
             { return false; }
-            items[index] = DefaultOf(type.ElementType, out var ok);
-            if (!ok)
-            { return false; }
-        }
-        if (array.Initializer is { } initializer)
-        {
-            if (initializer.ElementValues.Length != items.Length)
-            { return false; }
-            for (var index = 0; index < items.Length; index++)
+            if (initializer == null)
             {
-                if (initializer.ElementValues[index] is IArrayInitializerOperation ||
-                    !Evaluate(initializer.ElementValues[index], frame, out var element))
+                items[index] = DefaultOf(type.ElementType, out var ok);
+                if (!ok)
                 { return false; }
-                items[index] = Copy(element);
+                continue;
             }
+            if (!Evaluate(initializer.ElementValues[index], frame, out var element))
+            { return false; }
+            items[index] = Copy(element);
         }
         Current.Allocates = true;
         value = new ArrayValue(type.ElementType, items, Current.Id);

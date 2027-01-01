@@ -10,7 +10,8 @@ public sealed class VolatileFieldReadLoweringTests
     private const string Types =
         "public sealed class Cell { public volatile int V; public static volatile int S; public volatile string Name; } "
         + "public struct Pair { public volatile int V; } "
-        + "public static class Started { public static volatile int S; public static Cell Instance; static Started() { System.Console.WriteLine(); } }";
+        + "public static class Started { public static volatile int S; [System.ThreadStatic] public static volatile int Local; "
+        + "public static Cell Instance; static Started() { System.Console.WriteLine(); } }";
 
     [TestCase("int Target(Cell c) { return c.V; }", 1)]
     [TestCase("(int, int) Target(Cell c, int n) => (c.V, n);", 1)]
@@ -81,6 +82,7 @@ public sealed class VolatileFieldReadLoweringTests
     [TestCase("void Target(Pair p) { p.V = 1; }")]
     [TestCase("int Target() { return Started.S; }")]
     [TestCase("void Target() { Started.S = 1; }")]
+    [TestCase("void Target() { Started.Local = 1; }")]
     [TestCase("int Target() { return Started.Instance.V; }")]
     public void OtherVolatileAccessesStayRefused(string members)
     {

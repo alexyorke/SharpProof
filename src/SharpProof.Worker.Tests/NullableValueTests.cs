@@ -27,6 +27,29 @@ public sealed class NullableValueTests
         }
         """;
 
+    private const string GenericBox = "static object Box<T>(T n) => n; ";
+
+    [TestCase(
+        "public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == n.HasValue); return Box(n) != null; } "
+            + GenericBox, true
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = x; return (int)Box(n); } "
+            + GenericBox, true
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); "
+            + "int? n = x; System.IComparable value = n; return (int)value; }", true
+    )]
+    [TestCase("[DoesNotThrow] public static int M(int? n) => (int)Box(n); " + GenericBox, false)]
+    [TestCase("[ZeroAllocations] public static object M(int? n) { Contract.Requires(n.HasValue); return Box(n); } " + GenericBox, false)]
+    public async Task BoundNullableBoxingPreservesPayloadAndAllocation(string member, bool proven)
+    {
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = x; return n.Value; }")]
     [TestCase("[DoesNotThrow] public static string M() { Header? h = null; return h; }")]
     [TestCase(
@@ -67,6 +90,15 @@ public sealed class NullableValueTests
         "public static int M(int? n) { Contract.Ensures(!n.HasValue || Contract.Result<int>() == (int)n); return n.GetValueOrDefault(); }"
     )]
     [TestCase("public static long? M(int? n) { Contract.Ensures(Contract.Result<long?>() == n); return n; }")]
+    [TestCase(
+        "public static int M(System.DayOfWeek? day) { Contract.Requires(day.HasValue); Contract.Ensures(Contract.Result<int>() == unchecked((int)day)); return (int)day.Value; }"
+    )]
+    [TestCase(
+        "public static bool M(System.DayOfWeek? day) { Contract.Ensures(Contract.Result<bool>() == unchecked((int?)day).HasValue); return day.HasValue; }"
+    )]
+    [TestCase(
+        "public static int M(int? n) { Contract.Requires(n.HasValue && n.Value >= 0 && n.Value <= 255); Contract.Ensures(Contract.Result<int>() == checked((int)(Port?)n)); return n.Value; } public enum Port : byte { First = 1 }"
+    )]
     [TestCase("[EnforcePure] public static int M(int? n) { return n ?? 0; }")]
     [TestCase("[EnforcePure] public static int M(int x) { int? n = x; return n.Value; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return n.HasValue ? n.Value : 0; }")]
@@ -107,6 +139,11 @@ public sealed class NullableValueTests
     [TestCase("[DoesNotThrow] public static int M(int x) { int? n = x; return n is 3 ? 10 / (x - x) : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { return new int?(1 / x).Value; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return new int?().HasValue; }")]
+    [TestCase(
+        "public static int M(System.DayOfWeek? day) { Contract.Requires(day.HasValue); Contract.Ensures(Contract.Result<int>() == unchecked((int)day)); return unchecked((int)day.Value + 1); }"
+    )]
+    [TestCase("[DoesNotThrow] public static bool M(int? n) => checked((Port?)n).HasValue; public enum Port : byte { First = 1 }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); int? n = 17; return Box(n) == null; } " + GenericBox)]
     public async Task WrongNullableClaimsAreRefuted(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -119,6 +156,7 @@ public sealed class NullableValueTests
     [TestCase("[EnforcePure] public static int M(int? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return (int)n; }")]
     [TestCase("[DoesNotThrow] public static int M(int? n) { return n.Value; }")]
+    [TestCase("[DoesNotThrow] public static int M(System.DayOfWeek? day) => unchecked((int)day);")]
     [TestCase("[DoesNotThrow] public static string M(Header? h) => h;")]
     [TestCase("[EnforcePure] public static string M(Header? h) => h;")]
     [TestCase("[DoesNotThrow] public static nint M(nint? n) { return n.Value; }")]
@@ -143,11 +181,11 @@ public sealed class NullableValueTests
 
     [TestCase("[ZeroAllocations] public static int M(int x) { int? n = x; return n.Value; }")]
     [TestCase("[EffectContract(SharpProofEffect.None)] public static int M(int x) { int? n = x; return n.Value; }")]
-    public async Task AllocationSensitiveClaimsStayUnknown(string member)
+    public async Task MakingAValueIsNotAnAllocation(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)

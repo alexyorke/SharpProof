@@ -42,6 +42,19 @@ public sealed class StringSliceTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("var i = 1; _ = data[i++..(first ? i++ : i++ + 1)]; return i;", true)]
+    [TestCase("_ = data[^2..(first ? data.Length : data.Length - 1)]; return 1;", true)]
+    [TestCase("var i = 3; _ = data[i++..(first ? 1 : 2)]; return i;", false)]
+    [TestCase("_ = data[^1..(first ? 0 : 1)]; return 1;", false)]
+    public async Task CapturedArrayBoundsDetermineSliceFaults(string body, bool proven)
+    {
+        var result = await ResultAsync(
+            "[DoesNotThrow] public static int M(int[] data, bool first) { "
+            + "Contract.Requires(data != null && data.Length >= 4); " + body + " }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
     [TestCase("[DoesNotThrow] public static int M(string s) { return s[..].Length; }")]
     [TestCase("[DoesNotThrow] public static int M(string s, int a) { Contract.Requires(s != null); return s[a..].Length; }")]
     [TestCase("[DoesNotThrow] public static int M(string s, int a) { Contract.Requires(s != null); return s[..a].Length; }")]

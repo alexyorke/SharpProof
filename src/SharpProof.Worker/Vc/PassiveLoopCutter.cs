@@ -197,12 +197,12 @@ internal sealed partial class PassiveLoopCutter
         {
             var nodeOrder = _loopOrders[header];
             Spend();
-            var written = WrittenVariables(nodeOrder);
-            _havoc.Add(header, written);
             var instructions = nodeOrder.SelectMany(node => node.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(node)) : (_candidate.Program.GetBlock(node).Instructions)).ToImmutableArray();
             Spend(instructions.Length);
+            var written = WrittenVariables(instructions);
+            _havoc.Add(header, written);
             var copies = new Dictionary<IrVarId, IrTerm>();
-            foreach (var group in instructions.SelectMany(IrInstructionFacts.WrittenVariables).Distinct()
+            foreach (var group in written
                 .Select(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : ((Variable: variable, Writers: instructions.Where(instruction => IrInstructionFacts.WrittenVariables(instruction).Contains(variable)).ToImmutableArray()))))
             {
                 Spend(group.Writers.Length);

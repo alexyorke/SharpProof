@@ -499,12 +499,8 @@ internal sealed partial class TotalLoweringContext
         Target.PartialImplementationPart == null &&
         (ProjectsReferenceAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
-                ForgetsReferenceOutputs && binding.Parameter.RefKind.IsReadOnlyParameter() ||
-                WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
-                    (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsAdmittedArray(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsPointerType(binding.Parameter.Type)) ||
+                ForgetsReferenceOutputs && TotalSourceCallSession.IsCoveredReferenceKind(binding.Parameter.RefKind, WritesBackReferences, readsCovered: true) ||
+                HasPrivateOutputSlot(binding.Parameter) ||
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
@@ -595,11 +591,6 @@ internal sealed partial class TotalLoweringContext
         return SupportsNestedVector(operation) || AcceptsAdmittedArray(operation.Type);
     }
 
-    internal bool AdmitsDynamicCommand => Target is
-    {
-        IsAsync: true, MethodKind: MethodKind.Ordinary, ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
-    } && IsTaskType(task);
-
     internal bool AdmitsOutParameters { get; set; }
 
     internal bool AdmitsReferenceParameters { get; set; }
@@ -634,6 +625,16 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool WritesBackReferences { get; set; }
+
+    // A live caller slot is still private when no alias or handler can observe
+    // the receiver before the call publishes its updated value.
+    internal bool HasPrivateOutputSlot(IParameterSymbol parameter)
+    {
+        return WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+            !(TryGetStoredValue(_sharedReferences, parameter, out var observable) && observable) &&
+            (!CSharpOperationSemantics.IsOpaqueDomain(parameter.Type) || CSharpOperationSemantics.IsPointerType(parameter.Type) ||
+                CSharpOperationSemantics.IsModeledStruct(parameter.Type));
+    }
 
     internal bool ForgetsReferenceOutputs { get; set; }
 
@@ -670,12 +671,12 @@ internal sealed partial class TotalLoweringContext
     private static bool Contains<T>(ICollection<T>? set, T value) where T : notnull
     { return set?.Contains(value) == true; }
 
-    private HashSet<IParameterSymbol>? _sharedReferences;
+    private Dictionary<IParameterSymbol, bool>? _sharedReferences;
 
     internal bool IsSharedReference(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return Contains(_sharedReferences, parameter);
+        return _sharedReferences?.ContainsKey(parameter) == true;
     }
 
     internal bool IsCallerStorageReference(IParameterSymbol parameter)
@@ -684,11 +685,11 @@ internal sealed partial class TotalLoweringContext
         return IsWritableRootReference(parameter) || IsSharedReference(parameter);
     }
 
-    internal void ShareReference(IParameterSymbol parameter, IrVarId storage)
+    internal void ShareReference(IParameterSymbol parameter, IrVarId storage, bool observable)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         RepositoryParameterGuard.ThrowIfInvalid(storage.IsDefault, nameof(storage));
-        _ = (_sharedReferences ??= new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default)).Add(parameter);
+        (_sharedReferences ??= new(SymbolEqualityComparer.Default))[parameter] = observable;
         ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
             ? new TotalParameterBinding(parameter, storage, storage, Factory.CreateVariable(OldName(parameter.Ordinal), Factory.GetVariableInfo(storage).Type))
             : binding);
@@ -787,8 +788,7 @@ internal sealed partial class TotalLoweringContext
             if (!_ownerCapturedStorage.IsDefault)
             {
                 _hasCapturedString |= _ownerCapturedStorage.Any(IsStringStorage);
-                _capturedValueStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(SourceBodyGraphs.IsScalarCapture),
-                    SymbolEqualityComparer.Default);
+                ForgetAtUnknownCalls(_ownerCapturedStorage.Where(SourceBodyGraphs.IsScalarCapture));
             }
             _ownerCapturedStorageComputed = true;
         }
@@ -832,17 +832,8 @@ internal sealed partial class TotalLoweringContext
             StorageType(symbol)));
     }
 
-    internal bool TryTrackOpaqueLocalCaptures(ImmutableArray<ISymbol> captures)
-    {
-        if (_capturedValueStorage == null || !captures.All(symbol => Contains(_capturedValueStorage, symbol) ||
-            AnonymousFunctionCreation.IsForgettableStruct(StorageType(symbol))))
-        { return false; }
-
-        // An opaque local can replace a captured struct or pass a callback that writes it later.
-        // Invalidate the whole cell at calls, preserving independent value copies.
-        _capturedValueStorage.UnionWith(captures);
-        return true;
-    }
+    internal void ForgetAtUnknownCalls(IEnumerable<ISymbol> cells)
+    { (_capturedValueStorage ??= new(SymbolEqualityComparer.Default)).UnionWith(cells); }
 
     private bool HasCapturedValueStorage(ISymbol symbol)
     {
@@ -1015,9 +1006,9 @@ internal sealed partial class TotalLoweringContext
         return parameter;
     }
 
-    private Dictionary<CaptureId, (IOperation Value, bool FromEnd)>? _stringSliceCaptures;
+    private Dictionary<CaptureId, (IOperation Value, bool FromEnd, IArrayElementReferenceOperation? Array)>? _sliceCaptures;
 
-    internal void TrackStringSliceCaptures(ControlFlowGraph graph)
+    internal void TrackSliceCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         var flow = FactsOf(graph).Flow.Keys;
@@ -1040,31 +1031,32 @@ internal sealed partial class TotalLoweringContext
             if (operation is not IFlowCaptureReferenceOperation reference ||
                 !TryGetStoredValue(definitions, reference.Id, out var definition) || definition == null)
             { continue; }
-            if (reference.Parent is IRangeOperation { Parent: IImplicitIndexerReferenceOperation { Instance.Type.SpecialType: SpecialType.System_String } } range &&
+            if (reference.Parent is IRangeOperation range &&
+                RoslynTotalExpressionLowerer.SliceInputs(range.Parent, Compilation) is { } inputs && inputs.Argument == range &&
                 (range.LeftOperand == reference || range.RightOperand == reference) &&
                 definition.Value.Syntax.SyntaxTree == reference.Syntax.SyntaxTree &&
                 definition.Value.Syntax.Span == reference.Syntax.Span &&
                 definition.Value is not IConversionOperation { IsImplicit: false } &&
                 RoslynTotalExpressionLowerer.SliceBound(definition.Value) is { } bound)
-            { (_stringSliceCaptures ??= [])[reference.Id] = bound; }
+            { (_sliceCaptures ??= [])[reference.Id] = (bound.Value, bound.FromEnd, range.Parent as IArrayElementReferenceOperation); }
             else
             {
                 definitions[reference.Id] = null;
-                _stringSliceCaptures?.Remove(reference.Id);
+                _sliceCaptures?.Remove(reference.Id);
             }
         }
     }
 
-    internal (IOperation Value, bool FromEnd)? StringSliceCapture(CaptureId capture)
+    internal (IOperation Value, bool FromEnd, IArrayElementReferenceOperation? Array)? SliceCapture(CaptureId capture)
     {
-        return TryGetStoredValue(_stringSliceCaptures, capture, out var bound) ? bound : null;
+        return TryGetStoredValue(_sliceCaptures, capture, out var bound) ? bound : null;
     }
 
     internal IrVarId Capture(CaptureId capture, ITypeSymbol? type)
     {
         if (!TryGetStoredValue(_captures, capture, out var variable))
         {
-            variable = Temporary(Type(StringSliceCapture(capture)?.Value.Type ??
+            variable = Temporary(Type(SliceCapture(capture)?.Value.Type ??
                 (TryGetStoredValue(_arrayCaptures, capture, out var array) ? array : type)));
             (_captures ??= []).Add(capture, variable);
         }
