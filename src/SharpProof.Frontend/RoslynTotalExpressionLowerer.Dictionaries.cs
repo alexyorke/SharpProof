@@ -88,30 +88,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 And(safe, present), FrontendSubsetClassification.Exact);
     }
 
-    private IrBlockId DictionaryInitialization(IOperation operation, IMethodSymbol method, ImmutableArray<IrTerm> values, IrBlockId block)
-    {
-        RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var source = _factory.GetOperationInfo(_context.Site(operation)).SourceSpan;
-        var keyType = _context.KnownValueType(method.ContainingType.TypeArguments[0]) ?? method.ContainingType.TypeArguments[0];
-        var site = _factory.CreateOperation(IrOpaqueCallSite.DictionaryInitialization(keyType.SpecialType.ToString()), source);
-        var initialize = _context.Temporary(_factory.BooleanType);
-        _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, initialize);
-        var effects = _builder.CreateBlock("dictionary:framework-initialization");
-        var initialized = _builder.CreateBlock("dictionary:initialized");
-        _builder.Branch(block, site, _factory.Variable(initialize), effects, initialized);
-        var member = OpaqueCallMember(method, values, _factory.BooleanType, out var display);
-        _builder.CallSnapshot(effects, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All & ~IrOpaqueCallEffects.Writes,
-            display + ":primitive-runtime-initialization"), null, member, null, values);
-        _builder.Write(effects, site, IrWriteRegion.Static);
-        _builder.Allocate(effects, site, _factory.ObjectType);
-        _builder.Goto(effects, site, initialized);
-        var fails = _context.Temporary(_factory.BooleanType);
-        _builder.Havoc(initialized, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, fails);
-        return ApplyRule(operation, new TotalScalarRule(_factory.Boolean(true),
-            [new(IrExceptionKind.Unknown, _factory.Variable(fails))], FrontendSubsetClassification.Exact), initialized).Continuation;
-    }
-
     private TotalBodyValue? DictionaryBody(IOperation operation, IrBlockId block, int depth, IPropertyReferenceOperation? compoundTarget = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -223,7 +199,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var valueType = _context.Type(type.TypeArguments[1]);
         var membership = DictionaryField("present", _factory.BooleanType, keyType);
         var contents = DictionaryField("value", valueType, keyType);
-        block = DictionaryInitialization(operation, method, values, block);
+        var primitive = _context.KnownValueType(type.TypeArguments[0]) ?? type.TypeArguments[0];
+        block = PrimitiveRuntimeInitialization(operation, method, values,
+            IrOpaqueCallSite.DictionaryInitialization(primitive.SpecialType.ToString()), block);
         var key = values[0];
         var present = _factory.PureOpaque(membership, owner, key);
         if (member == DictionaryMember.ContainsKey)
