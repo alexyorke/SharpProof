@@ -59,7 +59,7 @@ public sealed class TypedCrossFrameExceptionSearchTests
             static int Update(int x, object rows)
             {
                 Counter = x;
-                return ((int[][])rows)[0][0];
+                return __refvalue(__makeref(x), int);
             }
             """, admitsUnknownCalls: true);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
