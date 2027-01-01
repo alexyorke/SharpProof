@@ -629,37 +629,33 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         if (kind != RefKind.None && value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasCallerLifetimeReceiver(value, caller))
         { return true; }
-        if (kind == RefKind.None && value is ICollectionExpressionOperation { Type: INamedTypeSymbol { Arity: 1 } span } &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _compilation)))
-        { return true; }
-        if (kind == RefKind.None && value is IPropertyReferenceOperation { Property.GetMethod: { } getter } read &&
-            ReturnsCallerSpan(getter, read.Instance))
-        { return true; }
-        if (kind == RefKind.None && (CSharpOperationSemantics.IsStringSpan(value, _compilation) ||
-                CSharpOperationSemantics.IsArraySpan(value, _compilation)))
-        { return true; }
-        if (kind == RefKind.None && value is IConversionOperation spanToReadOnly &&
-            CSharpOperationSemantics.IsSpanToReadOnlySpan(spanToReadOnly, _compilation))
-        { value = spanToReadOnly.Operand; }
-        if (kind == RefKind.None && value is IInvocationOperation
+        // Slices and readonly views borrow the same storage as their source.
+        while (kind == RefKind.None)
+        {
+            var (slice, source) = value switch
             {
-                TargetMethod: { Name: "Slice", IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } slice,
-                Instance: IParameterReferenceOperation source
-            } && slice.Parameters.Length is 1 or 2 &&
-            slice.Parameters.All(static p => p is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 }) &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.Span`1", _compilation)))
-        { value = source; }
-        if (kind == RefKind.None && value is IImplicitIndexerReferenceOperation
-            {
-                Instance: IParameterReferenceOperation implicitSource,
-                IndexerSymbol: IMethodSymbol { Name: "Slice", IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 2 } implicitSlice
-            } &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(implicitSlice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(implicitSlice.ContainingType, "System.Span`1", _compilation)))
-        { value = implicitSource; }
-        if (kind == RefKind.None && value is ILocalReferenceOperation local && IsBufferWriterSpan(local.Local))
+                IInvocationOperation call => (call.TargetMethod, call.Instance),
+                IImplicitIndexerReferenceOperation { IndexerSymbol: IMethodSymbol method } indexer => (method, indexer.Instance),
+                _ => default
+            };
+            if (value is IConversionOperation conversion && CSharpOperationSemantics.IsSpanToReadOnlySpan(conversion, _compilation))
+            { source = conversion.Operand; }
+            else if (source == null || slice is not { Name: "Slice", IsStatic: false, RefKind: RefKind.None, Parameters.Length: 1 or 2 } ||
+                !slice.Parameters.All(static p => p is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 }) ||
+                !SymbolEqualityComparer.Default.Equals(slice.ReturnType, slice.ContainingType) ||
+                !(CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
+                    CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.Span`1", _compilation)))
+            { break; }
+            if (!Spend())
+            { return false; }
+            value = source;
+        }
+        if (kind == RefKind.None && (value is ICollectionExpressionOperation { Type: INamedTypeSymbol { Arity: 1 } span } &&
+                (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _compilation) ||
+                    CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _compilation)) ||
+            value is IPropertyReferenceOperation { Property.GetMethod: { } getter } read && ReturnsCallerSpan(getter, read.Instance) ||
+            CSharpOperationSemantics.IsStringSpan(value, _compilation) || CSharpOperationSemantics.IsArraySpan(value, _compilation) ||
+            value is ILocalReferenceOperation local && IsBufferWriterSpan(local.Local)))
         { return true; }
         return value is IParameterReferenceOperation { Parameter.ScopedKind: ScopedKind.None } input &&
             SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root) &&
