@@ -270,6 +270,69 @@ public sealed class RuntimeTypeLoweringTests
         Assert.That(subject.Execute(lowered, [1]).ConsumedApproximation, Is.True);
     }
 
+    [TestCase("int Target(int x) { object[][] rows = x > 0 ? new object[1][] : null; var s = (string[][])rows; return s == null ? 0 : 1; }", false)]
+    [TestCase("int Target(int x) { object[,][] rows = x > 0 ? new object[1, 1][] : null; var s = (string[,][])rows; return s == null ? 0 : 1; }", false)]
+    [TestCase("int Target(int x) { object[][] rows = x > 0 ? new object[1][] : null; var list = (System.Collections.Generic.IList<string[]>)rows; return list == null ? 0 : 1; }", true)]
+    public void ExplicitJaggedArrayCastsReplayLikeTheRuntime(string members, bool allowUnknownException)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        foreach (var input in new[] { 0, 1 })
+        {
+            using var subject = TypedProgramSubject.Create(members);
+            var expected = subject.Invoke([input]);
+            var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + ": " + members);
+            var replay = subject.Execute(lowered, [input]);
+            if (expected is System.Exception thrown)
+            {
+                if (allowUnknownException && replay.ConsumedApproximation)
+                {
+                    continue;
+                }
+                Assert.That(replay.ConsumedApproximation, Is.False, members + " with " + input);
+                Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception), members + " threw " + thrown.GetType().Name);
+                Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.InvalidCast));
+                continue;
+            }
+            Assert.That(replay.ConsumedApproximation, Is.False, members + " with " + input);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), members + " with " + input);
+            Assert.That(
+                replay.ReturnValue!.IntegerNumericValue,
+                Is.EqualTo(new System.Numerics.BigInteger(System.Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture))),
+                members + " with " + input
+            );
+        }
+    }
+
+    [Test]
+    public void NullOpenArrayTryCastStaysNullEvenWhenUnknownTestIsTrue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { return Check<string>(x); } " +
+            "static int Check<T>(int x) { object o = x > 0 ? new object() : null; return (o as T[][]) == null ? 0 : 1; }"
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = subject.Factory;
+        var entry = subject.Context.Parameters.Single().Entry;
+        var options = new IrProgramReplayOptions(request =>
+        {
+            var type = factory.GetVariableInfo(request.Variable).Type;
+            return type == factory.BooleanType
+                ? factory.CreateBooleanValue(true)
+                : factory.CreateSequenceValue(type, []);
+        });
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowered.Program,
+            System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, factory.CreateIntegerValue(0)),
+            10000,
+            options,
+            TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(0));
+    }
+
     private static void AssertAgrees(string members, System.Collections.Immutable.ImmutableArray<object> inputs)
     {
         using var subject = TypedProgramSubject.Create(members);
