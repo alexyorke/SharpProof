@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -10,13 +11,11 @@ public sealed class TotalExpressionAdmissionCoverageTests
     [TestCase("bool Target(int x) => x is >= 0 and int;")]
     [TestCase("bool Target(int x) => x is int or < 0;")]
     [TestCase("bool Target(int x) => x is < 0 or int;")]
-    public async Task UnsupportedPatternHalvesKeepTheCombinedPatternClosed(string source)
+    public async Task CombinedTypePatternsReplayInBodiesWhileClausesStayClosed(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
 
         using var subject = TypedProgramSubject.Create(source);
-
-        Assert.That(subject.Invoke([0]), Is.True);
 
         var tree = subject.Compilation.SyntaxTrees.Single();
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -27,7 +26,15 @@ public sealed class TotalExpressionAdmissionCoverageTests
         var expression = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
 
         Assert.That(expression.Classification.IsExact, Is.False);
-        Assert.That(subject.Lower().IsExact, Is.False);
+        var lowered = subject.Lower();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        foreach (var input in new[] { -1, 0, 1 })
+        {
+            var replay = subject.Execute(lowered, [input]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([input])));
+        }
     }
 
     [Test]
