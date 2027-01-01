@@ -644,11 +644,13 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
     }
 
-    [Test]
-    public async Task NestedExpressionTreeDoesNotUseDelegateAdmission()
+    [TestCase("Target() => () => () => 1", false)]
+    [TestCase("Target(int value) => () => () => value", null)]
+    public async Task NestedExpressionTreesRequireAFrameOnlyForCaptures(string body, bool? expected)
     {
         var (compilation, tree) = Compile(
-            "public static class C { public static System.Func<System.Linq.Expressions.Expression<System.Func<int>>> Target() => () => () => 1; }"
+            "public static class C { public static System.Func<System.Linq.Expressions.Expression<System.Func<int>>> "
+                + body + "; }"
         );
         var model = compilation.GetSemanticModel(tree);
         var inner = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -657,7 +659,7 @@ public sealed class AnonymousFunctionCreationBranchTests
             .Last();
         var conversion = (IConversionOperation)model.GetOperation(inner, Token)!.Parent!;
 
-        Assert.That(AnonymousFunctionCreation.Captures(conversion, compilation, Token), Is.Null);
+        Assert.That(AnonymousFunctionCreation.Captures(conversion, compilation, Token), Is.EqualTo(expected));
     }
 
     [Test]
