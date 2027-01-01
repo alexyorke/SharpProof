@@ -171,7 +171,7 @@ internal sealed partial class TotalLoweringContext
     internal bool AdmitsAnonymousFunction { get; init; }
     internal bool AdmitsDestructor { get; init; }
     internal bool BindsEventAccessorContract { get; set; }
-    internal bool BindsInterfaceDeclarationContract { get; set; }
+    internal bool BindsDeclarationContract { get; set; }
     internal bool AwaitsAsync { get; set; }
     internal bool DetachesAsync { get; set; }
 
@@ -488,7 +488,7 @@ internal sealed partial class TotalLoweringContext
         (Target.IsStatic || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction ||
         AdmitsDestructor && Target.MethodKind == MethodKind.Destructor ||
         BindsEventAccessorContract && Target.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove ||
-        BindsInterfaceDeclarationContract ||
+        BindsDeclarationContract ||
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
