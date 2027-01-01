@@ -499,12 +499,8 @@ internal sealed partial class TotalLoweringContext
         Target.PartialImplementationPart == null &&
         (ProjectsReferenceAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
-                ForgetsReferenceOutputs && binding.Parameter.RefKind.IsReadOnlyParameter() ||
-                WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
-                    (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsAdmittedArray(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsPointerType(binding.Parameter.Type)) ||
+                ForgetsReferenceOutputs && TotalSourceCallSession.IsCoveredReferenceKind(binding.Parameter.RefKind, WritesBackReferences, readsCovered: true) ||
+                HasPrivateOutputSlot(binding.Parameter) ||
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
@@ -630,6 +626,16 @@ internal sealed partial class TotalLoweringContext
 
     internal bool WritesBackReferences { get; set; }
 
+    // A live caller slot is still private when no alias or handler can observe
+    // the receiver before the call publishes its updated value.
+    internal bool HasPrivateOutputSlot(IParameterSymbol parameter)
+    {
+        return WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+            !(TryGetStoredValue(_sharedReferences, parameter, out var observable) && observable) &&
+            (!CSharpOperationSemantics.IsOpaqueDomain(parameter.Type) || CSharpOperationSemantics.IsPointerType(parameter.Type) ||
+                CSharpOperationSemantics.IsModeledStruct(parameter.Type));
+    }
+
     internal bool ForgetsReferenceOutputs { get; set; }
 
     internal bool UsesCallSiteArguments { get; set; }
@@ -665,12 +671,12 @@ internal sealed partial class TotalLoweringContext
     private static bool Contains<T>(ICollection<T>? set, T value) where T : notnull
     { return set?.Contains(value) == true; }
 
-    private HashSet<IParameterSymbol>? _sharedReferences;
+    private Dictionary<IParameterSymbol, bool>? _sharedReferences;
 
     internal bool IsSharedReference(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return Contains(_sharedReferences, parameter);
+        return _sharedReferences?.ContainsKey(parameter) == true;
     }
 
     internal bool IsCallerStorageReference(IParameterSymbol parameter)
@@ -679,11 +685,11 @@ internal sealed partial class TotalLoweringContext
         return IsWritableRootReference(parameter) || IsSharedReference(parameter);
     }
 
-    internal void ShareReference(IParameterSymbol parameter, IrVarId storage)
+    internal void ShareReference(IParameterSymbol parameter, IrVarId storage, bool observable)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         RepositoryParameterGuard.ThrowIfInvalid(storage.IsDefault, nameof(storage));
-        _ = (_sharedReferences ??= new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default)).Add(parameter);
+        (_sharedReferences ??= new(SymbolEqualityComparer.Default))[parameter] = observable;
         ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
             ? new TotalParameterBinding(parameter, storage, storage, Factory.CreateVariable(OldName(parameter.Ordinal), Factory.GetVariableInfo(storage).Type))
             : binding);
