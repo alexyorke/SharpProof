@@ -43,6 +43,19 @@ public sealed class FieldInitializerAndStructMemberTests
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
+    [TestCase("in Counter c")]
+    [TestCase("ref readonly Counter c")]
+    public async Task AReadOnlyReferenceMutatesOnlyTheDefensiveCopy(string parameters)
+    {
+        var claim = await VerifyPostconditionAsync(
+            parameters,
+            "var before = c.Value; var next = c.MutatingProp; return c.Value == before && next == unchecked(before + 1);",
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
     [TestCase("ref Counter c", "_ = c.MutatingProp;")]
     [TestCase("ref Counter c", "c.Bump();")]
     [TestCase("Box b", "if (b != null) { b.Item.Bump(); }")]
