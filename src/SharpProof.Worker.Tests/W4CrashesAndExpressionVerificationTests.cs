@@ -100,6 +100,7 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[DoesNotThrow] public static int M<T>(T value) => value is string s ? s.Length : 0;")]
     [TestCase("[DoesNotThrow] public static int M<T>(T value) => value is int[] a ? a.Length : 0;")]
     [TestCase("[DoesNotThrow] public static object M<T>(T value) => value is object o and not string ? o : null;")]
+    [TestCase("[DoesNotThrow] public static object M<T>(T value) => value is object o and not System.Array ? o : null;")]
     [TestCase(
         "[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static int M() { Contract.Ensures(Contract.Result<int>() == 4); return sizeof(int); }"
     )]
@@ -154,6 +155,8 @@ public sealed class W4CrashesAndExpressionVerificationTests
         "[DoesNotThrow] public static System.Collections.IEnumerable M<T>(T value) => value is System.Collections.IEnumerable e and not string ? e : null;"
     )]
     [TestCase("[ZeroAllocations] public static object M<T>(T value) => value is object o and not string ? o : null;")]
+    [TestCase("[ZeroAllocations] public static object M<T>(T value) => value is object o and not System.Array ? o : null;")]
+    [TestCase("[DoesNotThrow] public static int M<T>(T value) => value is IDisposable d and not null ? 1 : 0;")]
     [TestCase("[ZeroAllocations] public static bool M<T>(T value) => value is int or string;")]
     [TestCase("[DoesNotThrow] public static bool M<T>(T value) => value is IDisposable or int;")]
     [TestCase("[DoesNotThrow] public static bool M<T>(object value) => value is T or string;")]
