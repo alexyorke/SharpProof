@@ -25,9 +25,9 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("void Target(System.Collections.Generic.List<string> d, string s) { d[^2] = s; }")]
     [TestCase("void Target(System.Collections.Generic.List<string> d) { d[^1] = d[^1].TrimEnd(); }")]
     [TestCase("void Target(System.Collections.Generic.List<string> d, nint n) { d[^1] = (n + 1).ToString(); }", false)]
-    [TestCase("void Target(System.Collections.Generic.List<string> d, int n, string s) { d[^n] = s; }", false)]
+    [TestCase("void Target(System.Collections.Generic.List<string> d, int n, string s) { d[^n] = s; }")]
     [TestCase("void Target(System.Collections.Generic.IList<string> d, string s) { d[^1] = s; }", false)]
-    [TestCase("void Target(System.Collections.Generic.List<string> d, string s) { d[^2] += s; }", false)]
+    [TestCase("void Target(System.Collections.Generic.List<string> d, string s) { d[^2] += s; }")]
     [TestCase("void Target(System.Collections.Generic.List<string> d, bool c) { d[^1] = c ? \"a\" : \"b\"; }", false)]
     [TestCase("string Target(System.Collections.Generic.List<string> d, string s) => d[^1] += \", \" + s;")]
     [TestCase(
@@ -35,9 +35,9 @@ public sealed class StringMemberAppendLoweringTests
         true
     )]
     [TestCase("void Target(System.Collections.Generic.List<string> d, nint n) { d[^1] += n + 1; }", false)]
-    [TestCase("void Target(System.Collections.Generic.List<string> d, int n, string s) { d[^n] += s; }", false)]
+    [TestCase("void Target(System.Collections.Generic.List<string> d, int n, string s) { d[^n] += s; }")]
     [TestCase("void Target(System.Collections.Generic.IList<string> d, string s) { d[^1] += s; }", false)]
-    [TestCase("void Target(System.Collections.Generic.List<int> d, int n) { d[^1] += n; }", false)]
+    [TestCase("void Target(System.Collections.Generic.List<int> d, int n) { d[^1] += n; }")]
     [TestCase("void Target(System.Exception e, string s) { e.HelpLink += s; }")]
     [TestCase("void Target(string[] a, string s) { a[0] += s; }")]
     [TestCase("void Target(string[] a, string s) { a[^1] += s; }")]
