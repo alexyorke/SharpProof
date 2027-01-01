@@ -84,22 +84,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
             // (String.Manipulation.cs:2217/:2238 in dotnet/runtime f9324eef).
             method.GetDocumentationCommentId() is not (
                 "M:System.String.Substring(System.Int32)" or
-                "M:System.String.Substring(System.Int32,System.Int32)") ||
-            StringListPattern(list, value, block, depth, slice) is not { } lengthMatches)
+                "M:System.String.Substring(System.Int32,System.Int32)"))
+        { return null; }
+        var reads = new List<IrVarId>();
+        if (ListPattern(list, value, block, depth, (slice, reads)) is not { } match)
         { return null; }
         var site = _context.Site(list);
         var matched = _builder!.CreateBlock("slice:matched");
         var missed = _builder.CreateBlock("slice:missed");
         var join = _builder.CreateBlock("slice:join");
         var result = _context.Temporary(_factory.BooleanType);
-        if (list.Patterns.Any(static item => item is not (IDiscardPatternOperation or ISlicePatternOperation)))
+        if (reads.Count != 0)
         {
             var characters = _builder.CreateBlock("slice:characters");
-            _builder.Branch(block, site, lengthMatches, characters, missed);
-            _builder.Branch(characters, site, Unknown(list, characters, _factory.BooleanType), matched, missed);
+            _builder.Branch(block, site, match.Shape, characters, missed);
+            _builder.Havoc(characters, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, [.. reads]);
+            _builder.Branch(characters, site, match.Elements, matched, missed);
         }
         else
-        { _builder.Branch(block, site, lengthMatches, matched, missed); }
+        { _builder.Branch(block, site, match.Shape, matched, missed); }
         var start = _factory.Integer(list.Patterns.Length - 1);
         SliceAllocation(slice, method, value, start, _factory.Length(value), matched);
         BindPatternLocal(slice, local, NonNullString(slice, matched), matched);
