@@ -399,7 +399,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.ModeledNullableUnderlying(compound.Value.Type) is { } valueType &&
                 (!compound.InConversion.Exists || compound.InConversion.IsIdentity) &&
                 (!compound.OutConversion.Exists || compound.OutConversion.IsIdentity) &&
-                LiftedShape(compound.OperatorKind, targetType, valueType, targetType) != LiftedKind.None:
+                IsLiftedScalar(compound.OperatorKind, targetType, valueType, targetType):
                 return LiftedStore(operation, compound.Target, compound, block, depth, null, returnsOld: false);
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false } } boxing when
                 (boxing.Type?.SpecialType == SpecialType.System_Object || boxing.Type?.TypeKind == TypeKind.Dynamic) &&
@@ -505,7 +505,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         return increment is { IsLifted: true, OperatorMethod: null } &&
             CSharpOperationSemantics.ModeledNullableUnderlying(increment.Target.Type) is { } stepped &&
-            (CSharpOperationSemantics.IsLiftedArithmeticType(stepped) || CSharpOperationSemantics.IsWideEnum(stepped));
+            CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(stepped), out _);
     }
 
     private (IrTerm HasValue, TotalScalarRule Rule) LiftedIncrementRule(IIncrementOrDecrementOperation increment, IrTerm current)
@@ -1053,7 +1053,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var comparison = binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals || IsComparison(binary.OperatorKind);
         if (comparison ? binary.Type?.SpecialType != SpecialType.System_Boolean ||
                 IsComparison(binary.OperatorKind) && leftType.SpecialType == SpecialType.System_Boolean
-            : LiftedShape(binary.OperatorKind, leftType, rightType, CSharpOperationSemantics.ModeledNullableUnderlying(binary.Type)) == LiftedKind.None)
+            : !IsLiftedScalar(binary.OperatorKind, leftType, rightType, CSharpOperationSemantics.ModeledNullableUnderlying(binary.Type)))
         { return null; }
         var leftLowered = BodyParts(binary.LeftOperand, block, depth + 1);
         if (leftLowered is not { Lowered.Classification.IsExact: true } left)
@@ -1080,27 +1080,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : Approximate(binary, current, rule.Classification.Abstention);
     }
 
-    private enum LiftedKind
+    private static bool IsLiftedScalar(BinaryOperatorKind kind, ITypeSymbol left, ITypeSymbol right, ITypeSymbol? result)
     {
-        None = 0,
-        Integer = 1,
-        Boolean = 2
-    }
-
-    private static LiftedKind LiftedShape(BinaryOperatorKind kind, ITypeSymbol left, ITypeSymbol right, ITypeSymbol? result)
-    {
-        if (left.SpecialType == SpecialType.System_Boolean && right.SpecialType == SpecialType.System_Boolean &&
-            result?.SpecialType == SpecialType.System_Boolean)
-        { return kind is BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr ? LiftedKind.Boolean : LiftedKind.None; }
-        if (CSharpOperationSemantics.IsWideEnumArithmetic(kind, left, right))
-        { return result != null && CSharpOperationSemantics.IsScalar(result) ? LiftedKind.Integer : LiftedKind.None; }
-        if (CSharpOperationSemantics.IsEnum(left) && SymbolEqualityComparer.Default.Equals(left, right) &&
-            SymbolEqualityComparer.Default.Equals(left, result))
-        { return kind is BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr ? LiftedKind.Integer : LiftedKind.None; }
-        return CSharpOperationSemantics.IsLiftedArithmeticType(result) && CSharpOperationSemantics.IsLiftedArithmeticType(left) &&
-            CSharpOperationSemantics.IsLiftedArithmeticType(right) &&
-            (CSharpOperationSemantics.IsShift(kind) || SymbolEqualityComparer.Default.Equals(left, right))
-            ? LiftedKind.Integer : LiftedKind.None;
+        if (!CSharpOperationSemantics.IsScalar(left) || !CSharpOperationSemantics.IsScalar(right) ||
+            result == null || !CSharpOperationSemantics.IsScalar(result))
+        { return false; }
+        var domain = CSharpOperationSemantics.ScalarSpecialType(left);
+        return CSharpOperationSemantics.ScalarSpecialType(result) == domain &&
+            (CSharpOperationSemantics.IsShift(kind) || CSharpOperationSemantics.ScalarSpecialType(right) == domain);
     }
 
     private (IrTerm HasValue, TotalScalarRule Rule) LiftedValue(BinaryOperatorKind kind, bool isChecked, NullableParts left, NullableParts right)
@@ -1221,7 +1208,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (operation is IBinaryOperation { IsLifted: true, OperatorMethod: null } binary &&
             CSharpOperationSemantics.ModeledNullableUnderlying(binary.LeftOperand.Type) is { } leftType &&
             CSharpOperationSemantics.ModeledNullableUnderlying(binary.RightOperand.Type) is { } rightType &&
-            LiftedShape(binary.OperatorKind, leftType, rightType, underlying) != LiftedKind.None)
+            IsLiftedScalar(binary.OperatorKind, leftType, rightType, underlying))
         {
             if (ClauseParts(binary.LeftOperand, state, depth + 1) is not { } left || ClauseParts(binary.RightOperand, state, depth + 1) is not { } right)
             { return null; }

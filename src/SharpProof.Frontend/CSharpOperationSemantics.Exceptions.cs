@@ -10,10 +10,13 @@ internal static partial class CSharpOperationSemantics
         return core.GetTypeByMetadataName(metadataName) ?? core.ResolveForwardedType(metadataName);
     }
 
-    internal static INamedTypeSymbol? EffectiveExceptionConstraint(ITypeParameterSymbol parameter, INamedTypeSymbol? systemException)
+    private static INamedTypeSymbol? ExceptionBound(ITypeSymbol? type, INamedTypeSymbol? systemException)
     {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         if (systemException == null)
+        { return null; }
+        if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } concrete)
+        { return DerivesFrom(concrete, systemException) ? concrete : null; }
+        if (type is not ITypeParameterSymbol parameter)
         { return null; }
         INamedTypeSymbol? resolved = null;
         var visited = new HashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default);
@@ -45,23 +48,14 @@ internal static partial class CSharpOperationSemantics
     }
 
     internal static bool TryCatchKinds(Compilation compilation, ITypeSymbol? catchType,
-        out ImmutableArray<IrExceptionKind> kinds)
+        out ImmutableArray<IrExceptionKind> kinds, out ITypeSymbol? effective)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         var systemException = CoreType(core, "System.Exception");
-        ITypeSymbol? effective = catchType;
-        if (catchType is ITypeParameterSymbol parameter)
-        {
-            if (EffectiveExceptionConstraint(parameter, systemException) is not { } constraint)
-            {
-                kinds = default;
-                return false;
-            }
-            effective = constraint;
-        }
-        else if (catchType != null && catchType.SpecialType != SpecialType.System_Object &&
-            !DerivesFrom(catchType, systemException))
+        effective = catchType is null or { SpecialType: SpecialType.System_Object }
+            ? catchType : ExceptionBound(catchType, systemException);
+        if (catchType != null && effective == null)
         {
             kinds = default;
             return false;
@@ -110,8 +104,8 @@ internal static partial class CSharpOperationSemantics
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
-        return operand.Type is INamedTypeSymbol { TypeKind: TypeKind.Class } type &&
-            DerivesFrom(type, compilation.GetTypeByMetadataName("System.Exception")) ? type : null;
+        var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
+        return ExceptionBound(operand.Type, CoreType(core, "System.Exception"));
     }
 
     internal static bool IsCoreExceptionCreation(IObjectCreationOperation creation)

@@ -36,24 +36,6 @@ internal static partial class CSharpOperationSemantics
         return type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } ? underlying.SpecialType : type.SpecialType;
     }
 
-    internal static bool IsWideEnumArithmetic(BinaryOperatorKind kind, ITypeSymbol? left, ITypeSymbol? right)
-    {
-        if (kind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract) || left == null || right == null ||
-            !(IsEnum(left) || IsEnum(right)) || !IsScalar(left) || !IsScalar(right) ||
-            kind == BinaryOperatorKind.Add && IsEnum(left) && IsEnum(right))
-        { return false; }
-        var underlying = ScalarSpecialType(left);
-        return underlying == ScalarSpecialType(right) && IsWideEnumUnderlying(underlying);
-    }
-
-    internal static bool IsWideEnum(ITypeSymbol? type)
-    { return type != null && IsEnum(type) && IsWideEnumUnderlying(ScalarSpecialType(type)); }
-
-    private static bool IsWideEnumUnderlying(SpecialType underlying)
-    {
-        return underlying is SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
-    }
-
     internal static bool IsEnum(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Enum };
@@ -131,14 +113,9 @@ internal static partial class CSharpOperationSemantics
         {
             return Fail(factory, binary.IsLifted ? FrontendAbstention.LiftedOperator : FrontendAbstention.UserDefinedOperator);
         }
-        var right = operands[1];
-        if ((IsEnum(binary.LeftOperand.Type) || IsEnum(binary.RightOperand.Type)) &&
-            binary.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan or
-                BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or
-                BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr) &&
-            !IsWideEnumArithmetic(binary.OperatorKind, binary.LeftOperand.Type, binary.RightOperand.Type))
-        { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
-        return ApplyBinaryScalar(factory, binary.OperatorKind, binary.IsChecked, value, right);
+        // For narrow enums, the promoted sum or difference fits in int. Narrowing
+        // that result has the same wrapping and overflow behavior as storage-width arithmetic.
+        return ApplyBinaryScalar(factory, binary.OperatorKind, binary.IsChecked, value, operands[1]);
     }
 
     internal static TotalScalarRule ApplyBinaryScalar(IrFactory factory, BinaryOperatorKind operatorKind, bool isChecked, IrTerm value, IrTerm right)

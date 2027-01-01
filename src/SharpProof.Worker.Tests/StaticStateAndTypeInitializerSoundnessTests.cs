@@ -152,6 +152,39 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("Defaults.Limit", 7, true)]
+    [TestCase("Defaults.Limit", 5, false)]
+    [TestCase("Defaults.Shared.Size", 7, false)]
+    public async Task InitializerWritesThroughTheOriginalReceiver(string expression, int expected, bool proven)
+    {
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public sealed class Settings { public int Size { get; set; } }
+            public static class Defaults
+            {
+                public static readonly Settings Shared = new Settings();
+                public static readonly int Limit;
+                static Defaults()
+                {
+                    var alias = Shared;
+                    alias.Size = 4;
+                    alias.Size++;
+                    alias.Size += (alias = new Settings()).Size + 2;
+                    Limit = Shared.Size;
+                }
+            }
+            public static class Subject
+            {
+                public static int M()
+                {
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    return {{expression}};
+                }
+            }
+            """);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("public int M(string text) { Contract.Ensures(Contract.Result<int>() == 1); _ = Lookup.Read(Key(text), culture); return 1; }", true)]
     [TestCase("[EnforcePure] public int M(string text) => Lookup.Read(Key(text), culture);", false)]
     [TestCase("[DoesNotThrow] public int M(string text) => Lookup.Read(Key(text), culture);", false)]

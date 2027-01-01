@@ -226,6 +226,8 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n switch { int v when v > 2 => 1, int => 2, null => 3 }; }")]
     [TestCase("int Target(int x) { " + Maybe + "if (n is int v) { int F() => v; return F(); } return -1; }")]
     [TestCase("int Target(int x) { Small? m = (Small)x; m |= Small.B; return (int)(m ?? Small.A); } enum Small : byte { A, B }")]
+    [TestCase("int Target(int x) { Small? s = (Small)x; s++; return (int)(s ?? 0); } enum Small : byte { A }")]
+    [TestCase("int Target(int x) { var s = (Small)x; return (int)(s + 1); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { var n = x; var values = new int?[] { n++, null, n++ }; return values.Length * 10 + n; }")]
     [TestCase("int Target(int x) { var n = x; int?[] values = [n++, null, n++]; return values.Length * 10 + n; }")]
     [TestCase("int Target(int x) { var values = new int?[] { 10 / x, null }; return values.Length; }")]
@@ -273,6 +275,8 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { int? n = x < 0 ? null : x * 100; byte? b = checked((byte?)n); return b ?? -1; }")]
     [TestCase("int Target(int x) { int? n = x < 0 ? null : x * 100; return x < 0 ? -1 : checked((byte)n); }")]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)(int.MaxValue - x); return (int)checked(d + 1); }")]
+    [TestCase("int Target(int x) { Port? p = x < 0 ? null : (Port)(255 - x); checked { p++; } return (int)(p ?? 0); } enum Port : byte { First = 1 }")]
+    [TestCase("int Target(int x) { Port? p = x < 0 ? null : (Port)(255 - x); return (int)(checked(p + 1) ?? 0); } enum Port : byte { First = 1 }")]
     public void CheckedNullablesFaultLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -1, 0, 1, 2, 3 })
@@ -374,8 +378,6 @@ public sealed class NullableValueLoweringTests
 
     [TestCase("int Target(int x) { long? n = x; return n.GetHashCode(); }")]
     [TestCase("int Target(int x) { int? n = x; System.DayOfWeek? d = (System.DayOfWeek?)n; return (int)(d ?? 0); }")]
-    [TestCase("int Target(int x) { Small? s = (Small)x; s++; return (int)(s ?? 0); } enum Small : byte { A }")]
-    [TestCase("int Target(int x) { var s = (Small)x; return (int)(s + 1); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { decimal? n = x; return n > 1 ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } v and > 2 ? v : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is System.ValueType { } ? 1 : 0; }")]
