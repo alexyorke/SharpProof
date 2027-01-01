@@ -60,7 +60,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if ((owner.ReturnsByRef || owner.ReturnsByRefReadonly) && !context.ProjectsReferenceReturn || !DeclaresRefLocal(graph.Root))
         { return bound.ToImmutable(); }
 
-        var compilation = context.Compilation ?? graph.OriginalOperation.SemanticModel?.Compilation;
         var ownerCaptured = context.OwnerCapturedStorage(spend);
         var hasUnknownCaptures = ownerCaptured.IsDefault;
         var capturedSymbols = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -148,7 +147,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (use.Parent is ISimpleAssignmentOperation { IsRef: true } binding && binding.Target == use)
                 {
                     if (binding.Parent is not (null or IExpressionStatementOperation { Parent: null }) ||
-                        !IsSupportedRefTarget(binding.Value, use.Local, context, compilation, capturedSymbols, hasUnknownCaptures))
+                        !IsSupportedRefTarget(binding.Value, use.Local, context, capturedSymbols, hasUnknownCaptures))
                     { refused.Add(use.Local); }
                     else
                     { assignment = new(block, use, binding.Value); }
@@ -264,10 +263,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private static bool IsSupportedRefTarget(IOperation value, ILocalSymbol local, TotalLoweringContext context,
-        Compilation? compilation, HashSet<ISymbol> capturedSymbols, bool hasUnknownCaptures)
+        HashSet<ISymbol> capturedSymbols, bool hasUnknownCaptures)
     {
         var type = local.Type;
-        if (!(CSharpOperationSemantics.IsValueDomainOrDynamic(type) || CSharpOperationSemantics.IsMixedArrayType(type)) ||
+        if (!CSharpOperationSemantics.IsAdmittedReferenceReturnType(type) ||
             !SymbolEqualityComparer.Default.Equals(value.Type, type))
         { return false; }
 
@@ -285,18 +284,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return field.Instance != null && field.Field.ContainingType.IsReferenceType ||
                     StructArrayElement(field, writable: local.RefKind == RefKind.Ref) != null;
 
-            case IPropertyReferenceOperation span when IsSpanIndexerRef(span, compilation):
-                return CSharpOperationSemantics.IsValueDomain(type);
-
-            case IPropertyReferenceOperation current when IsSpanEnumeratorCurrent(current, compilation):
-                return current.Property.ReturnsByRef || local.RefKind == RefKind.RefReadOnly;
-
-            case IInvocationOperation call when IsRefReturnMethod(call.TargetMethod, type):
-                return true;
-
-            case IPropertyReferenceOperation prop when prop.Property.GetMethod is { } getter &&
-                IsRefReturnMethod(getter, type):
-                return true;
+            case IInvocationOperation or IPropertyReferenceOperation:
+                return ReferenceMember(value) is { Method: var method } && !IsSharpProofApi(method.ContainingNamespace) &&
+                    (method.ReturnsByRef || local.RefKind == RefKind.RefReadOnly);
 
             case ILocalReferenceOperation { Local: { IsConst: false, IsFixed: false, IsForEach: false, IsUsing: false } targetLocal }:
                 return !hasUnknownCaptures &&
@@ -316,24 +306,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             default:
                 return false;
         }
-    }
-
-    private static bool IsSpanIndexerRef(IPropertyReferenceOperation property, Compilation? compilation)
-    {
-        return property is
-        {
-            Instance: not null, Arguments.Length: 1,
-            Property: { IsIndexer: true, IsStatic: false, Parameters.Length: 1, GetMethod: not null }
-        } && property.Property.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(property.Property.ContainingType, "System.Span`1", compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(property.Property.ContainingType, "System.ReadOnlySpan`1", compilation));
-    }
-
-    private static bool IsRefReturnMethod(IMethodSymbol method, ITypeSymbol expectedType)
-    {
-        return ReturnsByRefOrReadonly(method) && !IsSharpProofApi(method.ContainingNamespace) &&
-            SymbolEqualityComparer.Default.Equals(method.ReturnType, expectedType) &&
-            CSharpOperationSemantics.IsValueDomainOrDynamic(expectedType);
     }
 
     private static IArrayElementReferenceOperation? StructArrayElement(IFieldReferenceOperation field, bool writable = false)
@@ -655,11 +627,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     return SpanElementUpdate(operation, getter, old, depth, retained);
                 }
 
-            case IInvocationOperation or IPropertyReferenceOperation:
+            case IInvocationOperation or IPropertyReferenceOperation when ReferenceMember(target) is { Method: var method }:
                 {
-                    var method = target is IInvocationOperation inv
-                        ? inv.TargetMethod
-                        : ((IPropertyReferenceOperation)target).Property.GetMethod!;
                     if (isRead)
                     { return EmitOpaqueCall(operation, method, [], block, null, IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws); }
                     if (operation is ISimpleAssignmentOperation refStore)
@@ -850,11 +819,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     return new(result.Value, written, FrontendSubsetClassification.Exact);
                 }
 
-            case IInvocationOperation or IPropertyReferenceOperation:
+            case IInvocationOperation or IPropertyReferenceOperation when ReferenceMember(boundTarget) is { Method: var method }:
                 {
-                    var method = boundTarget is IInvocationOperation inv
-                        ? inv.TargetMethod
-                        : ((IPropertyReferenceOperation)boundTarget).Property.GetMethod!;
                     var written = EmitOpaqueCall(operation, method, [stored.Value], continuation, null,
                         IrOpaqueCallEffects.Writes | IrOpaqueCallEffects.Throws).Continuation;
                     return new(result.Value, written, FrontendSubsetClassification.Exact);
