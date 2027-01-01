@@ -255,23 +255,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         var opaqueConstructor = false;
         if (!directConstructor && !canCallOpaque || opaqueStruct && !(creation.Initializer?.Initializers ?? []).IsEmpty)
         { return null; }
-        var hasGeneralInitializer = false;
-        foreach (var initializer in creation.Initializer?.Initializers ?? [])
-        {
-            SpendRegion();
-            if (initializer is not ISimpleAssignmentOperation
-                {
-                    IsRef: false, Target: IFieldReferenceOperation
-                    { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } }
-                })
-            {
-                if (!_expressions.AllowOpaqueCalls || !InRootConstructionInitializer() ||
-                    creation.Type?.IsReferenceType != true)
-                { return null; }
-                hasGeneralInitializer = true;
-                break;
-            }
-        }
         ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers = [];
         if (opaqueStruct || unknownInitializerConstructor)
         { opaqueConstructor = true; }
@@ -309,20 +292,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         TotalBodyValue Complete(IrBlockId current)
         {
             RepositoryParameterGuard.ThrowIfInvalid(current.IsDefault, nameof(current));
-            if (hasGeneralInitializer && creation.Initializer != null)
-            { return _expressions.LowerObjectInitializer(creation.Initializer, created!, current, depth); }
-            foreach (var initializer in creation.Initializer?.Initializers ?? [])
-            {
-                SpendRegion();
-                var assignment = (ISimpleAssignmentOperation)initializer;
-                var target = (IFieldReferenceOperation)assignment.Target;
-                var lowered = _expressions.LowerBodyValue(assignment.Value, current, depth + 1);
-                if (!lowered.Classification.IsExact ||
-                    !_expressions.StoreInitializer(target.Field, created!, assignment.Value, lowered.Value, lowered.Continuation))
-                { throw new RegionIncompleteException(); }
-                current = lowered.Continuation;
-            }
-            return new(created!, current, FrontendSubsetClassification.Exact);
+            return creation.Initializer is { Initializers.IsEmpty: false } initializer
+                ? _expressions.LowerObjectInitializer(initializer, created!, current, depth)
+                : new(created!, current, FrontendSubsetClassification.Exact);
         }
         if (constructor.IsImplicitlyDeclared)
         {
@@ -1503,7 +1475,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? BindSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned,
         Func<IrBlockId, IrBlockId>? prelude, Func<IrTerm?>? constructedReceiver, OperatorOperands operatorOperands,
-        IMethodSymbol? dispatchSlot, bool opaqueConstructor, bool awaited, bool expansionFailed, bool opaqueTask = false,
+        IMethodSymbol? dispatchSlot, bool opaqueConstructor, bool awaited, bool expansionFailed,
         bool projectReferenceReturn = false, bool leadingStatic = false)
     {
         var operands = operatorOperands.Operations;
@@ -1551,7 +1523,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var unexpanded = writeBack == null && _expressions.AllowOpaqueCalls && _calls != null &&
             (!protectedInputs || references == null && !method.IsExtern) &&
             (expansionFailed
-                ? _calls.RunsUnexpandedAfterFailure(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences, opaqueTask) ||
+                ? _calls.RunsUnexpandedAfterFailure(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences) ||
                     readOnly == null && method.MethodKind == MethodKind.PropertyGet && CSharpOperationSemantics.IsComputingFieldGetter(method)
                 : _calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences));
         if (expansionFailed && !unexpanded)
@@ -1598,11 +1570,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         TotalLoweringContext? frame;
         ControlFlowGraph? graph;
-        var copyResult = assigned == null && !projectReferenceReturn &&
-            (_expressions.IsValueCopyUse(invocation) ||
-                invocation is IPropertyReferenceOperation { Parent: null } &&
-                invocation.Syntax.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax &&
-                !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly);
+        var copyResult = assigned == null && !projectReferenceReturn && _expressions.IsValueCopyUse(invocation);
         var leadingBeforeFieldInitCall = constructedReceiver == null &&
             (method.MethodKind == MethodKind.Ordinary && (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
                 : !detached && (_expressions.IsLeadingInitialization(invocation) ||
@@ -1652,7 +1620,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     readOnlyArguments: opaqueConstructor ? unknownConstructorReads : readOnly != null,
                     copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
-                    detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation,
+                    detached: detached, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation,
                     initializedOwner: initializedOwner,
                     staticFreeConstruction: invocation is IObjectCreationOperation allocation &&
                         allocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
@@ -1668,7 +1636,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         contractOnly: true, constructorInitializers: constructedReceiver != null, operands: operands,
                         referenceArguments: true, dispatchSlot: dispatchSlot, readOnlyArguments: readOnly != null,
                         copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
-                        sharedReferences: sharedArguments, awaited: awaited, detached: detached, opaqueTask: opaqueTask) ||
+                        sharedReferences: sharedArguments, awaited: awaited, detached: detached) ||
                     // Constructions feed through MayConstructWithUnknownInitializer
                     // below, which also applies the unchecked-base allocation gate.
                     (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType,
@@ -1690,7 +1658,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                                     contractOnly: true, unexpanded: true, operands: operands, referenceArguments: references != null,
                                     dispatchSlot: dispatchSlot, readOnlyArguments: readOnly != null, copyResult: copyResult,
                                     projectReferenceReturn: projectReferenceReturn,
-                                    sharedReferences: sharedArguments, awaited: awaited, detached: detached, opaqueTask: opaqueTask,
+                                    sharedReferences: sharedArguments, awaited: awaited, detached: detached,
                                     unknownInitializer: true)
                                 : references == null && readOnly == null && (!awaited || TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition)) &&
                                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
@@ -2020,9 +1988,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (graph == null)
         {
-            var localCaptures = unexpanded && method.MethodKind == MethodKind.LocalFunction && !method.IsStatic
-                ? CapturedCells() : default;
-            var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage, localCaptures);
+            var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage);
             // A caller can catch an exception from an opaque re-entry even when this frame has no handler.
             var recursive = references != null && writeBack == null && !awaited && !detached && !externalFilterSearch &&
                 _calls != null && _calls.IsActive(method) && exposed.All(static output => output.Local != null);
@@ -2228,21 +2194,15 @@ internal sealed partial class RoslynTotalProgramLowerer
 
         TotalBodyValue Opaque(bool inductiveRoot = false)
         {
+            if (!unexpanded && method is { MethodKind: MethodKind.LocalFunction, IsStatic: false } &&
+                !_calls.ForgetsNestedWrites(_context, method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)))
+            { throw new RegionIncompleteException(); }
             var called = _expressions.EmitOpaqueCall(invocation, method, arguments, block, assigned != null ? marker : null,
                 IrOpaqueCallEffects.All, inductiveRoot,
-                exposedOutputs: callee.BindsOpaqueAsyncCall && method.MethodKind == MethodKind.LocalFunction
-                    ? CapturedCells() : graph != null && readOnly != null ? readOnly.Value : default);
+                exposedOutputs: graph != null && readOnly != null ? readOnly.Value : default);
             if (awaited)
             { return _expressions.EmitUnknownAwait(invocation, called.Value, awaitedType, called.Continuation); }
             return method.ReturnsVoid && assigned == null ? new(marker, called.Continuation, called.Classification) : called;
-        }
-
-        ImmutableArray<(int Ordinal, IrVarId? Local)> CapturedCells()
-        {
-            var captured = _context.OwnerCapturedStorage(null, _calls);
-            return captured.IsDefault ? default : [.. _context.Variables
-                .Where(binding => captured.Contains(binding.Symbol, SymbolEqualityComparer.Default))
-                .Select(static binding => (-1, (IrVarId?)binding.Variable))];
         }
     }
 
@@ -2725,15 +2685,13 @@ internal sealed partial class RoslynTotalProgramLowerer
         ImmutableArray<(int Ordinal, IrVarId? Local)>? references,
         ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly,
         IrVarId? mutatedReceiver,
-        List<IrVarId>? mutatedStorage = null,
-        ImmutableArray<(int Ordinal, IrVarId? Local)> extra = default)
+        List<IrVarId>? mutatedStorage = null)
     {
-        var extraCount = extra.IsDefault ? 0 : extra.Length;
         var storageCount = mutatedStorage?.Count ?? 0;
-        if (references == null && readOnly == null && mutatedReceiver == null && storageCount == 0 && extraCount == 0)
+        if (references == null && readOnly == null && mutatedReceiver == null && storageCount == 0)
         { return []; }
         var builder = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>(
-            (references?.Length ?? 0) + (readOnly?.Length ?? 0) + (mutatedReceiver == null ? 0 : 1) + storageCount + extraCount);
+            (references?.Length ?? 0) + (readOnly?.Length ?? 0) + (mutatedReceiver == null ? 0 : 1) + storageCount);
         if (references is { } refs)
         { builder.AddRange(refs); }
         if (readOnly is { } ins)
@@ -2752,8 +2710,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             for (var index = 0; index < mutatedStorage.Count; index++)
             { builder.Add((-1, mutatedStorage[index])); }
         }
-        if (extraCount > 0)
-        { builder.AddRange(extra); }
         return builder.Count == builder.Capacity ? builder.MoveToImmutable() : builder.ToImmutable();
     }
 

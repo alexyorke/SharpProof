@@ -18,9 +18,11 @@ public sealed class PropertyMutationLoweringTests
         + "public int? Count { get { calls++; return v == 0 ? null : v; } set { if (value.HasValue) { calls += 10; v = value.Value; } else { calls++; v = 0; } } } "
         + "public int Calls => calls; public int Auto { get; set; } "
         + "public int Bump() { Plain += 2; Plain++; return Plain; } "
-        + "public int Down() { Plain -= 1; --Plain; return Plain; } } "
+        + "public int Down() { Plain -= 1; --Plain; return Plain; } "
+        + "public int CheckedStep() { checked { return ++Plain; } } } "
         + "public sealed class Hold { public Acc Inner { get; set; } = null!; } "
-        + "public static class H { public static Acc Pick(Acc a, Acc b, int i) { return i == 0 ? a : b; } }";
+        + "public static class H { public static Acc Pick(Acc a, Acc b, int i) { return i == 0 ? a : b; } "
+        + "public static void Add(Acc a, Acc b) { var p = a; p.Plain += (p = b).Plain; } }";
 
     [TestCase("var a = new Acc(); var r = a.Count++; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 5; var r = a.Count++; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
@@ -214,15 +216,31 @@ public sealed class PropertyMutationLoweringTests
 
     [TestCase("var a = new Acc(); return a.Bump();")]
     [TestCase("var a = new Acc(); a.Plain = 9; return a.Down();")]
-    public void ACalleeHoldingAMutatedPropertyIsNotExpanded(string body)
+    [TestCase("var a = new Acc(); var result = a.Bump(); return result * 100 + a.Calls;")]
+    [TestCase("var a = new Acc(); a.Plain = 9; var result = a.Down(); return result * 100 + a.Calls;")]
+    [TestCase(
+        "var a = new Acc(); var b = new Acc(); a.Plain = 1; b.Plain = 2; H.Add(a, b); return a.Plain * 100 + b.Plain * 10 + a.Calls;"
+    )]
+    [TestCase(
+        "var b = new Acc(); try { H.Add(null!, b); } catch (System.NullReferenceException) { return b.Calls; } return -1;"
+    )]
+    [TestCase(
+        "var a = new Acc(); a.Plain = int.MaxValue; try { a.CheckedStep(); } catch (System.OverflowException) { return a.Calls; } return -1;"
+    )]
+    public void APropertyUpdateInASourceCallRunsLikeTheCompiledCode(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
 
         using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", Types);
+        var expected = subject.Invoke([]);
         var lowering = subject.LowerSourceCalls();
 
-        Assert.That(lowering.IsExact, Is.False);
-        Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+        var execution = subject.Execute(lowering, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), execution.Unsupported?.Detail);
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)expected!)));
     }
 
     private const string Shapes =
