@@ -90,6 +90,15 @@ public sealed class NullableValueTests
         "public static int M(int? n) { Contract.Ensures(!n.HasValue || Contract.Result<int>() == (int)n); return n.GetValueOrDefault(); }"
     )]
     [TestCase("public static long? M(int? n) { Contract.Ensures(Contract.Result<long?>() == n); return n; }")]
+    [TestCase(
+        "public static int M(System.DayOfWeek? day) { Contract.Requires(day.HasValue); Contract.Ensures(Contract.Result<int>() == unchecked((int)day)); return (int)day.Value; }"
+    )]
+    [TestCase(
+        "public static bool M(System.DayOfWeek? day) { Contract.Ensures(Contract.Result<bool>() == unchecked((int?)day).HasValue); return day.HasValue; }"
+    )]
+    [TestCase(
+        "public static int M(int? n) { Contract.Requires(n.HasValue && n.Value >= 0 && n.Value <= 255); Contract.Ensures(Contract.Result<int>() == checked((int)(Port?)n)); return n.Value; } public enum Port : byte { First = 1 }"
+    )]
     [TestCase("[EnforcePure] public static int M(int? n) { return n ?? 0; }")]
     [TestCase("[EnforcePure] public static int M(int x) { int? n = x; return n.Value; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return n.HasValue ? n.Value : 0; }")]
@@ -130,6 +139,10 @@ public sealed class NullableValueTests
     [TestCase("[DoesNotThrow] public static int M(int x) { int? n = x; return n is 3 ? 10 / (x - x) : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { return new int?(1 / x).Value; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return new int?().HasValue; }")]
+    [TestCase(
+        "public static int M(System.DayOfWeek? day) { Contract.Requires(day.HasValue); Contract.Ensures(Contract.Result<int>() == unchecked((int)day)); return unchecked((int)day.Value + 1); }"
+    )]
+    [TestCase("[DoesNotThrow] public static bool M(int? n) => checked((Port?)n).HasValue; public enum Port : byte { First = 1 }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); int? n = 17; return Box(n) == null; } " + GenericBox)]
     public async Task WrongNullableClaimsAreRefuted(string member)
     {
@@ -143,6 +156,7 @@ public sealed class NullableValueTests
     [TestCase("[EnforcePure] public static int M(int? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return (int)n; }")]
     [TestCase("[DoesNotThrow] public static int M(int? n) { return n.Value; }")]
+    [TestCase("[DoesNotThrow] public static int M(System.DayOfWeek? day) => unchecked((int)day);")]
     [TestCase("[DoesNotThrow] public static string M(Header? h) => h;")]
     [TestCase("[EnforcePure] public static string M(Header? h) => h;")]
     [TestCase("[DoesNotThrow] public static nint M(nint? n) { return n.Value; }")]
