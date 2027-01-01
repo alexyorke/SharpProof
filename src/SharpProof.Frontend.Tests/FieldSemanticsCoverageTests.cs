@@ -62,28 +62,14 @@ internal sealed class FieldSemanticsCoverageTests
     [TestCase("Money", true)]
     [TestCase("Builder", true)]
     [TestCase("Table", true)]
-    [TestCase("Stamp", false)]
-    [TestCase("Pair", false)]
+    [TestCase("Stamp", true)]
+    [TestCase("Pair", true)]
     public void AStaticStoreIsAdmittedAfterInitializationOnlyForAPlainMutableStatic(string name, bool expected)
     {
         var (compilation, _) = Compile();
         var field = compilation.GetTypeByMetadataName("Holder")!.GetMembers(name).OfType<IFieldSymbol>().Single();
 
         Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, compilation.Assembly), Is.EqualTo(expected));
-    }
-
-    [TestCase("Stamp", true)]
-    [TestCase("Pair", true)]
-    [TestCase("Fixed", false)]
-    public void APlainStaticSimpleAssignmentAdmitsStructFieldsAfterInitialization(string name, bool expected)
-    {
-        var (compilation, _) = Compile();
-        var field = compilation.GetTypeByMetadataName("Holder")!.GetMembers(name).OfType<IFieldSymbol>().Single();
-
-        Assert.That(
-            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, compilation.Assembly, simpleAssignment: true),
-            Is.EqualTo(expected)
-        );
     }
 
     [Test]

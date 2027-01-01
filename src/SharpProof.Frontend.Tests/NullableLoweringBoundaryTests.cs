@@ -68,7 +68,7 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("return a.Equals((object)(int?)d) ? 1 : 0;", false)]
     [TestCase("return a.Equals((object)System.Environment.ProcessorCount) ? 1 : 0;", false)]
     [TestCase("object o; return a.Equals(o = S.Field = b) ? 1 : 0;", true)]
-    [TestCase("object o; return a.Equals(o = S.Field++) ? 1 : 0;", false)]
+    [TestCase("object o; return a.Equals(o = S.Field++) ? 1 : 0;", true)]
     [TestCase("var text = e.ToString(); return text.Length;", true)]
     [TestCase("return (d + d) > 1 ? 1 : 0;", false)]
     [TestCase("return ((int?)d + a) ?? 0;", false)]

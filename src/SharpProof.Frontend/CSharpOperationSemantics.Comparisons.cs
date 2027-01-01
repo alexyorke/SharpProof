@@ -2,19 +2,6 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    internal static bool IsNativeIntegerComparison(IBinaryOperation binary)
-    {
-        binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
-        return binary is
-        {
-            IsLifted: false, OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean,
-            LeftOperand.Type: { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } left,
-            RightOperand.Type: { IsNativeIntegerType: true } right,
-            OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
-                BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual
-        } && left.SpecialType == right.SpecialType;
-    }
-
     internal static bool IsIntegerCompareTo(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));

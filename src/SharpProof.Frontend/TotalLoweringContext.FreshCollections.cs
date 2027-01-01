@@ -14,20 +14,17 @@ internal sealed partial class TotalLoweringContext
             var originalBuilder = ImmutableArray.CreateBuilder<IOperation>();
             CollectOperations(graph.OriginalOperation, originalBuilder);
             Original = originalBuilder.ToImmutable();
-            var flowBuilder = ImmutableArray.CreateBuilder<IOperation>();
             var invocations = 0;
             for (var index = 0; index < graph.Blocks.Length; index++)
             {
                 var block = graph.Blocks[index];
                 for (var opIndex = 0; opIndex < block.Operations.Length; opIndex++)
-                { CollectFlowOperations(block.Operations[opIndex], flowBuilder, ref invocations); }
+                { CollectFlowOperations(block, block.Operations[opIndex], ref invocations); }
                 if (block.BranchValue != null)
-                { CollectFlowOperations(block.BranchValue, flowBuilder, ref invocations); }
+                { CollectFlowOperations(block, block.BranchValue, ref invocations); }
             }
-            Flow = flowBuilder.ToImmutable();
-            All = Original.AddRange(Flow);
+            All = Original.AddRange(Flow.Keys);
             Bases = BasesOf(All);
-            StoreTargets = StoreTargetCapturesOf(graph);
             BlockOrder = BlockOrderOf(graph);
             Invocations = invocations;
         }
@@ -39,13 +36,16 @@ internal sealed partial class TotalLoweringContext
             { CollectOperations(child, destination); }
         }
 
-        private static void CollectFlowOperations(IOperation operation, ImmutableArray<IOperation>.Builder destination, ref int invocations)
+        private void CollectFlowOperations(BasicBlock block, IOperation operation, ref int invocations)
         {
-            destination.Add(operation);
-            if (operation is IInvocationOperation)
+            var core = CoreOperation.Project(operation);
+            Flow[operation] = core;
+            if (core.Kind == CoreKind.Call)
             { invocations++; }
+            if (operation is IFlowCaptureReferenceOperation reference)
+            { RecordUse(block, reference); }
             foreach (var child in operation.ChildOperations)
-            { CollectFlowOperations(child, destination, ref invocations); }
+            { CollectFlowOperations(block, child, ref invocations); }
         }
 
         internal int Invocations { get; }
@@ -54,14 +54,29 @@ internal sealed partial class TotalLoweringContext
 
         internal ImmutableArray<IOperation> Original { get; }
 
-        internal ImmutableArray<IOperation> Flow { get; }
+        internal Dictionary<IOperation, CoreOperation> Flow { get; } = [];
 
         internal ImmutableArray<IOperation> All { get; }
 
         internal (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) Bases { get; }
 
-        internal (ImmutableArray<CaptureId> Simple, ImmutableArray<CaptureId> Compound, ImmutableArray<CaptureId> DynamicReferences)
-            StoreTargets { get; }
+        internal Dictionary<CaptureId, CoreKind> Uses { get; } = [];
+        internal HashSet<CaptureId>? Readbacks { get; private set; }
+
+        private void RecordUse(BasicBlock block, IFlowCaptureReferenceOperation reference)
+        {
+            var id = reference.Id;
+            if (reference.Parent is IFlowCaptureOperation copy && copy.Value == reference && FollowsCapture(block, copy, id))
+            {
+                (Readbacks ??= []).Add(id);
+                return;
+            }
+            var role = IsDynamicReferenceArgument(reference) ? CoreKind.Address : CoreKind.Special;
+            if (reference.Parent is { } parent && Flow.TryGetValue(parent, out var target) &&
+                target.First == reference && target.Kind is CoreKind.Store or CoreKind.Update)
+            { role = target.Kind; }
+            Uses[id] = Uses.TryGetValue(id, out var existing) && existing != role ? CoreKind.Special : role;
+        }
     }
 
     private static GraphFacts FactsOf(ControlFlowGraph graph)
