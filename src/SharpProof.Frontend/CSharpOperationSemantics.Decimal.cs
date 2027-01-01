@@ -6,13 +6,12 @@ internal static partial class CSharpOperationSemantics
     {
         var lhs = left?.ConstantValue is { HasValue: true, Value: decimal x } ? x : (decimal?)null;
         var rhs = right.ConstantValue is { HasValue: true, Value: decimal y } ? y : (decimal?)null;
-        // Decimal's range is symmetric. A result bounded by either operand's magnitude fits,
-        // including a remainder, whose magnitude never exceeds that of its dividend.
+        // Some runtimes compute a remainder through division, so the intermediate quotient must fit.
         var overflow = kind switch
         {
             BinaryOperatorKind.Add or BinaryOperatorKind.Subtract => lhs != 0m && rhs != 0m,
             BinaryOperatorKind.Multiply => lhs is not (>= -1m and <= 1m) && rhs is not (>= -1m and <= 1m),
-            BinaryOperatorKind.Divide => lhs != 0m && rhs is not (<= -1m or >= 1m or 0m),
+            BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder => lhs != 0m && rhs is not (<= -1m or >= 1m or 0m),
             _ => false
         };
         var zero = kind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder && rhs is null or 0m;
