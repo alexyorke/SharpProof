@@ -157,6 +157,9 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("int Target(object o) { var a = o as int[]; return a != null ? a.Length : -1; }")]
     [TestCase("int Target(object[] o) { var a = o as string[]; return a != null ? a.Length : -1; }")]
     [TestCase("int Target(object o) { var a = o as int[,]; return a != null ? 1 : -1; }")]
+    [TestCase("bool Target(System.Array o) => (o as int[][]) is null;")]
+    [TestCase("int Target(System.Array o) { var rows = (int[][])o; return rows == null ? 0 : rows.Length; }")]
+    [TestCase("int Target(object o) => ((int[][][])o).Length;")]
     [TestCase("int Target(object o) { var a = o as System.Action; return a != null ? 1 : -1; }")]
     [TestCase("int Target(object[] o) => ((string[])o).Length;")]
     [TestCase("int Target<T>(object o) => ((T[])o).Length;")]
@@ -585,16 +588,42 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(subject.Execute(lowering, [1]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
-    [Test]
-    public void JaggedDowncastDistinguishesNullAndInvalidCast()
+    [TestCase("var rows = o as int[][]; return rows == null ? 0 : rows.Length;")]
+    [TestCase("var rows = (int[][])o; return rows == null ? 0 : 1;")]
+    [TestCase("var groups = o as string[][][]; return groups == null ? 0 : groups.Length;")]
+    [TestCase("return ((int[][][])o).Length;")]
+    public void AReferenceCastRetainsArrayNullness(string body)
     {
         using var subject = TypedProgramSubject.Create(
-            "int Target(int x) { object o = x == 0 ? null : new object(); return ((int[][])o).Length; }",
+            "int Target(int n) { object o = n == 0 ? null : new object(); try { " + body
+                + " } catch (System.InvalidCastException) { return -1; } catch (System.NullReferenceException) { return -2; } }",
+            admitsUnknownCalls: true
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        foreach (var input in new[] { 0, 1 })
+        {
+            var replay = subject.Execute(lowered, [input]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([input])));
+        }
+    }
+
+    [TestCase("int[]")]
+    [TestCase("int[][]")]
+    public void ArrayLengthAfterDowncastDistinguishesNullAndInvalidCast(string type)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { object o = x == 0 ? null : new object(); return ((" + type + ")o).Length; }",
             admitsUnknownCalls: true
         );
         var lowering = LowerClaim(subject);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Invoke([0]), Is.TypeOf<NullReferenceException>());
+        Assert.That(subject.Invoke([1]), Is.TypeOf<InvalidCastException>());
         Assert.That(subject.Execute(lowering, [0]).Exception?.Kind, Is.EqualTo(IrExceptionKind.NullReference));
         Assert.That(subject.Execute(lowering, [1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.InvalidCast));
     }
@@ -637,7 +666,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("bool Target<T>(T value) => value is int or string;", false)]
     [TestCase("bool Target<T>(dynamic o) => o is T or string;")]
     [TestCase("int Target(object o) => ((int[][])o).Length;", false)]
-    [TestCase("int Target(object o) => ((int[][][])o).Length;")]
     [TestCase("int[] Target(object o) => o as int[];", false)]
     [TestCase("T Target<T>() where T : new() => new T();", false)]
     [TestCase("System.Range Target(int a, int b) => a..b;", false)]
