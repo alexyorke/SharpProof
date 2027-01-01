@@ -226,7 +226,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 ? UnknownCollectionShape.Struct : null;
         }
         return named.TypeKind == TypeKind.Class && TakesNoWrittenArgument(construct) &&
-            (IsEmptyBrackets(collection) || !collection.Elements.IsEmpty && (IsFrameworkAddCollection(named) || HasMetadataAddCollection(named, collection)))
+            (IsEmptyBrackets(collection) || !collection.Elements.IsEmpty && HasMetadataAddCollection(named, collection))
             ? UnknownCollectionShape.Class : null;
     }
 
@@ -284,30 +284,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             SpecialType.System_Collections_Generic_IReadOnlyCollection_T or SpecialType.System_Collections_Generic_IReadOnlyList_T;
     }
 
-    private bool IsFrameworkAddCollection(INamedTypeSymbol type)
-    {
-        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.Arity != 1 ||
-            !type.DeclaringSyntaxReferences.IsEmpty ||
-            !CSharpOperationSemantics.IsFrameworkAssembly(type.ContainingAssembly) ||
-            !CSharpOperationSemantics.ImplementsFrameworkGenericInterface(type, "ICollection`1", 1))
-        { return false; }
-        var found = false;
-        for (var current = type; current != null; current = current.BaseType)
-        {
-            foreach (var add in current.GetMembers("Add").OfType<IMethodSymbol>())
-            {
-                if (!add.IsStatic && add.DeclaredAccessibility == Accessibility.Public &&
-                    add.Parameters.Length == 1 && add.Parameters[0].RefKind == RefKind.None)
-                {
-                    if (MetadataCallee?.Invoke(add) != null)
-                    { return false; }
-                    found = true;
-                }
-            }
-        }
-        return found;
-    }
-
     private bool HasMetadataAddCollection(INamedTypeSymbol type, ICollectionExpressionOperation collection)
     {
         if (type.IsAbstract || !type.DeclaringSyntaxReferences.IsEmpty ||
@@ -319,14 +295,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             foreach (var add in current.GetMembers("Add").OfType<IMethodSymbol>())
             {
-                if (!add.IsStatic && add.DeclaredAccessibility == Accessibility.Public &&
-                    add.Parameters.Length == 1 && add.Parameters[0].RefKind == RefKind.None)
-                {
-                    if (!add.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(add.ContainingNamespace) ||
-                        MetadataCallee?.Invoke(add) != null)
-                    { return false; }
-                    adds.Add(add);
-                }
+                if (add.IsStatic || add.DeclaredAccessibility != Accessibility.Public || add.Parameters.IsEmpty)
+                { continue; }
+                if (!add.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(add.ContainingNamespace) ||
+                    MetadataCallee?.Invoke(add) != null)
+                { return false; }
+                if (add.Parameters.Length == 1 && add.Parameters[0].RefKind == RefKind.None)
+                { adds.Add(add); }
             }
         }
         if (adds.Count == 0)
@@ -335,11 +310,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         foreach (var element in collection.Elements)
         {
             if (element is ISpreadOperation)
-            {
-                if (!CSharpOperationSemantics.IsFrameworkAssembly(type.ContainingAssembly))
-                { return false; }
-                continue;
-            }
+            { continue; }
             if (element.Type is { } elementType)
             {
                 if (!methods.Any(add =>

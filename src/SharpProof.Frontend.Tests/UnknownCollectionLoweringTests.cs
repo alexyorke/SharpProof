@@ -42,6 +42,11 @@ public sealed class UnknownCollectionLoweringTests
     [TestCase("System.ReadOnlySpan<int> s = [1, 2]; System.ReadOnlySpan<int> x = [.. s, a]; return a;")]
     [TestCase("int[] s = new int[2]; System.ReadOnlySpan<int> x = [.. s, a]; return a;")]
     [TestCase("System.Text.Json.Nodes.JsonArray x = [1, 2]; return a;")]
+    [TestCase("System.Text.Json.Nodes.JsonArray other = [1]; System.Text.Json.Nodes.JsonArray x = [.. other, 2]; return a;")]
+    [TestCase("System.Text.Json.Nodes.JsonNode[] items = new System.Text.Json.Nodes.JsonNode[1]; System.Text.Json.Nodes.JsonArray x = [.. items, 1]; return a;")]
+    [TestCase("System.Text.Json.Nodes.JsonArray x = [.. new System.Text.Json.Nodes.JsonNode[1]]; return a;")]
+    [TestCase("System.Collections.Specialized.StringCollection x = [.. new string[1], Name(a)]; return a;")]
+    [TestCase("System.Collections.Specialized.StringCollection x = [.. new string[1]]; return a;")]
     [TestCase("object[] x = [a]; return Use([x, a]); } static int Use(object[] values) { return 1;")]
     [TestCase("string s = null; object[] o = new object[1]; object[] x = [.. o, s]; return x.Length;")]
     [TestCase("try { System.Collections.Generic.List<int> x = [a]; return x.Count; } catch (System.Exception) { return 0; }")]
@@ -145,6 +150,7 @@ public sealed class UnknownCollectionLoweringTests
 
     [TestCase("Bag x = [a]; return x.Count;")]
     [TestCase("System.Collections.Generic.List<int> x = [.. new Bag(), Name(a).Length]; return x.Count;")]
+    [TestCase("System.Text.Json.Nodes.JsonArray x = [.. new Bag(), 1]; return a;")]
     [TestCase("System.Collections.Generic.List<int> x = [__refvalue(__makeref(a), int)]; return x.Count;")]
     public void OtherShapesKeepTheirRefusal(string body)
     {
@@ -164,6 +170,7 @@ public sealed class UnknownCollectionLoweringTests
     [TestCase("System.Span<int>", "int[]", "..first, n++, ..second", 1)]
     [TestCase("System.Collections.Immutable.ImmutableArray<int>", "int[]", "..first, n++, ..second", 1)]
     [TestCase("System.Collections.Generic.IReadOnlyList<int>", "int[]", "..first, n++, ..second", 1)]
+    [TestCase("System.Text.Json.Nodes.JsonArray", "int[]", "..first, n++, ..second", 0)]
     public void SpreadAndFollowingMutationMatchTheEmittedOrder(string targetType, string inputType, string elements, int writesBeforeSpread)
     {
         using var subject = TypedProgramSubject.Create(
@@ -245,7 +252,10 @@ public sealed class UnknownCollectionLoweringTests
         );
     }
 
-    private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject)
+    private static FrontendProgramLoweringResult Lower(
+        TypedProgramSubject subject,
+        Func<TotalLoweringContext, bool>? prepareMetadataCallee = null
+    )
     {
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
         {
@@ -259,7 +269,62 @@ public sealed class UnknownCollectionLoweringTests
             null,
             TestContext.CurrentContext.CancellationToken,
             static _ => null,
-            opaqueCalls: true
+            opaqueCalls: true,
+            prepareMetadataCallee: prepareMetadataCallee
         );
+    }
+
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void NonFrameworkMetadataAddCollectionSpreadChecksAllAddOverloads(bool flagOptionalAdd, bool expectedExact)
+    {
+        var libraryTree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
+            """
+            public sealed class ExternalBag : System.Collections.Generic.IEnumerable<int>
+            {
+                public void Add(int item) { }
+                public System.Collections.Generic.IEnumerator<int> GetEnumerator() => System.Linq.Enumerable.Empty<int>().GetEnumerator();
+                System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+            }
+            public sealed class GuardedBag : System.Collections.Generic.IEnumerable<string>
+            {
+                public void Add(int item) { }
+                public void Add(string item, int tag = 0) { }
+                public System.Collections.Generic.IEnumerator<string> GetEnumerator() => System.Linq.Enumerable.Empty<string>().GetEnumerator();
+                System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+            }
+            """,
+            path: "external.cs"
+        );
+        var library = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "ExternalBagLib",
+            [libraryTree],
+            TestMetadataReferences.Platform,
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary)
+        );
+        using var pe = new MemoryStream();
+        Assert.That(library.Emit(pe).Success, Is.True);
+        var metadata = Microsoft.CodeAnalysis.MetadataReference.CreateFromImage(pe.ToArray());
+        var references = TestMetadataReferences.Platform.Append(metadata).ToArray();
+        var body = flagOptionalAdd
+            ? "string[] src = new string[1]; GuardedBag x = [.. src]; return a;"
+            : "int[] src = new int[1]; ExternalBag x = [.. src, a]; return a;";
+        using var subject = TypedProgramSubject.Create("int Target(int a) { " + body + " }", references: references);
+        var lowering = Lower(
+            subject,
+            frame =>
+            {
+                if (!flagOptionalAdd || frame.Target.Name != "Add" || frame.Target.Parameters.Length != 2)
+                { return false; }
+                var holds = frame.Factory.Boolean(true);
+                var site = frame.Factory.CreateOperation("clause");
+                var image = new TotalMetadataImage(frame.Target, new string('0', 64), "library", string.Empty, []);
+                var evidence = new TotalIlClosedAttribute(1, 0, 1, 1, 1, 1, "attribute", "constructor", "kind", [], [], 0, 0);
+                frame.MetadataCallPreconditions = [new(holds, holds, site, image, evidence, new string('0', 64))];
+                return true;
+            }
+        );
+
+        Assert.That(lowering.IsExact, Is.EqualTo(expectedExact), lowering.Classification.Abstention.ToString());
     }
 }
