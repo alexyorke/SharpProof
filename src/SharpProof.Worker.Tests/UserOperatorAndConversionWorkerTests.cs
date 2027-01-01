@@ -31,6 +31,58 @@ public sealed class UserOperatorAndConversionWorkerTests
         Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
+    [TestCase("implicit operator int[][]", "grid", "value.Height", true)]
+    [TestCase("implicit operator int[][]", "grid", "value.Height + 1", false)]
+    [TestCase("int[][] operator -", "-grid", "value.Height", true)]
+    [TestCase("int[][] operator -", "-grid", "value.Height + 1", false)]
+    public async Task SourceOperatorsPreserveJaggedArrayLength(string signature, string expression, string height, bool proven)
+    {
+        var result = await ResultAsync($$"""
+            public readonly struct Grid
+            {
+                public readonly int Height;
+                public Grid(int height) { Height = height; }
+                public static {{signature}}(Grid value) => new int[{{height}}][];
+            }
+
+            public static int M(int height)
+            {
+                Contract.Requires(height == 2);
+                Contract.Ensures(Contract.Result<int>() == height);
+                var grid = new Grid(height);
+                int[][] batch = {{expression}};
+                return batch.Length;
+            }
+            """, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [TestCase("implicit operator int[][]", "grid")]
+    [TestCase("int[][] operator -", "-grid")]
+    public async Task JaggedArrayOperatorsCannotHideStaticWrites(string signature, string expression)
+    {
+        var result = await ResultAsync($$"""
+            public static int Calls;
+            public readonly struct Grid
+            {
+                public static {{signature}}(Grid value)
+                {
+                    Calls++;
+                    return new int[2][];
+                }
+            }
+
+            [EnforcePure] public static int M(Grid grid)
+            {
+                int[][] batch = {{expression}};
+                return batch.Length;
+            }
+            """, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("[DoesNotThrow] public static double M(nint x) => (double)x;")]
     [TestCase("[DoesNotThrow] public static float M(nuint x) => (float)x;")]
     [TestCase("[DoesNotThrow] public static nint M(double x) => unchecked((nint)x);")]
