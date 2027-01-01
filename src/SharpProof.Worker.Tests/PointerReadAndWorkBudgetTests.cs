@@ -17,6 +17,11 @@ public sealed class PointerReadAndWorkBudgetTests
             public fixed byte Bytes[16];
             public fixed int Ints[4];
             public fixed double Doubles[4];
+            public fixed bool Bools[4];
+        }
+        public sealed class Holder
+        {
+            public Packet Header;
         }
         public struct Point
         {
@@ -35,6 +40,12 @@ public sealed class PointerReadAndWorkBudgetTests
     [TestCase("[DoesNotThrow] public static unsafe int M(Packet p, int i) { if (i >= 0 && i < 4) return p.Ints[i]; return 0; }")]
     [TestCase("[ZeroAllocations] public static unsafe int M(Packet p, int i) { if (i >= 0 && i < 4) return p.Ints[i]; return 0; }")]
     [TestCase("[EnforcePure] public static unsafe double M(Packet p, int i) { if (i >= 0 && i < 4) return p.Doubles[i]; return 0; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Packet p, int i) { if (i >= 0 && i < 16) p.Bytes[i] = 1; }")]
+    [TestCase("[EnforcePure] public static unsafe void M(Packet p, uint i) { if (i < 4) p.Ints[i] = 1; }")]
+    [TestCase("[ZeroAllocations] public static unsafe void M(Packet p, ulong i) { if (i < 4) p.Ints[i] = 1; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Packet p, int i) { if (i >= 0 && i < 16) p.Bytes[i] = (byte)(i = 16); }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Holder h, int i) { if (h != null && i >= 0 && i < 16) h.Header.Bytes[i] = 1; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Holder h, uint i) { if (h != null && i < 4) h.Header.Bools[i] = (h = null!) == null; }")]
     [TestCase(
         "public static unsafe int M(int[] a, nint addr) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var v = *(int*)addr; return a[0]; }"
     )]
@@ -88,6 +99,15 @@ public sealed class PointerReadAndWorkBudgetTests
 
     [TestCase("[DoesNotThrow] public static unsafe byte M(Packet p, int i) => p.Bytes[i];")]
     [TestCase("[EnforcePure] public static unsafe byte M(Packet p, int i) => p.Bytes[i];")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Packet p, int i) { p.Bytes[i] = 1; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Packet p, int i) { if (i < 16) p.Bytes[i] = 1; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Packet p, ulong i) { if (i == 4294967296UL) p.Ints[i] = 1; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Packet p, int i) { if (i >= 16) p.Bytes[i] = (byte)(i = 0); }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Holder h, int i) { if (i >= 0 && i < 16) h.Header.Bytes[i] = 1; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Holder h, Holder other, uint i) { if (other != null && i < 4) h.Header.Bools[i] = (h = other) != null; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Packet p, int i, int v) { if (i >= 0 && i < 16) p.Bytes[i] = checked((byte)v); }")]
+    [TestCase("[EnforcePure] public static unsafe void M(Holder h, int i) { if (h != null && i >= 0 && i < 16) h.Header.Bytes[i] = 1; }")]
+    [TestCase("[EnforcePure] public static unsafe void M(ref Packet p, uint i) { if (i < 4) p.Ints[i] = 1; }")]
     [TestCase("[DoesNotThrow] public static unsafe int M(nint addr) => *(int*)addr;")]
     [TestCase("[EnforcePure] public static unsafe int M(nint addr) => *(int*)addr;")]
     [TestCase("[ZeroAllocations] public static unsafe int M(nint addr) => *(int*)addr;")]
