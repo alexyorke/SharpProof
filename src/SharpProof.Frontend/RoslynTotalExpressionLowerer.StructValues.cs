@@ -1,5 +1,10 @@
 namespace SharpProof.Frontend;
 
+// A place keeps its location, so a later load observes writes made by the RHS.
+// Struct projections are ordered from the leaf back toward that location.
+internal readonly record struct Place(IOperation Source, IrVarId Slot = default, IrLocation? Location = null,
+    List<IFieldSymbol>? Fields = null);
+
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     internal bool TryStructStorage(IOperation? instance, out IrVarId storage)
@@ -87,28 +92,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return false;
     }
 
-    // A place keeps its location, so a later load observes writes made by the RHS.
-    // Struct projections are ordered from the leaf back toward that location.
-    private readonly record struct Place(IOperation Source, IrVarId Slot = default, IrLocation? Location = null,
-        List<IFieldSymbol>? Fields = null);
-    private Dictionary<CaptureId, Place>? _capturedPlaces;
-
-    private TotalBodyValue? StructMutation(IOperation operation, IrBlockId block, int depth)
+    private TotalBodyValue? StructMutation(IOperation operation, CoreOperation core, IrBlockId block, int depth)
     {
-        var target = operation switch
-        {
-            ISimpleAssignmentOperation { IsRef: false } assignment => assignment.Target,
-            ICompoundAssignmentOperation compound => compound.Target,
-            IIncrementOrDecrementOperation increment => increment.Target,
-            _ => null
-        };
-        if (target == null || Reject(operation, depth) != FrontendAbstention.None)
+        if (core is not { Kind: CoreKind.Store or CoreKind.Update, First: { } target } ||
+            Reject(operation, depth) != FrontendAbstention.None)
         { return null; }
-        if (target is IFlowCaptureReferenceOperation capture && _capturedPlaces?.TryGetValue(capture.Id, out var held) == true)
+        var captured = _context.CapturedPlace(target);
+        if (captured.Address is { } held)
         {
-            var original = operation is ICompoundAssignmentOperation
-                ? _factory.Variable(_context.Capture(capture.Id, capture.Type)) : null;
-            return MutatePlace(operation, held, block, depth, original);
+            if (core.Kind == CoreKind.Update && captured.Original == null)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedMutation); }
+            return MutatePlace(operation, held, block, depth, captured.Original);
         }
         var access = target as IMemberReferenceOperation ?? _context.ResolvedCapturedStore(target) as IMemberReferenceOperation;
         var field = StructPlaceField(access);
@@ -155,26 +149,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
-    internal TotalBodyValue? PinMemberStoreTarget(IFlowCaptureOperation capture, IMemberReferenceOperation target, IrBlockId block)
+    internal TotalBodyValue? PinStructPlace(IFlowCaptureOperation capture, IMemberReferenceOperation target, IrBlockId block,
+        out Place? address)
     {
-        var instance = target.Instance!;
-        var compound = _context.IsCompoundTargetCapture(capture.Id);
-        if (StructPlaceField(target) is { } field)
-        {
-            var place = AddressOfPlace(capture, field, instance, ref block, 0, out var failure);
-            if (place is not { } address)
-            { return failure; }
-            (_capturedPlaces ??= [])[capture.Id] = address;
-            return new(compound ? ReadPlace(target, address, block) : ReadRoot(address), block, FrontendSubsetClassification.Exact);
-        }
-        if (target is not IFieldReferenceOperation || instance.Type is not { IsReferenceType: true })
+        address = null;
+        if (StructPlaceField(target) is not { } field || target.Instance is not { } instance)
         { return null; }
-        if (IsImplicitThis(instance))
-        { return compound ? LowerBodyValue(target, block, 0) : null; }
-        if (instance is IInstanceReferenceOperation)
-        { return null; }
-        var pinned = PinStoreReceiver(instance, block);
-        return compound && pinned.Classification.IsExact ? LowerBodyValue(target, pinned.Continuation, 0) : pinned;
+        address = AddressOfPlace(capture, field, instance, ref block, 0, out var failure);
+        if (address is not { } place)
+        { return failure; }
+        var value = _context.IsCompoundTargetCapture(capture.Id) ? ReadPlace(target, place, block) : ReadRoot(place);
+        return new(value, block, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue MutatePlace(IOperation operation, Place place, IrBlockId block, int depth, IrTerm? original = null)

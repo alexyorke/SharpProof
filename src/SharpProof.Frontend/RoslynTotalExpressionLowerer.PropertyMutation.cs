@@ -36,8 +36,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (captured == null && PinIndexerArguments(operation, target.Arguments, ref block, depth) is { } failed)
             { return failed; }
             // A branching RHS has already evaluated the receiver, arguments and getter.
-            var read = captured == null ? LowerBodyValue(target, block, depth + 1)
-                : new TotalBodyValue(_factory.Variable(_context.Capture(captured.Id, target.Type)), block, FrontendSubsetClassification.Exact);
+            var original = captured == null ? null : _context.CapturedPlace(captured).Original;
+            if (captured != null && original == null)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedMutation); }
+            var read = original == null ? LowerBodyValue(target, block, depth + 1)
+                : new TotalBodyValue(original, block, FrontendSubsetClassification.Exact);
             if (!read.Classification.IsExact)
             { return Approximate(operation, read.Continuation, read.Classification.Abstention); }
             var old = Pin(target, read.Value, read.Continuation);
@@ -182,13 +185,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return true;
     }
 
-    internal TotalBodyValue? PinPropertyStoreTarget(IPropertyReferenceOperation target, IrBlockId block, bool readValue = false)
+    internal TotalBodyValue? PinPropertyStoreTarget(IPropertyReferenceOperation target, IrBlockId block, CoreKind use)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls && !readValue ||
+        if (use == CoreKind.Store && (!AllowOpaqueCalls || target.Arguments.IsEmpty) ||
             target.Property is not { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, SetMethod: not null } ||
-            !readValue && target.Arguments.IsEmpty || !HasPlainArguments(target.Arguments))
+            !HasPlainArguments(target.Arguments))
         { return null; }
         if (!TryPinPropertyReceiver(target, pin: true, ref block, out _, out var pinFailure))
         { return null; }
@@ -196,8 +199,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return pinFailure; }
         if (PinIndexerArguments(target, target.Arguments, ref block, 0) is { } failure)
         { return failure; }
-        return readValue ? LowerBodyValue(target, block, 1)
-            : new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
+        return new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? StoreProperty(IOperation store, IPropertyReferenceOperation target, IOperation assigned,

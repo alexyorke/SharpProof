@@ -2,15 +2,10 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class TotalLoweringContext
 {
-    private HashSet<CaptureId>? _storeTargetCaptures;
-    private HashSet<CaptureId>? _compoundTargetCaptures;
-    private HashSet<CaptureId>? _dynamicReferenceCaptures;
     private HashSet<CaptureId>? _referenceReturnCaptures;
-    // One store for all typed flow-capture targets (property, array element,
-    // ref local, field). Record sites in RoslynTotalProgramLowerer assign each
-    // capture id exactly one kind by disjoint value pattern, so a typed getter
-    // returning null on kind mismatch matches the former per-kind dictionaries.
-    private Dictionary<CaptureId, IOperation>? _capturedStores;
+    // A location may survive a branching operand. Only an update needs both
+    // its location and the value read before the branch.
+    private Dictionary<CaptureId, (IOperation Place, IrTerm? Original, Place? Address)>? _capturedStores;
 
     internal void TrackReferenceReturnCaptures(ControlFlowGraph graph)
     {
@@ -107,67 +102,28 @@ internal sealed partial class TotalLoweringContext
     internal bool IsReferenceReturnCapture(CaptureId capture)
     { return Contains(_referenceReturnCaptures, capture); }
 
-    internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
+    private GraphFacts? _graphFacts;
+
+    internal void BindGraph(ControlFlowGraph graph)
     {
-        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        var (simple, compound, dynamicReferences) = FactsOf(graph).StoreTargets;
-        if (!simple.IsEmpty)
-        { (_storeTargetCaptures ??= []).UnionWith(simple); }
-        if (!compound.IsEmpty)
-        { (_compoundTargetCaptures ??= []).UnionWith(compound); }
-        if (!dynamicReferences.IsEmpty)
-        { (_dynamicReferenceCaptures ??= []).UnionWith(dynamicReferences); }
+        _graphFacts = FactsOf(RepositoryParameterGuard.NotNull(graph, nameof(graph)));
+    }
+
+    internal CoreOperation Core(IOperation operation)
+    {
+        return TryGetStoredValue(_graphFacts?.Flow, operation, out var core) ? core : CoreOperation.Project(operation);
+    }
+
+    internal CoreKind CaptureUse(CaptureId id)
+    {
+        return TryGetStoredValue(_graphFacts?.Uses, id, out var role) ? role : CoreKind.Special;
     }
 
     internal bool IsDynamicReferenceCapture(CaptureId id)
-    { return Contains(_dynamicReferenceCaptures, id); }
+    { return CaptureUse(id) == CoreKind.Address; }
 
-    private static (ImmutableArray<CaptureId> Simple, ImmutableArray<CaptureId> Compound, ImmutableArray<CaptureId> DynamicReferences)
-        StoreTargetCapturesOf(ControlFlowGraph graph)
-    {
-        HashSet<CaptureId>? stored = null;
-        HashSet<CaptureId>? compounded = null;
-        HashSet<CaptureId>? dynamicReferences = null;
-        HashSet<CaptureId>? otherwise = null;
-        foreach (var block in graph.Blocks)
-        {
-            foreach (var root in block.Operations)
-            { Scan(block, root); }
-            if (block.BranchValue is { } branch)
-            { Scan(block, branch); }
-        }
-        return (Exclusive(stored, compounded), Exclusive(compounded, stored), Exclusive(dynamicReferences, null));
-
-        ImmutableArray<CaptureId> Exclusive(HashSet<CaptureId>? targets, HashSet<CaptureId>? other)
-        {
-            if (targets == null)
-            { return []; }
-            var result = ImmutableArray.CreateBuilder<CaptureId>();
-            foreach (var id in targets)
-            {
-                if (!Contains(otherwise, id) && !Contains(other, id))
-                { result.Add(id); }
-            }
-            return result.ToImmutable();
-        }
-
-        void Scan(BasicBlock block, IOperation root)
-        {
-            foreach (var node in root.DescendantsAndSelf())
-            {
-                if (node is not IFlowCaptureReferenceOperation reference)
-                { continue; }
-                if (IsDynamicReferenceArgument(reference))
-                { (dynamicReferences ??= []).Add(reference.Id); }
-                else if (reference.Parent is ISimpleAssignmentOperation { IsRef: false } assignment && assignment.Target == reference)
-                { (stored ??= []).Add(reference.Id); }
-                else if (reference.Parent is ICompoundAssignmentOperation compound && compound.Target == reference)
-                { (compounded ??= []).Add(reference.Id); }
-                else if (!(reference.Parent is IFlowCaptureOperation copy && copy.Value == reference && FollowsCapture(block, copy, reference.Id)))
-                { (otherwise ??= []).Add(reference.Id); }
-            }
-        }
-    }
+    internal bool ReadsCapturedStore(CaptureId id)
+    { return Contains(_graphFacts?.Readbacks, id); }
 
     internal static RefKind? DynamicArgumentRefKind(IOperation operation, int index)
     {
@@ -202,23 +158,23 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool IsStoreTargetCapture(CaptureId capture)
-    { return Contains(_storeTargetCaptures, capture); }
+    { return CaptureUse(capture) == CoreKind.Store; }
 
     internal bool IsCompoundTargetCapture(CaptureId capture)
-    { return Contains(_compoundTargetCaptures, capture); }
+    { return CaptureUse(capture) == CoreKind.Update; }
 
-    internal void RecordCaptureStore(CaptureId capture, IOperation value)
-    { (_capturedStores ??= [])[capture] = RepositoryParameterGuard.NotNull(value, nameof(value)); }
+    internal void RecordCapturedPlace(IFlowCaptureOperation capture, IrTerm? original = null, Place? address = null)
+    { (_capturedStores ??= [])[capture.Id] = (capture.Value, original, address); }
 
-    private TOperation? CapturedStore<TOperation>(IOperation operation) where TOperation : class, IOperation
+    internal (IOperation? Place, IrTerm? Original, Place? Address) CapturedPlace(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return operation is IFlowCaptureReferenceOperation reference &&
-            TryGetStoredValue(_capturedStores, reference.Id, out var captured) ? captured as TOperation : null;
+            TryGetStoredValue(_capturedStores, reference.Id, out var captured) ? captured : default;
     }
 
     internal IArrayElementReferenceOperation? CapturedArrayElement(IOperation operation)
-    { return CapturedStore<IArrayElementReferenceOperation>(operation); }
+    { return CapturedPlace(operation).Place as IArrayElementReferenceOperation; }
 
     // A direct array element, or the element its flow capture was recorded from.
     internal IArrayElementReferenceOperation? ResolvedArrayElement(IOperation operation)
@@ -229,8 +185,8 @@ internal sealed partial class TotalLoweringContext
 
     internal IOperation? ResolvedCapturedStore(IOperation operation)
     {
-        var captured = CapturedStore<IOperation>(operation);
-        return captured is IFieldReferenceOperation or IPropertyReferenceOperation or IArrayElementReferenceOperation ? captured : null;
+        var place = CapturedPlace(operation).Place;
+        return place is IFieldReferenceOperation or IArrayElementReferenceOperation or IPropertyReferenceOperation ? place : null;
     }
 
     // Heap storage exposed for a plain flow capture: recorded storage first,
@@ -269,8 +225,8 @@ internal sealed partial class TotalLoweringContext
     { return _pinnedOperands is { Count: > 0 } && TryGetStoredValue(_pinnedOperands, operand, out var value) ? value : null; }
 
     internal IPropertyReferenceOperation? CapturedProperty(IOperation operation)
-    { return CapturedStore<IPropertyReferenceOperation>(operation); }
+    { return CapturedPlace(operation).Place as IPropertyReferenceOperation; }
 
     internal ILocalReferenceOperation? CapturedRefLocal(IOperation operation)
-    { return CapturedStore<ILocalReferenceOperation>(operation); }
+    { return CapturedPlace(operation).Place as ILocalReferenceOperation; }
 }

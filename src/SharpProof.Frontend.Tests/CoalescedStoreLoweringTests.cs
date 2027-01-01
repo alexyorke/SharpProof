@@ -132,7 +132,6 @@ public sealed class CoalescedStoreLoweringTests
     }
 
     [TestCase("string Target(string[,] a, int i, string x) => a[i, 0] ??= x;")]
-    [TestCase("object Target(object[] a, int i, object x) => a[i] ??= x;")]
     [TestCase("K Target(K[,] a, int i, K x) => a[i, 0] ??= x;")]
     [TestCase("I Target(I[,] a, int i, I x) => a[i, 0] ??= x; public interface I { }")]
     [TestCase("int Target(int?[,] a, int i, int x) => a[i, 0] ??= x;")]
@@ -144,6 +143,24 @@ public sealed class CoalescedStoreLoweringTests
         using var subject = TypedProgramSubject.Create(member, Types);
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void ObjectArrayCoalescingKeepsTheConditionalCovariantStore()
+    {
+        using var subject = TypedProgramSubject.Create("object Target(object[] a, int i, object x) => a[i] ??= x;");
+        object[] values = new string[1];
+        var incompatible = new object();
+        Assert.That(subject.Invoke([values, 0, incompatible]), Is.TypeOf<ArrayTypeMismatchException>());
+        Assert.That(values[0], Is.Null);
+        Assert.That(subject.Invoke([values, 0, "saved"]), Is.EqualTo("saved"));
+        Assert.That(subject.Invoke([values, 0, incompatible]), Is.EqualTo("saved"));
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(static fault => fault.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Single(static write => write.Region == IrWriteRegion.Element).Target, Is.Not.Null);
     }
 
     [Test]
