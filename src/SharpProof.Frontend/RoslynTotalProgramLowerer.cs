@@ -1064,47 +1064,39 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // A guard can compose reads whose values survive an eager initializer.
     // Every operand must be stable. Lowering still emits null and bounds
     // checks on the path that evaluates the read.
-    private static bool IsEntrySelector(IOperation value, IReadOnlyDictionary<CaptureId, IOperation>? captures = null, int depth = 0)
+    private static bool IsEntrySelector(IOperation value, IReadOnlyDictionary<CaptureId, IOperation>? captures = null)
     {
-        if (depth > 8 || value is IInstanceReferenceOperation { Type.IsValueType: true })
-        { return false; }
-        if (IsEntryInput(value))
-        { return true; }
-        bool Stable(IOperation operand) => IsEntrySelector(operand, captures, depth + 1);
-        return value switch
+        return IsEntryInput(value, 0, StableRead);
+
+        bool StableRead(IOperation read, int depth)
         {
-            IFlowCaptureOperation capture => Stable(capture.Value),
-            IFlowCaptureReferenceOperation reference =>
-                captures?.TryGetValue(reference.Id, out var definition) == true && Stable(definition),
-            IParenthesizedOperation parenthesized => Stable(parenthesized.Operand),
-            IConversionOperation { IsImplicit: true, OperatorMethod: null, Conversion.IsNumeric: true } conversion =>
-                Stable(conversion.Operand),
-            IUnaryOperation { OperatorMethod: null, IsChecked: false, OperatorKind: UnaryOperatorKind.Not } unary =>
-                Stable(unary.Operand),
-            IBinaryOperation
+            if (read.Type?.TypeKind == TypeKind.Dynamic)
+            { return false; }
+            bool Stable(IOperation operand) => IsEntryInput(operand, depth + 1, StableRead);
+            return read switch
             {
-                OperatorMethod: null, IsChecked: false,
-                OperatorKind: not (BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder),
-                Type.SpecialType: not (SpecialType.System_String or SpecialType.System_Decimal)
-            } binary => Stable(binary.LeftOperand) && Stable(binary.RightOperand),
-            IFieldReferenceOperation
-            {
-                Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None },
-                Instance: { Type.IsValueType: true } receiver
-            } => Stable(receiver),
-            IPropertyReferenceOperation
-            {
-                Property: { IsStatic: false, RefKind: RefKind.None, GetMethod: not null }, Instance: { } receiver
-            } property => Stable(receiver) &&
-                (CompilerIdentityBridge.IsIntrinsicSequenceLength(property) ||
-                    CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
-                        property.Arguments.Length == 1 && Stable(property.Arguments[0].Value) ||
-                    receiver.Type is { IsValueType: true } && property.Arguments.IsEmpty &&
-                        (IsNullableSelectorProperty(property.Property) ||
-                            CSharpOperationSemantics.HasPureBackingField(property.Property) ||
-                            IsSingleMemberReturnProperty(property.Property))),
-            _ => false
-        };
+                IFlowCaptureOperation capture => Stable(capture.Value),
+                IFlowCaptureReferenceOperation reference =>
+                    captures?.TryGetValue(reference.Id, out var definition) == true && Stable(definition),
+                IFieldReferenceOperation
+                {
+                    Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None },
+                    Instance: { Type.IsValueType: true } receiver
+                } => Stable(receiver),
+                IPropertyReferenceOperation
+                {
+                    Property: { IsStatic: false, RefKind: RefKind.None, GetMethod: not null }, Instance: { } receiver
+                } property => Stable(receiver) &&
+                    (CompilerIdentityBridge.IsIntrinsicSequenceLength(property) ||
+                        CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
+                            property.Arguments.Length == 1 && Stable(property.Arguments[0].Value) ||
+                        receiver.Type is { IsValueType: true } && property.Arguments.IsEmpty &&
+                            (IsNullableSelectorProperty(property.Property) ||
+                                CSharpOperationSemantics.HasPureBackingField(property.Property) ||
+                                IsSingleMemberReturnProperty(property.Property))),
+                _ => false
+            };
+        }
     }
 
     // A getter whose whole body returns one instance field or pure property of
@@ -1470,7 +1462,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             CSharpOperationSemantics.GetterField(property) is { IsReadOnly: true, AssociatedSymbol: IPropertySymbol };
     }
 
-    private static bool IsEntryInput(IOperation value, int depth = 0)
+    private static bool IsEntryInput(IOperation value, int depth = 0, Func<IOperation, int, bool>? stableRead = null)
     {
         if (depth > 8)
         { return false; }
@@ -1493,6 +1485,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { return false; }
             value = conversion.Operand;
         }
+        if (stableRead != null && value is IInstanceReferenceOperation { Type.IsValueType: true })
+        { return false; }
         if (value.ConstantValue.HasValue ||
             value is IDefaultValueOperation ||
             value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } ||
@@ -1500,15 +1494,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             value is ILocalReferenceOperation { Local.RefKind: RefKind.None } ||
             value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
         { return true; }
+        bool Stable(IOperation operand) => IsEntryInput(operand, depth + 1, stableRead);
         return value switch
         {
-            IParenthesizedOperation parenthesized => IsEntryInput(parenthesized.Operand, depth + 1),
+            IParenthesizedOperation parenthesized => Stable(parenthesized.Operand),
             IUnaryOperation
             {
                 OperatorMethod: null, IsChecked: false,
                 OperatorKind: UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation or UnaryOperatorKind.Plus or UnaryOperatorKind.Minus,
                 Type.SpecialType: not SpecialType.System_Decimal
-            } unary => IsEntryInput(unary.Operand, depth + 1),
+            } unary => Stable(unary.Operand),
             IBinaryOperation
             {
                 OperatorMethod: null, IsChecked: false,
@@ -1516,15 +1511,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 Type.SpecialType: not (SpecialType.System_String or SpecialType.System_Decimal),
                 LeftOperand.Type.SpecialType: not SpecialType.System_Decimal,
                 RightOperand.Type.SpecialType: not SpecialType.System_Decimal
-            } binary => IsEntryInput(binary.LeftOperand, depth + 1) && IsEntryInput(binary.RightOperand, depth + 1),
-            ICoalesceOperation { ValueConversion.MethodSymbol: null } coalesce =>
-                IsEntryInput(coalesce.Value, depth + 1) && IsEntryInput(coalesce.WhenNull, depth + 1),
-            IConditionalOperation conditional =>
-                IsEntryInput(conditional.Condition, depth + 1) &&
-                IsEntryInput(conditional.WhenTrue, depth + 1) &&
-                conditional.WhenFalse is not null &&
-                IsEntryInput(conditional.WhenFalse, depth + 1),
-            _ => false
+            } binary => Stable(binary.LeftOperand) && Stable(binary.RightOperand),
+            ICoalesceOperation { ValueConversion.MethodSymbol: null } coalesce => Stable(coalesce.Value) && Stable(coalesce.WhenNull),
+            IConditionalOperation { WhenFalse: { } whenFalse } conditional =>
+                Stable(conditional.Condition) && Stable(conditional.WhenTrue) && Stable(whenFalse),
+            _ => stableRead?.Invoke(value, depth) == true
         };
     }
 
