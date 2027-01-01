@@ -880,7 +880,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             ArrayIndexRead(arrayIndex, block, depth) is { } arrayIndexed)
         { return arrayIndexed; }
         if (depth < 256 && operation is IArrayElementReferenceOperation arrayRange &&
-            ArrayRangeSlice(arrayRange, block, depth) is { } arraySliced)
+            LowerSlice(arrayRange, block, depth) is { } arraySliced)
         { return arraySliced; }
         if (depth < 256 && operation is IArrayElementReferenceOperation element &&
             (IsWideVectorAccess(element) && IsValueUse(element) &&
@@ -1079,7 +1079,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { Instance.Type.SpecialType: SpecialType.System_String, IndexerSymbol: IPropertySymbol indexer } stringIndex &&
             CSharpOperationSemantics.IsStringCharsIndexer(indexer) && SliceBound(stringIndex.Argument) is { FromEnd: true } fromEnd)
         { return StringIndex(stringIndex, stringIndex.Instance, fromEnd, block, depth); }
-        if (depth < 256 && operation is IImplicitIndexerReferenceOperation slice && StringSlice(slice, block, depth) is { } sliced)
+        if (depth < 256 && operation is IImplicitIndexerReferenceOperation slice && LowerSlice(slice, block, depth) is { } sliced)
         { return sliced; }
         if (depth < 256 && operation is IImplicitIndexerReferenceOperation implicitIndexer &&
             ImplicitIndexerRead(implicitIndexer, block, depth) is { } indexed)
