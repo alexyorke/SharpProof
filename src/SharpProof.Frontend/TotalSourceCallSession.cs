@@ -740,8 +740,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.IsGenericMethod || IsInGenericType(method.ContainingType) ||
             method.Parameters.Length > 128 ||
-            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || parameter.IsParams ||
-                !CSharpOperationSemantics.IsValueDomain(parameter.Type)))
+            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(parameter.Type)))
         { return null; }
         var frame = caller.CreateFrame(method);
         return prepareMetadataCallee(frame) &&
