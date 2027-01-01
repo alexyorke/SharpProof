@@ -93,19 +93,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
-        return IsSzArrayIndexShape(access, requireExplicitRootBody: false) &&
+        return IsSzArrayIndexShape(access) &&
             CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation);
     }
 
-    // Shared SZ-array index gate. requireExplicitRootBody distinguishes the
-    // bounded-wide-index read (root body must be present) from the admitted
-    // index read/store (an absent root-body probe is admitted).
-    private bool IsSzArrayIndexShape(IArrayElementReferenceOperation access, bool requireExplicitRootBody)
+    private bool IsSzArrayIndexShape(IArrayElementReferenceOperation access)
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
-        return AllowOpaqueCalls &&
-            (requireExplicitRootBody ? RootBody?.Invoke() == true : RootBody?.Invoke() != false) &&
-            InConstructionInitializer?.Invoke() != true &&
+        return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
             access.Indices.Length == 1 &&
             access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } arrayType &&
             CSharpOperationSemantics.IsValueDomain(arrayType.ElementType);
@@ -194,17 +189,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? ArrayIndexRead(IArrayElementReferenceOperation access, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
-        if (!IsSzArrayIndexShape(access, requireExplicitRootBody: false) || !IsElementValueUse(access))
-        { return null; }
-        var arrayType = (IArrayTypeSymbol)access.ArrayReference.Type!;
-
-        var argument = access.Indices[0];
-        var longIndex = arrayType.ElementType.SpecialType == SpecialType.System_String &&
-            argument.Type?.SpecialType == SpecialType.System_Int64 ||
-            access.Parent is IArrayElementReferenceOperation outer && outer.ArrayReference == access &&
-            IsLongStructVectorAccess(access);
-        if (!longIndex && !CSharpOperationSemantics.IsBoundFrameworkType(argument.Type, "System.Index", compilation))
+        if (!IsAdmittedArrayIndexAccess(access) || !IsElementValueUse(access))
         { return null; }
 
         var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -215,16 +200,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
         IrTerm? index = null;
         IrTerm? outside = null;
-        if (longIndex)
-        {
-            var lowered = LowerBodyValue(argument, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
-            block = lowered.Continuation;
-
-            outside = LongIndexOutside(access, receiver.Value, lowered.Value, ref block);
-        }
-        else if (SliceBound(argument) is { } bound)
+        var argument = access.Indices[0];
+        if (SliceBound(argument) is { } bound)
         {
             var lowered = LowerBodyValue(bound.Value, block, depth + 1);
             if (!lowered.Classification.IsExact)
@@ -249,15 +226,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(Unknown(access, block, _context.Type(access.Type)), block, FrontendSubsetClassification.Exact);
     }
 
-    private IrTerm LongIndexOutside(IArrayElementReferenceOperation access, IrTerm receiver, IrTerm position, ref IrBlockId block)
+    private IrTerm WideIndexOutside(IArrayElementReferenceOperation access, IrTerm receiver, IrTerm position, ref IrBlockId block)
     {
-        // The CLR converts a long index to a native integer before checking the array.
-        // Only a 32-bit execution can overflow this conversion.
-        var tooWide = Outside(position, _factory.Integer(position.Type, int.MinValue), _factory.Integer(position.Type, int.MaxValue));
-        block = ApplyFaults(access, [new(IrExceptionKind.Overflow, And(tooWide, Unknown(access, block)))], block);
-        var length = _factory.Cast(position.Type, _factory.Length(receiver));
-        return Outside(position, _factory.Integer(position.Type, 0),
-            _factory.Binary(IrBinaryOperator.Subtract, length, _factory.Integer(position.Type, 1)));
+        // The CLR checks the signed native conversion before the null and bounds checks.
+        var native = CSharpOperationSemantics.ConvertInteger(_factory, position, _factory.GetOrCreateIntegerType(64, true), true);
+        block = ApplyFaults(access, native.Throws, block);
+        var index = native.Value;
+        var tooWide = Outside(index, _factory.Integer(index.Type, int.MinValue), _factory.Integer(index.Type, int.MaxValue));
+        var site = _context.Site(access);
+        var checkWidth = _builder!.CreateBlock("native-index:check-width");
+        var continuation = _builder.CreateBlock("native-index:converted");
+        _builder.Branch(block, site, tooWide, checkWidth, continuation);
+        var converted = ApplyFaults(access, [new(IrExceptionKind.Overflow, Unknown(access, checkWidth))], checkWidth);
+        _builder.Goto(converted, site, continuation);
+        block = continuation;
+        var length = _factory.Cast(index.Type, _factory.Length(receiver));
+        return Outside(index, _factory.Integer(index.Type, 0),
+            _factory.Binary(IrBinaryOperator.Subtract, length, _factory.Integer(index.Type, 1)));
     }
 
     private bool LowerImplicitIndexerArgument(IOperation argument, ImmutableArray<IrTerm>.Builder destination, ref IrBlockId block,
@@ -290,22 +275,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return true;
     }
 
-    private bool IsBoundedWideIndexRead(IArrayElementReferenceOperation access)
+    private bool IsWideVectorAccess(IArrayElementReferenceOperation access)
     {
-        access = RepositoryParameterGuard.NotNull(access, nameof(access));
-        return IsSzArrayIndexShape(access, requireExplicitRootBody: true) &&
-            access.Indices[0] is IBinaryOperation { OperatorMethod: null } index &&
-            index is
-        {
-            OperatorKind: BinaryOperatorKind.Remainder, Type.SpecialType: SpecialType.System_Int64,
-            LeftOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_UInt32 },
-            RightOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_Int32 }
-        } or
-        {
-            OperatorKind: BinaryOperatorKind.RightShift, Type.SpecialType: SpecialType.System_UInt64,
-            LeftOperand.Type.SpecialType: SpecialType.System_UInt64,
-            RightOperand.ConstantValue: { HasValue: true, Value: >= 33 and <= 63 }
-        } && IsElementValueUse(access);
+        return IsSzArrayIndexShape(access) &&
+            access.Indices[0].Type?.SpecialType is SpecialType.System_Int64 or SpecialType.System_UInt64;
     }
 
     private bool IsElementValueUse(IOperation access)

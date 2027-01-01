@@ -979,11 +979,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IArrayElementReferenceOperation arrayRange &&
             ArrayRangeSlice(arrayRange, block, depth) is { } arraySliced)
         { return arraySliced; }
-        if (depth < 256 && operation is IArrayElementReferenceOperation bounded && IsBoundedWideIndexRead(bounded))
-        { return ElementAccess(bounded, null, block, depth, narrowIndex: true); }
-        if (depth < 256 && operation is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) &&
-            (ApproximateElementReads || element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } single ||
-                !CSharpOperationSemantics.IsScalar(single.ElementType)))
+        if (depth < 256 && operation is IArrayElementReferenceOperation element &&
+            (IsWideVectorAccess(element) && IsValueUse(element) &&
+                !(element.Parent is IFlowCaptureOperation capture &&
+                    (_context.IsStoreTargetCapture(capture.Id) || _context.IsCompoundTargetCapture(capture.Id))) ||
+            CSharpOperationSemantics.IsModeledElementAccess(element) &&
+                (ApproximateElementReads || element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } single ||
+                    !CSharpOperationSemantics.IsScalar(single.ElementType))))
         { return ElementAccess(element, null, block, depth); }
         if (depth < 256 && _context.CapturedArrayElement(operation) is { } capturedElement)
         {
@@ -2789,7 +2791,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
-        bool addressOnly = false, bool narrowIndex = false, (IOperation Source, IrTerm Value)? tupleElement = null,
+        bool addressOnly = false, (IOperation Source, IrTerm Value)? tupleElement = null,
         bool lastIndex = false, bool readOnlyAddress = false, bool alreadyChecked = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -2798,7 +2800,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return Approximate(mutation ?? access, array.Continuation, array.Classification.Abstention); }
         var managedReceiver = addressOnly || mutation == null && _context.NeedsManagedValueLocation(access);
         var appends = mutation != null && AdmitStringAppend(mutation);
-        if (managedReceiver || appends || lastIndex)
+        var wide = mutation == null && (!addressOnly || _context.ProjectsReferenceAddress) && IsWideVectorAccess(access);
+        if (managedReceiver || appends || lastIndex || wide)
         { array = Pin(access.ArrayReference, array); }
         block = array.Continuation;
         var indices = ImmutableArray.CreateBuilder<IrTerm>();
@@ -2814,7 +2817,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(mutation ?? access, lowered.Continuation, lowered.Classification.Abstention); }
             if (managedReceiver || appends)
             { lowered = Pin(index, lowered); }
-            indices.Add(narrowIndex ? _factory.Cast(_factory.IntegerType, lowered.Value) : lowered.Value);
+            indices.Add(lowered.Value);
             block = lowered.Continuation;
         }
         var site = _context.Site(mutation ?? access);
@@ -2829,8 +2832,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(mutation, stored.Value.Continuation, stored.Value.Classification.Abstention); }
             block = stored.Value.Continuation;
         }
+        var vector = indices.Count == 1 && access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true };
         IrTerm? outside = null;
-        if (indices.Count != 1 || access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: false })
+        if (!vector)
         {
             if (alreadyChecked)
             { outside = _factory.Boolean(false); }
@@ -2841,16 +2845,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 outside = _factory.Variable(flag);
             }
         }
+        else if (!alreadyChecked && wide)
+        { outside = WideIndexOutside(access, array.Value, indices[0], ref block); }
         var guarded = alreadyChecked
             ? new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
             : ApplyClassifiedRule(access, CSharpOperationSemantics.ElementGuard(_factory, array.Value, outside == null ? indices[0] : null, outside), block, mutation ?? access);
         if (guarded.Classification.IsExact)
         {
             block = guarded.Continuation;
-            if (outside == null && indices[0].Type != _factory.IntegerType)
+            if (vector && indices[0].Type != _factory.IntegerType)
             { indices[0] = _factory.Cast(_factory.IntegerType, indices[0]); }
             var elementType = ((IArrayTypeSymbol)access.ArrayReference.Type!).ElementType;
-            var modeled = outside == null && (CSharpOperationSemantics.IsScalar(elementType) || _context.KnownScalarType(elementType) != null ||
+            var modeled = vector && (CSharpOperationSemantics.IsScalar(elementType) || _context.KnownScalarType(elementType) != null ||
                 CSharpOperationSemantics.IsModeledStruct(elementType) ||
                 _context.ConcreteArray(access.ArrayReference) is { } knownArray && CSharpOperationSemantics.IsScalar(knownArray.ElementType)) &&
                 _factory.GetTypeInfo(array.Value.Type).ElementType == _context.Type(elementType);
@@ -2870,7 +2876,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return new(guarded.Value, block, guarded.Classification); }
             if (stored is { } value)
             {
-                if ((modeled || outside == null && CSharpOperationSemantics.IsModeledStruct(elementType)) &&
+                if ((modeled || vector && CSharpOperationSemantics.IsModeledStruct(elementType)) &&
                     value.Value.Type == _context.Type(elementType) &&
                     _factory.GetTypeInfo(array.Value.Type).ElementType == value.Value.Type)
                 { _builder!.ElementStore(block, writeSite, array.Value, indices[0], value.Value); }

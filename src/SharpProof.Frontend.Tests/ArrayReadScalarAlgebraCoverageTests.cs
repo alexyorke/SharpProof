@@ -207,6 +207,54 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("long", 0L, false, null)]
+    [TestCase("long", -1L, false, IrExceptionKind.IndexOutOfRange)]
+    [TestCase("long", 1L << 32, false, IrExceptionKind.IndexOutOfRange)]
+    [TestCase("long", long.MinValue, true, IrExceptionKind.NullReference)]
+    [TestCase("ulong", 0UL, false, null)]
+    [TestCase("ulong", 1UL << 32, false, IrExceptionKind.IndexOutOfRange)]
+    [TestCase("ulong", 1UL << 63, true, IrExceptionKind.Overflow)]
+    [TestCase("ulong", ulong.MaxValue, false, IrExceptionKind.Overflow)]
+    public void WideArrayReadsCheckNativeOverflowBeforeNullAndBounds(
+        string type, object position, bool nullArray, IrExceptionKind? expected64)
+    {
+        using var subject = TypedProgramSubject.Create($"int Target(int[] values, {type} index) => values[index];");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var array = subject.Context.Parameters[0].Entry;
+        var index = subject.Context.Parameters[1].Entry;
+        var arrayType = factory.GetVariableInfo(array).Type;
+        var input = nullArray ? factory.CreateNullValue(arrayType)
+            : factory.CreateSequenceValue(arrayType, [factory.CreateIntegerValue(17)]);
+        var arguments = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(array, input).Add(index, subject.Value(index, position));
+        var tooWide = position is long signed ? signed is < int.MinValue or > int.MaxValue : (ulong)position > int.MaxValue;
+        foreach (var is32Bit in new[] { true, false })
+        {
+            var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(is32Bit));
+            var replay = new IrProgramInterpreter(factory).Execute(lowering.Program, arguments, 1000, options);
+            var expected = is32Bit && tooWide ? IrExceptionKind.Overflow : expected64;
+            Assert.That(replay.Status, Is.EqualTo(expected == null ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Exception));
+            Assert.That(replay.Exception?.Kind, Is.EqualTo(expected));
+            if (expected == null)
+            { Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(17)); }
+        }
+    }
+
+    [Test]
+    public void WideArrayReadPinsReceiverBeforeIndexSideEffects()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { int[] values = { 17 }; int[] other = { 42 }; return values[(values = other).Length - 1L]; }");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowering, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([])));
+    }
+
     [TestCase(0U, 1)]
     [TestCase(uint.MaxValue, 3)]
     [TestCase(uint.MaxValue, -2)]
@@ -241,14 +289,18 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
 
     [TestCase("int Target(uint n, long d) => new[] { 1, 2 }[n % d];")]
     [TestCase("int Target(long n, int d) => new[] { 1, 2 }[n % d];")]
-    [TestCase("int Target(uint n, int d) { int[] a = { 1, 2 }; a[n % d] = 3; return a[0]; }")]
-    public void MixedWidthRemainderDoesNotAdmitWideIndexesOrStores(string source)
+    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 32];")]
+    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 64];")]
+    [TestCase("int Target(ulong n, int shift) => new[] { 1, 2 }[n >> shift];")]
+    [TestCase("int Target(long n) => new[] { 1, 2 }[n >> 58];")]
+    public void WideArrayReadsAcceptArbitraryRemaindersAndShifts(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
 
         using var subject = TypedProgramSubject.Create(source);
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
 
-        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     [TestCase(0UL, 58)]
@@ -279,12 +331,9 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         }
     }
 
-    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 32];")]
-    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 64];")]
-    [TestCase("int Target(ulong n, int shift) => new[] { 1, 2 }[n >> shift];")]
-    [TestCase("int Target(long n) => new[] { 1, 2 }[n >> 58];")]
+    [TestCase("int Target(uint n, int d) { int[] a = { 1, 2 }; a[n % d] = 3; return a[0]; }")]
     [TestCase("int Target(ulong n) { int[] a = { 1, 2 }; a[n >> 58] = 3; return a[0]; }")]
-    public void ShiftedIndexesRetainWideAndStoreRestrictions(string source)
+    public void WideIndexStoresRemainUnsupported(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
 
