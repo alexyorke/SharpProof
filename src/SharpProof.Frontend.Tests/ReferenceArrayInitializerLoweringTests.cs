@@ -128,6 +128,42 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
+    [TestCase("Cell[] cells = [copy, copy = second];")]
+    [TestCase("var cells = new[] { copy, copy = second };")]
+    public void AModeledVectorStoresEachStructBeforeEvaluatingTheNextElement(string initializer)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(Cell first, Cell second) { var copy = first; " + initializer + " return cells[0].N; }",
+            Types
+        );
+        var lowering = subject.Lower();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var stores = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+            .Where(write => write.IsElementStore).OrderBy(write => write.Id.Value).ToArray();
+        Assert.That(stores, Has.Length.EqualTo(2));
+        Assert.That(stores[0].Target, Is.EqualTo(stores[1].Target));
+        var assignment = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+            .Single(write => write.Region == IrWriteRegion.Local && subject.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start ==
+                subject.Source.IndexOf("copy = second", StringComparison.Ordinal));
+        Assert.That(assignment.Id.Value, Is.InRange(stores[0].Id.Value + 1, stores[1].Id.Value - 1));
+    }
+
+    [TestCase("System.DateTime[] cells = [first, second];")]
+    [TestCase("var cells = new[] { first, second };")]
+    public void UnmodeledVectorElementsKeepEffectOnlyWrites(string initializer)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.DateTime first, System.DateTime second) { " + initializer + " return cells.Length; }"
+        );
+        var lowering = subject.Lower();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var writes = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+            .Where(write => write.Region == IrWriteRegion.Element).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(2));
+        Assert.That(writes.All(write => !write.IsStore), Is.True);
+    }
+
     [Test]
     public void ACalleeHoldingAnArrayStaysAnUnknownCall()
     {

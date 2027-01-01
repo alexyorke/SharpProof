@@ -60,10 +60,10 @@ public sealed partial class DotnetApiInventoryTests
                 continue;
             }
 
-            if (row.Evidence.Contains("intrinsic=checked-integral-to-int64", StringComparison.Ordinal))
+            if (row.Evidence.Contains("intrinsic=checked-integral-conversion", StringComparison.Ordinal))
             {
-                Assert.That(CheckIntegralToInt64Intrinsic(compilation, row.Id, false), Is.True, row.Id);
-                Assert.That(CheckIntegralToInt64Intrinsic(compilation, row.Id, true), Is.False, row.Id);
+                Assert.That(CheckIntegralConversionIntrinsic(compilation, row.Id, false), Is.True, row.Id);
+                Assert.That(CheckIntegralConversionIntrinsic(compilation, row.Id, true), Is.False, row.Id);
                 continue;
             }
 

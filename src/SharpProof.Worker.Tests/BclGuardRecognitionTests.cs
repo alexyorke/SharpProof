@@ -42,6 +42,15 @@ public sealed class BclGuardRecognitionTests
         "public static bool BoolEqual(bool a, bool b) { Contract.Ensures(Contract.Result<bool>() == b); System.ArgumentOutOfRangeException.ThrowIfNotEqual(a, b); return a; }"
     )]
     [TestCase(
+        "public static bool Matches(string? actual, string? expected) { Contract.Ensures(Contract.Result<bool>()); System.ArgumentOutOfRangeException.ThrowIfNotEqual(actual, expected); return actual == expected; }"
+    )]
+    [TestCase(
+        "public static bool Available(string? value) { Contract.Ensures(Contract.Result<bool>()); System.ArgumentOutOfRangeException.ThrowIfEqual(value, \"reserved\"); return value != \"reserved\"; }"
+    )]
+    [TestCase(
+        "public static string? Present(string? value) { Contract.Ensures(Contract.Result<string?>() != null); System.ArgumentOutOfRangeException.ThrowIfEqual(value, (string?)null); return value; }"
+    )]
+    [TestCase(
         "public static int NonEmpty(string? s) { Contract.Ensures(Contract.Result<int>() > 0); System.ArgumentException.ThrowIfNullOrEmpty(s); return s.Length; }"
     )]
     [TestCase(
@@ -71,6 +80,18 @@ public sealed class BclGuardRecognitionTests
     [TestCase(
         "public static bool BrokenDisposed(bool disposed) { Contract.Ensures(Contract.Result<bool>()); System.ObjectDisposedException.ThrowIf(disposed, typeof(C)); return disposed; }"
     )]
+    [TestCase(
+        "public static string? BrokenNull(string? actual, string? expected) { Contract.Ensures(Contract.Result<string?>() != null); System.ArgumentOutOfRangeException.ThrowIfNotEqual(actual, expected); return actual; }"
+    )]
+    [TestCase(
+        "public static bool BrokenCase(string? value) { Contract.Ensures(Contract.Result<bool>()); System.ArgumentOutOfRangeException.ThrowIfEqual(value, \"reserved\"); return value != \"RESERVED\"; }"
+    )]
+    [TestCase(
+        "public static int BrokenCapture() { Contract.Ensures(false); string value = \"old\"; System.ArgumentOutOfRangeException.ThrowIfEqual(value, value = \"new\"); return 1; }"
+    )]
+    [TestCase(
+        "public static int BrokenNamedCapture() { Contract.Ensures(false); int value = 2; System.ArgumentOutOfRangeException.ThrowIfEqual(other: value, value: value = 3); return 1; }"
+    )]
     public async Task BclGuardRefutesStrongerUnestablishedPostcondition(string method)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -85,6 +106,9 @@ public sealed class BclGuardRecognitionTests
     )]
     [TestCase(
         "public static int GuardedRangePure(int x) { Contract.Requires(x >= 0); Contract.Ensures(Contract.Result<int>() >= 0); System.ArgumentOutOfRangeException.ThrowIfNegative(x); return x; }"
+    )]
+    [TestCase(
+        "public static void GuardedText(string? value, string? expected) { Contract.Requires(value == expected); System.ArgumentOutOfRangeException.ThrowIfNotEqual(value, expected); }"
     )]
     public async Task UnreachableBclGuardThrowPreservesDoesNotThrowAndZeroAllocations(string method)
     {
@@ -108,6 +132,7 @@ public sealed class BclGuardRecognitionTests
 
     [TestCase("[DoesNotThrow] public static void ReachableNull(string? s) { System.ArgumentNullException.ThrowIfNull(s); }")]
     [TestCase("[DoesNotThrow] public static void ReachableNegative(int x) { System.ArgumentOutOfRangeException.ThrowIfNegative(x); }")]
+    [TestCase("[DoesNotThrow] public static void ReachableText(string? value) { System.ArgumentOutOfRangeException.ThrowIfEqual(value, value); }")]
     [TestCase("[DoesNotThrow] public static void ReachableEmpty(string? s) { System.ArgumentException.ThrowIfNullOrEmpty(s); }")]
     [TestCase(
         "[DoesNotThrow] public static void ReachableDisposed(bool disposed) { System.ObjectDisposedException.ThrowIf(disposed, typeof(C)); }"
@@ -124,6 +149,29 @@ public sealed class BclGuardRecognitionTests
         );
 
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task UserEqualityCannotHideMutation()
+    {
+        var preparation = Prepare(
+            """
+            [EnforcePure] public static void Check(Key value) {
+                System.ArgumentOutOfRangeException.ThrowIfNotEqual(value, value);
+            }
+            public sealed class Key : System.IEquatable<Key> {
+                public int Calls;
+                public bool Equals(Key other) { Calls++; return true; }
+            }
+            """
+        );
+        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
     [Test]

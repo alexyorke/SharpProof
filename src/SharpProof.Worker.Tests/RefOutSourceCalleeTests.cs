@@ -8,6 +8,9 @@ public sealed class RefOutSourceCalleeTests
 {
     private const string Types = """
         using SharpProof.Attributes;
+        [System.Runtime.CompilerServices.InlineArray(4)]
+        public struct InlineFour { private int first; }
+        public sealed class InlineHolder { public InlineFour Data; }
         public static class T
         {
             public static int Counter;
@@ -46,6 +49,13 @@ public sealed class RefOutSourceCalleeTests
     [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; try { T.Bump(ref y); } catch (System.Exception) { } return y; }"
     )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref InlineFour buffer, int i) { Contract.Requires(i >= 0 && i < 4); return buffer[i]; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(InlineHolder owner, int i) { Contract.Requires(owner != null && i >= 0 && i < 4); return owner.Data[i]; }"
+    )]
+    [TestCase("private static InlineFour data; [DoesNotThrow] public static int M() => data[0];")]
     public async Task ReferenceArgumentsAreModeled(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -60,6 +70,12 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("[EnforcePure] public static int M(int x) { var y = x; T.Noisy(ref y); return y; }")]
     [TestCase("[EnforcePure] public static void M(out int n) { try { T.Set(out n); } catch { n = 0; } }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); T.Bump(ref x); return x; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(InlineHolder owner, int i) { Contract.Requires(owner != null && i == 4); return owner.Data[i]; }"
+    )]
+    [TestCase("[DoesNotThrow] public static int M(InlineHolder owner) { Contract.Requires(owner == null); return owner.Data[0]; }")]
+    [TestCase("[EnforcePure] public static void M(InlineHolder owner) { Contract.Requires(owner != null); owner.Data[0] = 7; }")]
+    [TestCase("private static InlineFour data; [EnforcePure] public static int M() => data[0];")]
     public async Task WrongClaimsAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

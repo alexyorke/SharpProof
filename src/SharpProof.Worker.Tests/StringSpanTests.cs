@@ -7,7 +7,8 @@ namespace SharpProof.Worker.Test;
 public sealed class StringSpanTests
 {
     private const string Types =
-        "using System;\nusing SharpProof.Attributes;\n" + "public class Sink { public virtual void Send(ReadOnlySpan<char> t) { } }\n";
+        "using System;\nusing SharpProof.Attributes;\n"
+        + "public class Sink { public virtual void Send(ReadOnlySpan<char> t) { } public void Read(in ReadOnlySpan<char> t) { } }\n";
 
     private const string Helpers =
         " static void Take(ReadOnlySpan<char> t) { } static int Length(ReadOnlySpan<char> t) { return t.Length; }"
@@ -43,6 +44,13 @@ public sealed class StringSpanTests
 
     [TestCase("[DoesNotThrow] public static void M(string s) { Take(s); }")]
     [TestCase("[ZeroAllocations] public static void M(string s) { Take(s); }")]
+    [TestCase("[DoesNotThrow] public static void M(Sink k, string s) { Contract.Requires(k != null && s == null); k.Read(s); }")]
+    [TestCase("[ZeroAllocations] public static void M(Sink k, string s) { Contract.Requires(k != null); k.Read(s); }")]
+    [TestCase("[DoesNotThrow] public static ReadOnlySpan<char> M(string text) => text;")]
+    [TestCase("[ZeroAllocations] public static ReadOnlySpan<char> M(string text) => text;")]
+    [TestCase(
+        "[DoesNotThrow] public static ReadOnlySpan<char> M(string[] lines) { Contract.Requires(lines != null && lines.Length > 0); return lines[0]; }"
+    )]
     [TestCase(
         "public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); var i = 0; Take(i++ == 0 ? s : null); return i; }"
     )]
@@ -68,6 +76,10 @@ public sealed class StringSpanTests
         "public static int M(Sink k, int[] a) { Contract.Requires(k != null && a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; k.Send(\"a\"); return a[0]; }"
     )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; Set(ref x, \"a\"); return x; }")]
+    [TestCase(
+        "[DoesNotThrow] public static ReadOnlySpan<char> M(string[] lines) { Contract.Requires(lines != null && lines.Length == 0); return lines[0]; }"
+    )]
+    [TestCase("[DoesNotThrow] public static void M(Sink k, string s) { Contract.Requires(k == null); k.Read(s); }")]
     public async Task NothingIsProvenAboutTheSpanOrTheCall(string member)
     {
         var result = await ResultAsync(member);

@@ -71,17 +71,48 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
+    private TotalBodyValue? FreshCollection(IOperation operation, IrBlockId block, int depth)
+    {
+        if (ShadowCallSkeleton || CSharpOperationSemantics.EmptyCreationConstructor(operation) is not { } constructor ||
+            !CSharpOperationSemantics.IsParameterlessOrIntCapacityConstructor(constructor))
+        { return null; }
+        var type = constructor.ContainingType;
+        var map = CSharpOperationSemantics.IsFrameworkKeyedMapType(type);
+        var set = CSharpOperationSemantics.IsFrameworkSetType(type);
+        if (!map && !set && !CSharpOperationSemantics.IsFrameworkSequenceType(type))
+        { return null; }
+        ImmutableArray<IrTerm> values = [];
+        if (operation is IObjectCreationOperation { Arguments.Length: 1 } creation)
+        {
+            var capacity = LowerBodyValue(creation.Arguments[0].Value, block, depth + 1);
+            if (!capacity.Classification.IsExact)
+            { return Approximate(operation, capacity.Continuation, capacity.Classification.Abstention); }
+            capacity = Pin(operation, capacity);
+            values = [capacity.Value];
+            block = capacity.Continuation;
+        }
+        if (!map || !values.IsEmpty)
+        {
+            block = ListRuntimeEffects(operation, constructor, values, values.IsEmpty ? _factory.Boolean(false) :
+                _factory.Binary(IrBinaryOperator.LessThan, values[0], _factory.Integer(0)), block, initialization: true);
+        }
+        if (!map && !set)
+        { return AllocateValue(operation, block); }
+        var key = _context.KnownValueType(type.TypeArguments[0]) ?? type.TypeArguments[0];
+        if (!(map ? CSharpOperationSemantics.IsComparisonIntegerType(key) : CSharpOperationSemantics.IsHashSetPrimitiveElement(key)))
+        { block = EmitOpaqueCall(operation, constructor, values, block, null, IrOpaqueCallEffects.All).Continuation; }
+        var allocated = AllocateValue(operation, block);
+        var comparer = map ? DictionaryField("default-comparer", _factory.BooleanType) : HashSetField("default-comparer", _factory.BooleanType);
+        _builder!.FieldStore(allocated.Continuation, _context.Site(operation), IrWriteRegion.Field, AsObject(allocated.Value),
+            comparer, _factory.Boolean(true));
+        return allocated;
+    }
+
     private TotalBodyValue? ListBody(IOperation operation, IrBlockId block, int depth, IPropertyReferenceOperation? compoundTarget = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
         { return null; }
-        if (CSharpOperationSemantics.IsEmptyListCreation(operation))
-        {
-            var constructor = CSharpOperationSemantics.EmptyCreationConstructor(operation)!;
-            block = ListRuntimeEffects(operation, constructor, [], _factory.Boolean(false), block, initialization: true);
-            return AllocateValue(operation, block);
-        }
         var assigned = compoundTarget != null ? operation : (operation as ISimpleAssignmentOperation)?.Value;
         var access = compoundTarget ?? operation switch
         {
