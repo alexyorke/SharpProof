@@ -247,6 +247,10 @@ public sealed class PropertyMutationLoweringTests
         "public class Virt { public virtual int V { get; set; } } "
         + "public struct Sv { public int P { get { return 1; } set { } } } "
         + "public sealed class Other { public static int S { get { return 1; } set { } } public double D { get { return 1; } set { } } "
+        + "public decimal M { get { return 1m; } set { } } public nint NI { get { return 1; } set { } } "
+        + "public double? DN { get { return 1.0; } set { } } public decimal? MN { get { return 1m; } set { } } "
+        + "public dynamic Dyn { get { return 1; } set { } } "
+        + "public System.Action? this[string k] { get { return null; } set { } } "
         + "public int this[int i] { get { return i; } set { } } public int? N { get { return 1; } set { } } public int Auto { get; set; } "
         + "public int Explicit { get { return Auto; } set { Auto = value; } } "
         + "public int Lam { get { return Util.First(new Other[] { this }).Auto; } set { } } "
@@ -268,7 +272,19 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(Other o) { o.Auto += 1; }", true)]
     [TestCase("void Target(Other o) { o.N++; }", true)]
     [TestCase("int? Target(Other o) => checked(--o.N);", true)]
-    [TestCase("void Target(Other o) { o.D += 1.0; }", false)]
+    [TestCase("void Target(Other o) { o.D += 1.0; }", true)]
+    [TestCase("void Target(Other o) { o.D++; }", true)]
+    [TestCase("void Target(Other o) { o.DN += 1.0; }", true)]
+    [TestCase("void Target(Other o) { o.M += 1.0m; }", true)]
+    [TestCase("void Target(Other o) { o.M++; }", true)]
+    [TestCase("void Target(Other o) { o.NI += 1; }", true)]
+    [TestCase("void Target(Other o) { o.NI++; }", true)]
+    [TestCase("void Target(System.Collections.Generic.Dictionary<int, double> d, int key) { d[key] += 1.0; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<double> list) { list[0] += 1.0; }", true)]
+    [TestCase("void Target(Other o, System.Action cb) { o[\"k\"] += cb; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<System.Action> list, System.Action cb) { list[0] += cb; }", true)]
+    [TestCase("void Target(Other o) { o.MN += 1.0m; }", false)]
+    [TestCase("void Target(Other o) { o.Dyn += 1; }", false)]
     [TestCase("void Target(Other o) { o.N += 1; }", true)]
     [TestCase("void Target(Other o) { Util.First(new Other[][] { new Other[1] }[0]).Explicit += 1; }", true)]
     [TestCase("void Target(int n) { Util.First(new Other[__refvalue(__makeref(n), int)]).Explicit += 1; }", false)]
