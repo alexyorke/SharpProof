@@ -656,9 +656,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                     return FieldWrite(fieldStore, field.Field, field.Instance, block, depth);
                 }
-                if (!IsMutableField(field, allowUnknownInitializer: true))
+                if (!IsMutableField(field, field.Field))
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-                return FieldMutation(operation, field, block, depth);
+                return FieldMutation(operation, field, field.Field, block, depth);
 
             case IPropertyReferenceOperation span when IsAdmittedSpanElement(span) || IsAdmittedSpanEnumeratorCurrent(span):
                 {
