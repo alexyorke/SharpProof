@@ -188,6 +188,7 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^1] = c; }", false)]
     [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^2] = c; }", false)]
     [TestCase("void Target(System.Text.StringBuilder s, nint n) { s[^1] = (char)n; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, nint n) { s[^1] = (char)(n + 1); }")]
     [TestCase("void Target(System.Text.StringBuilder s, char c) { ((System.Text.StringBuilder)((dynamic)s).GetBuilder(ref s))[^1] = c; }")]
     public void StringBuilderStoreRequiresOpaqueCalls(string member, bool opaqueCalls = true)
     {
@@ -198,7 +199,7 @@ public sealed class RefStructArrayMiscLoweringTests
 
     [TestCase("void Target(System.Text.StringBuilder s, int n, char c) { s[^n] = c; }")]
     [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^-1] = c; }")]
-    [TestCase("void Target(System.Text.StringBuilder s, nint n) { s[^1] = (char)(n + 1); }")]
+    [TestCase("void Target(System.Text.StringBuilder s, nint? n) { s[^1] = (char)(n + 1); }")]
     [TestCase(
         "void Target(Custom s, char c) { s[^1] = c; } public sealed class Custom { public int Length => 1; public char this[int i] { get => 'a'; set { } } }"
     )]
