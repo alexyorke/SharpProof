@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -98,6 +99,32 @@ public sealed class SpanElementAndFloatingLoweringTests
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+    }
+
+    [TestCase(0, false, 1)]
+    [TestCase(64, false, 65)]
+    [TestCase(-1, true, 0)]
+    [TestCase(int.MaxValue, true, int.MinValue)]
+    [TestCase(0, true, 0, "System.Span<System.TimeSpan> buffer = stackalloc System.TimeSpan[] { new System.TimeSpan(n++) };")]
+    public void StackAllocationChecksTheValueBeforePostIncrement(
+        int size, bool canFault, int expected, string allocation = "System.Span<byte> buffer = stackalloc byte[(n++)];")
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int n) { " + allocation + " return n; }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var parameter = subject.Context.Parameters.Single();
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(parameter.Entry, subject.Value(parameter.Entry, size));
+        var factory = subject.Factory;
+        var options = new IrProgramReplayOptions(request =>
+        {
+            var type = factory.GetVariableInfo(request.Variable).Type;
+            return type == factory.BooleanType ? factory.CreateBooleanValue(true) : factory.GetTypeInfo(type).CreateDefaultValue(factory);
+        });
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowered.Program, inputs, 1000, options, TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(replay.Status, Is.EqualTo(canFault ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+        Assert.That(replay.GetCurrentValue(parameter.Current)!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
     [TestCase("void Target(System.Span<int> s, int i) { s[^i] = i; }")]
