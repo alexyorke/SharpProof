@@ -1120,10 +1120,10 @@ internal sealed partial class TotalLoweringContext
     private OperationId CreateSite(string description, SyntaxNode syntax)
     { return CreateSite(new IrOperationLabel(description), syntax); }
 
-    internal OperationId Site(IOperation operation)
+    internal OperationId Site(IOperation operation, SyntaxNode? source = null)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        var syntax = operation.Syntax;
+        var syntax = source ?? operation.Syntax;
         return CreateSite(IrOperationSites.At(operation.Kind.ToString(), syntax.SpanStart), syntax);
     }
 

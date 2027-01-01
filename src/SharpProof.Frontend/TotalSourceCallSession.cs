@@ -1178,8 +1178,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             SawActiveRecursion = true;
             return false;
         }
+        var boundSlot = dispatchSlot ?? method;
         if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
                 MethodKind.LocalFunction) && !(sourceOperator && !operands.IsDefault) ||
+            boundSlot.RefKind != method.RefKind || !SymbolEqualityComparer.Default.Equals(boundSlot.ReturnType, method.ReturnType) ||
             assigned != (method.MethodKind == MethodKind.PropertySet) ||
             (method.MethodKind == MethodKind.Constructor
                 ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers,
@@ -1258,9 +1260,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return false; }
             useCallSiteArguments = true;
         }
-        var boundSlot = dispatchSlot ?? method;
-        if (boundSlot.RefKind != method.RefKind || !SymbolEqualityComparer.Default.Equals(boundSlot.ReturnType, method.ReturnType))
-        { return false; }
         var ordinals = ImmutableHashSet.CreateBuilder<int>();
         foreach (var argument in arguments)
         {

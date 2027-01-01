@@ -193,11 +193,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return method.IsAbstract ? default : (method, instance); }
         if (instance.Type is not INamedTypeSymbol { IsSealed: true, TypeKind: TypeKind.Class or TypeKind.Struct } receiver)
         { return default; }
-        var declared = method.ConstructedFrom;
-        var target = declared.ContainingType.TypeKind == TypeKind.Interface
-            ? receiver.FindImplementationForInterfaceMember(declared) as IMethodSymbol : declared;
-        if (target == null || target.ContainingType.TypeKind == TypeKind.Interface)
-        { return default; }
+        var target = method.ConstructedFrom;
+        if (target.ContainingType.TypeKind == TypeKind.Interface)
+        { target = receiver.FindImplementationForInterfaceMember(target) as IMethodSymbol ?? target; }
         for (INamedTypeSymbol? type = receiver; type != null; type = type.BaseType)
         {
             foreach (var candidate in type.GetMembers(target.Name).OfType<IMethodSymbol>())
@@ -1870,7 +1868,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         callee.CopiesReceiver = copiesReceiver;
         // The callee marks only its own parameter slots, so a reference that it forwards must be marked here too.
         _expressions.MarkRetainedReferences(method, callArguments, referenceResult: projectReferenceReturn && method.ReturnsByRef);
-        var site = _context.Site(invocation);
+        var resource = invocation.Syntax is VariableDeclaratorSyntax ? invocation.Syntax.Parent : invocation.Syntax;
+        var site = _context.Site(invocation, dispatchSlot != null && invocation.IsImplicit &&
+            resource is ExpressionSyntax or VariableDeclarationSyntax &&
+            resource.Parent is UsingStatementSyntax or LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 } ? resource.Parent : null);
         var callerRegion = _regionGraph == null ? null : _regionSource.EnclosingRegion;
         var callerFilter = callerRegion == null ? null : EnclosingRegionFilter(callerRegion);
         var externalFilterSearch = _externalFilterSearch || callerFilter != null || HasEnclosingCatchFilter(callerRegion);
