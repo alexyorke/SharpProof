@@ -2,7 +2,7 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalScalarRule? OpaqueNumericRule(IOperation operation, IrBlockId block, IrTypeId? storage = null)
+    private TotalScalarRule? OpaqueNumericRule(IOperation operation, IrBlockId block, IrTypeId? storage = null, IrTypeId? operand = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         ImmutableArray<IrExceptionKind> faults = operation switch
@@ -16,12 +16,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ICompoundAssignmentOperation compound when CSharpOperationSemantics.FloatingCompoundType(compound, AllowOpaqueCalls) is { } type =>
                 type.SpecialType == SpecialType.System_Decimal
                     ? CSharpOperationSemantics.DecimalFaults(compound.OperatorKind, compound.Value) : [],
-            IBinaryOperation binary when CSharpOperationSemantics.IsNativeIntegerComparison(binary) => [],
-            _ when AllowOpaqueCalls && CSharpOperationSemantics.IsNativeBitwiseOperation(operation) => [],
             _ => default(ImmutableArray<IrExceptionKind>)
         };
         if (faults.IsDefault)
-        { return null; }
+        { return NativeIntegerRule(operation, block, storage, operand); }
         var result = storage ?? _context.Type(operation.Type);
         return faults.IsEmpty ? new(Unknown(operation, block, result), [], FrontendSubsetClassification.Exact)
             : DecimalRule(operation, result, faults, block);
