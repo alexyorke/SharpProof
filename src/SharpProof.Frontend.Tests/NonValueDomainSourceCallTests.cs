@@ -153,13 +153,16 @@ public sealed class NonValueDomainSourceCallTests
     {
         using var subject = TypedProgramSubject.Create(
             "int Target() => Size(); static int Size(int[][] value = null) => value.Length;",
-            admitsUnknownCalls: true
+            admitsUnknownCalls: opaqueCalls
         );
+        Assert.That(subject.Invoke([]), Is.TypeOf<NullReferenceException>());
         var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: opaqueCalls);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
         var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, ImmutableDictionary<IrVarId, IrValue>.Empty);
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
         Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.That(replay.ConsumedApproximation, Is.False);
     }
 
     [Test]
