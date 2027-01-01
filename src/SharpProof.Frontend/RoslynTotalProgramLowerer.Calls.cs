@@ -1598,11 +1598,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         TotalLoweringContext? frame;
         ControlFlowGraph? graph;
-        var copyResult = assigned == null && !projectReferenceReturn &&
-            (_expressions.IsValueCopyUse(invocation) ||
-                invocation is IPropertyReferenceOperation { Parent: null } &&
-                invocation.Syntax.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax &&
-                !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly);
+        var copyResult = assigned == null && !projectReferenceReturn && _expressions.IsValueCopyUse(invocation);
         var leadingBeforeFieldInitCall = constructedReceiver == null &&
             (method.MethodKind == MethodKind.Ordinary && (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
                 : !detached && (_expressions.IsLeadingInitialization(invocation) ||
