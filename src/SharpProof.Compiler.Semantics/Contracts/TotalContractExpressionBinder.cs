@@ -116,13 +116,6 @@ internal sealed class TotalContractBinder
         CancellationToken cancellationToken)
     { context = RepositoryParameterGuard.NotNull(context, nameof(context)); return BindTotalCore(context, implementationBody, requiresOnly: true, cancellationToken); }
 
-    internal TotalContractBindingResult BindTotalCalleeRequires(TotalLoweringContext context, CancellationToken cancellationToken)
-    {
-        context = RepositoryParameterGuard.NotNull(context, nameof(context));
-        return BindTotalCore(context, null, requiresOnly: true, cancellationToken,
-            allowBodylessDeclaration: context.Target.IsExtern || context.BindsDeclarationContract);
-    }
-
     internal TotalMetadataRequiresBindingResult BindTotalMetadataRequires(TotalLoweringContext context,
         CancellationToken cancellationToken)
     {
@@ -167,7 +160,7 @@ internal sealed class TotalContractBinder
     }
 
     private TotalContractBindingResult BindTotalCore(TotalLoweringContext context, IOperation? implementationBody,
-        bool requiresOnly, CancellationToken cancellationToken, bool includeAttributes = true, bool allowBodylessDeclaration = false)
+        bool requiresOnly, CancellationToken cancellationToken, bool includeAttributes = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullGuard.NotNull(context, nameof(context));
@@ -197,7 +190,10 @@ internal sealed class TotalContractBinder
             .Select(static occurrence => new ContractInvocationCandidate(
                 occurrence.Kind, occurrence.Invocation))
             .ToImmutableArray();
-        var materialized = allowBodylessDeclaration && !resolution.UsesCompanion && resolution.Inventory.ImplementationBody == null && candidates.IsEmpty
+        var materialized = requiresOnly && includeAttributes && !resolution.UsesCompanion && candidates.IsEmpty &&
+            !resolution.Inventory.HasRejectedContractApiUsage && context.Target.DeclaringSyntaxReferences.Length == 1 &&
+            ContractClauseInventoryBuilder.GetBody(context.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)) == null &&
+            resolution.Inventory.ImplementationBody == null
             ? new TotalContractInvocationMaterializationResult([], ContractBindingFailure.None)
             : TotalContractInvocationMaterialization.Bind(context, _classifier.Api, _classifier.Intrinsics, resolution, candidates, requiresOnly);
         if (materialized.Failure != ContractBindingFailure.None)

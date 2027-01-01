@@ -7,6 +7,51 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class TypedRegionProgramLoweringTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public void MonthlyAccrualsRethrowFaultsFromTheirOwnMonth(bool narrow)
+    {
+        var months = new[] { "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec" };
+        var days = new[] { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+        var parameters = string.Join(", ", months.Select(name => "int " + name));
+        var accruals = months.Select((name, index) =>
+        {
+            var rate = $"{days[index] * 100} / {name}";
+            var value = narrow ? $"checked((byte)({rate}))" : rate;
+            return $"try {{ total += {value}; }} catch (System.ArithmeticException) {{ failedMonth = {index + 1}; throw; }}";
+        });
+        using var subject = TypedProgramSubject.Create(
+            $$"""
+            int Target({{parameters}})
+            {
+                int total = 0;
+                int failedMonth = 0;
+                try {
+                    {{string.Join("\n", accruals)}}
+                }
+                catch (System.DivideByZeroException) { return -failedMonth; }
+                catch (System.OverflowException) { return failedMonth; }
+                return total;
+            }
+            """
+        );
+        var lowered = subject.Lower();
+        Assert.That(
+            lowered.IsExact,
+            Is.True,
+            $"Abstention={lowered.Classification.Abstention}, limit={lowered.ConstructionLimitExceeded}"
+        );
+        foreach (var (month, divisor) in new[] { (-1, 20), (0, 0), (5, 0), (11, 0), (7, 1) })
+        {
+            var arguments = months.Select((_, index) => (object)(index == month ? divisor : 20)).ToImmutableArray();
+            var expected = subject.Invoke(arguments);
+            var replay = subject.Execute(lowered, arguments);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(subject.Value(subject.Context.Result!.Value, expected!).IntegerNumericValue));
+        }
+    }
+
     public static IEnumerable<TestCaseData> RegionCases()
     {
         yield return Case("captured-return", "int Target(int x) { try { return x; } finally { x = 7; } }", 3, 3);

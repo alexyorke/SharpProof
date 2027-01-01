@@ -10,6 +10,14 @@ public sealed class ValueChangingConversionTests
 
     [TestCase("[DoesNotThrow] public static int M(double x) { return (int)x; }")]
     [TestCase("[DoesNotThrow] public static nint M(nint i, int step) => unchecked(i += step);")]
+    [TestCase("[DoesNotThrow] public static nint M(nint offset, int count) => unchecked(offset + count);")]
+    [TestCase("[DoesNotThrow] public static long M(nint x) => checked((long)unchecked(x + 1));")]
+    [TestCase("[DoesNotThrow] public static int M(nint x) { try { return checked((int)(x + 1)); } catch (OverflowException) { return 0; } }")]
+    [TestCase("[DoesNotThrow] public static nuint M(nuint n, nuint size) { try { return n / size; } catch (DivideByZeroException) { return 0; } }")]
+    [TestCase("[ZeroAllocations] public static nuint M(nuint width, nuint height) => unchecked(width * height);")]
+    [TestCase(
+        "public static int M(nint x, nint y) { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; var sum = (i++ == 0 ? x : y) + (i++ == 1 ? y : x); return i; }"
+    )]
     [TestCase("[EnforcePure] public static nuint M(nuint x, nuint y) => x ^= y;")]
     [TestCase("[DoesNotThrow] public static nint M(nint x, nint y) { try { return checked(x -= y); } catch (OverflowException) { return x; } }")]
     [TestCase("[DoesNotThrow] public static double M(decimal x, float y) { return (double)x + (float)(double)y; }")]
@@ -52,6 +60,12 @@ public sealed class ValueChangingConversionTests
 
     [TestCase("public static int M(double x) { Contract.Ensures(Contract.Result<int>() == 1); return (int)x; }")]
     [TestCase("[DoesNotThrow] public static nint M(nint x, nint y) => checked(x += y);")]
+    [TestCase("[DoesNotThrow] public static nint M(nint offset, int count) => checked(offset + count);")]
+    [TestCase("[DoesNotThrow] public static int M(nint x) => checked((int)(x + 1));")]
+    [TestCase("[DoesNotThrow] public static nuint M(nuint n, nuint size) => n / size;")]
+    [TestCase("[DoesNotThrow] public static nint M(nint n, nint size) { try { return n / size; } catch (DivideByZeroException) { return 0; } }")]
+    [TestCase("[EnforcePure] public static void M(Box b, nint x) { if (b != null) b.Value = x + 1; } public sealed class Box { public nint Value; }")]
+    [TestCase("public static bool M(nint x) { Contract.Ensures(Contract.Result<bool>()); return x + 1 > x; }")]
     [TestCase("[DoesNotThrow] public static nuint M(nuint x, nuint y) => x /= y;")]
     [TestCase("[DoesNotThrow] public static nint M(nint x, int y) => x <<= (2 / y);")]
     [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); return (int)x == (int)x; }")]

@@ -324,25 +324,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     : AllocateCapturedDelegate(operation, receiver.Value, receiver.Continuation);
             }
         }
-        if (CSharpOperationSemantics.IsValueTypeMethodGroupConversion(creation))
-        { return LowerValueTypeDelegateCreation(operation, creation, block, depth); }
-        if (CSharpOperationSemantics.IsExplicitDelegateCreation(creation) ||
-            CSharpOperationSemantics.IsInstanceMethodGroupConversion(creation) ||
-            CSharpOperationSemantics.IsDispatchedMethodGroupConversion(creation) ||
-            CSharpOperationSemantics.IsObjectCreationDelegateConversion(creation))
-        { return LowerExplicitDelegateCreation(operation, creation, block, depth); }
-        if (CSharpOperationSemantics.IsStaticMethodGroupConversion(creation) &&
-            ((IMethodReferenceOperation)creation.Target).Method is var groupMethod &&
-            groupMethod.ContainingType is var groupOwner)
+        if (CSharpOperationSemantics.DelegateMethodGroup(creation) is not { } group)
         {
-            if (!groupMethod.IsAbstract && !groupMethod.IsVirtual &&
-                (DelegateTypeInitializationAvoided(groupOwner) ||
-                    !ShadowCallSkeleton && Calls?.HasNoNestedFieldInitialization(groupOwner) == true))
-            { return LowerAnonymousFunctionCreation(operation, creation, captures: false, block, "method-group"); }
-            if (AllowOpaqueCalls && !ShadowCallSkeleton)
-            { return LowerInitializingMethodGroup(operation, creation, block); }
+            return CSharpOperationSemantics.IsObjectCreationDelegateConversion(creation)
+                ? LowerExplicitDelegateCreation(operation, creation, block, depth) : null;
         }
-        return null;
+        if (group.Instance?.Type?.IsValueType == true)
+        { return LowerValueTypeDelegateCreation(operation, creation, block, depth); }
+        if (group.Instance != null || CSharpOperationSemantics.IsExplicitDelegateCreation(creation))
+        { return LowerExplicitDelegateCreation(operation, creation, block, depth); }
+
+        var owner = group.Method.ContainingType;
+        if (!group.Method.IsAbstract && !group.Method.IsVirtual &&
+            (DelegateTypeInitializationAvoided(owner) ||
+                !ShadowCallSkeleton && Calls?.HasNoNestedFieldInitialization(owner) == true))
+        { return LowerAnonymousFunctionCreation(operation, creation, captures: false, block, "method-group"); }
+        return AllowOpaqueCalls && !ShadowCallSkeleton ? LowerInitializingMethodGroup(operation, creation, block) : null;
     }
 
     private TotalBodyValue LowerValueTypeDelegateCreation(IOperation operation, IDelegateCreationOperation delegateCreation, IrBlockId block, int depth)
@@ -762,19 +759,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return operand; }
         if (_factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence)
         {
-            var current = operand.Continuation;
-            var site = _context.Site(conversion);
-            var isNull = _factory.Binary(IrBinaryOperator.Equal, operand.Value, _factory.Null(operand.Value.Type));
-            var result = _context.Temporary(type);
-            var nullBlock = _builder!.CreateBlock("array-upcast:null");
-            var nonNullBlock = _builder.CreateBlock("array-upcast:array");
-            var joinBlock = _builder.CreateBlock("array-upcast:join");
-            _builder.Branch(current, site, isNull, nullBlock, nonNullBlock);
-            _builder.Assign(nullBlock, site, result, _factory.Null(type));
-            _builder.Goto(nullBlock, site, joinBlock);
-            _builder.Assign(nonNullBlock, site, result, NonNullSequence(conversion, type, nonNullBlock));
-            _builder.Goto(nonNullBlock, site, joinBlock);
-            return new(_factory.Variable(result), joinBlock, FrontendSubsetClassification.Exact);
+            var nonNull = _factory.Binary(IrBinaryOperator.NotEqual, operand.Value, _factory.Null(operand.Value.Type));
+            return ProjectSequence(conversion, type, nonNull, operand.Continuation);
         }
         return _factory.CanCast(type, operand.Value)
             ? new(_factory.Cast(type, operand.Value), operand.Continuation, operand.Classification)

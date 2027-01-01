@@ -1095,7 +1095,7 @@ public sealed class CorpusGateTests
                 );
             }
             Assert.That(document.Methods, Has.Length.EqualTo(gateSources.Sum(static source => source.MethodQuota)));
-            Assert.That(document.Methods.Count(static method => method.Support == CorpusSupport.Supported), Is.EqualTo(108));
+            Assert.That(document.Methods.Count(static method => method.Support == CorpusSupport.Supported), Is.EqualTo(109));
             Assert.That(document.Methods.Select(static method => method.Support), Has.None.EqualTo(CorpusSupport.Unspecified));
             Assert.That(
                 document.Methods.Select(static method => method.DeclarationSha256).Distinct(StringComparer.Ordinal).Count(),
@@ -1161,15 +1161,15 @@ public sealed class CorpusGateTests
                 )
             );
             Assert.That(result.SupportedUnknownCount, Is.Zero);
-            Assert.That(result.UnknownCount, Is.EqualTo(428));
+            Assert.That(result.UnknownCount, Is.EqualTo(427));
             Assert.That(result.SilentUnknownCount, Is.Zero);
-            Assert.That(result.TotalUnknownCount, Is.EqualTo(428));
+            Assert.That(result.TotalUnknownCount, Is.EqualTo(427));
             Assert.That(
                 ImmutableDictionaryCapture.Create(result.UnknownReasons, static item => item.Reason, static item => item.Count),
                 Is.EquivalentTo(
                     ImmutableDictionaryCapture.Create(
                         ImmutableArray.Create(
-                            new KeyValuePair<string, int>("SP0002", 331),
+                            new KeyValuePair<string, int>("SP0002", 330),
                             new KeyValuePair<string, int>("SP0016", 18),
                             new KeyValuePair<string, int>("SP0045", 9),
                             new KeyValuePair<string, int>("SP0046", 9),
