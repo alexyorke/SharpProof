@@ -3812,12 +3812,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
         var old = Capture(operation, new(_factory.Variable(target), block, FrontendSubsetClassification.Exact));
-        var rule = IncrementRule(operation, old.Value, old.Continuation);
-        if (!rule.Classification.IsExact)
-        { return Approximate(operation, block, rule.Classification.Abstention); }
-        var next = ApplyRule(operation, rule, old.Continuation);
-        var mutation = _builder!.Assign(next.Continuation, _context.Site(operation), target, next.Value);
-        _builder.Write(next.Continuation, mutation.Operation, IrWriteRegion.Local);
+        var next = ApplyIncrementUpdate(operation, old.Value, old.Continuation);
+        if (!next.Classification.IsExact)
+        { return next; }
+        StoreLocal(operation, operation.Target, target, next);
         return operation.IsPostfix ? new(old.Value, next.Continuation, next.Classification) : next;
     }
 
@@ -3845,11 +3843,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         var result = IsLocalDelegateUpdate(operation, capturedTarget)
             ? ApplyDelegateUpdate(operation, old.Value, right)
-            : ApplyClassifiedRule(operation, CompoundRule(operation, old.Value, right.Value, right.Continuation), right.Continuation);
+            : ApplyCompoundUpdate(operation, old.Value, right);
         if (!result.Classification.IsExact)
         { return result; }
-        var mutation = _builder!.Assign(result.Continuation, _context.Site(operation), target, result.Value);
-        _builder.Write(result.Continuation, mutation.Operation, IrWriteRegion.Local);
+        StoreLocal(operation, operation.Target, target, result);
         return result;
     }
 
