@@ -120,6 +120,17 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("Mutate();", "Contract.Requires(State > 0);")]
     [TestCase("if (x < 0) return -1;", "Contract.Requires(x >= 0);")]
     [TestCase("var y = x == 0 ? throw new System.ArgumentException() : x;", "Contract.Requires(x != 0);")]
+    [TestCase("var y = SideEffectProp;", "Contract.Requires(State > 0);")]
+    [TestCase("var y = Box[x];", "Contract.Requires(State > 0);")]
+    [TestCase("var y = Box + Box;", "Contract.Requires(State > 0);")]
+    [TestCase("int y = Box;", "Contract.Requires(State > 0);")]
+    [TestCase("var y = 10 / x;", "Contract.Requires(x >= 0);")]
+    [TestCase("var y = 10 % x;", "Contract.Requires(x >= 0);")]
+    [TestCase("var y = checked(x + 1);", "Contract.Requires(x >= 0);")]
+    [TestCase("var y = (byte)x;", "Contract.Requires(x >= 0);")]
+    [TestCase("var y = new int[x];", "Contract.Requires(x >= 0);")]
+    [TestCase("int[] y = [x];", "Contract.Requires(x >= 0);")]
+    [TestCase("System.Span<int> y = stackalloc int[x];", "Contract.Requires(x >= 0);")]
     public async Task MoveContractClauseToPrologueDeclinesUnsafeReorderAcrossMutationOrControlFlow(
         string precedingStatement,
         string clauseStatement
@@ -130,9 +141,17 @@ public sealed class ContractAuthoringCodeFixTests
 
         var source = $$"""
             using SharpProof.Attributes;
+            public sealed class SideEffectBox
+            {
+                public int this[int index] { get { Sample.State = index; return index; } }
+                public static int operator +(SideEffectBox a, SideEffectBox b) { Sample.State = 1; return 1; }
+                public static implicit operator int(SideEffectBox a) { Sample.State = 1; return 1; }
+            }
             public static class Sample
             {
                 public static int State;
+                public static SideEffectBox Box = new SideEffectBox();
+                public static int SideEffectProp { get { State = 1; return 1; } }
                 private static void Mutate() { State = 1; }
                 public static int Step(int x)
                 {
@@ -188,6 +207,34 @@ public sealed class ContractAuthoringCodeFixTests
             Is.LessThan(updatedText.IndexOf("var y = x + 1;", StringComparison.Ordinal))
         );
         Assert.That(await AnalyzeAsync(changed), Is.Empty);
+    }
+
+    [Test]
+    public async Task MoveContractClauseToPrologueAllowsReorderAcrossUncheckedLocalDeclaration()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Sample
+            {
+                public static long Step(int x)
+                {
+                    Contract.Requires(x >= 0);
+                    int local = x + 1;
+                    long wide = local;
+                    Contract.Ensures(Contract.Result<long>() > x);
+                    return wide;
+                }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, source);
+        var late = (await AnalyzeAsync(document)).Single(static d => d.Id == "SP0024");
+        var fixes = new List<CodeAction>();
+        await new MoveContractClauseToPrologueCodeFixProvider().RegisterCodeFixesAsync(
+            new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken)
+        );
+
+        Assert.That(fixes, Has.Count.EqualTo(1));
     }
 
     [TestCase("public static int Add(int x) { return x + 1; }", "Contract.Ensures(Contract.Result<int>() == Contract.Result<int>());")]
