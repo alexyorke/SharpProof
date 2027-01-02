@@ -840,7 +840,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             LowerSlice(arrayRange, block, depth) is { } arraySliced)
         { return arraySliced; }
         if (operation is IArrayElementReferenceOperation element &&
-            (IsAdmittedArrayIndexAccess(element) && IsElementValueUse(element) ||
+            (IsAdmittedArrayIndexAccess(element) && IsByRefPropertyValueUse(element, isReadOnlyRef: false) ||
              IsWideVectorAccess(element) && IsValueUse(element) &&
                 !(element.Parent is IFlowCaptureOperation capture &&
                     (_context.IsStoreTargetCapture(capture.Id) || _context.IsCompoundTargetCapture(capture.Id))) ||
@@ -1480,17 +1480,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal bool IsValueCopyUse(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        if (operation is not (IInvocationOperation or IPropertyReferenceOperation))
-        { return false; }
-        while (operation.Parent is IParenthesizedOperation parenthesized)
-        { operation = parenthesized; }
-        // A discarded result is never read, and an unresolved capture may retain the address.
-        // A value-type receiver can still be mutated through its original storage.
-        return operation.Parent is not (IExpressionStatementOperation or IFlowCaptureOperation) &&
+        return operation is IInvocationOperation or IPropertyReferenceOperation &&
+            operation.Parent is not IExpressionStatementOperation &&
             operation.Syntax.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax &&
-            IsValueUse(operation) &&
-            (operation.Type?.IsReferenceType == true ||
-                operation.Parent is not (IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation));
+            IsByRefPropertyValueUse(operation, isReadOnlyRef: operation is IInvocationOperation { TargetMethod.ReturnsByRefReadonly: true } or
+                IPropertyReferenceOperation { Property.ReturnsByRefReadonly: true });
     }
 
     private TotalBodyValue? OpaqueCall(IOperation operation, IMethodSymbol method, IOperation? instance,
