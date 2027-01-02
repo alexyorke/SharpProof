@@ -37,6 +37,10 @@ public sealed class DocumentedValidationParserTests
             "false",
             "null",
             "0",
+            "-0",
+            "0.00",
+            "0e00",
+            "1e00",
             "-12",
             "3.5e-2",
             "1E+3",
@@ -72,6 +76,12 @@ public sealed class DocumentedValidationParserTests
             "\"a\tb\"",
             "\"\\",
             "-",
+            "00",
+            "01",
+            "-00",
+            "-01",
+            "01.5",
+            "01e2",
             "1.",
             "1e",
             "1e+",
@@ -107,6 +117,29 @@ public sealed class DocumentedValidationParserTests
         Assert.That(document!.TryGetParameter("GET", "/p", "a", out var schema), Is.True);
         Assert.That(schema.Minimum, Is.EqualTo(1));
         Assert.That(schema.Maximum, Is.EqualTo(10));
+    }
+
+    [Test]
+    public void LeadingZeroNumberInOpenApiDocumentIsRejected()
+    {
+        var invalid = ImmutableArray.Create<AdditionalText>(
+            DocumentedValidationSidecar.Named(
+                "invalid.json",
+                "{\"openapi\":\"3.0.1\",\"paths\":{\"/p\":{\"get\":{\"parameters\":[{\"name\":\"a\",\"in\":\"query\",\"schema\":{\"type\":\"integer\",\"minimum\":010}}]}}}}"
+            )
+        );
+        var valid = ImmutableArray.Create<AdditionalText>(
+            DocumentedValidationSidecar.Named(
+                "valid.json",
+                "{\"openapi\":\"3.0.1\",\"paths\":{\"/p\":{\"get\":{\"parameters\":[{\"name\":\"a\",\"in\":\"query\",\"schema\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":10}}]}}}}"
+            )
+        );
+
+        Assert.That(OpenApiDocumentReader.Find(invalid, TestContext.CurrentContext.CancellationToken), Is.Null);
+
+        var document = OpenApiDocumentReader.Find(valid, TestContext.CurrentContext.CancellationToken);
+        Assert.That(document, Is.Not.Null);
+        Known(document!, "a", 0, 10);
     }
 
     [Test]
