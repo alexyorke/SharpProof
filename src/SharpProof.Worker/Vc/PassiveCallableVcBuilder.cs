@@ -189,15 +189,8 @@ internal sealed class PassiveCallableVcBuilder
         var program = _program;
         _hasStringConcat = _candidate.Requires.Concat(_candidate.Ensures)
             .Any(clause => HasStringConcat(clause.Value) || HasStringConcat(clause.Safe)) ||
-            program.Blocks.SelectMany(block => block.Instructions).Any(instruction =>
-                HasStringConcat(instruction switch
-                {
-                    IrAssignInstruction assign => assign.Value,
-                    IrBranchInstruction branch => branch.Condition,
-                    IrAssumeInstruction assume => assume.Condition,
-                    IrReturnInstruction returned => returned.Value,
-                    _ => null
-                }));
+            program.Blocks.SelectMany(block => block.Instructions)
+                .SelectMany(IrInstructionFacts.ReadTerms).Any(HasStringConcat);
         _observesStringIdentity = _hasStringConcat &&
             (_candidate.Requires.Concat(_candidate.Ensures)
                 .Any(clause => UsesStringAsObject(clause.Value) || UsesStringAsObject(clause.Safe)) ||
@@ -211,6 +204,7 @@ internal sealed class PassiveCallableVcBuilder
             program.Blocks.SelectMany(block => block.Instructions).Any(instruction =>
                 instruction is IrAssignInstruction assign && !_callMarkers.ContainsKey(assign.Id) &&
                     HasStringConcat(assign.Value) && !stringAllocationSites.Contains(assign.Operation) ||
+                instruction is IrWriteInstruction write && HasStringConcat(write.Value) ||
                 instruction is IrReturnInstruction returned && HasStringConcat(returned.Value) ||
                 instruction is IrBranchInstruction branch && HasStringConcat(branch.Condition) ||
                 instruction is IrAssumeInstruction assume && HasStringConcat(assume.Condition));
@@ -505,7 +499,7 @@ internal sealed class PassiveCallableVcBuilder
                             IrTerm? storedLength = null;
                             if (write.Index is { } storedIndex && !TryRewrite(storedIndex, state, out storedPosition) ||
                                 write.Length is { } rangeLength && !TryRewrite(rangeLength, state, out storedLength) ||
-                                !TryRewrite(storedValue, state, out var storedElement))
+                                !TryRewrite(EvaluatedIfObserved(storedValue), state, out var storedElement))
                             { return null; }
                             if (storedLength != null)
                             {
@@ -554,7 +548,7 @@ internal sealed class PassiveCallableVcBuilder
                         break;
                     case IrAssignInstruction assign:
                         if (_inputBindings.TryGetValue(assign.Target, out var assignedInput) && assignedInput == assign.Target ||
-                            !TryRewrite(_observesStringIdentity ? Evaluated(assign.Value) : assign.Value, state, out var value))
+                            !TryRewrite(EvaluatedIfObserved(assign.Value), state, out var value))
                         { return null; }
                         if (assign.Value is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } &&
                             value is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } concat)
@@ -660,14 +654,14 @@ internal sealed class PassiveCallableVcBuilder
                         }
                         break;
                     case IrAssumeInstruction assume:
-                        if (!TryRewrite(assume.Condition, state, out var condition))
+                        if (!TryRewrite(EvaluatedIfObserved(assume.Condition), state, out var condition))
                         { return null; }
                         var filtered = Fresh(_factory.BooleanType);
                         Fact(Equal(filtered, And(reach, condition)), assume.Operation, "assume", userAssume: !_stops.Contains(assume.Id));
                         reach = filtered;
                         break;
                     case IrBranchInstruction branch:
-                        if (!TryRewrite(branch.Condition, state, out var branchCondition))
+                        if (!TryRewrite(EvaluatedIfObserved(branch.Condition), state, out var branchCondition))
                         { return null; }
                         AddEdge(branch.WhenTrue, And(reach, branchCondition), state, pendingException, branch.Operation);
                         AddEdge(branch.WhenFalse, And(reach, Not(branchCondition)), state, pendingException, branch.Operation);
@@ -686,7 +680,7 @@ internal sealed class PassiveCallableVcBuilder
                         break;
                     case IrReturnInstruction returned:
                         IrTerm? returnedValue = null;
-                        if (returned.Value is { } expression && !TryRewrite(expression, state, out returnedValue))
+                        if (returned.Value is { } expression && !TryRewrite(EvaluatedIfObserved(expression), state, out returnedValue))
                         { return null; }
                         if (_candidate.Result is { } resultVariable
                             ? returnedValue?.Type != _factory.GetVariableInfo(resultVariable).Type
@@ -1030,12 +1024,56 @@ internal sealed class PassiveCallableVcBuilder
         });
     }
 
+    private IrTerm EvaluatedIfObserved(IrTerm term)
+    {
+        return _observesStringIdentity ? Evaluated(term) : term;
+    }
+
     private IrTerm Evaluated(IrTerm term)
     {
         Spend();
-        return term is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } concat
-            ? _factory.StringConcatEvaluation(Evaluated(concat.Left), Evaluated(concat.Right))
-            : term;
+        switch (term)
+        {
+            case IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } concat:
+                return _factory.StringConcatEvaluation(Evaluated(concat.Left), Evaluated(concat.Right));
+            case IrBinaryTerm binary:
+                var left = Evaluated(binary.Left);
+                var right = Evaluated(binary.Right);
+                return left.Id == binary.Left.Id && right.Id == binary.Right.Id
+                    ? binary : _factory.Binary(binary.Operator, left, right);
+            case IrUnaryTerm unary:
+                var operand = Evaluated(unary.Operand);
+                return operand.Id == unary.Operand.Id ? unary : _factory.Unary(unary.Operator, operand);
+            case IrCastTerm cast:
+                var castOperand = Evaluated(cast.Operand);
+                return castOperand.Id == cast.Operand.Id ? cast : _factory.Cast(cast.Type, castOperand);
+            case IrConditionalTerm choice:
+                var condition = Evaluated(choice.Condition);
+                var whenTrue = Evaluated(choice.WhenTrue);
+                var whenFalse = Evaluated(choice.WhenFalse);
+                return condition.Id == choice.Condition.Id && whenTrue.Id == choice.WhenTrue.Id && whenFalse.Id == choice.WhenFalse.Id
+                    ? choice : _factory.Conditional(condition, whenTrue, whenFalse);
+            case IrLengthTerm length:
+                var measured = Evaluated(length.Value);
+                return measured.Id == length.Value.Id ? length : _factory.Length(measured);
+            case IrSequenceAccessTerm access:
+                var sequence = Evaluated(access.Sequence);
+                var index = Evaluated(access.Index);
+                return sequence.Id == access.Sequence.Id && index.Id == access.Index.Id
+                    ? access : _factory.SequenceAccess(sequence, index);
+            case IrOpaqueTerm { Purity: IrOpaquePurity.Pure } opaque:
+                var receiver = opaque.Receiver == null ? null : Evaluated(opaque.Receiver);
+                var changed = receiver?.Id != opaque.Receiver?.Id;
+                var arguments = opaque.Arguments.IsEmpty ? [] : new IrTerm[opaque.Arguments.Length];
+                for (var i = 0; i < opaque.Arguments.Length; i++)
+                {
+                    arguments[i] = Evaluated(opaque.Arguments[i]);
+                    changed |= arguments[i].Id != opaque.Arguments[i].Id;
+                }
+                return !changed ? opaque : _factory.PureOpaque(opaque.Member, receiver, arguments);
+            default:
+                return term;
+        }
     }
 
     private void Spend(int amount = 1)
