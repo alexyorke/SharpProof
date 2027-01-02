@@ -49,6 +49,7 @@ internal static class ResourceTaskRuntimePremiseIdentity
     internal const string DeploymentProfileModel = "coreclr-8.0.32-linux-x64-ordinary-jit-stock-closed-v1";
     internal const int MaximumEvidenceLength = 1024;
     internal const int MaximumRootCallableIdLength = 16384;
+    private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private const string ProfileCatalog = Model + "\n" + DeploymentProfileModel + "\n" +
         "CoreCLR;8.0.32;Linux;x64;ordinary-JIT-all-tiers;stock-unmodified-helper-bindings;" +
         "no-ReadyToRun;no-NativeAOT;unchanged-emitted-module;default-scheduler;" +
@@ -175,18 +176,33 @@ internal static class ResourceTaskRuntimePremiseIdentity
 
     internal static bool IsEvidence(string? value)
     {
-        if (value is null)
-        { return false; }
-        return !string.IsNullOrWhiteSpace(value) && value.Length <= MaximumEvidenceLength &&
-            !value.Any(static character => char.IsControl(character));
+        return IsValidIdentityText(value, MaximumEvidenceLength);
     }
 
     internal static bool IsRootCallableId(string? value)
     {
-        if (value is null)
+        return IsValidIdentityText(value, MaximumRootCallableIdLength);
+    }
+
+    private static bool IsValidIdentityText(string? value, int maximumLength)
+    {
+        if (value is null || string.IsNullOrWhiteSpace(value) || value.Length > maximumLength)
         { return false; }
-        return !string.IsNullOrWhiteSpace(value) && value.Length <= MaximumRootCallableIdLength &&
-            !value.Any(static character => char.IsControl(character));
+        for (var index = 0; index < value.Length; index++)
+        {
+            var character = value[index];
+            if (char.IsControl(character))
+            { return false; }
+            if (char.IsHighSurrogate(character))
+            {
+                if (index + 1 >= value.Length || !char.IsLowSurrogate(value[index + 1]))
+                { return false; }
+                index++;
+            }
+            else if (char.IsLowSurrogate(character))
+            { return false; }
+        }
+        return true;
     }
 
     private static StringBuilder Base(WorkerResourceTaskRuntimeDeclarations declarations)
@@ -225,6 +241,6 @@ internal static class ResourceTaskRuntimePremiseIdentity
     private static string Hash(string value)
     {
         value = ArgumentNullGuard.NotNull(value, nameof(value));
-        return ProtocolHashEncoding.ComputeSha256Hex([.. Encoding.UTF8.GetBytes(value)]);
+        return ProtocolHashEncoding.ComputeSha256Hex([.. s_strictUtf8.GetBytes(value)]);
     }
 }

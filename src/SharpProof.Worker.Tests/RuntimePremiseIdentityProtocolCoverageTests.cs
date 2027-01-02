@@ -169,6 +169,53 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
     }
 
     [Test]
+    public void UnpairedSurrogatesCannotCollideInRuntimePremiseIdentities()
+    {
+        var valid = ValidDeclarations();
+        // Construct surrogate strings directly in code rather than [TestCase] attributes so VSTest
+        // does not replace unpaired surrogates with U+FFFD during test discovery/serialization.
+        string[] unpaired =
+        [
+            "a\uD800b",
+            "a\uD801b",
+            "a\uDC00b",
+            "a\uDC01b",
+            "\uD800",
+            "\uDC00",
+            "prefix\uD800",
+            "\uDC00suffix",
+            "a\uDC00\uD800b",
+        ];
+        foreach (var candidate in unpaired)
+        {
+            Assert.That(ResourceTaskRuntimePremiseIdentity.IsEvidence(candidate), Is.False, candidate);
+            Assert.That(ResourceTaskRuntimePremiseIdentity.IsRootCallableId(candidate), Is.False, candidate);
+            AssertCannotPublish(valid with { Evidence = candidate }, "TaskRuntimePremisesInvalid");
+            AssertCannotPublish(valid with { RootCallableId = candidate }, "TaskRuntimePremisesInvalid");
+            AssertCannotPublish(
+                valid with { Quantities = valid.Quantities.SetItem(0, valid.Quantities[0] with { Evidence = candidate }) },
+                "TaskRuntimePremisesInvalid"
+            );
+        }
+
+        // Valid Unicode scalar values (including well-formed surrogate pairs and U+FFFD) remain accepted and distinct.
+        var emojiA = valid with { Evidence = "reviewed \U0001F600" };
+        var emojiB = valid with { Evidence = "reviewed \U0001F601" };
+        var replacement = valid with { Evidence = "reviewed \uFFFD" };
+        Assert.That(ResourceTaskRuntimePremiseIdentity.Validate(emojiA), Is.Null);
+        Assert.That(ResourceTaskRuntimePremiseIdentity.Validate(emojiB), Is.Null);
+        Assert.That(ResourceTaskRuntimePremiseIdentity.Validate(replacement), Is.Null);
+        Assert.That(
+            ResourceTaskRuntimePremiseIdentity.DeclarationSha256(emojiA),
+            Is.Not.EqualTo(ResourceTaskRuntimePremiseIdentity.DeclarationSha256(emojiB))
+        );
+        Assert.That(
+            ResourceTaskRuntimePremiseIdentity.DeclarationSha256(emojiA),
+            Is.Not.EqualTo(ResourceTaskRuntimePremiseIdentity.DeclarationSha256(replacement))
+        );
+    }
+
+    [Test]
     public void IdentityTextAcceptsTheMaximumLengthAndRejectsTheNextCharacter()
     {
         var evidence = new string('e', ResourceTaskRuntimePremiseIdentity.MaximumEvidenceLength);
