@@ -127,6 +127,7 @@ public sealed class ResourceMemoryProgramTests
             new Dictionary<(int Receiver, IrMemberId Field), IrTerm>(),
             false,
             0,
+            null,
         ];
 
         Assert.That(method!.Invoke(null, arguments), Is.False);

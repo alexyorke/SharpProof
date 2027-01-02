@@ -748,4 +748,102 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo("56"));
     }
+
+    [TestCase(
+        "public interface IMarker {} public class Node : IMarker { public int[] Child; }",
+        "IMarker",
+        "var root=new Node(); root.Child=new int[1]; return root;",
+        56
+    )]
+    [TestCase("", "System.Collections.Generic.IList<int>", "return new int[1];", 32)]
+    [TestCase("", "System.Collections.Generic.ICollection<int>", "return new int[1];", 32)]
+    [TestCase("", "System.Collections.Generic.IEnumerable<int>", "return new int[1];", 32)]
+    [TestCase("", "System.Collections.Generic.IReadOnlyList<int>", "return new int[1];", 32)]
+    [TestCase("", "System.Array", "return new int[1];", 32)]
+    [TestCase(
+        "public interface IMarker {} public class Node : IMarker {}",
+        "IMarker",
+        "var root=new Node(); IMarker first=root; IMarker second=root; if(first==second) return first; return null;",
+        24
+    )]
+    [TestCase(
+        "public class Holder { public System.Collections.Generic.IList<int> Items; }",
+        "Holder",
+        "var holder=new Holder(); holder.Items=new int[1]; return holder;",
+        56
+    )]
+    public async Task ReferenceCastsVerifyOwnedRetainedBytesAndRejectTighterBounds(
+        string declaration,
+        string returnType,
+        string body,
+        int retained
+    )
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(body);
+
+        foreach (var violates in new[] { false, true })
+        {
+            var source =
+                "using SharpProof.Attributes; "
+                + declaration
+                + " public static class C { "
+                + $"[ResourceUpperBound(ResourceMetric.RetainedBytes,{(violates ? retained - 1 : retained)})] public static {returnType} Target() {{ {body} }} }}";
+            var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+            var result = (
+                await NativeEffectClaims.VerifyAsync(
+                    target,
+                    CallableEntryFeasibility.Feasible,
+                    new WorkerBudgets(),
+                    TestContext.CurrentContext.CancellationToken
+                )
+            ).Single();
+
+            Assert.That(
+                result.Outcome,
+                Is.EqualTo(violates ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven),
+                result.ResourceBound?.UnknownReason
+            );
+            Assert.That(
+                violates ? result.ResourceBound!.ObservedLowerBound : result.ResourceBound!.InferredUpperBound,
+                Is.EqualTo(retained.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            );
+        }
+    }
+
+    [TestCase("", "System.Collections.Generic.IList<int>", "int[] input", "return input;")]
+    [TestCase("", "string", "", "object value=new object(); return (string)value;")]
+    [TestCase("public class Node {}", "Node", "", "object value=new int[1]; return (Node)value;")]
+    public async Task InvalidOrBorrowedReferenceCastsStayUnknown(
+        string declaration,
+        string returnType,
+        string parameters,
+        string body
+    )
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var source =
+            "using SharpProof.Attributes; "
+            + declaration
+            + " public static class C { "
+            + $"[ResourceUpperBound(ResourceMetric.RetainedBytes,1000)] public static {returnType} Target({parameters}) {{ {body} }} }}";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(result.ResourceBound!.InferredUpperBound, Is.Null);
+        Assert.That(result.ResourceBound.ObservedLowerBound, Is.Null);
+    }
 }
