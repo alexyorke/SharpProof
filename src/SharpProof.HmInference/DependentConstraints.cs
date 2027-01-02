@@ -60,6 +60,26 @@ public static partial class Inference
                     changed = true;
                     continue;
                 }
+                if (declared.SpecialType == SpecialType.System_ValueType && source.IsVariable)
+                {
+                    // System.ValueType cannot appear in a C# where clause (CS0702).
+                    if (inferredConstraints.Any(other =>
+                    { if (other.Variable is null) { throw new ArgumentException("Expected a constraint owner.", nameof(other)); } return ReferenceEquals(ConversionCore(other.Variable), source) && other.Keyword is "struct" or "unmanaged"; }))
+                    { inferredConstraints.RemoveAt(i); }
+                    else if (!inferredConstraints.Any(other =>
+                        { if (other.Variable is null) { throw new ArgumentException("Expected a constraint owner.", nameof(other)); } return ReferenceEquals(ConversionCore(other.Variable), source) && other.Keyword is "class" or "class?"; })
+                        && OriginalConstraintShape(requirement.Variable) is { IsValueType: true } originalShape
+                        && originalShape.Name != CSharpTypes.NullableValue)
+                    { inferredConstraints[i] = (requirement.Variable, "struct", null, false); }
+                    else
+                    {
+                        // System.ValueType is its own only reference-type instantiation.
+                        HmType.Unify(source, target);
+                        inferredConstraints.RemoveAt(i);
+                    }
+                    changed = true;
+                    continue;
+                }
                 if (declared is INamedTypeSymbol { IsSealed: true } closed
                     && (closed.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Enum
                         || closed.TypeKind == TypeKind.Delegate && closed.TypeParameters.All(parameter =>
