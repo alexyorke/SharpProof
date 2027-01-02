@@ -82,4 +82,161 @@ public sealed class NativeFailureLifecycleTests
 
         Assert.That(later.FailureReason, Is.EqualTo(BackendFailureReason.Unavailable));
     }
+
+    [Test]
+    public async Task ConcurrentChecksExecuteSeriallyOnSameRunner()
+    {
+        await using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active = 0;
+        var maxActive = 0;
+
+        void Enter()
+        {
+            var current = Interlocked.Increment(ref active);
+            int observed;
+            do
+            {
+                observed = Volatile.Read(ref maxActive);
+                if (current <= observed)
+                {
+                    break;
+                }
+            }
+            while (Interlocked.CompareExchange(ref maxActive, current, observed) != observed);
+        }
+
+        var first = runner.CheckAsync(
+            () =>
+            {
+                Enter();
+                try
+                {
+                    firstEntered.SetResult();
+                    Assert.That(releaseFirst.Task.Wait(TimeSpan.FromSeconds(5)), Is.True);
+                    return BackendCheckResult.Unsatisfiable([]);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref active);
+                }
+            },
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = runner.CheckAsync(
+            () =>
+            {
+                Enter();
+                try
+                {
+                    secondStarted.TrySetResult();
+                    return BackendCheckResult.Unsatisfiable([]);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref active);
+                }
+            },
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        var overlapped = await Task.WhenAny(secondStarted.Task, Task.Delay(TimeSpan.FromMilliseconds(200))) == secondStarted.Task;
+        releaseFirst.TrySetResult();
+
+        var results = await Task.WhenAll(first, second);
+
+        Assert.That(overlapped, Is.False);
+        Assert.That(maxActive, Is.EqualTo(1));
+        Assert.That(results.All(result => result.Status == BackendCheckStatus.Unsatisfiable), Is.True);
+    }
+
+    [Test]
+    public async Task DisposeAsyncWaitsForInFlightCheckAndRejectsSubsequentChecks()
+    {
+        var disposeCount = 0;
+        var checkCompleted = 0;
+        var disposeSawCheckCompleted = false;
+        var runner = new SmtNativeRunner(
+            static () => new Context(),
+            retireAfterFailure: true,
+            disposeOwned: () =>
+            {
+                Interlocked.Increment(ref disposeCount);
+                disposeSawCheckCompleted = Volatile.Read(ref checkCompleted) == 1;
+            }
+        );
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inFlight = runner.CheckAsync(
+            () =>
+            {
+                entered.SetResult();
+                Assert.That(release.Task.Wait(TimeSpan.FromSeconds(5)), Is.True);
+                Interlocked.Exchange(ref checkCompleted, 1);
+                return BackendCheckResult.Unsatisfiable([]);
+            },
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var disposeOne = runner.DisposeAsync();
+        var disposeTwo = runner.DisposeAsync();
+
+        Assert.That(disposeOne.IsCompleted, Is.False);
+        Assert.That(disposeTwo.IsCompleted, Is.False);
+
+        var rejected = await runner.CheckAsync(() => BackendCheckResult.Unsatisfiable([]), TestContext.CurrentContext.CancellationToken);
+        Assert.That(rejected.FailureReason, Is.EqualTo(BackendFailureReason.Unavailable));
+
+        release.SetResult();
+        await Task.WhenAll(inFlight, disposeOne, disposeTwo);
+
+        Assert.That(disposeCount, Is.EqualTo(1));
+        Assert.That(disposeSawCheckCompleted, Is.True);
+    }
+
+    [Test]
+    public async Task CancellationWhileQueuedDoesNotRetireRunner()
+    {
+        await using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var first = runner.CheckAsync(
+            () =>
+            {
+                firstEntered.SetResult();
+                Assert.That(releaseFirst.Task.Wait(TimeSpan.FromSeconds(5)), Is.True);
+                return BackendCheckResult.Unsatisfiable([]);
+            },
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var queuedCancellation = new CancellationTokenSource();
+        var queued = runner.CheckAsync(
+            () => BackendCheckResult.Unsatisfiable([]),
+            queuedCancellation.Token
+        );
+
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        queuedCancellation.Cancel();
+
+        await Assert.ThatAsync(async () => await queued, Throws.InstanceOf<OperationCanceledException>());
+
+        releaseFirst.SetResult();
+        var firstResult = await first;
+        Assert.That(firstResult.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
+
+        var later = await runner.CheckAsync(() => BackendCheckResult.Unsatisfiable([]), TestContext.CurrentContext.CancellationToken);
+        Assert.That(later.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
+    }
 }
