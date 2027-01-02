@@ -55,11 +55,11 @@ internal static class PublicationPaths
     {
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(path);
-        var root = Path.TrimEndingDirectorySeparator(directory);
-        if (!Path.EndsInDirectorySeparator(root))
-        {
-            root += Path.DirectorySeparatorChar;
-        }
-        return string.Equals(path, directory, comparison) || path.StartsWith(root, comparison);
+        var trimmedDirectory = Path.TrimEndingDirectorySeparator(directory);
+        var trimmedPath = Path.TrimEndingDirectorySeparator(path);
+        var root = Path.EndsInDirectorySeparator(trimmedDirectory)
+            ? trimmedDirectory
+            : trimmedDirectory + Path.DirectorySeparatorChar;
+        return string.Equals(trimmedPath, trimmedDirectory, comparison) || path.StartsWith(root, comparison);
     }
 }

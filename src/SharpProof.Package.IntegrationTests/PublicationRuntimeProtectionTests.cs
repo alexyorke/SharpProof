@@ -281,6 +281,26 @@ public sealed class PublicationRuntimeProtectionTests
         Assert.That(PublicationPaths.IsWithin(root + "-other", root, comparison), Is.False);
     }
 
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void IsWithinNormalizesTrailingDirectorySeparators(bool windows, bool macOs)
+    {
+        var comparison = PublicationPaths.PathComparison(windows, macOs);
+        var root = Path.TrimEndingDirectorySeparator(Path.Combine(Path.GetTempPath(), "SharpProofRuntime"));
+        var withSeparator = root + Path.DirectorySeparatorChar;
+        var child = Path.Combine(root, "Report.json");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(PublicationPaths.IsWithin(root, withSeparator, comparison), Is.True);
+            Assert.That(PublicationPaths.IsWithin(withSeparator, root, comparison), Is.True);
+            Assert.That(PublicationPaths.IsWithin(child, withSeparator, comparison), Is.True);
+            Assert.That(PublicationPaths.IsWithin(root + "-other", withSeparator, comparison), Is.False);
+            Assert.That(PublicationPaths.IsWithin(root + "-other", root, comparison), Is.False);
+        }
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly TempDirectory directory = new("publication-runtime-protection-");
