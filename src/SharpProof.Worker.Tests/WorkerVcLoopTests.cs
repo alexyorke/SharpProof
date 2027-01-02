@@ -314,10 +314,119 @@ internal sealed class WorkerVcLoopTests
 
         Assert.That(post.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(post.Vacuity, Is.EqualTo(expected));
-        Assert.That(
-            post.Assumptions.Any(assumption => assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used),
-            Is.EqualTo(conditional)
-        );
+        Assert.That(post.Assumptions.Any(assumption => assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used), Is.EqualTo(conditional));
+    }
+
+    [TestCase("while (true) { }")]
+    [TestCase("for (;;) { }")]
+    [TestCase("L: goto L;")]
+    public async Task EmptyInfiniteLoopAfterAssumeRoundTripsAndVerifies(string loop)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public static class Subject { public static int Target(int x) {
+                Contract.Assume(x >= 0);
+                Contract.Ensures(false);
+                {{loop}}
+            } }
+            """;
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        var json = CompilerManifestArtifactJson.SerializeProducerValidated(
+            artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = preparations.Single();
+        Assert.That(preparation.Total, Is.Not.Null);
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.Create(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var post = Postconditions(response).Single();
+        Assert.That(post.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(post.Vacuity, Is.EqualTo(WorkerVacuityKind.NoModeledNormalReturn));
+    }
+
+    [Test]
+    public async Task EmptyInfiniteLoopWithReachableReturnIsRefuted()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public static class Subject { public static int Target(int x) {
+                Contract.Assume(x >= 0);
+                Contract.Ensures(false);
+                if (x == 0) return 0;
+                for (;;) { }
+            } }
+            """;
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        var json = CompilerManifestArtifactJson.SerializeProducerValidated(
+            artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(preparations.Single().Total, Is.Not.Null);
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.Create(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var post = Postconditions(response).Single();
+        Assert.That(post.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+    }
+
+    [Test]
+    public void NonVoidReachableReturnWithoutValueIsRejected()
+    {
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
+            """
+            using SharpProof.Attributes;
+            public static class Subject { public static int Target(int x) {
+                Contract.Ensures(Contract.Result<int>() == x);
+                return x;
+            } }
+            """);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var total = preparations.Single().Total!;
+        var builder = new IrProgramBuilder(total.Program.Factory);
+        var blocks = ImmutableDictionaryCapture.Create(total.Program.Blocks, block => block.Id, block => builder.CreateBlock());
+        builder.SetEntry(blocks[total.Program.Entry]);
+        foreach (var block in total.Program.Blocks)
+        {
+            foreach (var instruction in block.Instructions)
+            {
+                var destination = blocks[block.Id];
+                switch (instruction)
+                {
+                    case IrAssignInstruction assign:
+                        builder.Assign(destination, assign.Operation, assign.Target, assign.Value);
+                        break;
+                    case IrGotoInstruction go:
+                        builder.Goto(destination, go.Operation, blocks[go.Target]);
+                        break;
+                    case IrBranchInstruction branch:
+                        builder.Branch(destination, branch.Operation, branch.Condition, blocks[branch.WhenTrue], blocks[branch.WhenFalse]);
+                        break;
+                    case IrReturnInstruction returned:
+                        builder.Return(destination, returned.Operation);
+                        break;
+                    case IrExceptionalExitInstruction exit:
+                        builder.ExceptionalExit(destination, exit.Operation);
+                        break;
+                    default:
+                        Assert.Fail($"Unexpected instruction: {instruction.GetType().Name}");
+                        break;
+                }
+            }
+        }
+        var mutated = artifact with
+        {
+            Callables = artifact.Callables.ReplaceReference(
+                artifact.Callables.Single(),
+                artifact.Callables.Single() with { Total = CompilerTotalCallableArtifactCodec.Encode(total with { Program = builder.Build() }) })
+        };
+        var json = CompilerManifestArtifactJson.SerializeProducerValidated(
+            mutated, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.Throws<System.Text.Json.JsonException>(new Action(() =>
+            CompilerManifestArtifactJson.DeserializePrepared(json, out _, cancellationToken: TestContext.CurrentContext.CancellationToken)));
     }
 
     [Test]
