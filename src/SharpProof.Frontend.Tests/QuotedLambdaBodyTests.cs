@@ -734,4 +734,69 @@ public sealed class QuotedLambdaBodyTests
         var op = model.GetOperation(conversion, token)!;
         Assert.That(AnonymousFunctionCreation.Captures((Microsoft.CodeAnalysis.Operations.IConversionOperation)op.Parent!, subject.Compilation, token), Is.Null);
     }
+
+    [TestCase("System.Func<Amount, int>", "value => (int)value")]
+    [TestCase("System.Func<Amount, Amount, bool>", "(left, right) => left == right")]
+    [TestCase("System.Func<Amount, Amount, int>", "(left, right) => (left + right).Cents")]
+    [TestCase("System.Func<Amount, int>", "value => (-value).Cents")]
+    public async Task QuotedSourceOperatorsAndConversionsLowerWithDeferredEvaluation(string delegateType, string body)
+    {
+        ArgumentNullException.ThrowIfNull(delegateType);
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            $"System.Linq.Expressions.Expression<{delegateType}> Target() => {body};",
+            "public sealed class Amount { public int Cents; " +
+            "public static explicit operator int(Amount value) => value.Cents; " +
+            "public static bool operator ==(Amount left, Amount right) => left.Cents == right.Cents; " +
+            "public static bool operator !=(Amount left, Amount right) => left.Cents != right.Cents; " +
+            "public static Amount operator +(Amount left, Amount right) => new Amount { Cents = left.Cents + right.Cents }; " +
+            "public static Amount operator -(Amount value) => new Amount { Cents = -value.Cents }; " +
+            "public override bool Equals(object? obj) => obj is Amount other && Cents == other.Cents; " +
+            "public override int GetHashCode() => Cents; }"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var ownerFaults = owner.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>();
+        Assert.That(ownerFaults.Any(static fault => fault.ExceptionKind == IrExceptionKind.NullReference), Is.False);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+    }
+
+    [TestCase("System.Func<BadAmount, int>", "value => (int)value")]
+    [TestCase("System.Func<BadAmount, BadAmount, int>", "(left, right) => (left + right).Cents")]
+    [TestCase("System.Func<BadAmount, int>", "value => (-value).Cents")]
+    [TestCase("System.Func<BadAmount, int>", "value => (~value).Cents")]
+    [TestCase("System.Func<BadAmount, int>", "value => value.SyncedMethod()")]
+    public async Task QuotedUnsafeSourceOperatorsAndSynchronizedMethodsStayRejected(string delegateType, string body)
+    {
+        ArgumentNullException.ThrowIfNull(delegateType);
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            $"System.Linq.Expressions.Expression<{delegateType}> Target() => {body};",
+            "public sealed class BadAmount { public int Cents; static int s_calls; " +
+            "public static explicit operator int(BadAmount value) => ++s_calls; " +
+            "public static BadAmount operator +(BadAmount left, BadAmount right) => left + right; " +
+            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] " +
+            "public static BadAmount operator -(BadAmount value) => value; " +
+            "public static BadAmount operator ~(BadAmount value) { s_calls++; return value; } " +
+            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] " +
+            "public int SyncedMethod() => Cents; }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        Assert.That(SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context), Is.Null);
+    }
 }

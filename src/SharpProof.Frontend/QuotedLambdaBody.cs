@@ -50,7 +50,7 @@ internal static class QuotedLambdaBody
                     InitializedMember: IFieldReferenceOperation or IPropertyReferenceOperation,
                     InitializedMember.Type.IsReferenceType: true
                 }) &&
-                !(scope.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet && operation is
+                !(scope.MethodKind != MethodKind.AnonymousFunction && operation is
                     IBlockOperation or IReturnOperation { ReturnedValue: not null } or
                     IConditionalOperation { IsRef: false, Type: null } or
                     IVariableDeclarationGroupOperation or IVariableDeclarationOperation or
@@ -75,10 +75,11 @@ internal static class QuotedLambdaBody
             // Check the callee in its own scope. Its parameters are bound by
             // normal source-call lowering when the projection is invoked.
             var method = target.OriginalDefinition;
-            if (sourceBodies.TryGetValue(method, out var complete))
-            { return complete; }
+            if (method.Locations.Any(static location => location.IsInMetadata)) { return true; }
+            if (sourceBodies.TryGetValue(method, out var complete)) { return complete; }
             if (method.IsAbstract || method.IsVirtual || method.IsOverride || method.IsExtern || method.IsAsync ||
-                method.ReturnsVoid || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None ||
+                method.ReturnsVoid || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
+                method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None ||
                     !SupportedType(parameter.Type)) || method.DeclaringSyntaxReferences.Length != 1)
             { return false; }
             var reference = method.DeclaringSyntaxReferences[0];
@@ -164,14 +165,11 @@ internal static class QuotedLambdaBody
                     (CSharpOperationSemantics.GetterField(property.Property) != null ||
                         CSharpOperationSemantics.IsLength(property) || property.Property.ContainingType.IsAnonymousType ||
                         CSharpOperationSemantics.UnmodeledStructReadReceiver(property) != null) ||
-                property.Property.GetMethod is { RefKind: RefKind.None } getter &&
-                    (getter.Locations.Any(static location => location.IsInMetadata) ||
-                        !CSharpOperationSemantics.HasSynchronizedEntry(getter) && includeSourceBody(getter)),
+                property.Property.GetMethod is { RefKind: RefKind.None } getter && includeSourceBody(getter),
             IAnonymousObjectCreationOperation => true,
             IObjectCreationOperation { Constructor: { } constructor } =>
                 constructor.IsImplicitlyDeclared || constructor.Locations.Any(static location => location.IsInMetadata),
-            IInvocationOperation { TargetMethod: { MethodKind: MethodKind.Ordinary, RefKind: RefKind.None } method } =>
-                method.Locations.Any(static location => location.IsInMetadata) || includeSourceBody(method),
+            IInvocationOperation { TargetMethod: { MethodKind: MethodKind.Ordinary, RefKind: RefKind.None } method } => includeSourceBody(method),
             IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation or IMemberInitializerOperation } => true,
             ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
             IInvocationOperation
@@ -193,13 +191,13 @@ internal static class QuotedLambdaBody
             IArrayCreationOperation { DimensionSizes.Length: 1 } => true,
             IArrayElementReferenceOperation => true,
             IConversionOperation { OperatorMethod: null, Conversion: { Exists: true, IsUserDefined: false } } => true,
-            IConversionOperation { OperatorMethod: { } op } => op.Locations.Any(static location => location.IsInMetadata),
+            IConversionOperation { OperatorMethod: { } op } => includeSourceBody(op),
             IBinaryOperation binary =>
                 (!binary.IsLifted || binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals) &&
-                (binary.OperatorMethod == null || binary.OperatorMethod.Locations.Any(static location => location.IsInMetadata)) &&
+                (binary.OperatorMethod == null || includeSourceBody(binary.OperatorMethod)) &&
                 CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
             IUnaryOperation { IsLifted: false } unary =>
-                (unary.OperatorMethod == null || unary.OperatorMethod.Locations.Any(static location => location.IsInMetadata)) &&
+                (unary.OperatorMethod == null || includeSourceBody(unary.OperatorMethod)) &&
                 CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
             _ => false
         };
