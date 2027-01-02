@@ -35,7 +35,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
         var owned = symbol switch
         {
-            ILocalSymbol { RefKind: RefKind.None, IsConst: false, IsForEach: false, IsUsing: false, IsFixed: false } local =>
+            ILocalSymbol { RefKind: RefKind.None, IsConst: false, IsFixed: false } local =>
                 SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, _context.Target),
             IParameterSymbol { IsThis: false } parameter => _context.OwnsParameter(parameter) &&
                 (parameter.RefKind == RefKind.None || _context.HasPrivateOutputSlot(parameter)),
@@ -67,8 +67,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return _context.Target.IsReadOnly && _context.Target.MethodKind != MethodKind.Constructor; }
         return instance is IInvocationOperation { TargetMethod: { ReturnsByRef: false, ReturnsByRefReadonly: false } } or
             IObjectCreationOperation or
-            IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } } or
-            ILocalReferenceOperation { Local: { RefKind: RefKind.None } and ({ IsForEach: true } or { IsUsing: true }) } ||
+            IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } } ||
             !method.IsReadOnly && (instance is IParameterReferenceOperation parameter && parameter.Parameter.RefKind.IsReadOnlyParameter() ||
                 instance is IFlowCaptureReferenceOperation capture &&
                 _context.StorageCaptureSymbol(capture.Id) is IParameterSymbol captured && captured.RefKind.IsReadOnlyParameter());
