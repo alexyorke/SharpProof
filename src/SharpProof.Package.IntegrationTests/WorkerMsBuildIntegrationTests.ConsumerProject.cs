@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
@@ -73,9 +74,27 @@ public sealed partial class WorkerMsBuildIntegrationTests
     internal sealed class ConsumerProject : IDisposable
     {
         private static readonly Lazy<Task<ProjectTemplate>> s_projectTemplate = new(CreateProjectTemplateAsync);
+        private static readonly ConcurrentDictionary<RestoreTemplateKey, Lazy<Task<RestoreTemplate>>> s_restoreTemplates = new();
         private static TempDirectory? s_sharedCompilerPayload;
         private readonly TempDirectory _temporary;
         private readonly string _root;
+        private bool _restored;
+
+        private readonly record struct RestoreTemplateKey(
+            string TargetFramework,
+            string TargetFrameworks,
+            string OutputType,
+            string UseAppHost
+        );
+
+        private sealed record RestoreTemplate(
+            TempDirectory Directory,
+            string Root,
+            ImmutableArray<(string RelativePath, string Content, bool IsText)> Files
+        ) : IDisposable
+        {
+            public void Dispose() => Directory.Dispose();
+        }
 
         private sealed record ProjectTemplate(
             string Repository,
@@ -336,7 +355,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     segment + "3",
                     segment + "4",
                     segment + "5"
-                )
+                ),
+                allowRestoreCache: false
             );
         }
 
@@ -345,7 +365,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
             bool useSpaces,
             ImmutableArray<(string Name, string Value)> properties,
             string? explicitName = null,
-            string items = ""
+            string items = "",
+            bool allowRestoreCache = true
         )
         {
             if (properties.IsDefault)
@@ -370,7 +391,210 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     CreateProjectXml(template, properties, items),
                     TestContext.CurrentContext.CancellationToken
                 );
-                return new ConsumerProject(temporary);
+                var project = new ConsumerProject(temporary);
+                if (allowRestoreCache && string.IsNullOrEmpty(items) && !HasRestoreAffectingProperty(properties))
+                {
+                    await project.SeedRestoreFromTemplateAsync(template, properties);
+                }
+                return project;
+            }
+            catch
+            {
+                temporary.Dispose();
+                throw;
+            }
+        }
+
+        private static bool HasRestoreAffectingProperty(ImmutableArray<(string Name, string Value)> properties)
+        {
+            foreach (var (name, _) in properties)
+            {
+                if (
+                    string.Equals(name, "NETCoreSdkVersion", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "RuntimeIdentifier", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "RuntimeIdentifiers", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "DisableImplicitFrameworkReferences", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "NuGetAudit", StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool HasBuildRestoreOverride(ImmutableArray<(string Name, string Value)> properties)
+        {
+            foreach (var (name, _) in properties)
+            {
+                if (
+                    string.Equals(name, "TargetFramework", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "TargetFrameworks", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "OutputType", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "UseAppHost", StringComparison.OrdinalIgnoreCase)
+                    || HasRestoreAffectingProperty([(name, string.Empty)])
+                )
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static RestoreTemplateKey BuildRestoreTemplateKey(ImmutableArray<(string Name, string Value)> properties)
+        {
+            var tfm = string.Empty;
+            var tfms = string.Empty;
+            var outputType = string.Empty;
+            var useAppHost = string.Empty;
+            foreach (var (name, value) in properties)
+            {
+                if (string.Equals(name, "TargetFramework", StringComparison.OrdinalIgnoreCase))
+                {
+                    tfm = value.Trim();
+                }
+                else if (string.Equals(name, "TargetFrameworks", StringComparison.OrdinalIgnoreCase))
+                {
+                    tfms = value.Trim();
+                }
+                else if (string.Equals(name, "OutputType", StringComparison.OrdinalIgnoreCase))
+                {
+                    outputType = value.Trim();
+                }
+                else if (string.Equals(name, "UseAppHost", StringComparison.OrdinalIgnoreCase))
+                {
+                    useAppHost = value.Trim();
+                }
+            }
+            if (string.IsNullOrEmpty(tfm) && string.IsNullOrEmpty(tfms))
+            {
+                tfm = "net8.0";
+            }
+            return new RestoreTemplateKey(tfm, tfms, outputType, useAppHost);
+        }
+
+        private async Task SeedRestoreFromTemplateAsync(
+            ProjectTemplate template,
+            ImmutableArray<(string Name, string Value)> properties
+        )
+        {
+            var key = BuildRestoreTemplateKey(properties);
+            var restoreTemplate = await s_restoreTemplates
+                .GetOrAdd(
+                    key,
+                    k => new Lazy<Task<RestoreTemplate>>(() => CreateRestoreTemplateAsync(template, k))
+                )
+                .Value;
+            var targetRoot = _root;
+            var templateRoot = restoreTemplate.Root;
+            var jsonTemplateRoot = JsonEncodedText.Encode(templateRoot).Value;
+            var jsonTargetRoot = JsonEncodedText.Encode(targetRoot).Value;
+            var xmlTemplateRoot = SecurityElement.Escape(templateRoot);
+            var xmlTargetRoot = SecurityElement.Escape(targetRoot);
+            var targetObj = Path.Combine(targetRoot, "obj");
+            Directory.CreateDirectory(targetObj);
+            foreach (var (relativePath, content, isText) in restoreTemplate.Files)
+            {
+                var destination = Path.Combine(targetObj, relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                if (!isText)
+                {
+                    File.Copy(Path.Combine(templateRoot, "obj", relativePath), destination, overwrite: true);
+                    continue;
+                }
+                var rewritten = content
+                    .Replace(jsonTemplateRoot, jsonTargetRoot, StringComparison.Ordinal)
+                    .Replace(xmlTemplateRoot, xmlTargetRoot, StringComparison.Ordinal)
+                    .Replace(templateRoot, targetRoot, StringComparison.Ordinal);
+                if (
+                    rewritten.Contains(templateRoot, StringComparison.Ordinal)
+                    || rewritten.Contains(jsonTemplateRoot, StringComparison.Ordinal)
+                    || rewritten.Contains(xmlTemplateRoot, StringComparison.Ordinal)
+                )
+                {
+                    throw new InvalidOperationException(
+                        $"Stale restore template path remained in '{relativePath}' after rewriting."
+                    );
+                }
+                await File.WriteAllTextAsync(
+                    destination,
+                    rewritten,
+                    new System.Text.UTF8Encoding(false),
+                    TestContext.CurrentContext.CancellationToken
+                );
+            }
+            _restored = true;
+        }
+
+        private static async Task<RestoreTemplate> CreateRestoreTemplateAsync(
+            ProjectTemplate template,
+            RestoreTemplateKey key
+        )
+        {
+            var temporary = TempDirectory.CreateOwned(
+                "SharpProof.RestoreTemplate.Test",
+                Guid.NewGuid().ToString("N"),
+                "Refusing to remove an unexpected restore-template directory."
+            );
+            try
+            {
+                var root = temporary.FullName;
+                File.Copy(Path.Combine(template.Repository, "global.json"), Path.Combine(root, "global.json"));
+                var props = ImmutableArray.CreateBuilder<(string Name, string Value)>();
+                if (!string.IsNullOrEmpty(key.TargetFramework))
+                {
+                    props.Add(("TargetFramework", key.TargetFramework));
+                }
+                if (!string.IsNullOrEmpty(key.TargetFrameworks))
+                {
+                    props.Add(("TargetFrameworks", key.TargetFrameworks));
+                }
+                if (!string.IsNullOrEmpty(key.OutputType))
+                {
+                    props.Add(("OutputType", key.OutputType));
+                }
+                if (!string.IsNullOrEmpty(key.UseAppHost))
+                {
+                    props.Add(("UseAppHost", key.UseAppHost));
+                }
+                var projectPath = Path.Combine(root, "Consumer.csproj");
+                await File.WriteAllTextAsync(
+                    projectPath,
+                    CreateProjectXml(template, props.ToImmutable()),
+                    CancellationToken.None
+                );
+                var startInfo = ProcessRunner.CreateStartInfo(
+                    root,
+                    "dotnet",
+                    ["restore", projectPath, "--nologo", "-p:SharpProofVerify=false", "-p:NuGetAudit=false"]
+                );
+                var result = await ProcessRunner.RunCapturedAsync(startInfo, CancellationToken.None);
+                if (result.ExitCode != 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Failed to restore template project ({key}):{Environment.NewLine}{result.CombinedOutput}"
+                    );
+                }
+                var objRoot = Path.Combine(root, "obj");
+                if (!File.Exists(Path.Combine(objRoot, "project.assets.json")))
+                {
+                    throw new InvalidOperationException($"Template restore did not produce project.assets.json ({key}).");
+                }
+                var files = ImmutableArray.CreateBuilder<(string RelativePath, string Content, bool IsText)>();
+                foreach (var file in Directory.EnumerateFiles(objRoot, "*", SearchOption.AllDirectories))
+                {
+                    var relativePath = Path.GetRelativePath(objRoot, file);
+                    var extension = Path.GetExtension(file);
+                    var isText =
+                        extension.Equals(".json", StringComparison.OrdinalIgnoreCase)
+                        || extension.Equals(".props", StringComparison.OrdinalIgnoreCase)
+                        || extension.Equals(".targets", StringComparison.OrdinalIgnoreCase)
+                        || extension.Equals(".cache", StringComparison.OrdinalIgnoreCase);
+                    var content = isText ? await File.ReadAllTextAsync(file, CancellationToken.None) : string.Empty;
+                    files.Add((relativePath, content, isText));
+                }
+                return new RestoreTemplate(temporary, root, files.ToImmutable());
             }
             catch
             {
@@ -390,20 +614,30 @@ public sealed partial class WorkerMsBuildIntegrationTests
             return WorkerProtocolJson.DeserializeResponse(json)!;
         }
 
-        internal Task<BuildResult> BuildAsync(bool? verify, ImmutableArray<(string Name, string Value)> properties)
+        internal async Task<BuildResult> BuildAsync(bool? verify, ImmutableArray<(string Name, string Value)> properties)
         {
+            var hasRestoreOverride = HasBuildRestoreOverride(properties);
             var arguments = ImmutableArray.CreateBuilder<string>();
             arguments.AddRange((ImmutableArray<string>)["build", ProjectPath, "-c", "Release", "--nologo"]);
+            if (_restored && !hasRestoreOverride)
+            {
+                arguments.Add("--no-restore");
+            }
             if (verify.HasValue)
             {
                 arguments.Add("-p:SharpProofVerify=" + (verify.Value ? "true" : "false"));
             }
 
             arguments.AddRange(properties.Select(static property => "-p:" + property.Name + "=" + property.Value));
-            return RunDotNetAsync(arguments.ToImmutable());
+            var result = await RunDotNetAsync(arguments.ToImmutable());
+            if (result.ExitCode == 0 && !hasRestoreOverride && File.Exists(Path.Combine(_root, "obj", "project.assets.json")))
+            {
+                _restored = true;
+            }
+            return result;
         }
 
-        internal Task<BuildResult> RestoreAsync(ImmutableArray<(string Name, string Value)> properties)
+        internal async Task<BuildResult> RestoreAsync(ImmutableArray<(string Name, string Value)> properties)
         {
             if (properties.IsDefault)
             {
@@ -414,7 +648,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 (ImmutableArray<string>)["restore", ProjectPath, "--nologo", "-p:SharpProofVerify=false", "-p:NuGetAudit=false"]
             );
             arguments.AddRange(properties.Select(static property => "-p:" + property.Name + "=" + property.Value));
-            return RunDotNetAsync(arguments.ToImmutable());
+            var result = await RunDotNetAsync(arguments.ToImmutable());
+            if (result.ExitCode == 0 && properties.IsEmpty && File.Exists(Path.Combine(_root, "obj", "project.assets.json")))
+            {
+                _restored = true;
+            }
+            return result;
         }
 
         internal Task<BuildResult> RebuildAsync(bool? verify, ImmutableArray<(string Name, string Value)> properties)
@@ -674,6 +913,14 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             s_sharedCompilerPayload?.Dispose();
             s_sharedCompilerPayload = null;
+            foreach (var entry in s_restoreTemplates)
+            {
+                if (entry.Value.IsValueCreated && entry.Value.Value.IsCompletedSuccessfully)
+                {
+                    entry.Value.Value.Result.Dispose();
+                }
+            }
+            s_restoreTemplates.Clear();
         }
 
         private static async Task<string> CreateSharedCompilerPayloadAsync(string repository, string configuration)
