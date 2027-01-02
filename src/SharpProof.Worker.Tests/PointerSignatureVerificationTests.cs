@@ -53,6 +53,7 @@ public sealed class PointerSignatureVerificationTests
     [TestCase("public static int M(int* p) { Contract.Ensures(Contract.Result<int>() == 1); return 1; }")]
     [TestCase("public static int M(delegate*<int> fn) { Contract.Ensures(Contract.Result<int>() == 1); var v = fn(); return 1; }")]
     [TestCase("public static int M(delegate* unmanaged[Cdecl]<int, int> fn, int x) { Contract.Ensures(Contract.Result<int>() == 1); var v = fn(x); return 1; }")]
+    [TestCase("public static int M(delegate*<in int, void> fp) { Contract.Ensures(Contract.Result<int>() == 1); int x = 1; fp(in x); return 1; }")]
     [TestCase("public static int M(int* p) { Contract.Ensures(Contract.Result<int>() == 1); *p = 2; return 1; }")]
     public async Task SafePointerAndFunctionPointerClaimsAreProven(string member)
     {
@@ -84,6 +85,8 @@ public sealed class PointerSignatureVerificationTests
     [TestCase("[DoesNotThrow] public static int M(in int* a, ref int* b, int* other) { if (a != null) return 0; b = other; return 1 / (a == null ? 1 : 0); }")]
     [TestCase("[DoesNotThrow] public static int M(delegate*<int> fn) => fn();")]
     [TestCase("[EnforcePure] public static int M(delegate*<int> fn) => fn();")]
+    [TestCase("public static int M(delegate*<in int, void> fp) { Contract.Ensures(Contract.Result<int>() == 1); int x = 1; fp(in x); return x; }")]
+    [TestCase("public static int M(delegate*<ref readonly int, void> fp) { Contract.Ensures(Contract.Result<int>() == 1); int x = 1; fp(in x); return x; }")]
     [TestCase("[DoesNotThrow] public static void M(int* p) { *p = 1; }")]
     [TestCase("[DoesNotThrow] public static byte* M(byte* p, int n) => checked(p + n);")]
     [TestCase("[DoesNotThrow] public static byte* M(ulong address) => checked((byte*)address);")]
