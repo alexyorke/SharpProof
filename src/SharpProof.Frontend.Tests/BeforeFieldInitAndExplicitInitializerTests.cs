@@ -1832,4 +1832,165 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
+
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return GetterHost.SafeDerived.Value; }", true)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return GetterHost.SafeFromImplicitBase.Value; }", true)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return GetterHost.UnsafeDerived.Value; }", false)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return GetterHost.UnsafeFromImplicitBase.Value; }", false)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new OwnHelperInit(7).Offset; }", true)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new OwnPropertyInit(7).Offset; }", true)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new OwnEmptyListInit().Items.Count; }", true)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new UnsafeOwnHelperInit(7).Offset; }", false)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new UnsafeEventInit().Tag; }", false)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new UnsafeOtherStaticInit().Tag; }", false)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new UnsafeCustomCollectionInit().Tag; }", false)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new UnsafeNonEmptyCollectionInit().Tag; }", false)]
+    public void UnifiedStaticFreeConstructorChecksAdmitSafeShapesAndRejectStaticAccess(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        const string declarations = """
+            public static class ExternalExplicit
+            {
+                public static int Value;
+                static ExternalExplicit() { Value = Side.Touch(); }
+            }
+
+            public class PlainBase { }
+
+            public sealed class SafeDerived : PlainBase
+            {
+                private static readonly int s_token = Side.Touch();
+                public readonly int Value;
+                public SafeDerived(int value) { Value = value; }
+            }
+
+            public sealed class UnsafeDerived : PlainBase
+            {
+                private static readonly int s_token = Side.Touch();
+                public readonly int Value;
+                public UnsafeDerived(int value) { Value = value + s_token; }
+            }
+
+            public class SafeImplicitBase
+            {
+                private static readonly int s_base = Side.Touch();
+                public readonly int Offset = 10;
+            }
+
+            public sealed class SafeFromImplicitBase : SafeImplicitBase
+            {
+                private static readonly int s_token = Side.Touch();
+                public readonly int Value;
+                public SafeFromImplicitBase(int value) { Value = value; }
+            }
+
+            public class UnsafeImplicitBase
+            {
+                private static readonly int s_base = Side.Touch();
+                public readonly int Offset = s_base;
+            }
+
+            public sealed class UnsafeFromImplicitBase : UnsafeImplicitBase
+            {
+                private static readonly int s_token = Side.Touch();
+                public readonly int Value;
+                public UnsafeFromImplicitBase(int value) { Value = value; }
+            }
+
+            public sealed class GetterHost
+            {
+                private static readonly int s_token = Side.Touch();
+                public static SafeDerived SafeDerived => new SafeDerived(7);
+                public static SafeFromImplicitBase SafeFromImplicitBase => new SafeFromImplicitBase(7);
+                public static UnsafeDerived UnsafeDerived => new UnsafeDerived(7);
+                public static UnsafeFromImplicitBase UnsafeFromImplicitBase => new UnsafeFromImplicitBase(7);
+            }
+
+            public sealed class OwnHelperInit
+            {
+                private static readonly int s_token = Side.Touch();
+                public readonly int Offset = ComputeOffset();
+                public readonly int Number;
+                private static int ComputeOffset() => 4 * 8;
+                public OwnHelperInit(int number) { Number = number; }
+            }
+
+            public sealed class OwnPropertyInit
+            {
+                private static readonly int s_token = Side.Touch();
+                public readonly int Offset = DefaultOffset;
+                public readonly int Number;
+                private static int DefaultOffset => 32;
+                public OwnPropertyInit(int number) { Number = number; }
+            }
+
+            public sealed class OwnEmptyListInit
+            {
+                private static readonly int s_token = Side.Touch();
+                public System.Collections.Generic.List<int> Items = [];
+            }
+
+            public sealed class UnsafeOwnHelperInit
+            {
+                private static readonly int s_token = Side.Touch();
+                public readonly int Offset = ComputeOffset();
+                public readonly int Number;
+                private static int ComputeOffset() => s_token;
+                public UnsafeOwnHelperInit(int number) { Number = number; }
+            }
+
+            public sealed class UnsafeEventInit
+            {
+                private static readonly int s_token = Side.Touch();
+                public int Tag = 1;
+                public event System.Action? Changed = GetHandler();
+                private static System.Action GetHandler() { _ = s_token; return static () => { }; }
+            }
+
+            public sealed class UnsafeOtherStaticInit
+            {
+                private static readonly int s_token = Side.Touch();
+                public int Tag = ExternalExplicit.Value;
+            }
+
+            public sealed class ExplicitList : System.Collections.Generic.List<int>
+            {
+                static ExplicitList() { Side.Touch(); }
+            }
+
+            public sealed class UnsafeCustomCollectionInit
+            {
+                private static readonly int s_token = Side.Touch();
+                public int Tag = 1;
+                public ExplicitList Items = [];
+            }
+
+            public sealed class UnsafeNonEmptyCollectionInit
+            {
+                private static readonly int s_token = Side.Touch();
+                public int Tag = 1;
+                public System.Collections.Generic.List<int> Items = [1, 2];
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(member, SharedDeclarations + "\n" + declarations, admitsUnknownCalls: true);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true,
+            refusesExpansion: member.Contains("GetterHost.", StringComparison.Ordinal),
+            unknownInitializerCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session).Lower(subject.Graph);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
 }
