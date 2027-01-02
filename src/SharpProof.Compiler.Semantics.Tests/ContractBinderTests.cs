@@ -1105,6 +1105,83 @@ internal sealed class ContractBinderTests
         Assert.That(result.Contracts.Clauses, Has.Length.EqualTo(1));
     }
 
+    [TestCase("disable", "enable", "where T : class", "T")]
+    [TestCase("enable", "disable", "where T : class", "T")]
+    [TestCase("disable", "enable", "where T : class", "T", "U")]
+    [TestCase("enable", "disable", "where T : class", "T", "U")]
+    public void CrossNullabilityGenericCompanionBindsAcrossDisableAndEnableContexts(
+        string targetMode,
+        string companionMode,
+        string classConstraint,
+        string returnType,
+        string? extraTypeParam = null)
+    {
+        ArgumentNullException.ThrowIfNull(targetMode);
+        ArgumentNullException.ThrowIfNull(companionMode);
+        ArgumentNullException.ThrowIfNull(classConstraint);
+        ArgumentNullException.ThrowIfNull(returnType);
+
+        var typeParams = extraTypeParam == null ? "T" : $"T, {extraTypeParam}";
+        var constraint = extraTypeParam == null ? classConstraint : $"where T : {extraTypeParam} where {extraTypeParam} : class";
+        var source = $$"""
+            using SharpProof.Attributes;
+            #nullable {{targetMode}}
+            public interface ITarget<{{typeParams}}> {{constraint}} {
+                {{returnType}} Read(T value, bool ok);
+            }
+            #nullable {{companionMode}}
+            [ContractFor(typeof(ITarget<{{(extraTypeParam == null ? "" : ",")}}>))]
+            public static class TargetContracts<{{typeParams}}> {{constraint}} {
+                public static {{returnType}} Read(ITarget<{{typeParams}}> receiver, T value, bool ok) {
+                    Contract.Requires(ok);
+                    return value;
+                }
+            }
+            """;
+        var typeName = extraTypeParam == null ? "ITarget`1" : "ITarget`2";
+        var result = ContractSubject.Create(source).Bind(typeName, "Read");
+
+        Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
+        Assert.That(result.Contracts!.UsesCompanion, Is.True);
+        Assert.That(result.Contracts.Clauses, Has.Length.EqualTo(1));
+    }
+
+    [TestCase("where T : class", "T?", "where T : class", "T")]
+    [TestCase("where T : class", "T", "where T : class", "T?")]
+    [TestCase("where T : class?", "T", "where T : class", "T")]
+    [TestCase("where T : notnull", "T", "", "T")]
+    public void CrossNullabilityGenericCompanionRejectsAnnotatedAndDistinctConstraints(
+        string targetConstraint,
+        string targetReturn,
+        string companionConstraint,
+        string companionReturn)
+    {
+        ArgumentNullException.ThrowIfNull(targetConstraint);
+        ArgumentNullException.ThrowIfNull(targetReturn);
+        ArgumentNullException.ThrowIfNull(companionConstraint);
+        ArgumentNullException.ThrowIfNull(companionReturn);
+
+        var source = $$"""
+            using SharpProof.Attributes;
+            #nullable enable
+            public interface ITarget<T> {{targetConstraint}} {
+                {{targetReturn}} Read(T value, bool ok);
+            }
+            #nullable disable
+            [ContractFor(typeof(ITarget<>))]
+            public static class TargetContracts<T> {{companionConstraint}} {
+                public static {{companionReturn}} Read(ITarget<T> receiver, T value, bool ok) {
+                    Contract.Requires(ok);
+                    return value;
+                }
+            }
+            """;
+        var result = ContractSubject.Create(source).Bind("ITarget`1", "Read");
+
+        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
+    }
+
     [Test]
     public void ConstructedNestedGenericTargetSpecializesEveryCompanionLayer()
     {
