@@ -49,6 +49,13 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(string s) { s += $\"{s}-{s}-\"; return s; }")]
     [TestCase("string Target(string s, P? p) => s + p;")]
     [TestCase("string Target(string s, P? p) { s += p; return s; }")]
+    [TestCase("string Target(object o, Box b) => \"a\" + o + b.F;")]
+    [TestCase("string Target(object o, ref string s) => \"a\" + o + s;")]
+    [TestCase("string Target(object o, string s) { System.Action a = () => s = null; return \"a\" + o + s; }")]
+    [TestCase("string Target(object o, string s) { var t = s; void L() { t = null; } return \"a\" + o + t; }")]
+    [TestCase("string Target(P? p, Box b) => \"a\" + p + b.F;")]
+    [TestCase("string Target(object o, object p) => \"a\" + o + (string)p;")]
+    [TestCase("string Target<TVertex>(TVertex vertex, System.Collections.Generic.KeyValuePair<TVertex, int> edge) => \"edge \" + vertex + \"-\" + edge.Key + \" is not relaxed\";")]
     public void ShapesLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -59,14 +66,8 @@ public sealed class StringOperandLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    [TestCase("string Target(object o, Box b) => \"a\" + o + b.F;")]
-    [TestCase("string Target(object o, ref string s) => \"a\" + o + s;")]
-    [TestCase("string Target(object o, string s) { System.Action a = () => s = null; return \"a\" + o + s; }")]
-    [TestCase("string Target(object o, string s) { var t = s; void L() { t = null; } return \"a\" + o + t; }")]
     [TestCase("string Target(object o, bool b) => \"a\" + o + (b ? \"c\" : \"d\");")]
     [TestCase("string Target(object o, bool b) => \"a\" + o + (b ? 1 : 2);")]
-    [TestCase("string Target(P? p, Box b) => \"a\" + p + b.F;")]
-    [TestCase("string Target(object o, object p) => \"a\" + o + (string)p;")]
     [TestCase("string Target(string s, nint? m) => s + (m + 1);")]
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
     {
@@ -141,7 +142,7 @@ public sealed class StringOperandLoweringTests
     }
 
     [Test]
-    public void SourceGuidBeforeHeapReadStaysRefused()
+    public void SourceGuidBeforeHeapReadDefersToStringUntilAfterFieldRead()
     {
         const string declarations =
             "namespace System { public struct Guid { public override string ToString() { Subject.Count++; return \"guid\"; } } } "
@@ -151,7 +152,16 @@ public sealed class StringOperandLoweringTests
             declarations
         );
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToList();
+        var fieldReadIndex = instructions.FindIndex(instruction =>
+            instruction is IrAssignInstruction assign && IrFieldSites.IsFieldRead(subject.Factory, assign.Value));
+        var callIndex = instructions.FindIndex(instruction =>
+            instruction is IrCallInstruction call &&
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).Contains("ToString", StringComparison.Ordinal));
+        Assert.That(fieldReadIndex, Is.GreaterThanOrEqualTo(0));
+        Assert.That(callIndex, Is.GreaterThan(fieldReadIndex));
     }
 
     [Test]

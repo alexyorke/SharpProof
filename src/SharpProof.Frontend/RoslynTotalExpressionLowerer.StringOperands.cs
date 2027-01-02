@@ -1,54 +1,29 @@
 namespace SharpProof.Frontend;
 
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalBodyValue ConcatenationOperand(ImmutableArray<IOperation> leaves, int index, IrBlockId block, int depth, bool deferred)
+    private TotalBodyValue ConcatenationOperand(ImmutableArray<IOperation> leaves, int index, IrBlockId block, int depth, bool deferred,
+        List<(IOperation Leaf, IMethodSymbol Method, IrTerm Argument, IrOpaqueCallEffects Effects, IrVarId Text)>? deferredCalls)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(leaves.IsDefault, nameof(leaves), "Array must be initialized.");
         var leaf = leaves[index];
-        if (CSharpOperationSemantics.FormattedConcatenationOperand(leaf) is not { } operand)
-        { return LowerBodyValue(leaf, block, depth + 1); }
+        if (CSharpOperationSemantics.FormattedConcatenationOperand(leaf) is not { } operand) { return LowerBodyValue(leaf, block, depth + 1); }
         var kind = CSharpOperationSemantics.HoleKind(operand.Type!) ?? InterpolationPart.Value;
         var (method, effects) = kind == InterpolationPart.Boolean ? default :
             FormattingCall(kind, operand.Type!, _context.Compilation ?? leaf.SemanticModel?.Compilation);
         if (effects != IrOpaqueCallEffects.None && (method == null || !AllowOpaqueCalls || ShadowCallSkeleton))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedInvocationShape); }
-
-        if ((effects & ~(IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates)) != 0 &&
-            (deferred || !leaves.Skip(index + 1).All(IsUnaffectedByCalls)))
+        if (deferred && (effects & ~(IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates)) != 0)
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedControlFlow); }
         var value = LowerBodyValue(operand, block, depth + 1);
-        if (!value.Classification.IsExact)
-        { return value; }
+        if (!value.Classification.IsExact) { return value; }
         block = value.Continuation;
-        if (method != null)
-        { block = EmitOpaqueCall(leaf, method, [value.Value], block, null, effects).Continuation; }
         var text = _context.Temporary(_factory.StringType);
+        if (method != null && deferredCalls != null)
+        { deferredCalls.Add((leaf, method, Pin(leaf, value.Value, block), effects, text)); return new(_factory.Variable(text), block, FrontendSubsetClassification.Exact); }
+        if (method != null) { block = EmitOpaqueCall(leaf, method, [value.Value], block, null, effects).Continuation; }
         _builder!.Havoc(block, _context.Site(leaf), IrHavocKind.Variables, IrHavocOrigin.Approximation, text);
         return new(_factory.Variable(text), block, FrontendSubsetClassification.Exact);
-    }
-
-    private static bool IsUnaffectedByCalls(IOperation operation)
-    {
-        while (operation is IConversionOperation { OperatorMethod: null, IsImplicit: true } conversion)
-        { operation = conversion.Operand; }
-        if (operation.ConstantValue.HasValue || operation is IInstanceReferenceOperation)
-        { return true; }
-        ISymbol? symbol = operation switch
-        {
-            ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
-            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => parameter.Parameter,
-            _ => null
-        };
-        if (symbol == null ||
-            symbol.DeclaringSyntaxReferences.Any(static reference => reference.GetSyntax() is ParameterSyntax { Parent.Parent: TypeDeclarationSyntax }))
-        { return false; }
-        return !operation.Syntax.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().First().DescendantNodes()
-            .Where(static node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax)
-            .SelectMany(static function => function.DescendantNodes().OfType<IdentifierNameSyntax>())
-            .Any(name => name.Identifier.ValueText == symbol.Name);
     }
 }

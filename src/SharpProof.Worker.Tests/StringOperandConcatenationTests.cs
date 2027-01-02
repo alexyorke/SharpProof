@@ -32,7 +32,7 @@ public sealed class StringOperandConcatenationTests
     )]
     [TestCase(
         "[DoesNotThrow] public static string M(System.Guid id, string[] labels) { return \"id \" + id + labels[0]; }",
-        "Unknown"
+        "Refuted"
     )]
     [TestCase(
         "public static bool M(System.DateTime when) { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = \"at \" + when + (i++ == 0 ? \"a\" : \"b\"); return i == 0; }",
@@ -44,7 +44,7 @@ public sealed class StringOperandConcatenationTests
     )]
     [TestCase(
         "[DoesNotThrow] public static string M(int? id, string[] labels) { return \"item \" + id + labels[0]; }",
-        "Unknown"
+        "Refuted"
     )]
     [TestCase(
         "public static bool M(decimal amount) { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = \"total \" + amount + (i++ == 0 ? \" tax\" : \" net\"); return i == 1; }",
@@ -101,6 +101,34 @@ public sealed class StringOperandConcatenationTests
     )]
     [TestCase(
         "public static int Count; public sealed class V { public override string ToString() { Count++; return \"v\"; } } public static int M(V v) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var s = \"a\"; s += v; return Count - before; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static string M(System.Guid id, string[] labels) { Contract.Ensures(Contract.Result<string>() != null); return \"edge \" + id + \"-\" + labels[0]; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public sealed class Box { public string F; } [EnforcePure] public static string M(object o, Box b) { return \"a\" + o + b.F; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public sealed class Box { public string F; } [DoesNotThrow] public static string M(object o, Box b) { return \"a\" + o + b.F; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public sealed class Box { public int Value; } public static int Helper(Box b) { b.Value = 1; return 2; } public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); b.Value = 0; var s = \"\" + b.Value + Helper(b); return b.Value == 0; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public sealed class Box { public int Value; } public static int Helper(Box b) { b.Value = 1; return 2; } public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); b.Value = 0; var s = \"\" + b.Value + Helper(b); return b.Value == 1; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int Count; public sealed class Mut { public override string ToString() { Count++; return \"m\"; } } public static bool M(Mut m) { Contract.Ensures(Contract.Result<bool>()); Count = 0; string s = \"a\" + m + Count; return Count == 0; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static bool M(object o, bool flag) { Contract.Ensures(Contract.Result<bool>()); string s = \"a\" + o + (flag ? \"x\" : \"y\"); return s != null; }",
         "Unknown"
     )]
     [TestCase("[ZeroAllocations] public static string M(char c) { return \"\" + c; }", "Unknown")]

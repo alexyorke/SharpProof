@@ -1238,34 +1238,26 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _ = CollectSplicedOperands(parts[lastHoisted], depth, hoistedLeaves);
             checkedThrough = offset + lastHoisted + hoistedLeaves.Count - 1;
         }
+        var deferredCalls = !deferred && leaves.Any(static leaf => CSharpOperationSemantics.FormattedConcatenationOperand(leaf) != null)
+            ? new List<(IOperation Leaf, IMethodSymbol Method, IrTerm Argument, IrOpaqueCallEffects Effects, IrVarId Text)>() : null;
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();
-        if (prefix != null)
-        { operands.Add(prefix); }
+        if (prefix != null) { operands.Add(deferredCalls != null ? Pin(operation, prefix, block) : prefix); }
         for (var index = 0; index < leaves.Length; index++)
         {
             var leaf = leaves[index];
             if (handled && index >= 2 && index > checkedThrough && !leaf.ConstantValue.HasValue &&
                 leaf is not (IParameterReferenceOperation or ILocalReferenceOperation))
-            {
-                FlushConstant();
-                block = ExceedsMaximumStringLength(leaf, operands.ToImmutable(), block, label: "interpolation:prefix");
-            }
-            var value = ConcatenationOperand(leaves, index, block, depth, deferred);
-            if (!value.Classification.IsExact)
-            { return value; }
+            { FlushConstant(); block = ExceedsMaximumStringLength(leaf, operands.ToImmutable(), block, label: "interpolation:prefix"); }
+            var value = ConcatenationOperand(leaves, index, block, depth, deferred, deferredCalls);
+            if (!value.Classification.IsExact) { return value; }
             block = value.Continuation;
             if (!value.ConcatenationOperands.IsDefault)
             {
                 foreach (var part in value.ConcatenationOperands)
                 {
-                    if (part is IrStringTerm textPart)
-                    { constant.Add(_factory.GetString(textPart.Value)); }
-                    else
-                    {
-                        FlushConstant();
-                        operands.Add(part);
-                    }
+                    if (part is IrStringTerm textPart) { constant.Add(_factory.GetString(textPart.Value)); }
+                    else { FlushConstant(); operands.Add(deferredCalls != null ? Pin(leaf, part, block) : part); }
                 }
             }
             else if (leaf.ConstantValue.HasValue && leaf.ConstantValue.Value is null or string)
@@ -1273,12 +1265,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             else
             {
                 FlushConstant();
-                operands.Add(deferred && handled ? Pin(leaf, value).Value : value.Value);
+                operands.Add(deferred && handled || deferredCalls != null && CSharpOperationSemantics.FormattedConcatenationOperand(leaf) == null
+                    ? Pin(leaf, value).Value : value.Value);
             }
         }
         FlushConstant();
         if (operands.Count > MaximumConcatenationOperands || operands.Count == 0)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+        if (deferredCalls != null) foreach (var (leaf, method, argument, effects, text) in deferredCalls)
+        { block = EmitOpaqueCall(leaf, method, [argument], block, null, effects).Continuation; _builder!.Havoc(block, _context.Site(leaf), IrHavocKind.Variables, IrHavocOrigin.Approximation, text); }
         if (deferred && handled)
         {
             if (operation.Parent is not IFlowCaptureOperation capture || _joinedHandlers?.TryGetValue(capture.Id, out var right) != true)
