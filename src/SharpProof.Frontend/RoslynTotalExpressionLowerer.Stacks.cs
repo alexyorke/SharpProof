@@ -101,8 +101,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var oldCount = Pin(operation, new(count, block, FrontendSubsetClassification.Exact));
         block = oldCount.Continuation;
-        var pinnedHead = Pin(operation, new(MaskNonNegative(_factory.PureOpaque(headField, owner)), block, FrontendSubsetClassification.Exact));
-        block = pinnedHead.Continuation;
+        var pinnedHead = default(TotalBodyValue);
+        if (isQueue)
+        { pinnedHead = Pin(operation, new(MaskNonNegative(_factory.PureOpaque(headField, owner)), block, FrontendSubsetClassification.Exact)); block = pinnedHead.Continuation; }
         var contents = LinearField(prefix, "value", _context.Type(method.ContainingType.TypeArguments[0]));
         if (method.ReturnsVoid)
         {
