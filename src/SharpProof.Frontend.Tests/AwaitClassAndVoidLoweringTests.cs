@@ -460,6 +460,59 @@ public sealed class AwaitClassAndVoidLoweringTests
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("await"));
     }
 
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult(x).ConfigureAwait(System.Threading.Tasks.ConfigureAwaitOptions.None);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await Inner.Next(x).ConfigureAwait(System.Threading.Tasks.ConfigureAwaitOptions.None);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x, bool flag) => await Inner.Next(x).ConfigureAwait(flag);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await Inner.Next(x).ConfigureAwait(System.Threading.Tasks.ConfigureAwaitOptions.ContinueOnCapturedContext);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await (System.Threading.Tasks.Task<int>)System.Threading.Tasks.Task.FromResult(x);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(bool flag) => await default(System.Threading.Tasks.ValueTask<int>).ConfigureAwait(flag);")]
+    [TestCase("async System.Threading.Tasks.Task Target() { await System.Threading.Tasks.Task.CompletedTask.ConfigureAwait(System.Threading.Tasks.ConfigureAwaitOptions.None); }")]
+    public void FrameworkConfigureAwaitAndTransparentConversionsLowerWithoutAwait(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, ConfigureAwaitHelpers, admitsAsync: true, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowering), Has.None.EqualTo("await"));
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<int> Target(Evil evil) => await evil.ConfigureAwait(false);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult(x).ConfigureAwait(Inner.Observe());")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x, System.Threading.Tasks.ConfigureAwaitOptions opts) => await Inner.Next(x).ConfigureAwait(opts);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult(x).ConfigureAwait(System.Threading.Tasks.ConfigureAwaitOptions.SuppressThrowing);")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target() => await new System.Threading.Tasks.ValueTask<int>(default(System.Threading.Tasks.Task<int>));")]
+    public void NonFrameworkOrEffectfulConfigureAwaitShapesKeepUnknownAwait(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, ConfigureAwaitHelpers, admitsAsync: true, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("await"));
+    }
+
+    private const string ConfigureAwaitHelpers = """
+        public static class Inner
+        {
+            public static async System.Threading.Tasks.Task<int> Next(int x) { return x + 1; }
+            public static bool Observe() { return true; }
+        }
+        public struct EvilAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+        {
+            public EvilAwaiter GetAwaiter() => this;
+            public bool IsCompleted => true;
+            public int GetResult() => 999;
+            public void OnCompleted(System.Action continuation) { }
+        }
+        public struct Evil
+        {
+            public EvilAwaiter ConfigureAwait(bool flag) => default;
+        }
+        """;
+
     private static ImmutableArray<string> OpaqueMembers(TypedProgramSubject subject, FrontendProgramLoweringResult lowering)
     {
         return
