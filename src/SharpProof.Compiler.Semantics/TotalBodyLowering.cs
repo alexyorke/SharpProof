@@ -212,7 +212,7 @@ internal static class TotalBodyLowering
         const EffectContractKind Writes = EffectContractKind.WritesReceiverState | EffectContractKind.WritesArgumentState |
             EffectContractKind.WritesCapturedState | EffectContractKind.WritesStaticState | EffectContractKind.WritesAmbientState;
         const EffectContractKind Reads = EffectContractKind.ReadsReceiverState | EffectContractKind.ReadsArgumentState |
-            EffectContractKind.ReadsCapturedState | EffectContractKind.ReadsStaticState | EffectContractKind.ReadsAmbientState;
+            EffectContractKind.ReadsCapturedState | EffectContractKind.ReadsStaticState;
         var effects = IrOpaqueCallEffects.None;
         foreach (var (kind, call) in ImmutableArray.Create(
             (EffectContractKind.Throws, IrOpaqueCallEffects.Throws), (EffectContractKind.Allocates, IrOpaqueCallEffects.Allocates),
