@@ -16,16 +16,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var toNative = CSharpOperationSemantics.IsNativeInteger(target);
         if (!fromNative && !toNative)
         { return null; }
-        if (CSharpOperationSemantics.IsFloatingPoint(source) || CSharpOperationSemantics.IsFloatingPoint(target))
-        {
-            if (ConversionChecked(conversion) is not { } floatingChecked)
-            { return null; }
-            var result = Unknown(conversion, block, _context.Type(target));
-            ImmutableArray<TotalThrow> throws = CSharpOperationSemantics.ConversionMayOverflow(source, target, floatingChecked)
-                ? [new(IrExceptionKind.Overflow, Unknown(conversion, block, _factory.BooleanType))]
-                : [];
-            return ApplyClassifiedRule(conversion, new(result, throws, FrontendSubsetClassification.Exact), block);
-        }
         if (!fromNative && !CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(source), out _) ||
             !toNative && !CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(target), out _))
         { return null; }
@@ -63,14 +53,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? ValueChangingConversion(IConversionOperation conversion, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!CSharpOperationSemantics.IsValueChangingConversion(conversion) ||
+        if (!CSharpOperationSemantics.IsValueChangingConversion(conversion) &&
+                !(conversion is
+                {
+                    IsTryCast: false, OperatorMethod: null, Operand.Type: { } nativeSource, Type: { } nativeTarget,
+                    Conversion: { Exists: true, IsUserDefined: false, IsIdentity: false, IsNullable: false }
+                } && (CSharpOperationSemantics.IsNativeInteger(nativeSource) || CSharpOperationSemantics.IsNativeInteger(nativeTarget)) &&
+                (CSharpOperationSemantics.IsFloatingPoint(nativeSource) || CSharpOperationSemantics.IsFloatingPoint(nativeTarget))) ||
             CSharpOperationSemantics.CheckedContext(conversion, _context.Compilation?.Options.CheckOverflow) is not { } isChecked)
         { return null; }
-        var value = Unknown(conversion, block, _context.Type(conversion.Type));
-        ImmutableArray<TotalThrow> throws = CSharpOperationSemantics.ConversionMayOverflow(conversion.Operand.Type!, conversion.Type!, isChecked)
-            ? [new(IrExceptionKind.Overflow, Unknown(conversion, block, _factory.BooleanType))]
+        return UnknownNumericConversion(conversion, conversion.Operand.Type!, conversion.Type!, isChecked, block);
+    }
+
+    private TotalBodyValue UnknownNumericConversion(IOperation operation, ITypeSymbol source, ITypeSymbol target, bool isChecked, IrBlockId block)
+    {
+        var result = Unknown(operation, block, _context.Type(target));
+        ImmutableArray<TotalThrow> throws = CSharpOperationSemantics.ConversionMayOverflow(source, target, isChecked)
+            ? [new(IrExceptionKind.Overflow, Unknown(operation, block, _factory.BooleanType))]
             : [];
-        return ApplyClassifiedRule(conversion, new(value, throws, FrontendSubsetClassification.Exact), block);
+        return ApplyClassifiedRule(operation, new(result, throws, FrontendSubsetClassification.Exact), block);
     }
 
     private TotalBodyValue? TryLowerUserOperator(IOperation operation, IrBlockId block, int depth)
@@ -208,13 +209,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return ApplyClassifiedRule(operation, rule, block);
         }
         if (IsNumericOrEnum(from) && IsNumericOrEnum(to))
-        {
-            var result = Unknown(operation, block, targetType);
-            ImmutableArray<TotalThrow> throws = CSharpOperationSemantics.ConversionMayOverflow(from, to, isChecked)
-                ? [new(IrExceptionKind.Overflow, Unknown(operation, block))]
-                : [];
-            return ApplyClassifiedRule(operation, new(result, throws, FrontendSubsetClassification.Exact), block);
-        }
+        { return UnknownNumericConversion(operation, from, to, isChecked, block); }
         if (standard.IsReference)
         {
             if (standard.IsImplicit)

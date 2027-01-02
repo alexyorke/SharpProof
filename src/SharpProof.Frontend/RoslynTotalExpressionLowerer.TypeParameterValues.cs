@@ -24,7 +24,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var asks = AsksObject(conversion.Operand, source, target);
         if (bound && (!references || target is IArrayTypeSymbol &&
                 !(CSharpOperationSemantics.IsReferenceDomain(target) || CSharpOperationSemantics.IsAdmittedArray(target))) ||
-            !AllowOpaqueCalls && (!bound || asks))
+            !AllowOpaqueCalls && !bound)
         { return null; }
 
         var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
@@ -38,7 +38,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var keeps = references &&
             (value.Type == type || _factory.GetTypeInfo(type).Kind != IrTypeKind.Sequence && _factory.CanCast(type, value));
         var sequence = references && !keeps && _factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence;
-        if (asks)
+        if (asks && AllowOpaqueCalls)
         { current = AskObject(conversion, value, current); }
         if (!source.IsReferenceType)
         { AllocationMayHappen(conversion, current, "boxing"); }

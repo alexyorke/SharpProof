@@ -57,6 +57,34 @@ public sealed class ConversionAndUserOperatorLoweringTests
         Assert.That(throws.Any(static t => t.ExceptionKind == IrExceptionKind.Overflow), Is.EqualTo(canOverflow));
     }
 
+    [TestCase("double Target(nint x) => (double)x;", false)]
+    [TestCase("float Target(nuint x) => (float)x;", false)]
+    [TestCase("decimal Target(nint x) => (decimal)x;", false)]
+    [TestCase("nint Target(double x) => unchecked((nint)x);", false)]
+    [TestCase("nuint Target(float x) => unchecked((nuint)x);", false)]
+    [TestCase("nint Target(double x) => checked((nint)x);", true)]
+    [TestCase("nuint Target(float x) => checked((nuint)x);", true)]
+    public void NativeFloatingConversionsLowerWithoutOpaqueCalls(string member, bool canOverflow)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.Lower();
+
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var throws = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>().ToArray();
+        Assert.That(throws.Any(static t => t.ExceptionKind == IrExceptionKind.Overflow), Is.EqualTo(canOverflow));
+    }
+
+    [TestCase("nint? Target(int? x) => (nint?)x;")]
+    [TestCase("long? Target(nint x) => (long?)x;")]
+    public void NullableNativeIntegerConversionsStayRejectedWithoutOpaqueCalls(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+
+        Assert.That(subject.Lower().IsExact, Is.False);
+    }
+
     [TestCase("int Target(nint? x) => unchecked((int)x);", false)]
     [TestCase("long Target(nint? x) => checked((long)x);", false)]
     [TestCase("ulong Target(nuint? x) => checked((ulong)x);", false)]
