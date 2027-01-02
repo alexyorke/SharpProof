@@ -106,6 +106,13 @@ internal sealed class TypeInitializerAdmissionTests
     )]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(1);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(0, 3);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(maxCount: 2, initialCount: 1);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(day: 15, month: 1, year: 2020);", InitializationEffect.FreshValues)]
+    [TestCase(
+        "private static readonly System.DateTimeOffset Stamp = new(offset: System.TimeSpan.Zero, second: 0, minute: 0, hour: 0, day: 1, month: 1, year: 2015);",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase("private static readonly System.Net.Mime.ContentType Ct = new(\"text/plain; a=1; b=2\");", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new(false);", InitializationEffect.FreshValues)]
     [TestCase(
         "private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding(false, true);",
@@ -491,6 +498,8 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(-1);")]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(2, 1);")]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(0, 0);")]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(maxCount: 1, initialCount: 2);")]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(maxCount: 0, initialCount: 1);")]
     [TestCase("private static int count = 1; private static readonly System.Threading.SemaphoreSlim Gate = new(count);")]
     [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, (System.Threading.LazyThreadSafetyMode)7);")]
     [TestCase("private static System.Func<int> Factory = () => 4; private static readonly System.Lazy<int> Size = new(Factory);")]
@@ -522,6 +531,9 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 0, 0, 0, -1);")]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 0, 0, 0, 1000, System.DateTimeKind.Utc);")]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 2, 30, 0, 0, 0, 5);")]
+    [TestCase("private static readonly System.DateTime Epoch = new(day: 2020, month: 1, year: 1);")]
+    [TestCase("private static readonly System.DateTime Epoch = new(day: 2020, month: 1, year: 1, hour: 0, minute: 0, second: 0);")]
+    [TestCase("private static readonly System.DateTime Epoch = new(millisecond: 2020, second: 1, minute: 1, hour: 0, day: 0, month: 0, year: 1);")]
     [TestCase("private static readonly System.DateTimeOffset Stamp = new(1900, 2, 29, 0, 0, 0, System.TimeSpan.Zero);")]
     [TestCase("private static readonly System.DateTimeOffset Stamp = new(2015, 1, 1, 0, 0, 60, System.TimeSpan.Zero);")]
     [TestCase("private static readonly System.DateTimeOffset Stamp = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.FromHours(15));")]
@@ -647,6 +659,11 @@ internal sealed class TypeInitializerAdmissionTests
     )]
     [TestCase("private static readonly System.Guid BadId = new System.Guid(\"not-a-guid\");")]
     [TestCase("private static readonly System.Guid NullId = new System.Guid((string)null);")]
+    [TestCase("private static readonly System.Net.Mime.ContentType Ct = new(\"text/plain; charset=\\\"unterminated\");")]
+    [TestCase("private static readonly System.Net.Mime.ContentType Ct = new(\"text/plain; a=b/c\");")]
+    [TestCase("private static readonly System.Net.Mime.ContentType Ct = new(\"text/plain; a=b c\");")]
+    [TestCase("private static readonly System.Net.Mime.ContentType Ct = new(\"text/plain; a=b=c\");")]
+    [TestCase("private static readonly System.Net.Mime.ContentType Ct = new(\"text/plain; a=1; A=2\");")]
     [TestCase("private static readonly int DynamicLen = Ambient.Name.Length;")]
     [TestCase(
         "private static readonly System.Func<int, int> BadHandler = MakeHandler(); private static System.Func<int, int> MakeHandler() { _ = Ambient.Name; return n => n; }"
