@@ -48,6 +48,13 @@ public sealed class UnknownInitializerCallTests
             public int Computed = Helper();
             public static StaticEventFactoryNonPure Create() => new StaticEventFactoryNonPure();
         }
+        public class StaticEventFactoryImpure {
+            public static event System.Action Changed = () => { };
+            public int Value = 5;
+            static int Helper() { Changed?.Invoke(); return 1; }
+            public int Computed = Helper();
+            public static StaticEventFactoryImpure Create() => new StaticEventFactoryImpure();
+        }
         public class ExplicitStaticFactory {
             static ExplicitStaticFactory() { if (Box.Shared != null) Box.Shared.Value++; }
             public int Value = 5;
@@ -79,6 +86,7 @@ public sealed class UnknownInitializerCallTests
     [TestCase("var x = Pick.First(b.Value, FieldsOnly.Read()); return 1;")]
     [TestCase("var x = Pick.First(b.Items[0], FieldsOnly.Read()); return 1;")]
     [TestCase("if (b.Value == 1) { _ = StaticEventFactory.Create(); } return 1;")]
+    [TestCase("if (b.Value == 1) { _ = StaticEventFactoryNonPure.Create(); } return 1;")]
     public async Task ACallWithNoUnmodeledStaticAccessLowers(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -119,7 +127,7 @@ public sealed class UnknownInitializerCallTests
     [TestCase("int before = b.Value; if (before == 1) { _ = new FieldsOnly(); } return before;")]
     [TestCase("int before = 0; _ = new FieldsOnly(before = b.Value); return before;")]
     [TestCase("int step = 0; try { step = 1; _ = new FieldsOnly(); } catch (System.Exception) { return step; } return 1;")]
-    [TestCase("if (b.Value == 1) { _ = StaticEventFactoryNonPure.Create(); } return 1;")]
+    [TestCase("if (b.Value == 1) { _ = StaticEventFactoryImpure.Create(); } return 1;")]
     [TestCase("if (b.Value == 1) { _ = StaticEventAccessingFactory.Create(); } return 1;")]
     public async Task AnImplicitInitializerIsNotPlacedAfterEarlierObservations(string body)
     {
