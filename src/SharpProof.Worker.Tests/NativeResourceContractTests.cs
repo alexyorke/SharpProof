@@ -1348,6 +1348,62 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.Assumptions.Count(assumption => assumption.Used), Is.EqualTo(2));
     }
 
+    [Test]
+    public async Task ReviewedMetadataCallAllocatedBytesIsProven()
+    {
+        var preparation = Read(
+            CreateArtifact(
+                """
+                using SharpProof.Attributes;
+                public static class C {
+                    [ResourceUpperBound(ResourceMetric.AllocatedBytes, 72)]
+                    public static int F(int n) { Contract.Requires(n >= 0); var m = System.Math.Min(n, 3); var a = new int[3]; return a.Length + m; }
+                }
+                """,
+                reviewedRuntime: true, x64: true
+            )
+        );
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                preparation,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
+        Assert.That(result.ResourceBound!.MetadataAssumptions, Is.Not.Empty);
+    }
+
+    [Test]
+    public async Task ReviewedMetadataCallAllocatedBytesOverBoundIsNotProven()
+    {
+        var preparation = Read(
+            CreateArtifact(
+                """
+                using SharpProof.Attributes;
+                public static class C {
+                    [ResourceUpperBound(ResourceMetric.AllocatedBytes, 8)]
+                    public static int F(int n) { Contract.Requires(n >= 0); var m = System.Math.Min(n, 3); var a = new int[3]; return a.Length + m; }
+                }
+                """,
+                reviewedRuntime: true, x64: true
+            )
+        );
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                preparation,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.ResourceBound?.UnknownReason);
+        Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo("ResourceBoundComparisonUnproved"));
+    }
+
     [TestCase("LoopBodyEntries", 7)]
     [TestCase("ArrayAllocations", 7)]
     [TestCase("AllocatedElements", 18)]

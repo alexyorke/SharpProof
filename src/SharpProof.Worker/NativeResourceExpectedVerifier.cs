@@ -8,15 +8,6 @@ internal static class NativeResourceExpectedVerifier
     internal const string ModelId = WorkerResourceModels.Expected;
 
     internal static NativeResourceExpectedCheck Verify(ResourceProgram program, ResourceCostMetric metric, string callableId,
-        CompilerTotalCallablePreparation owner, ResourceRuntimeLayoutContext? layout, CancellationToken cancellation)
-    {
-        program = ArgumentNullGuard.NotNull(program, nameof(program));
-        callableId = ArgumentNullGuard.NotNull(callableId, nameof(callableId));
-        owner = ArgumentNullGuard.NotNull(owner, nameof(owner));
-        return Verify(program, metric, callableId, owner, layout, null, cancellation);
-    }
-
-    internal static NativeResourceExpectedCheck Verify(ResourceProgram program, ResourceCostMetric metric, string callableId,
         CompilerTotalCallablePreparation owner, ResourceRuntimeLayoutContext? layout,
         Func<ResourceMetadataReference, bool>? bindMetadata, CancellationToken cancellation)
     {
@@ -50,7 +41,7 @@ internal static class NativeResourceExpectedVerifier
             branch = ArgumentNullGuard.NotNull(branch, nameof(branch));
             if (metric == ResourceCostMetric.AllocatedBytes)
             {
-                return layout is null ? null : NativeResourceAllocationVerifier.Verify(branch, callableId, owner, layout, cancellation).ConditionalUpperBound;
+                return layout is null ? null : NativeResourceAllocationVerifier.Verify(branch, callableId, owner, layout, cancellation, bindMetadata).ConditionalUpperBound;
             }
             var result = NativeResourceProgramVerifier.Verify(branch, callableId, owner, bindMetadata, cancellation).Cost;
             return metric switch

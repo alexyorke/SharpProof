@@ -37,6 +37,7 @@ internal sealed partial class NativeResourceContractTests
             target.Entry.CallableId,
             target.Total!,
             null,
+            null,
             token
         );
 
@@ -77,7 +78,7 @@ internal sealed partial class NativeResourceContractTests
     }
 
     [Test]
-    public async Task CountMetadataCannotAuthorizeByteCostsOrProbabilityEvidence()
+    public async Task CountMetadataAuthorizesByteCostsAndProbabilityEvidenceWithBinder()
     {
         const string source =
             "using SharpProof.Attributes; public static class C { "
@@ -107,20 +108,21 @@ internal sealed partial class NativeResourceContractTests
             token
         );
 
-        Assert.That(expected.UnknownReason, Is.EqualTo("ResourceExpectedConditionalCostUnproved"));
-        Assert.That(expected.Distribution, Is.Null);
-        Assert.That(expected.FalseUpper, Is.Null);
-        Assert.That(expected.TrueUpper, Is.Null);
-        Assert.That(expected.ExpectedUpper, Is.Null);
+        Assert.That(expected.UnknownReason, Is.Null, expected.UnknownReason);
+        Assert.That(expected.Distribution, Is.Not.Null);
+        Assert.That(expected.FalseUpper!.Constant, Is.EqualTo(new BigInteger(32)));
+        Assert.That(expected.TrueUpper!.Constant, Is.EqualTo(new BigInteger(48)));
+        Assert.That(expected.ExpectedUpper!.Constant, Is.EqualTo(new BigInteger(36)));
 
         var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), token)).Single();
 
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo("ResourceMetadataAssumptionsNotBound"));
-        Assert.That(result.ResourceBound.InferredUpperBound, Is.Null);
-        Assert.That(result.ResourceBound.Expected, Is.Null);
-        Assert.That(result.ResourceBound.MetadataAssumptions, Is.Empty);
-        Assert.That(result.Assumptions.Any(static assumption => assumption is not null && assumption.Used), Is.False);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
+        Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo("48"));
+        Assert.That(result.ResourceBound.Expected!.UnknownReason, Is.Null);
+        Assert.That(
+            result.ResourceBound.MetadataAssumptions.Select(static dependency => dependency.WitnessIdentifier)
+                .Where(static witness => witness.StartsWith("bcl.math", StringComparison.Ordinal)),
+            Is.EquivalentTo(BooleanCaseMetadataWitnesses));
     }
 
     [TestCase("AllocatedElements", false)]
@@ -203,6 +205,7 @@ internal sealed partial class NativeResourceContractTests
             target.Entry.CallableId,
             target.Total!,
             null,
+            null,
             token
         );
 
@@ -273,6 +276,7 @@ internal sealed partial class NativeResourceContractTests
             target.Entry.CallableId,
             target.Total!,
             null,
+            null,
             TestContext.CurrentContext.CancellationToken
         );
 
@@ -296,6 +300,7 @@ internal sealed partial class NativeResourceContractTests
             target.Entry.CallableId,
             target.Total!,
             incompatible ? new("CoreCLR", "8.0.32", "arm64", 8) : null,
+            null,
             TestContext.CurrentContext.CancellationToken
         );
 
@@ -348,6 +353,7 @@ internal sealed partial class NativeResourceContractTests
             ResourceCostMetric.AllocatedElements,
             target.Entry.CallableId,
             target.Total!,
+            null,
             null,
             token
         );
@@ -446,6 +452,7 @@ internal sealed partial class NativeResourceContractTests
             target.Entry.CallableId,
             target.Total!,
             null,
+            null,
             token
         );
 
@@ -504,6 +511,7 @@ internal sealed partial class NativeResourceContractTests
             target.Entry.CallableId,
             target.Total!,
             null,
+            null,
             TestContext.CurrentContext.CancellationToken
         );
 
@@ -532,6 +540,7 @@ internal sealed partial class NativeResourceContractTests
             target.Entry.CallableId,
             target.Total!,
             new("CoreCLR", "8.0.32", "x64", 8),
+            null,
             token
         );
 
@@ -569,6 +578,7 @@ internal sealed partial class NativeResourceContractTests
             ResourceCostMetric.AllocatedElements,
             target.Entry.CallableId,
             target.Total!,
+            null,
             null,
             token
         );
