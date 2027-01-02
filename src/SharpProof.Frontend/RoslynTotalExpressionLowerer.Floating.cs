@@ -26,14 +26,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalScalarRule IncrementRule(IIncrementOrDecrementOperation operation, IrTerm old, IrBlockId block)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return OpaqueNumericRule(operation, block, old.Type) ?? CSharpOperationSemantics.Increment(_factory, operation, old);
-    }
+    { return OpaqueNumericRule(operation, block, old.Type) ?? CSharpOperationSemantics.Increment(_factory, operation, old); }
 
     private TotalScalarRule CompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         return OpaqueNumericRule(operation, block, old.Type, right.Type) ??
             CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
     }
@@ -75,16 +71,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var divides = kind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
         var overflow = divides ? left.SpecialType == SpecialType.System_IntPtr
             : isChecked && (kind == BinaryOperatorKind.None || CSharpOperationSemantics.RequiresCheckedArithmetic(kind));
-        ImmutableArray<TotalThrow> faults = divides ? [new(IrExceptionKind.DivideByZero, Unknown(operation, block))] : [];
+        ImmutableArray<IrExceptionKind> faults = divides ? [IrExceptionKind.DivideByZero] : [];
         if (overflow)
-        { faults = faults.Add(new(IrExceptionKind.Overflow, Unknown(operation, block))); }
-        return new(Unknown(operation, block, _context.Type(result)), faults, FrontendSubsetClassification.Exact);
+        { faults = faults.Add(IrExceptionKind.Overflow); }
+        return DecimalRule(operation, _context.Type(result), faults, block);
     }
 
     private TotalBodyValue? FloatingPattern(IIsPatternOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!CSharpOperationSemantics.IsFloatingPoint(operation.Value.Type) ||
+        if ((!CSharpOperationSemantics.IsFloatingPoint(operation.Value.Type) &&
+                !CSharpOperationSemantics.IsNativeInteger(operation.Value.Type)) ||
             !CSharpOperationSemantics.IsFloatingValuePattern(operation.Pattern, 0))
         { return null; }
         var input = LowerBodyValue(operation.Value, block, depth + 1);

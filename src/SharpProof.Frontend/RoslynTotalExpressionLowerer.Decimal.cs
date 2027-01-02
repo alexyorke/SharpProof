@@ -20,9 +20,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
         if (faults.IsDefault)
         { return NativeIntegerRule(operation, block, storage, operand); }
-        var result = storage ?? _context.Type(operation.Type);
-        return faults.IsEmpty ? new(Unknown(operation, block, result), [], FrontendSubsetClassification.Exact)
-            : DecimalRule(operation, result, faults, block);
+        return faults.IsEmpty ? new(Unknown(operation, block, storage ?? _context.Type(operation.Type)), [], FrontendSubsetClassification.Exact)
+            : DecimalRule(operation, storage ?? _context.Type(operation.Type), faults, block);
     }
 
     private TotalScalarRule DecimalRule(IOperation operation, IrTypeId type, ImmutableArray<IrExceptionKind> faults, IrBlockId block)
@@ -30,9 +29,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(faults.IsDefault, nameof(faults), "Array must be initialized.");
         var value = Unknown(operation, block, type);
-        var throws = ImmutableArray.CreateBuilder<TotalThrow>(faults.Length);
-        foreach (var kind in faults)
-        { throws.Add(new(kind, Unknown(operation, block, _factory.BooleanType))); }
-        return new(value, throws.MoveToImmutable(), FrontendSubsetClassification.Exact);
+        return new(value,
+            faults.Select(kind => new TotalThrow(kind, Unknown(operation, block))).ToImmutableArray(),
+            FrontendSubsetClassification.Exact);
     }
 }
