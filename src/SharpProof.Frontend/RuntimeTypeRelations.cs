@@ -106,14 +106,10 @@ internal static class RuntimeTypeRelations
                 if (target is ITypeParameterSymbol || target.TypeKind == TypeKind.Dynamic ||
                     compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp)
                 { return null; }
-                if (target is IArrayTypeSymbol && runtime is not IArrayTypeSymbol)
-                { return false; }
                 if (runtime is IArrayTypeSymbol runtimeArray)
                 {
                     if (target is IArrayTypeSymbol targetArray)
                     { return ArrayConverts(csharp, runtimeArray, targetArray); }
-                    if (target is INamedTypeSymbol { IsGenericType: true, TypeKind: TypeKind.Interface })
-                    { return null; }
                 }
                 var conversion = csharp.ClassifyConversion(runtime, target);
                 if (!box && target.TypeKind == TypeKind.Interface && !(conversion.Exists && conversion.IsImplicit) &&
@@ -139,22 +135,11 @@ internal static class RuntimeTypeRelations
         if (runtime.ElementType.IsValueType || target.ElementType.IsValueType)
         {
             if (CSharpOperationSemantics.IsScalar(runtime.ElementType) && CSharpOperationSemantics.IsScalar(target.ElementType))
-            { return Width(runtime.ElementType) == Width(target.ElementType) ? null : false; }
+            { return Same(runtime.ElementType, target.ElementType) == false ? false : null; }
             return runtime.ElementType.IsValueType && target.ElementType.IsValueType ? null : false;
         }
         var conversion = compilation.ClassifyConversion(runtime.ElementType, target.ElementType);
         return conversion.Exists && (conversion.IsIdentity || conversion.IsImplicit && conversion.IsReference);
-    }
-
-    private static int Width(ITypeSymbol type)
-    {
-        return CSharpOperationSemantics.ScalarSpecialType(type) switch
-        {
-            SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte => 1,
-            SpecialType.System_Char or SpecialType.System_Int16 or SpecialType.System_UInt16 => 2,
-            SpecialType.System_Int32 or SpecialType.System_UInt32 => 4,
-            _ => 8
-        };
     }
 
     private static bool? Same(ITypeSymbol left, ITypeSymbol right)
@@ -164,7 +149,7 @@ internal static class RuntimeTypeRelations
         return CompilerIdentityBridge.SameRuntimeType(left, right) ? null : false;
     }
 
-    private static bool IsOpen(ITypeSymbol type)
+    internal static bool IsOpen(ITypeSymbol type)
     {
         return type.TypeKind is TypeKind.Error or TypeKind.TypeParameter ||
             CSharpOperationSemantics.IsPointerType(type) ||
