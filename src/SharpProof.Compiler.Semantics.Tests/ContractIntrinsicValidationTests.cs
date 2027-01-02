@@ -18,6 +18,35 @@ public sealed class ContractIntrinsicValidationTests
         );
     }
 
+    [TestCase("async System.Threading.Tasks.Task<int>", "int")]
+    [TestCase("async System.Threading.Tasks.ValueTask<int>", "int")]
+    public void AsyncResultMatchesTheUnwrappedReturnType(string returnType, string resultType)
+    {
+        var source = "using SharpProof.Attributes; public static class Target { public static " + returnType
+            + " Read(int x) { Contract.Ensures(Contract.Result<" + resultType + ">() >= 0); await System.Threading.Tasks.Task.Yield(); return x; } }";
+
+        Assert.That(
+            Bind(source, "Target", "Read").Failure,
+            Is.EqualTo(ContractBindingFailure.None)
+        );
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<int>", "string")]
+    [TestCase("async System.Threading.Tasks.Task", "object")]
+    [TestCase("", "int")]
+    public void MismatchedResultTypesStayInvalid(string returnType, string resultType)
+    {
+        var signature = returnType.Length == 0 ? "void" : returnType;
+        var tail = returnType.EndsWith("Task<int>", StringComparison.Ordinal) ? "return x;" : "return;";
+        var source = "using SharpProof.Attributes; public static class Target { public static " + signature
+            + " Read(int x) { Contract.Ensures(Contract.Result<" + resultType + ">() != null); " + tail + " } }";
+
+        Assert.That(
+            Bind(source, "Target", "Read").Failure,
+            Is.EqualTo(ContractBindingFailure.InvalidIntrinsicSignature)
+        );
+    }
+
     [Test]
     public void ResultInsideOldMapsToNestedFailureForCompanionContract()
     {

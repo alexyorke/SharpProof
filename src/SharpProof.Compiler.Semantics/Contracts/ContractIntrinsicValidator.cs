@@ -161,11 +161,10 @@ internal sealed class ContractIntrinsicValidator
 
         if (intrinsic == ContractIntrinsic.Result)
         {
-            return invocation.Arguments.Length == 0 && !owner.ReturnsVoid &&
-                   owner.MethodKind != MethodKind.Constructor &&
+            return invocation.Arguments.Length == 0 &&
+                   TotalLoweringContext.ReturnedType(owner) is { } expected &&
                    invocation.Type != null &&
-                   SymbolEqualityComparer.IncludeNullability.Equals(
-                       invocation.Type, owner.ReturnType)
+                   SymbolEqualityComparer.IncludeNullability.Equals(invocation.Type, expected)
                 ? null
                 : ContractIntrinsicViolationClassification.InvalidResultSignature;
         }
@@ -181,7 +180,12 @@ internal sealed class ContractIntrinsicValidator
         IntrinsicContext context,
         ContractIntrinsic intrinsic)
     {
-        return ClassifyContext(context, intrinsic) ?? ContractIntrinsicViolationClassification.InvalidSignature(intrinsic);
+        return ClassifyContext(context, intrinsic) ?? intrinsic switch
+        {
+            ContractIntrinsic.Result => ContractIntrinsicViolationClassification.InvalidResultSignature,
+            ContractIntrinsic.Old => ContractIntrinsicViolationClassification.InvalidOldSignature,
+            _ => ContractIntrinsicViolationClassification.InvalidValueAtReturnSignature
+        };
     }
 
     private static ContractIntrinsicViolationClassification? ClassifyContext(
@@ -283,16 +287,6 @@ internal sealed class ContractIntrinsicViolationClassification
             ContractIntrinsic.Result => ResultOutsideEnsures,
             ContractIntrinsic.Old => OldOutsideEnsures,
             _ => ValueAtReturnOutsideEnsures
-        };
-    }
-
-    internal static ContractIntrinsicViolationClassification InvalidSignature(ContractIntrinsic intrinsic)
-    {
-        return intrinsic switch
-        {
-            ContractIntrinsic.Result => InvalidResultSignature,
-            ContractIntrinsic.Old => InvalidOldSignature,
-            _ => InvalidValueAtReturnSignature
         };
     }
 
