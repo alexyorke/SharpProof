@@ -172,15 +172,18 @@ internal sealed partial class RoslynTotalProgramLowerer
     internal static (IMethodSymbol? Method, IOperation? Receiver) ExactVirtualTarget(IMethodSymbol method, IOperation? instance, bool baseCall)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (!(method.IsVirtual || method.IsOverride || method.IsAbstract) || instance == null)
-        { return default; }
-        while (instance is IConversionOperation { IsTryCast: false, OperatorMethod: null, Conversion: { IsImplicit: true } conversion } upcast &&
-            (conversion.IsIdentity || conversion.IsReference))
-        { instance = upcast.Operand; }
-        if (method.ContainingType.TypeKind != TypeKind.Interface && (baseCall || method.IsSealed || method.ContainingType.IsSealed))
-        { return method.IsAbstract ? default : (method, instance); }
-        if (instance.Type is not INamedTypeSymbol { IsSealed: true, TypeKind: TypeKind.Class or TypeKind.Struct } receiver)
-        { return default; }
+        if (instance == null || !(method.IsVirtual || method.IsOverride || method.IsAbstract)) { return default; }
+        var boxed = false;
+        while (instance is IConversionOperation { IsTryCast: false, OperatorMethod: null, Conversion: { } conversion } upcast &&
+            (conversion.IsIdentity || conversion.IsReference ||
+                Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(upcast) is { IsBoxing: true }))
+        { boxed |= Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(upcast).IsBoxing; instance = upcast.Operand; }
+        var receiver = baseCall && method.ContainingType.TypeKind != TypeKind.Interface ? method.ContainingType :
+            instance.Type is INamedTypeSymbol { IsSealed: true, TypeKind: TypeKind.Class or TypeKind.Struct } named ? named :
+            method.ContainingType.TypeKind != TypeKind.Interface && (method.IsSealed || method.ContainingType.IsSealed)
+                ? method.ContainingType : null;
+        if (receiver == null) { return default; }
+        var pinned = SymbolEqualityComparer.Default.Equals(receiver, method.ContainingType);
         var target = method.ConstructedFrom;
         if (target.ContainingType.TypeKind == TypeKind.Interface)
         { target = receiver.FindImplementationForInterfaceMember(target) as IMethodSymbol ?? target; }
@@ -190,7 +193,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 for (var slot = candidate; slot != null; slot = slot.OverriddenMethod)
                 {
-                    if (SymbolEqualityComparer.Default.Equals(slot, target) && !candidate.IsAbstract)
+                    if ((SymbolEqualityComparer.Default.Equals(slot, target) ||
+                        pinned && SymbolEqualityComparer.Default.Equals(slot.OriginalDefinition, target)) && !candidate.IsAbstract &&
+                        !(boxed && candidate.ContainingType is { TypeKind: TypeKind.Struct, IsReadOnly: false } && !candidate.IsReadOnly))
                     { return (method.IsGenericMethod ? candidate.Construct(method.TypeArguments.ToArray()) : candidate, instance); }
                 }
             }
@@ -542,7 +547,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 switch (member)
                 {
-                    case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.BaseFieldDeclarationSyntax field
                         when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
                         foreach (var variable in field.Declaration.Variables)
                         {
@@ -554,14 +559,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                         when !property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) && property.Initializer != null:
                         if (!IsConstantInitializer(property.Initializer.Value, compilation))
                         { return true; }
-                        break;
-                    case Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField
-                        when !eventField.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
-                        foreach (var variable in eventField.Declaration.Variables)
-                        {
-                            if (variable.Initializer != null)
-                            { return true; }
-                        }
                         break;
                 }
             }
