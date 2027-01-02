@@ -167,6 +167,41 @@ public sealed class StringConcatEvaluationIdentityTests
         Assert.That(outcome, Is.TypeOf<ProvenOutcome>(), outcome.ToString());
     }
 
+    [Test]
+    public async Task DistinctEmptyArraySingletonsAreNotEqual()
+    {
+        var factory = new IrFactory();
+        var objects = factory.EmptyArray(factory.GetOrCreateSequenceType(factory.ObjectType));
+        var strings = factory.EmptyArray(factory.GetOrCreateSequenceType(factory.StringType));
+        var outcome = await VerifyAsync(
+            factory,
+            [],
+            factory.Binary(
+                IrBinaryOperator.NotEqual,
+                factory.Cast(factory.ObjectType, objects),
+                factory.Cast(factory.ObjectType, strings)),
+            []
+        );
+
+        Assert.That(outcome, Is.TypeOf<ProvenOutcome>(), outcome.ToString());
+    }
+
+    [Test]
+    public async Task SameTypeEmptyArraysStayEqual()
+    {
+        var factory = new IrFactory();
+        var first = factory.EmptyArray(factory.GetOrCreateSequenceType(factory.IntegerType));
+        var second = factory.EmptyArray(factory.GetOrCreateSequenceType(factory.IntegerType));
+        var outcome = await VerifyAsync(
+            factory,
+            [],
+            factory.Binary(IrBinaryOperator.Equal, first, second),
+            []
+        );
+
+        Assert.That(outcome, Is.TypeOf<ProvenOutcome>(), outcome.ToString());
+    }
+
     private static Assumption Assume(IrFactory factory, IrTerm predicate)
     {
         return new(factory, predicate, new LoweredJustification(factory.CreateOperation()));
