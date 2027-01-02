@@ -15,8 +15,9 @@ namespace SharpProof.Gates.Corpus;
 internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation) : IDisposable
 {
     private readonly CSharpCompilation _compilation = compilation ?? throw new ArgumentNullException(nameof(compilation));
+    private readonly object _assemblyLock = new();
     private AssemblyLoadContext? _context;
-    private Assembly? _assembly;
+    private volatile Assembly? _assembly;
 
     internal async Task<string> CheckAsync(IMethodSymbol method, CompilerTotalCallablePreparation preparation,
         ImmutableDictionary<IrVarId, IrValue> inputs, IrExceptionInfo expected, CancellationToken cancellationToken)
@@ -47,8 +48,8 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
             typeBuilder.Add(type);
             valueBuilder.Add(value);
         }
-        EnsureAssembly(cancellationToken);
-        var declaring = _assembly!.GetType(MetadataName(method.ContainingType), throwOnError: true)!;
+        var assembly = EnsureAssembly(cancellationToken);
+        var declaring = assembly.GetType(MetadataName(method.ContainingType), throwOnError: true)!;
         var callable = declaring.GetMethod(method.MetadataName, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
             binder: null, typeBuilder.ToImmutable().ToArray(), modifiers: null) ?? throw new InvalidDataException("A source witness has no matching emitted method.");
         var actual = await ObserveInvocationExceptionAsync(callable, valueBuilder.ToImmutable().ToArray(), cancellationToken).ConfigureAwait(false);
@@ -127,14 +128,21 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         return false;
     }
 
-    private void EnsureAssembly(CancellationToken cancellationToken)
+    private Assembly EnsureAssembly(CancellationToken cancellationToken)
     {
-        if (_assembly != null)
-        { return; }
-        using var image = NativeSourceEmission.EmitImage(
-            _compilation, "The source oracle did not compile: ", cancellationToken);
-        _context = new AssemblyLoadContext("SharpProof.NativeExceptionOracle." + Guid.NewGuid().ToString("N"), isCollectible: true);
-        _assembly = _context.LoadFromStream(image);
+        var existing = _assembly;
+        if (existing != null)
+        { return existing; }
+        lock (_assemblyLock)
+        {
+            if (_assembly != null)
+            { return _assembly; }
+            using var image = NativeSourceEmission.EmitImage(
+                _compilation, "The source oracle did not compile: ", cancellationToken);
+            _context = new AssemblyLoadContext("SharpProof.NativeExceptionOracle." + Guid.NewGuid().ToString("N"), isCollectible: true);
+            _assembly = _context.LoadFromStream(image);
+            return _assembly;
+        }
     }
 
     private static string MetadataName(INamedTypeSymbol type)

@@ -44,12 +44,19 @@ internal static class NativeEffectOracleGate
 {
     private const int WholeSourceBatchSize = 100;
 
-    internal static async Task<NativeEffectOracleReport> RunAsync(string root, CancellationToken cancellationToken, int maximumMethods = 0,
+    internal static Task<NativeEffectOracleReport> RunAsync(string root, CancellationToken cancellationToken, int maximumMethods = 0,
+        bool allocations = false, bool purity = false, bool capabilities = false, bool summary = false, string? wholeSource = null)
+    {
+        return RunAsync(root, preloadedDocument: null, cancellationToken, maximumMethods, allocations, purity, capabilities, summary, wholeSource);
+    }
+
+    internal static async Task<NativeEffectOracleReport> RunAsync(string root, OpenSourceCorpusDocument? preloadedDocument,
+        CancellationToken cancellationToken, int maximumMethods = 0,
         bool allocations = false, bool purity = false, bool capabilities = false, bool summary = false, string? wholeSource = null)
     {
         var wall = Stopwatch.StartNew();
         ArgumentNullException.ThrowIfNull(root);
-        var document = await OpenSourceCorpusCatalog.LoadAsync(root, cancellationToken).ConfigureAwait(false);
+        var document = preloadedDocument ?? await OpenSourceCorpusCatalog.LoadAsync(root, cancellationToken).ConfigureAwait(false);
         if (wholeSource != null)
         { document = ExpandToWholeSource(document, wholeSource, cancellationToken); }
         var selected = SelectMethods(document, maximumMethods);
@@ -386,52 +393,57 @@ internal static class NativeEffectOracleGate
         var orderedIds = methodIds.OrderBy(static id => id, StringComparer.Ordinal).ToImmutableArray();
         using var oracle = new NativeExceptionWitnessOracle(compilation);
         using var allocationOracle = new NativeAllocationWitnessOracle(compilation);
-        var rows = ImmutableArray.CreateBuilder<NativeEffectOracleRow>(orderedIds.Length);
+        var rows = new NativeEffectOracleRow[orderedIds.Length];
         var budgets = new WorkerBudgets();
-        foreach (var id in orderedIds)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var target = targets[id];
-            var preparation = owned[target.Entry.CallableId];
-            var claim = preparation.EffectClaims.Single(claim => claim.ContractKind == (summary ? WorkerEffectContractKind.EffectContract
-                : capabilities ? WorkerEffectContractKind.AllowedCapabilities
-                : purity ? WorkerEffectContractKind.EnforcePure : allocations
-                ? WorkerEffectContractKind.ZeroAllocations : WorkerEffectContractKind.DoesNotThrow));
-            var evidence = summary
-                ? await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, budgets, cancellationToken).ConfigureAwait(false)
-                : capabilities
-                ? await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, budgets, cancellationToken).ConfigureAwait(false)
-                : purity
-                ? await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, budgets, cancellationToken).ConfigureAwait(false)
-                : allocations
-                ? await NativeEffectSiteVerifier.VerifyAsync(preparation, budgets, cancellationToken).ConfigureAwait(false)
-                : (await NativeExceptionEffectVerifier.VerifyClaimsAsync(preparation, budgets, cancellationToken).ConfigureAwait(false))[claim.ClaimId];
-            var outcome = evidence.Outcome switch
+        var maxConcurrency = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        await Parallel.ForAsync(
+            0,
+            orderedIds.Length,
+            new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = cancellationToken },
+            async (index, ct) =>
             {
-                ProvenOutcome => WorkerClaimOutcome.Proven,
-                RefutedOutcome => WorkerClaimOutcome.Refuted,
-                _ => WorkerClaimOutcome.Unknown
-            };
-            RequireReplayValidatedWitness(evidence, allocations, purity, capabilities, summary);
-            var checkAllocation = allocations || summary && evidence.AllocationWitness != null;
-            var allocationObservation = checkAllocation && outcome is WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted
-                ? allocationOracle.Check(target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence, outcome, cancellationToken) : null;
-            var writeObservation = summary && outcome == WorkerClaimOutcome.Refuted && evidence.WriteWitness != null
-                ? NativeStaticWriteWitnessOracle.Check(compilation, target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence, cancellationToken) : null;
-            var runtime = writeObservation?.RuntimeOracle ?? (summary && evidence.LockWitness != null ? "LockOracleNotRun"
-                : capabilities ? "CapabilityOracleNotRun" : purity ? "PurityOracleNotRun" : checkAllocation ? allocationObservation?.RuntimeOracle ?? "NotRun" : outcome == WorkerClaimOutcome.Refuted
-                ? await oracle.CheckAsync(target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence.EntryModel, evidence.ExceptionWitness!, cancellationToken).ConfigureAwait(false)
-                : "NotRun");
-            rows.Add(new(id, preparation.Entry.CallableId, outcome, evidence.Reason,
-                preparation.Total != null, preparation.Total?.IsBodyAbstraction == true,
-                evidence.ExceptionWitness?.Kind.ToString(), runtime)
-            {
-                AllocationIlOracle = allocationObservation?.IlOracle ?? "NotRun",
-                RuntimeChecks = writeObservation?.RuntimeChecks ?? allocationObservation?.RuntimeChecks ?? 0,
-                AllocatedBytes = allocationObservation?.AllocatedBytes
-            });
-        }
-        return Summarize(universeSha256, universeMethodCount, rows.ToImmutable(), wall.Elapsed.TotalSeconds) with
+                var id = orderedIds[index];
+                var target = targets[id];
+                var preparation = owned[target.Entry.CallableId];
+                var claim = preparation.EffectClaims.Single(claim => claim.ContractKind == (summary ? WorkerEffectContractKind.EffectContract
+                    : capabilities ? WorkerEffectContractKind.AllowedCapabilities
+                    : purity ? WorkerEffectContractKind.EnforcePure : allocations
+                    ? WorkerEffectContractKind.ZeroAllocations : WorkerEffectContractKind.DoesNotThrow));
+                var evidence = summary
+                    ? await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, budgets, ct).ConfigureAwait(false)
+                    : capabilities
+                    ? await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, budgets, ct).ConfigureAwait(false)
+                    : purity
+                    ? await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, budgets, ct).ConfigureAwait(false)
+                    : allocations
+                    ? await NativeEffectSiteVerifier.VerifyAsync(preparation, budgets, ct).ConfigureAwait(false)
+                    : (await NativeExceptionEffectVerifier.VerifyClaimsAsync(preparation, budgets, ct).ConfigureAwait(false))[claim.ClaimId];
+                var outcome = evidence.Outcome switch
+                {
+                    ProvenOutcome => WorkerClaimOutcome.Proven,
+                    RefutedOutcome => WorkerClaimOutcome.Refuted,
+                    _ => WorkerClaimOutcome.Unknown
+                };
+                RequireReplayValidatedWitness(evidence, allocations, purity, capabilities, summary);
+                var checkAllocation = allocations || summary && evidence.AllocationWitness != null;
+                var allocationObservation = checkAllocation && outcome is WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted
+                    ? allocationOracle.Check(target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence, outcome, ct) : null;
+                var writeObservation = summary && outcome == WorkerClaimOutcome.Refuted && evidence.WriteWitness != null
+                    ? NativeStaticWriteWitnessOracle.Check(compilation, target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence, ct) : null;
+                var runtime = writeObservation?.RuntimeOracle ?? (summary && evidence.LockWitness != null ? "LockOracleNotRun"
+                    : capabilities ? "CapabilityOracleNotRun" : purity ? "PurityOracleNotRun" : checkAllocation ? allocationObservation?.RuntimeOracle ?? "NotRun" : outcome == WorkerClaimOutcome.Refuted
+                    ? await oracle.CheckAsync(target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence.EntryModel, evidence.ExceptionWitness!, ct).ConfigureAwait(false)
+                    : "NotRun");
+                rows[index] = new(id, preparation.Entry.CallableId, outcome, evidence.Reason,
+                    preparation.Total != null, preparation.Total?.IsBodyAbstraction == true,
+                    evidence.ExceptionWitness?.Kind.ToString(), runtime)
+                {
+                    AllocationIlOracle = allocationObservation?.IlOracle ?? "NotRun",
+                    RuntimeChecks = writeObservation?.RuntimeChecks ?? allocationObservation?.RuntimeChecks ?? 0,
+                    AllocatedBytes = allocationObservation?.AllocatedBytes
+                };
+            }).ConfigureAwait(false);
+        return Summarize(universeSha256, universeMethodCount, [.. rows], wall.Elapsed.TotalSeconds) with
         {
             ContractKind = summary ? "EffectContract" : capabilities ? "AllowedCapabilities" : purity ? "EnforcePure" : allocations ? "ZeroAllocations" : "DoesNotThrow",
             ReachableSourceBodyCount = sourceSummaries.Count,
