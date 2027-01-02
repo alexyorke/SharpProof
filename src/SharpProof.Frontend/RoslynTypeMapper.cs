@@ -119,10 +119,4 @@ internal sealed class RoslynTypeMapper(IrFactory factory, RoslynTypeMapper? call
             parent = id;
         }
     }
-
-    internal bool IsSupportedValueDomain(ITypeSymbol? type)
-    {
-        return CompilerIdentityBridge.IsSupportedValueDomain(
-            TypeSpecializer(type));
-    }
 }
