@@ -1,62 +1,26 @@
 namespace SharpProof.Smt;
 
-internal sealed class MethodEquivalenceSideEncoding
-{
-    internal MethodEquivalenceSideEncoding(
-        ImmutableArray<Assumption> facts,
-        IrTerm precondition,
-        bool hasPrecondition,
-        IrTerm normalCompletion,
-        IrTerm? returnValue,
-        IrTerm exceptionKind)
-    {
-        Facts = facts;
-        Precondition = precondition;
-        HasPrecondition = hasPrecondition;
-        NormalCompletion = normalCompletion;
-        ReturnValue = returnValue;
-        ExceptionKind = exceptionKind;
-    }
+internal sealed record MethodEquivalenceSideEncoding(
+    ImmutableArray<Assumption> Facts,
+    IrTerm Precondition,
+    IrTerm NormalCompletion,
+    IrTerm? ReturnValue,
+    IrTerm ExceptionKind);
 
-    internal ImmutableArray<Assumption> Facts { get; }
-    internal IrTerm Precondition { get; }
-    internal bool HasPrecondition { get; }
-    internal IrTerm NormalCompletion { get; }
-    internal IrTerm? ReturnValue { get; }
-    internal IrTerm ExceptionKind { get; }
-}
-
-internal sealed class MethodEquivalenceProductPlan
-{
-    internal MethodEquivalenceProductPlan(
-        IrFactory factory,
-        ImmutableArray<IrVarId> sharedInputs,
-        ImmutableArray<IrVarId> modelVariables,
-        MethodEquivalenceSideEncoding left,
-        MethodEquivalenceSideEncoding right,
-        IrTypeId? returnType)
-    {
-        Factory = factory;
-        SharedInputs = sharedInputs;
-        ModelVariables = modelVariables;
-        Left = left;
-        Right = right;
-        ReturnType = returnType;
-    }
-
-    internal IrFactory Factory { get; }
-    internal ImmutableArray<IrVarId> SharedInputs { get; }
-    internal ImmutableArray<IrVarId> ModelVariables { get; }
-    internal MethodEquivalenceSideEncoding Left { get; }
-    internal MethodEquivalenceSideEncoding Right { get; }
-    internal IrTypeId? ReturnType { get; }
-}
+internal sealed record MethodEquivalenceProductPlan(
+    IrFactory Factory,
+    ImmutableArray<IrVarId> SharedInputs,
+    ImmutableArray<IrVarId> ModelVariables,
+    MethodEquivalenceSideEncoding Left,
+    MethodEquivalenceSideEncoding Right,
+    IrTypeId? ReturnType);
 
 internal sealed class MethodEquivalenceProductBuilder
 {
     private const int MaximumWork = IrSymbolicPathEncoder.MaximumSteps * 256;
 
     private readonly IrFactory _productFactory = new();
+    private readonly Dictionary<string, IrTypeId> _referenceTypes = [];
     private readonly List<IrVarId> _modelVariables = [];
     private readonly CancellationToken _cancellationToken;
     private int _remainingWork = MaximumWork;
@@ -84,9 +48,7 @@ internal sealed class MethodEquivalenceProductBuilder
             return false;
         }
 
-        if (left.HasReceiver != right.HasReceiver ||
-            left.Parameters.Length != right.Parameters.Length ||
-            (left.Result.HasValue != right.Result.HasValue))
+        if (left.Parameters.Length != right.Parameters.Length)
         {
             failureReason = AbstentionReason.UnsupportedEncoding;
             return false;
@@ -186,7 +148,6 @@ internal sealed class MethodEquivalenceProductBuilder
         encoder.CountInstructions(program, order);
 
         var inputBindings = new Dictionary<IrVarId, IrTerm>();
-        var initialState = new Dictionary<IrVarId, IrTerm>();
 
         for (var index = 0; index < input.Parameters.Length; index++)
         {
@@ -195,8 +156,6 @@ internal sealed class MethodEquivalenceProductBuilder
             var parameter = input.Parameters[index];
             inputBindings[parameter.Entry] = sharedTerm;
             inputBindings[parameter.Current] = sharedTerm;
-            initialState[parameter.Entry] = sharedTerm;
-            initialState[parameter.Current] = sharedTerm;
         }
 
         IrTerm precondition = _productFactory.Boolean(true);
@@ -212,7 +171,7 @@ internal sealed class MethodEquivalenceProductBuilder
             precondition = encoder.And(precondition, encoder.And(safeTerm!, valueTerm!));
         }
 
-        encoder.SeedEntry(program.Entry, initialState);
+        encoder.SeedEntry(program.Entry, inputBindings);
 
         var returns = new List<(IrTerm Reach, IrTerm? Value)>();
         var exceptions = new List<(IrTerm Reach, IrTerm Kind)>();
@@ -339,7 +298,6 @@ internal sealed class MethodEquivalenceProductBuilder
         encoding = new MethodEquivalenceSideEncoding(
             facts.ToImmutable(),
             precondition,
-            !input.Requires.IsEmpty,
             normalCompletion,
             returnTerm,
             exceptionKindVar);
@@ -461,28 +419,15 @@ internal sealed class MethodEquivalenceProductBuilder
         out IrTypeId mapped)
     {
         mapped = default;
-        var leftInfo = leftFactory.GetTypeInfo(leftType);
-        var rightInfo = rightFactory.GetTypeInfo(rightType);
-        if (leftInfo.Kind != rightInfo.Kind ||
-            leftInfo.Width != rightInfo.Width ||
-            leftInfo.Signed != rightInfo.Signed)
+        if (!TryMapType(leftFactory, leftType, out var leftMapped) ||
+            !TryMapType(rightFactory, rightType, out var rightMapped) ||
+            leftMapped != rightMapped)
         {
             return false;
         }
 
-        if (leftInfo.Kind == IrTypeKind.Sequence)
-        {
-            if (leftInfo.ElementType is not { } leftElem || rightInfo.ElementType is not { } rightElem ||
-                !TryMapCommonType(leftFactory, leftElem, rightFactory, rightElem, out var mappedElem))
-            {
-                return false;
-            }
-
-            mapped = _productFactory.GetOrCreateSequenceType(mappedElem);
-            return true;
-        }
-
-        return TryMapType(leftFactory, leftType, out mapped);
+        mapped = leftMapped;
+        return true;
     }
 
     private bool TryMapType(IrFactory sourceFactory, IrTypeId sourceType, out IrTypeId mapped)
@@ -509,6 +454,16 @@ internal sealed class MethodEquivalenceProductBuilder
                     return false;
                 }
                 mapped = _productFactory.GetOrCreateSequenceType(mappedElement);
+                return true;
+
+            case IrTypeKind.Reference:
+                var referenceName = sourceFactory.GetString(info.Name);
+                if (!_referenceTypes.TryGetValue(referenceName, out mapped))
+                {
+                    mapped = _productFactory.GetOrCreateReferenceType(
+                        _productFactory.CreateIdentity(), referenceName);
+                    _referenceTypes.Add(referenceName, mapped);
+                }
                 return true;
 
             default:
