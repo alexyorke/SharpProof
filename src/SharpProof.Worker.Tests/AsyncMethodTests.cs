@@ -43,6 +43,18 @@ public sealed class AsyncMethodTests
             public static async Task<int> Positive(int x) { Contract.Requires(x > 0); return x - 1; }
             public static async Task Unwinds(Box b) { try { throw new System.InvalidOperationException("x"); } finally { b.F = 1; } }
             public static async Task<int> Caught(int x) { try { throw new System.InvalidOperationException("x"); } catch (System.InvalidOperationException) { return x; } }
+            public static bool Observe() => true;
+        }
+        public struct EvilAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+        {
+            public EvilAwaiter GetAwaiter() => this;
+            public bool IsCompleted => true;
+            public int GetResult() => 999;
+            public void OnCompleted(System.Action continuation) { }
+        }
+        public struct Evil
+        {
+            public EvilAwaiter ConfigureAwait(bool flag) => default;
         }
         """;
 
@@ -85,6 +97,9 @@ public sealed class AsyncMethodTests
     )]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return await Task.FromResult(x) + await ValueTask.FromResult(1); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return await new ValueTask<int>(x).ConfigureAwait(false); }")]
+    [TestCase("[EnforcePure] public static async Task<int> M(int x) => await Task.FromResult(x).ConfigureAwait(ConfigureAwaitOptions.None);")]
+    [TestCase("[EnforcePure] public static async Task<int> M(int x, bool flag) => await Inner.Next(x).ConfigureAwait(flag);")]
+    [TestCase("[EnforcePure] public static async Task<int> M(int x) => await (Task<int>)Task.FromResult(x);")]
     [TestCase(
         "[EnforcePure] public static async Task<int> M(int x) { var y = await Task.FromResult(x).ConfigureAwait(false); return await Inner.Next(y); }"
     )]
@@ -134,6 +149,8 @@ public sealed class AsyncMethodTests
     }
 
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t; }")]
+    [TestCase("[EnforcePure] public static async Task<int> M(Evil evil) => await evil.ConfigureAwait(false);")]
+    [TestCase("[EnforcePure] public static async Task<int> M(int x) => await Task.FromResult(x).ConfigureAwait(Inner.Observe());")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) => ((dynamic)value).Read();")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) => value.Read();")]
     [TestCase(
