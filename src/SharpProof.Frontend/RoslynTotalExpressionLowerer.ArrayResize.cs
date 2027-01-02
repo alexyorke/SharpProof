@@ -5,8 +5,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? ArrayResizeBody(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (ShadowCallSkeleton || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            !CSharpOperationSemantics.IsArrayResize(invocation.TargetMethod) || invocation.Arguments.Length != 2)
+        if (ShadowCallSkeleton || !CSharpOperationSemantics.IsArrayResize(invocation.TargetMethod) || invocation.Arguments.Length != 2)
         { return null; }
         var location = invocation.Arguments.Single(argument => argument.Parameter!.Ordinal == 0);
         if (location.Value.Type is not IArrayTypeSymbol array || !CSharpOperationSemantics.IsVectorValue(array))
