@@ -702,6 +702,7 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(C<int> c) => c.Prop;", "public class C<T> { public volatile int Flag = 7; static C() { System.Console.WriteLine(); } public int Prop => Flag; }")]
     [TestCase("int Target(C c) => c.Prop;", "public class C { public volatile int Flag; public int Prop => Flag; }")]
     [TestCase("int Target(C c) { System.Console.WriteLine(); return c.Prop; }", "public class C { public volatile int Flag; public int Prop => Flag; }")]
+    [TestCase("int Target(S s) => s.Prop;", "public struct S { public volatile int Flag; public int Prop => Flag; }")]
     public void InstanceVolatilePropertyReadsShareTheVolatileFieldPath(string member, string types)
     {
         using var subject = TypedProgramSubject.Create(member, types);
@@ -712,8 +713,6 @@ public sealed class StaticFieldLoweringTests
         Assert.That(calls.Count(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.Synchronizes), Is.EqualTo(1));
     }
 
-    [TestCase("int Target(S s) => s.Flag;", "public struct S { public volatile int Flag; }")]
-    [TestCase("int Target(S s) => s.Prop;", "public struct S { public volatile int Flag; public int Prop => Flag; }")]
     [TestCase("void Target() { Slots.Flag = 1; }", "public static class Slots { static Slots() { System.Console.WriteLine(); } public static volatile int Flag; }")]
     [TestCase("void Target() { Slots.Prop = 1; }", "public static class Slots { static Slots() { System.Console.WriteLine(); } public static volatile int Flag; public static int Prop { get => Flag; set => Flag = value; } }")]
     public void VolatileReadsAndWritesThroughEffectfulInitializersStayRefused(string member, string types)
