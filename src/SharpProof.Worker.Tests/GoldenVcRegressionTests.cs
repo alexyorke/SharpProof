@@ -45,8 +45,8 @@ public sealed class GoldenVcRegressionTests
         Assert.That(response.ClaimResults, Is.Not.Empty);
         if (entryDepthLimited)
         {
-            Assert.That(response.ClaimResults.Select(result => result.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Unknown));
-            Assert.That(response.ClaimResults.Select(result => result.Reason), Is.All.EqualTo(WorkerClaimReason.UnsupportedExpression));
+            Assert.That(response.ClaimResults.Select(result => result.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(response.ClaimResults.Select(result => result.Reason), Is.All.EqualTo(WorkerClaimReason.None));
         }
         else if (depthLimited)
         {

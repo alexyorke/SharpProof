@@ -32,8 +32,6 @@ internal static class TotalCallableVerifier
         if (entry == null)
         { return CallableEntryFeasibility.Unknown(WorkerClaimReason.UnsupportedExpression); }
         ValidateEntryOwner(preparation, entry);
-        if (entry.Clauses.Any(clause => ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
-        { return CallableEntryFeasibility.Unknown(WorkerClaimReason.UnsupportedExpression); }
         var assumptions = ImmutableArray.CreateBuilder<Assumption>(entry.Clauses.Length + (entry.HasReceiver ? 1 : 0));
         var labels = ImmutableDictionary.CreateBuilder<ProofJustification, string>();
         var ids = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
@@ -42,7 +40,9 @@ internal static class TotalCallableVerifier
             cancellationToken.ThrowIfCancellationRequested();
             var label = "requires:" + assumptions.Count.ToString(CultureInfo.InvariantCulture);
             var assumption = new Assumption(entry.Factory,
-                entry.Factory.Binary(IrBinaryOperator.AndAlso, clause.Safe, clause.Value), new LoweredJustification(clause.Operation));
+                ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)
+                    ? entry.Factory.Boolean(true)
+                    : entry.Factory.Binary(IrBinaryOperator.AndAlso, clause.Safe, clause.Value), new LoweredJustification(clause.Operation));
             labels.AddUnique(assumption.Justification, label);
             ids.AddUnique(label, clause.AssumptionId ?? throw new System.IO.InvalidDataException("An entry requires clause has no assumption identifier."));
             assumptions.Add(assumption);
@@ -174,30 +174,21 @@ internal static class TotalCallableVerifier
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         ArgumentNullGuard.NotNull(publish, nameof(publish));
         ValidateSession(backend, resourceBudget);
-        if (candidate.Requires.Any(clause => ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
-        {
-            publishEntry?.Invoke(new(null, WorkerClaimReason.UnsupportedExpression, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []));
-            for (var ordinal = 0; ordinal < candidate.Ensures.Length; ordinal++)
-            { PublishUnchecked(ordinal, false, WorkerClaimReason.UnsupportedExpression); }
-            return;
-        }
+        var deepRequires = candidate.Requires.Select(clause => ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)).ToImmutableArray();
         var deep = candidate.Ensures.Select(clause => ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)).ToImmutableArray();
-        if (deep.Any(value => value))
+        if (deepRequires.Any(value => value) || deep.Any(value => value))
         {
             candidate = new(candidate.CallableId, candidate.Program, candidate.Parameters, candidate.Result,
-                candidate.Requires, [.. candidate.Ensures.Select((clause, index) => ((clause.Value is null || clause.Safe is null || clause.Operation.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(clause)) : (((index < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(index)) : (deep[index]
-                    ? new PassiveContractClause(candidate.Factory.Boolean(true), candidate.Factory.Boolean(true), clause.Operation)
-                    : clause)))))], candidate.IsBodyAbstraction, candidate.CallPreconditions, candidate.DisjointInputs)
+                [.. candidate.Requires.Select((clause, index) => Sanitize(clause, deepRequires[index]))],
+                [.. candidate.Ensures.Select((clause, index) => Sanitize(clause, deep[index]))],
+                candidate.IsBodyAbstraction, candidate.CallPreconditions, candidate.DisjointInputs)
             { HasReceiver = candidate.HasReceiver, TrustsExceptionMessages = candidate.TrustsExceptionMessages };
         }
-        if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var constructionReason, cancellationToken))
-        {
-            for (var ordinal = 0; ordinal < candidate.Ensures.Length; ordinal++)
-            { PublishUnchecked(ordinal, false, constructionReason); }
-            return;
-        }
+        var built = PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var constructionReason, cancellationToken);
         for (var ordinal = 0; ordinal < candidate.Ensures.Length; ordinal++)
-        { PublishUnchecked(ordinal, true, WorkerClaimReason.UnsupportedBody); }
+        { PublishUnchecked(ordinal, built, built ? WorkerClaimReason.UnsupportedBody : constructionReason); }
+        if (!built)
+        { return; }
         cancellationToken.ThrowIfCancellationRequested();
         if (backend == null)
         { await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false); }
@@ -213,10 +204,12 @@ internal static class TotalCallableVerifier
         for (var ordinal = 0; ordinal < candidate.Ensures.Length; ordinal++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (feasibility.Kind == PassiveCallableFeasibilityKind.Unknown &&
-                feasibility.Evidence.Reason is WorkerClaimReason.MethodTimeout or WorkerClaimReason.ProjectTimeout or
+            var blocked = feasibility.Kind == PassiveCallableFeasibilityKind.Unknown &&
+                (feasibility.Evidence.Reason is WorkerClaimReason.MethodTimeout or WorkerClaimReason.ProjectTimeout or
                     WorkerClaimReason.Canceled or WorkerClaimReason.BackendUnavailable or WorkerClaimReason.InfrastructureFailure or
-                    WorkerClaimReason.MalformedBackendResult or WorkerClaimReason.CounterexampleReplayFailed)
+                    WorkerClaimReason.MalformedBackendResult or WorkerClaimReason.CounterexampleReplayFailed
+                    || !deep[ordinal] && !solver.CanCheckWithoutNormalWitness);
+            if (blocked)
             {
                 publish(new(ordinal, true, false, feasibility.Evidence, feasibility.Kind, WorkerVacuityKind.None, false));
                 continue;
@@ -224,11 +217,6 @@ internal static class TotalCallableVerifier
             if (deep[ordinal])
             {
                 PublishUnchecked(ordinal, false, WorkerClaimReason.DeepPostcondition);
-                continue;
-            }
-            if (feasibility.Kind == PassiveCallableFeasibilityKind.Unknown && !solver.CanCheckWithoutNormalWitness)
-            {
-                publish(new(ordinal, true, false, feasibility.Evidence, feasibility.Kind, WorkerVacuityKind.None, false));
                 continue;
             }
             var vacuity = feasibility.Kind switch
@@ -242,6 +230,13 @@ internal static class TotalCallableVerifier
                 : feasibility.Evidence;
             publish(new(ordinal, true, evidence.Outcome != null || evidence.QueryCompleted, evidence,
                 feasibility.Kind, vacuity, true));
+        }
+
+        PassiveContractClause Sanitize(PassiveContractClause clause, bool isDeep)
+        {
+            return isDeep
+                ? new PassiveContractClause(candidate.Factory.Boolean(true), candidate.Factory.Boolean(true), clause.Operation)
+                : clause;
         }
 
         void PublishUnchecked(int ordinal, bool enrolled, WorkerClaimReason reason)
