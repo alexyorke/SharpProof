@@ -627,11 +627,26 @@ public sealed class NativePayloadCacheTests
             Assert.That(emit.Success, Is.True);
         }
         await File.WriteAllBytesAsync(sharedZ3, [1, 2, 3], TestContext.CurrentContext.CancellationToken);
+        if (!OperatingSystem.IsWindows())
+        {
+            await File.WriteAllBytesAsync(
+                Path.Combine(sharedWorker, "C:Probe.dll"),
+                [1, 2, 3],
+                TestContext.CurrentContext.CancellationToken
+            );
+            await File.WriteAllBytesAsync(
+                Path.Combine(sharedWorker, "Probe:stream.dll"),
+                [1, 2, 3],
+                TestContext.CurrentContext.CancellationToken
+            );
+        }
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(PackageAssemblyResolver.ResolveSharedAssemblyPath(tools, "Microsoft.Z3"), Is.EqualTo(sharedZ3));
             Assert.That(PackageAssemblyResolver.ResolveSharedAssemblyPath(tools, "SharpProof.ResolverProbe.Test"), Is.EqualTo(sharedProbe));
+            Assert.That(PackageAssemblyResolver.ResolveSharedAssemblyPath(tools, "C:Probe"), Is.Null);
+            Assert.That(PackageAssemblyResolver.ResolveSharedAssemblyPath(tools, "Probe:stream"), Is.Null);
             Assert.That(PackageAssemblyResolver.ResolveManagedZ3Path(tools, "net10"), Is.EqualTo(sharedZ3));
         }
 
