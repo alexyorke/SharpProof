@@ -112,7 +112,8 @@ internal static partial class CSharpOperationSemantics
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         target ??= creation.Constructor;
-        if (creation.Initializer != null || target == null || creation.Arguments.Length != target.Parameters.Length ||
+        if (creation.Initializer != null || target == null ||
+            (creation.Arguments.Length != target.Parameters.Length && ExceptionConstructorMessageGuard(target) != -1) ||
             CoreException(creation.Type) is not { } exception ||
             !SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, exception.ContainingAssembly) &&
                 !IsAuditedMessageExceptionDeclaration(target))
@@ -134,30 +135,29 @@ internal static partial class CSharpOperationSemantics
             !compilation.ContainsSyntaxTree(constructor.DeclaringSyntaxReferences[0].SyntaxTree) || HasSynchronizedEntry(constructor) ||
             !HasNoInitializationMembers(constructor.ContainingType, cancellationToken))
         { return null; }
-        var reference = constructor.DeclaringSyntaxReferences[0];
-        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree);
-        if (model.GetOperation(reference.GetSyntax(cancellationToken), cancellationToken) is not IConstructorBodyOperation
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, constructor.DeclaringSyntaxReferences[0].SyntaxTree);
+        if (model.GetOperation(constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken), cancellationToken) is not IConstructorBodyOperation
             {
                 BlockBody.Operations.IsEmpty: true,
                 Initializer: IExpressionStatementOperation { Operation: IInvocationOperation { Instance: IInstanceReferenceOperation } call }
             } || !IsConstructorOnType(call.TargetMethod, constructor.ContainingType.BaseType) ||
-            call.Arguments.Length != constructor.Parameters.Length || !IsCoreExceptionCreation(creation, call.TargetMethod))
+            !IsCoreExceptionCreation(creation, call.TargetMethod))
         { return null; }
-        return call.Arguments.All(argument => argument is
-            {
-                ArgumentKind: ArgumentKind.Explicit, Parameter: { } formal,
-                Value: IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } source }
-            } && source.Ordinal == formal.Ordinal && SymbolEqualityComparer.Default.Equals(source.ContainingSymbol, constructor.OriginalDefinition) &&
-            SymbolEqualityComparer.Default.Equals(source.Type, formal.Type)) ? call.TargetMethod : null;
+        // Callback-free base constructors read no argument position downstream (guard -1
+        // returns before any positional use); other paths keep count/ordinal forwarding.
+        var callbackFree = ExceptionConstructorMessageGuard(call.TargetMethod) == -1 && constructor.Parameters.All(parameter => parameter.RefKind == RefKind.None);
+        return (callbackFree || call.Arguments.Length == constructor.Parameters.Length) && call.Arguments.All(argument => argument is
+                { ArgumentKind: ArgumentKind.Explicit, Parameter: { } formal, Value: IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } source } } &&
+                (callbackFree || source.Ordinal == formal.Ordinal) &&
+                SymbolEqualityComparer.Default.Equals(source.ContainingSymbol, constructor.OriginalDefinition) &&
+                SymbolEqualityComparer.Default.Equals(source.Type, formal.Type)) ? call.TargetMethod : null;
     }
 
     private static bool HasNoInitializationMembers(INamedTypeSymbol type, CancellationToken cancellationToken)
     {
         foreach (var member in type.GetMembers())
         {
-            if (member.IsOverride ||
-                member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor or MethodKind.Destructor } ||
-                member is IFieldSymbol { IsStatic: true, IsConst: false })
+            if (member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor or MethodKind.Destructor })
             { return false; }
             if (member is IFieldSymbol { IsStatic: false } field)
             {
