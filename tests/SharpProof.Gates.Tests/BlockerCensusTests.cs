@@ -882,11 +882,11 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static (int, int)[] M() => [(1, 2)];", "(lowers exactly)")]
     [TestCase(
         "public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int a) => [a, 1];",
-        "UnsupportedOperationKind: CollectionExpression of class [elements]"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int[] a) => [..a, 1];",
-        "UnsupportedOperationKind: CollectionExpression of class [spread]"
+        "(lowers exactly)"
     )]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M() => [];", "(lowers exactly)")]
     [TestCase("public static int[] M() => [];", "(lowers exactly)")]
