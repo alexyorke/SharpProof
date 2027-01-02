@@ -280,9 +280,22 @@ internal static class OpenApiProbeModel
             return new ProbeParameter(name, location, required, ImmutableArray.Create(sample), null, null, null);
         }
 
-        var minimum = LowerBound(schema);
-        var maximum = UpperBound(schema);
+        var minimum = Bound(schema, isLower: true);
+        var maximum = Bound(schema, isLower: false);
         var candidates = IntegerCandidates(minimum, maximum).Select(static value => (JsonNode)JsonValue.Create(value)!).ToImmutableArray();
+        if (candidates.IsEmpty)
+        {
+            return new ProbeParameter(
+                name,
+                location,
+                required,
+                [sample],
+                minimum,
+                maximum,
+                "parameter '" + name + "' has an unsatisfiable integer range"
+            );
+        }
+
         return new ProbeParameter(name, location, required, candidates, minimum, maximum, UnsupportedConstraint(name, schema));
     }
 
@@ -342,60 +355,33 @@ internal static class OpenApiProbeModel
         };
     }
 
-    private static long? LowerBound(JsonElement schema)
+    private static long? Bound(JsonElement schema, bool isLower)
     {
-        decimal? lower = null;
-        if (schema.TryGetProperty("minimum", out var minimum) &&
-            minimum.ValueKind == JsonValueKind.Number &&
-            minimum.TryGetDecimal(out var declared))
+        var boundName = isLower ? "minimum" : "maximum";
+        var exclusiveName = isLower ? "exclusiveMinimum" : "exclusiveMaximum";
+        decimal? bound = null;
+        if (schema.TryGetProperty(boundName, out var inclusive) &&
+            inclusive.ValueKind == JsonValueKind.Number &&
+            inclusive.TryGetDecimal(out var declared))
         {
-            lower = Math.Ceiling(declared);
-            if (schema.TryGetProperty("exclusiveMinimum", out var flag) && flag.ValueKind == JsonValueKind.True)
-            {
-                lower = Math.Floor(declared) + 1;
-            }
+            bound = schema.TryGetProperty(exclusiveName, out var flag) && flag.ValueKind == JsonValueKind.True
+                ? ExclusiveInteger(declared, isLower)
+                : isLower ? Math.Ceiling(declared) : Math.Floor(declared);
         }
 
-        if (schema.TryGetProperty("exclusiveMinimum", out var exclusive) &&
+        if (schema.TryGetProperty(exclusiveName, out var exclusive) &&
             exclusive.ValueKind == JsonValueKind.Number &&
-            exclusive.TryGetDecimal(out var above))
+            exclusive.TryGetDecimal(out var limit))
         {
-            var firstAbove = Math.Floor(above) + 1;
-            lower = lower is { } current ? Math.Max(current, firstAbove) : firstAbove;
+            var strict = ExclusiveInteger(limit, isLower);
+            bound = bound is { } current ? (isLower ? Math.Max(current, strict) : Math.Min(current, strict)) : strict;
         }
 
-        return ToLong(lower);
+        return bound is { } whole && whole >= long.MinValue && whole <= long.MaxValue ? (long)whole : null;
     }
 
-    private static long? UpperBound(JsonElement schema)
-    {
-        decimal? upper = null;
-        if (schema.TryGetProperty("maximum", out var maximum) &&
-            maximum.ValueKind == JsonValueKind.Number &&
-            maximum.TryGetDecimal(out var declared))
-        {
-            upper = Math.Floor(declared);
-            if (schema.TryGetProperty("exclusiveMaximum", out var flag) && flag.ValueKind == JsonValueKind.True)
-            {
-                upper = Math.Ceiling(declared) - 1;
-            }
-        }
-
-        if (schema.TryGetProperty("exclusiveMaximum", out var exclusive) &&
-            exclusive.ValueKind == JsonValueKind.Number &&
-            exclusive.TryGetDecimal(out var below))
-        {
-            var lastBelow = Math.Ceiling(below) - 1;
-            upper = upper is { } current ? Math.Min(current, lastBelow) : lastBelow;
-        }
-
-        return ToLong(upper);
-    }
-
-    private static long? ToLong(decimal? value)
-    {
-        return value is { } whole && whole >= long.MinValue && whole <= long.MaxValue ? (long)whole : null;
-    }
+    private static decimal ExclusiveInteger(decimal value, bool isLower) =>
+        isLower ? Math.Floor(value) + 1 : Math.Ceiling(value) - 1;
 
     private static JsonElement Resolve(JsonElement element, JsonElement root, string section)
     {
