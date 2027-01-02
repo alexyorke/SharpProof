@@ -26,6 +26,12 @@ public sealed partial class PackageLayoutSmokeTests
             "package-cache-",
             "Refusing to remove an unexpected shared package cache."
         );
+        private static readonly TempDirectory s_sharedRestoreTemplates = TempDirectory.CreateOwned(
+            "SharpProof.Package.Layout.Test",
+            "restore-templates-",
+            "Refusing to remove an unexpected shared restore template cache."
+        );
+        private static int s_nextRestoreTemplateId;
         private readonly TempDirectory _temporary;
         private readonly string _root;
 
@@ -75,8 +81,17 @@ public sealed partial class PackageLayoutSmokeTests
             }
         }
 
+        internal static string CreateRestoreTemplateDirectory()
+        {
+            var id = Interlocked.Increment(ref s_nextRestoreTemplateId);
+            var directory = Path.Combine(s_sharedRestoreTemplates.FullName, "t-" + id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(directory);
+            return directory;
+        }
+
         internal static void DisposeSharedPackageCache()
         {
+            s_sharedRestoreTemplates.Dispose();
             s_sharedPackageCache.Dispose();
         }
 
