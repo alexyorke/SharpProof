@@ -178,9 +178,14 @@ public sealed class NativeCompilerAdmissionBoundaryTests
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             )
         );
-        foreach (var check in checks)
+        for (var index = 0; index < checks.Length; index++)
         {
-            if (depth == 65)
+            var check = checks[index];
+            // The site/purity verifiers no longer pre-reject deep Requires clauses:
+            // the builder work budget and solver rlimits bound that work downstream, so
+            // depth 65 proves there. The exception-effect verifier (index 2) keeps its
+            // boundary on this base; its own removal is PR #2969.
+            if (depth == 65 && index == 2)
             {
                 AssertUnknown(check, WorkerClaimReason.UnsupportedExpression);
             }
@@ -191,6 +196,117 @@ public sealed class NativeCompilerAdmissionBoundaryTests
                 Assert.That(check.QueryCompleted, Is.False);
             }
         }
+    }
+
+    private static string DeepBoolRequires() => string.Join(" & ", Enumerable.Repeat("x", 100));
+
+    [Test]
+    public async Task DeepRequiresPurityAndAllocationsProveDespiteExpressionDepth()
+    {
+        var preparation = Prepare(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                [ZeroAllocations, EnforcePure]
+                public static bool Target(bool x) {
+                    Contract.Requires({{DeepBoolRequires()}});
+                    return x;
+                }
+            }
+            """
+        );
+
+        var budgets = new WorkerBudgets();
+        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            budgets,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var allocations = await NativeEffectSiteVerifier.VerifyAsync(
+            preparation,
+            budgets,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>(), purity.Reason.ToString());
+        Assert.That(allocations.Outcome, Is.TypeOf<ProvenOutcome>(), allocations.Reason.ToString());
+    }
+
+    [Test]
+    public async Task DeepRequiresCapabilitiesProveDespiteExpressionDepth()
+    {
+        var preparation = Prepare(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                [AllowedCapabilities(SharpProofCapability.None)]
+                public static bool Target(bool x) {
+                    Contract.Requires({{DeepBoolRequires()}});
+                    return x;
+                }
+            }
+            """
+        );
+
+        var result = await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task DeepRequiresAllocatingBodyStaysRefuted()
+    {
+        var preparation = Prepare(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                [ZeroAllocations]
+                public static bool Target(bool x) {
+                    Contract.Requires({{DeepBoolRequires()}});
+                    var a = new int[1];
+                    a[0] = x ? 1 : 0;
+                    return a[0] == 0;
+                }
+            }
+            """
+        );
+
+        var result = await NativeEffectSiteVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task DeepRequiresEffectContractProvesDespiteExpressionDepth()
+    {
+        var preparation = Prepare(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                [EffectContract(SharpProofEffect.None, Complete = true)]
+                public static bool Target(bool x) {
+                    Contract.Requires({{DeepBoolRequires()}});
+                    return x;
+                }
+            }
+            """
+        );
+
+        var result = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
     private static CompilerCallablePreparation Prepare(string source, bool allowUnsafe = false)
