@@ -611,6 +611,28 @@ internal static class RecursiveGroupChecks
                     public static int Second(int value, bool again) => again ? First(value, false) : value;
                     public static int DelegateCaller() { var f = First; return f(7, true); }
                 }
+                """),
+            ("RecursiveGroupParamsArrayRejected", """
+                public static class ParamsPair
+                {
+                    public static int First(int value, bool again, params int[] rest) => again ? Second(value, false) : value + rest.Length;
+                    public static int Second(int value, bool again, params int[] rest) => again ? First(value, false) : value + rest.Length;
+                }
+                """),
+            ("RecursiveGroupAsyncVoidRejected", """
+                public static class AsyncVoidPair
+                {
+                    public static object Sink;
+                    public static async void First(int value, bool again) { if (again) { Second(value, false); } else { Sink = value; } }
+                    public static async void Second(int value, bool again) { if (again) { First(value, false); } else { Sink = value; } }
+                }
+                """),
+            ("RecursiveGroupRefReturnRejected", """
+                public static class RefReturnPair
+                {
+                    public static ref int First(int[] values, bool again) { if (again) { return ref Second(values, false); } return ref values[0]; }
+                    public static ref int Second(int[] values, bool again) { if (again) { return ref First(values, false); } return ref values[1]; }
+                }
                 """)
         ];
         foreach (var (label, rejectedSource) in rejectedControls)
@@ -674,7 +696,115 @@ internal static class RecursiveGroupChecks
             || !Equals(overloadRefType.GetMethod("NewCaller")!.Invoke(null, null), "ok"))
         { throw new InvalidOperationException("Overloaded recursive group failed runtime controls."); }
         Program.Log.Info("PASS RecursiveOverloadAndDelegateAndNameofAtomicRuntime");
-        return 27;
+
+        CheckAppliedGroup("""
+            public static class DefaultPair
+            {
+                public static int First(int value, bool again = true) => again ? Second(value, false) : value;
+                public static int Second(int value, bool again = true) => again ? First(value, false) : value;
+                public static int ExistingCaller() => First(7);
+            }
+            """, "DefaultPair", "public static string NewCaller() => Second(\"text\");",
+            "RecursiveDefaultedParametersAtomicRuntime", 7, "text", cancellationToken);
+        CheckAppliedGroup("""
+            public static class AttributedPair
+            {
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+                public static int First([System.ComponentModel.DataAnnotations.Range(0, 100)] int value, bool again) => again ? Second(value, false) : value;
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+                public static int Second([System.ComponentModel.DataAnnotations.Range(0, 100)] int value, bool again) => again ? First(value, false) : value;
+                public static int ExistingCaller() => First(7, true);
+            }
+            """, "AttributedPair", "public static string NewCaller() => Second(\"text\", true);",
+            "RecursiveAttributedMembersAtomicRuntime", 7, "text", cancellationToken);
+        CheckAppliedGroup("""
+            public static class VoidPair
+            {
+                public static object Sink;
+                public static void First(int value, bool again) { if (again) { Second(value, false); } else { Sink = value; } }
+                public static void Second(int value, bool again) { if (again) { First(value, false); } else { Sink = value; } }
+                public static int ExistingCaller() { First(7, true); return 7; }
+            }
+            """, "VoidPair", "public static string NewCaller() { Second(\"text\", true); return (string)Sink!; }",
+            "RecursiveVoidPairAtomicRuntime", 7, "text", cancellationToken);
+        CheckAppliedGroup("""
+            public static class RefPair
+            {
+                public static int First(ref int value, bool again) => again ? Second(ref value, false) : value;
+                public static int Second(ref int value, bool again) => again ? First(ref value, false) : value;
+                public static int ExistingCaller() { var v = 7; return First(ref v, true); }
+            }
+            """, "RefPair", "public static string NewCaller() { var copy = \"text\"; Second(ref copy, true); return copy; }",
+            "RecursiveRefParametersAtomicRuntime", 7, "text", cancellationToken);
+        CheckAppliedGroup("""
+            public static class InPair
+            {
+                public static int First(in int value, bool again) => again ? Second(value, false) : value;
+                public static int Second(in int value, bool again) => again ? First(value, false) : value;
+                public static int ExistingCaller() => First(7, true);
+            }
+            """, "InPair", "public static string NewCaller() => Second(\"text\", true);",
+            "RecursiveInParametersAtomicRuntime", 7, "text", cancellationToken);
+        CheckAppliedGroup("""
+            public static class OutPair
+            {
+                public static int First(int value, bool again, out int result) { if (again) { return Second(value, false, out result); } result = value; return value; }
+                public static int Second(int value, bool again, out int result) { if (again) { return First(value, false, out result); } result = value; return value; }
+                public static int ExistingCaller() => First(7, true, out _);
+            }
+            """, "OutPair", "public static string NewCaller() { Second(\"text\", true, out var s); return s; }",
+            "RecursiveOutParametersAtomicRuntime", 7, "text", cancellationToken);
+        CheckAppliedGroup("""
+            using System.Threading.Tasks;
+            public static class AsyncPair
+            {
+                public static async Task<int> First(int value, bool again) => again ? await Second(value, false) : value;
+                public static async Task<int> Second(int value, bool again) => again ? await First(value, false) : value;
+                public static int ExistingCaller() => First(7, true).Result;
+            }
+            """, "AsyncPair", "public static async Task<string> NewCaller() => await Second(\"text\", true);",
+            "RecursiveAsyncPairAtomicRuntime", 7, "text", cancellationToken, awaitNew: true);
+        return 37;
+    }
+
+    private static void CheckAppliedGroup(string source, string typeName, string newCaller, string label,
+        object? expectedExisting, object? expectedNew, CancellationToken cancellationToken, bool awaitNew = false)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(newCaller);
+        ArgumentNullException.ThrowIfNull(label);
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken);
+        var compilation = Program.Compile([tree]);
+        if (compilation.GetDiagnostics(cancellationToken).Any(d => d.Severity == DiagnosticSeverity.Error))
+        { throw new InvalidOperationException(label + " must compile natively."); }
+        var first = tree.GetRoot(cancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>().First();
+        var analysis = Inference.AnalyzeRecursiveGroup(first, compilation.GetSemanticModel(tree), cancellationToken)
+            ?? throw new InvalidOperationException(label + " lacked an SCC proposal.");
+        if (analysis.Results.Count != 2 || analysis.Results.Values.Any(result =>
+            result.Status != "Suggestion" || result.RecursiveGroup is null))
+        { throw new InvalidOperationException(label + " did not validate both members atomically."); }
+        var root = analysis.RewrittenRoots[tree];
+        var owner = root.DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+        var caller = SyntaxFactory.ParseMemberDeclaration(newCaller)!;
+        var testedTree = tree.WithRootAndOptions(root.ReplaceNode(owner, owner.AddMembers(caller)), tree.Options);
+        var testedCompilation = compilation.ReplaceSyntaxTree(tree, testedTree);
+        using var image = new MemoryStream();
+        var emitted = testedCompilation.Emit(image, cancellationToken: cancellationToken);
+        if (!emitted.Success)
+        {
+            throw new InvalidOperationException(label + " failed applied emission: "
+                + string.Join("\n", emitted.Diagnostics.Select(d => d.ToString())));
+        }
+        var type = System.Reflection.Assembly.Load(image.ToArray()).GetType(typeName)!;
+        if (!Equals(type.GetMethod("ExistingCaller")!.Invoke(null, null), expectedExisting))
+        { throw new InvalidOperationException(label + " failed original caller runtime control."); }
+        var newResult = type.GetMethod("NewCaller")!.Invoke(null, null);
+        if (awaitNew)
+        { newResult = ((System.Threading.Tasks.Task<string>)newResult!).Result; }
+        if (!Equals(newResult, expectedNew))
+        { throw new InvalidOperationException(label + " failed new caller runtime control."); }
+        Program.Log.Info("PASS " + label);
     }
 
     private static void CheckBlockRuntime(string source, string typeName, string label,
