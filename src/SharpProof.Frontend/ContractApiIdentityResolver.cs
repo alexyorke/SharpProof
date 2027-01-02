@@ -173,7 +173,15 @@ internal sealed class ContractApiIdentityResolver
             string.Equals(
                 identity.Name,
                 AttributesAssemblyName,
-                StringComparison.Ordinal);
+                StringComparison.Ordinal) &&
+            identity.Version is { } version &&
+            IsCompatibleVersion(version);
+    }
+
+    private static bool IsCompatibleVersion(Version version)
+    {
+        var major = typeof(ContractApiIdentityResolver).Assembly.GetName().Version!.Major;
+        return version.Major >= major && version.Major <= major + 1;
     }
 
     /// <summary>

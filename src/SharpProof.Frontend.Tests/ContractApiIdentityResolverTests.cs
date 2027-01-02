@@ -92,7 +92,7 @@ public sealed class ContractApiIdentityResolverTests
         Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Not.Null);
     }
 
-    [TestCase("9.9.9.9", null)]
+    [TestCase("2.9.9.9", null)]
     [TestCase(null, "de")]
     public void VersionOrCultureSkewedCompatibleContractMetadataIsAccepted(string? version, string? culture)
     {
@@ -105,6 +105,19 @@ public sealed class ContractApiIdentityResolverTests
             Assert.That(resolver.Result, Is.Not.Null);
             Assert.That(resolver.Old, Is.Not.Null);
             Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Not.Null);
+        }
+    }
+
+    [Test]
+    public void FarFutureVersionContractMetadataIsRejected()
+    {
+        var reference = MetadataReference.CreateFromImage(EmitContractImage(validContractShape: true, "9.0.0.0"));
+        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(reference));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(resolver.Contract, Is.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Null);
         }
     }
 
