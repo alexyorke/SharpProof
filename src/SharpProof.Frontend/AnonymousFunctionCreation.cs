@@ -73,7 +73,7 @@ internal static partial class AnonymousFunctionCreation
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
-        if (owner.IsAsync || owner.MethodKind != MethodKind.Ordinary || owner.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+        if (owner.IsAsync || owner.MethodKind != MethodKind.Ordinary || owner.Parameters.Any(static parameter => parameter.RefKind is RefKind.Ref or RefKind.Out) ||
             owner.DeclaringSyntaxReferences.Length != 1 ||
             owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not MethodDeclarationSyntax declaration ||
             declaration.Modifiers.Any(SyntaxKind.UnsafeKeyword) || creation.Target.Syntax is not AnonymousFunctionExpressionSyntax function)
@@ -96,8 +96,7 @@ internal static partial class AnonymousFunctionCreation
                         InvocationExpressionSyntax or ObjectCreationExpressionSyntax or
                         ImplicitObjectCreationExpressionSyntax or UsingStatementSyntax or TryStatementSyntax or LockStatementSyntax or
                         AwaitExpressionSyntax or YieldStatementSyntax or ReturnStatementSyntax or GotoStatementSyntax ||
-                        node is LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 } ||
-                        node is ArgumentSyntax { RefKindKeyword.RawKind: not 0 })
+                        node is LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 })
                     { return false; }
                 }
             }
@@ -213,7 +212,7 @@ internal static partial class AnonymousFunctionCreation
             { continue; }
             if (operation.Syntax.Span.End > exposure ||
                 exposureLoop != null && exposureLoop.Span.Contains(operation.Syntax.Span) ||
-                operation.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None })
+                operation.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out })
             { return false; }
             if (exposedBy == exposedAt && exposedBy != null && exposure > exposedBy.SpanStart)
             {
@@ -814,7 +813,7 @@ internal static partial class AnonymousFunctionCreation
             parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } })
         { return true; }
         if (parent is IArgumentOperation argument)
-        { return argument.Parameter is not { RefKind: RefKind.None or RefKind.In }; }
+        { return argument.Parameter is not { RefKind: RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter }; }
         if (parent is IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation)
         { return true; }
         if (parent is ITupleOperation)
