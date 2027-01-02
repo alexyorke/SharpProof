@@ -30,17 +30,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return LowerFormattedInterpolation(operation, parts, block, depth);
     }
 
+    private const string DefaultHandlerMetadataName = "System.Runtime.CompilerServices.DefaultInterpolatedStringHandler";
+
     private static bool HasSourceHandler(Compilation? compilation)
     {
-        return compilation?.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler")
-            is { DeclaringSyntaxReferences.IsEmpty: false };
+        if (compilation == null)
+        { return false; }
+        if (compilation.GetTypeByMetadataName(DefaultHandlerMetadataName) is { } single)
+        { return !CSharpOperationSemantics.IsFrameworkSymbol(single); }
+        return compilation.GetTypesByMetadataName(DefaultHandlerMetadataName)
+            .Any(handler => !CSharpOperationSemantics.IsFrameworkSymbol(handler) &&
+                compilation.IsSymbolAccessibleWithin(handler, compilation.Assembly));
     }
 
     private bool LacksInterpolationHandler(IInterpolatedStringOperation operation)
     {
         return (_context.Compilation ?? operation.SemanticModel?.Compilation) is Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation &&
             !operation.Syntax.DescendantNodes().Any(static node => node is Microsoft.CodeAnalysis.CSharp.Syntax.AwaitExpressionSyntax) &&
-            (compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler") == null ||
+            !HasSourceHandler(compilation) &&
+            (compilation.GetTypeByMetadataName(DefaultHandlerMetadataName) == null ||
                 operation.Parts.Any(static part => part is IInterpolationOperation { Expression.Type.TypeKind: TypeKind.Dynamic }));
     }
 
