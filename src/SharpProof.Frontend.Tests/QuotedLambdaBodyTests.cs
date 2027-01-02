@@ -799,4 +799,30 @@ public sealed class QuotedLambdaBodyTests
         var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
         Assert.That(SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context), Is.Null);
     }
+
+    [TestCase("System.Func<int?, int?, bool>", "(a, b) => a < b", "")]
+    [TestCase("System.Func<int?, int?>", "a => -a", "")]
+    [TestCase("System.Func<int?, int?>", "a => a + 1", "")]
+    [TestCase("System.Action<int>", "a => Foo(a)", "static void Foo(int v) {}")]
+    public async Task QuotedLiftedOperatorsAndVoidSourceCallsLowerWithDeferredEvaluation(string delegateType, string body, string helper)
+    {
+        ArgumentNullException.ThrowIfNull(delegateType);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(helper);
+        using var subject = TypedProgramSubject.Create(
+            $"System.Linq.Expressions.Expression<{delegateType}> Target() => {body}; {helper}");
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+    }
 }

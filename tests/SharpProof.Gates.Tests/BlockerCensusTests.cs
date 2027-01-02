@@ -3471,7 +3471,11 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static Expression<Func<long, long>> M() => x => -x;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int, long>> M() => x => x;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<decimal, bool>> M() => x => x > 0;", "(lowers exactly)")]
-    [TestCase("public static Expression<Func<int?, bool>> M() => x => x > 0;", "UnsupportedCallable: expression tree")]
+    // Built-in lifted relational operators in quoted bodies lower through
+    // the same core lifted-comparison semantics as ordinary code (null
+    // operand yields false), so this shape lowers exactly instead of
+    // abstaining as an unsupported expression tree.
+    [TestCase("public static Expression<Func<int?, bool>> M() => x => x > 0;", "(lowers exactly)")]
     [TestCase(
         "public static int M(string s) { Expression<Func<int, bool>> e = x => x > s.Length; return s.Length; }",
         "(lowers exactly)"
