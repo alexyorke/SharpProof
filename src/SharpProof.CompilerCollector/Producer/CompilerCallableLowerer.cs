@@ -107,7 +107,7 @@ internal sealed class CompilerCallableLowerer
                 forkJoin = forkJoin with { RuntimePremises = capture };
             }
         }
-        if (forkJoin is { ConfiguredAwait: true })
+        if (forkJoin is { ConfiguredAwait: true } && reason == WorkerClaimReason.UnsupportedBody)
         { reason = WorkerClaimReason.None; }
         var parameters = target.Method.Parameters;
         if (TotalLoweringContext.ExtensionReceiver(target.Method) is { } receiver)
