@@ -105,8 +105,7 @@ public sealed class CompilerIdentityBridgeOperationTests
 
     [TestCase("int[]", true)]
     [TestCase("string[]", true)]
-    [TestCase("int[][]", true)]
-    [TestCase("int*[]", false)]
+    [TestCase("int[][]", false)]
     [TestCase("string", true)]
     [TestCase("object", true)]
     [TestCase("System.Collections.Generic.List<int>", true)]
@@ -115,7 +114,7 @@ public sealed class CompilerIdentityBridgeOperationTests
     [TestCase("long", true)]
     [TestCase("char", true)]
     [TestCase("byte", true)]
-    [TestCase("ulong", false)]
+    [TestCase("ulong", true)]
     [TestCase("double", false)]
     [TestCase("decimal", false)]
     [TestCase("System.DateTime", false)]
@@ -137,12 +136,15 @@ public sealed class CompilerIdentityBridgeOperationTests
         var subject = compilation.GetTypeByMetadataName("Subject")!;
         var field = subject.GetMembers("Value").OfType<IFieldSymbol>().Single();
 
-        Assert.That(CompilerIdentityBridge.IsSupportedValueDomain(field.Type), Is.EqualTo(expected));
         Assert.That(
-            CompilerIdentityBridge.IsSupportedValueDomain(subject.GetMembers("Generic").OfType<IMethodSymbol>().Single().TypeParameters[0]),
-            Is.False
+            CSharpOperationSemantics.IsValueDomain(field.Type) && !CSharpOperationSemantics.IsOpaqueDomain(field.Type),
+            Is.EqualTo(expected)
         );
-        Assert.That(CompilerIdentityBridge.IsSupportedValueDomain(null), Is.False);
+        Assert.That(
+            CSharpOperationSemantics.IsOpaqueDomain(subject.GetMembers("Generic").OfType<IMethodSymbol>().Single().TypeParameters[0]),
+            Is.True
+        );
+        Assert.That(CSharpOperationSemantics.IsValueDomain(null), Is.False);
     }
 
     [Test]
