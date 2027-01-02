@@ -305,4 +305,79 @@ public sealed class DynamicInvocationLoweringTests
         using var subject = TypedProgramSubject.Create(member);
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: opaque).IsExact, Is.False);
     }
+
+    [TestCase("void Target(dynamic d, Box b) { d.Write(ref b.Nested.Value); }")]
+    [TestCase("void Target(dynamic d, Box b, bool flag) { d.Write(out b.Nested.Value, flag ? 1 : 2); }")]
+    [TestCase("void Target(dynamic d, Counter[] a, int i) { d.Write(ref a[i++].Value); }")]
+    [TestCase("void Target(dynamic d, Counter[] a, int i, bool flag) { d.Write(out a[i++].Value, flag ? 1 : 2); }")]
+    [TestCase("void Target(dynamic d) { d.Write(ref StaticStruct.Count); }")]
+    [TestCase("void Target(dynamic d) { d.Write(ref StaticStruct.Nested.Value); }")]
+    [TestCase("void Target(dynamic d, Outer o) { d.Write(ref o.Box.Nested.Value); }")]
+    public void DynamicHeapFieldChainsAndStaticStructFieldsLowerWithOpaqueAllEffects(string member)
+    {
+        const string types =
+            "public struct Counter { public int Value; } " +
+            "public sealed class Box { public Counter Nested; } " +
+            "public struct Outer { public Box Box; } " +
+            "public struct StaticStruct { public static int Count; public static Counter Nested; }";
+        using var subject = TypedProgramSubject.Create(member, types);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().Where(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:dynamic-dispatch").ToArray();
+        Assert.That(calls, Has.Length.EqualTo(1));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Select(static item => item.ExceptionKind), Does.Contain(IrExceptionKind.Unknown));
+    }
+
+    [TestCase("void Target(dynamic d, Counter s) { d.Write(ref s.Value); }")]
+    [TestCase("void Target(dynamic d) { Counter s = default; d.Write(ref s.Value); }")]
+    [TestCase("void Target(dynamic d) { d.Write(ref InitializedStruct.Count); }")]
+    [TestCase("void Target(dynamic d) { d.Write(ref InitializedStruct.Nested.Value); }")]
+    [TestCase("void Target(dynamic d) { d.Write(ref ThreadLocalStruct.Count); }")]
+    public void LocalAndUnsafeStaticStructFieldDynamicRefsStayRejected(string member)
+    {
+        const string types =
+            "public struct Counter { public int Value; } " +
+            "public struct InitializedStruct { public static int Count; public static Counter Nested; static InitializedStruct() { System.Console.WriteLine(); } } " +
+            "public struct ThreadLocalStruct { [System.ThreadStatic] public static int Count; }";
+        using var subject = TypedProgramSubject.Create(member, types);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void DynamicHeapStructFieldArrayRefChecksBoundsAndNullBeforeDispatch()
+    {
+        const string types = "public struct Counter { public int Value; }";
+        using var subject = TypedProgramSubject.Create(
+            "int Target(dynamic d, Counter[] a, int i) { d.Write(ref a[i++].Value); return i; }", types);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        var throwsBeforeCall = instructions.OfType<IrThrowInstruction>()
+            .Where(item => item.Id.Value < call.Id.Value)
+            .Select(item => item.ExceptionKind)
+            .ToArray();
+        Assert.That(throwsBeforeCall, Does.Contain(IrExceptionKind.NullReference));
+        Assert.That(throwsBeforeCall, Does.Contain(IrExceptionKind.IndexOutOfRange));
+    }
+
+    [Test]
+    public void DynamicHeapNestedStructFieldChecksReceiverNullBeforeDispatch()
+    {
+        const string types = "public struct Counter { public int Value; } public sealed class Box { public Counter Nested; }";
+        using var subject = TypedProgramSubject.Create(
+            "void Target(dynamic d, Box b) { d.Write(ref b.Nested.Value); }", types);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        var throwsBeforeCall = instructions.OfType<IrThrowInstruction>()
+            .Where(item => item.Id.Value < call.Id.Value)
+            .Select(item => item.ExceptionKind)
+            .ToArray();
+        Assert.That(throwsBeforeCall, Does.Contain(IrExceptionKind.NullReference));
+    }
 }
