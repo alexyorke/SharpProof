@@ -23,19 +23,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
 
         // The shared DynamicBinding loop pins the target and each by-value
-        // argument, routes ref/out through LowerDynamicReferenceArgument and
-        // exposes their outputs, exactly as this loop did. Only the ref-kind
-        // source differs (signature parameter, not the operation, with `in`
-        // lowering by value) and the explicit-argument check aborts mid-loop,
-        // so both are supplied as hooks; the explicit result type keeps
-        // the tail free of any compilation requirement.
+        // argument, routes ref/out/in/ref readonly through
+        // LowerDynamicReferenceArgument and exposes their outputs, exactly as
+        // this loop did. Only the ref-kind source differs (signature parameter,
+        // not the operation, with read-only reference parameters treated as
+        // mutable ref outputs since the callee is opaque) and the
+        // explicit-argument check aborts mid-loop, so both are supplied as
+        // hooks; the explicit result type keeps the tail free of any
+        // compilation requirement.
         return DynamicBinding(invocation, invocation.Target,
             [.. invocation.Arguments.Select(static argument => argument.Value)], null, block, depth,
             FunctionPointerDispatchBoundary, signature.ReturnsVoid ? signature.ReturnType : invocation.Type,
             argumentRefKind: index =>
             {
                 var kind = (invocation.Arguments[index].Parameter ?? signature.Parameters[index]).RefKind;
-                return kind.IsReadOnlyParameter() ? RefKind.None : kind;
+                return kind.IsReadOnlyParameter() ? RefKind.Ref : kind;
             },
             argumentValidator: index => invocation.Arguments[index].ArgumentKind == ArgumentKind.Explicit);
     }
