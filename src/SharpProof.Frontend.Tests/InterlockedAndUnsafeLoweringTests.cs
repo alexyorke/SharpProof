@@ -108,6 +108,14 @@ public sealed class InterlockedAndUnsafeLoweringTests
     [TestCase("int Target(float f) => System.Runtime.CompilerServices.Unsafe.BitCast<float, int>(f);")]
     [TestCase("string Target(object o) => System.Runtime.CompilerServices.Unsafe.As<string>(o);")]
     [TestCase("bool Target(System.Collections.Generic.Dictionary<int, int> d, int k) => System.Runtime.CompilerServices.Unsafe.IsNullRef(ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef(d, k));")]
+    [TestCase("void Target(System.Collections.Generic.Dictionary<int, int> d, int k) { System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef(d, k) = 5; }")]
+    [TestCase("void Target(System.Collections.Generic.Dictionary<int, int> d, int k) { System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(d, k, out _)++; }")]
+    [TestCase("void Target(System.Span<int> s) { System.Runtime.InteropServices.MemoryMarshal.GetReference(s) = 5; }")]
+    [TestCase("void Target(int[] a) { System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(a) = 3; }")]
+    [TestCase("byte Target(System.ReadOnlySpan<byte> s) => System.Runtime.InteropServices.MemoryMarshal.GetReference(s);")]
+    [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) => System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef(d, k);")]
+    [TestCase("int Target(int[] a, int i) => System.Threading.Volatile.Read(ref a[i]);")]
+    [TestCase("void Target(System.Span<int> s, int i, int v) { System.Threading.Volatile.Write(ref s[i], v); }")]
     public void UnsafeStaticCallsLowerWithOpaqueAllEffects(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -229,6 +237,138 @@ public sealed class InterlockedAndUnsafeLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(context.Factory, call.Operation), Is.False);
         Assert.That(instructions.OfType<IrThrowInstruction>().Any(static item => item.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+    }
+
+    [TestCase("public static unsafe void Target(int x) { _ = ExternalRefLib.Native.ExportPtr(ref x); }", true)]
+    [TestCase("public static unsafe void Target(int x) { ExternalRefLib.Native.ExportOutPtr(ref x, out _); }", true)]
+    [TestCase("public static unsafe int Target(int x) => System.Threading.Interlocked.Increment(ref ExternalRefLib.Native.PickAndExport(ref x, out _));", true)]
+    [TestCase("public static int Target(int x) => ExternalRefLib.Native.Mutate(ref x);", false)]
+    [TestCase("public static int Target(int x) { ref int r = ref ExternalRefLib.Native.Pick(ref x, ref x); return r; }", true)]
+    public void ExternalMetadataRefCallsTrackAddressEscapesBySignature(string member, bool escapes)
+    {
+        var (lowered, context, symbol) = LowerAgainstExternalRefLib(member);
+        var x = symbol.Parameters[0];
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(context.HasEscapedAddresses, Is.EqualTo(escapes));
+        Assert.That(context.HasForgottenCell(x), Is.EqualTo(escapes));
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Is.Not.Empty);
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(static item => item.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+    }
+
+    [Test]
+    public void ExternalMutableRefAssignmentForgetsExposedLocalsAndNestedCallLowers()
+    {
+        var (mutated, mutatedContext, _) = LowerAgainstExternalRefLib(
+            "public static int Target(int x, int y) { ExternalRefLib.Native.Pick(ref x, ref y) = 42; return x + y; }"
+        );
+        Assert.That(mutated.IsExact, Is.True, mutated.Classification.Abstention.ToString());
+        var xVar = mutatedContext.Parameters[0].Current;
+        var yVar = mutatedContext.Parameters[1].Current;
+        var written = mutated.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrAssignInstruction>()
+            .Select(static assign => assign.Target)
+            .ToHashSet();
+        Assert.That(written, Does.Contain(xVar));
+        Assert.That(written, Does.Contain(yVar));
+        Assert.That(
+            mutated.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
+                .Select(call => IrOpaqueCallSite.Effects(mutatedContext.Factory, call.Operation)),
+            Is.All.EqualTo(IrOpaqueCallEffects.All)
+        );
+        Assert.That(
+            mutated.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrThrowInstruction>()
+                .Any(static item => item.ExceptionKind == IrExceptionKind.Unknown),
+            Is.True
+        );
+
+        var (nested, nestedContext, _) = LowerAgainstExternalRefLib(
+            "public static int Target(int[] a, int i) => System.Threading.Interlocked.Increment(ref ExternalRefLib.Native.Pick(ref a[i], ref a[0]));"
+        );
+        Assert.That(nested.IsExact, Is.True, nested.Classification.Abstention.ToString());
+        Assert.That(nestedContext.HasEscapedAddresses, Is.False);
+    }
+
+    [Test]
+    public void SharpProofApiMetadataRefCallStaysRejected()
+    {
+        var (lowered, _, _) = LowerAgainstExternalRefLib(
+            "public static void Target(int x) { SharpProof.InternalMarker.Touch(ref x); }"
+        );
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    private static (FrontendProgramLoweringResult Lowered, TotalLoweringContext Context, IMethodSymbol Symbol)
+        LowerAgainstExternalRefLib(string member)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        const string libSource = """
+            namespace ExternalRefLib
+            {
+                public static unsafe class Native
+                {
+                    public static int* ExportPtr(ref int x) => null;
+                    public static void ExportOutPtr(ref int x, out int* p) { p = null; }
+                    public static ref int PickAndExport(ref int x, out int* p) { p = null; return ref x; }
+                    public static ref int Pick(ref int a, ref int b) => ref a;
+                    public static int Mutate(ref int x) => x;
+                }
+            }
+            namespace SharpProof
+            {
+                public static class InternalMarker
+                {
+                    public static void Touch(ref int x) { }
+                }
+            }
+            """;
+        var libCompilation = CSharpCompilation.Create(
+            "ExternalRefLib",
+            [CSharpSyntaxTree.ParseText(libSource, new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token)],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+        CompilationAssert.NoErrors(libCompilation);
+        using var stream = new System.IO.MemoryStream();
+        CompilationAssert.EmitSucceeded(libCompilation.Emit(stream, cancellationToken: token));
+        var libRef = MetadataReference.CreateFromImage(stream.ToArray());
+
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Subject { " + member + " }",
+            new CSharpParseOptions(LanguageVersion.Preview),
+            cancellationToken: token
+        );
+        var compilation = CSharpCompilation.Create(
+            "ExternalRefConsumer",
+            [tree],
+            [.. TestMetadataReferences.Platform, libRef],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var symbol = model.GetDeclaredSymbol(syntax, token)!;
+        var context = new TotalLoweringContext(new IrFactory(), symbol)
+        {
+            Compilation = compilation,
+            AdmitsReferenceParameters = true,
+            AdmitsOutParameters = true,
+            AdmitsUnknownInitializerCalls = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model, token)!,
+            context,
+            static _ => true,
+            null,
+            token,
+            opaqueCalls: true
+        );
+        return (lowered, context, symbol);
     }
 
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
