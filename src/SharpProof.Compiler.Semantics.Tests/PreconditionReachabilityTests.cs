@@ -184,6 +184,60 @@ public sealed class PreconditionReachabilityTests
     }
 
     [Test]
+    public async Task StaticInitializersReachPreconditions()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+
+            public static class Helper
+            {
+                public static int Checked(int x)
+                {
+                    Contract.Requires(x > 0);
+                    return x;
+                }
+            }
+
+            public sealed class StaticFieldBox
+            {
+                public static readonly int Field = Helper.Checked(1);
+            }
+
+            public sealed class StaticCtorBox
+            {
+                static StaticCtorBox() { _ = Helper.Checked(2); }
+            }
+
+            public sealed class StaticPropBox
+            {
+                public static int Prop { get; } = Helper.Checked(3);
+            }
+
+            public static class Subject
+            {
+                public static StaticFieldBox CreatesStaticField() => new StaticFieldBox();
+                public static int AccessesStaticField() => StaticFieldBox.Field;
+                public static StaticCtorBox CreatesStaticCtor() => new StaticCtorBox();
+                public static int AccessesStaticProp() => StaticPropBox.Prop;
+                public static int Plain(int n) => n + 1;
+            }
+            """;
+
+        var (compilation, tree, session) = CreateSession(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        foreach (var name in new[] { "CreatesStaticField", "AccessesStaticField", "CreatesStaticCtor", "AccessesStaticProp" })
+        {
+            var (method, syntax) = await FindMethodAsync(compilation, tree, name);
+            Assert.That(session.MayReachCallPrecondition(method, syntax, token), Is.True, name);
+        }
+
+        var (plain, plainSyntax) = await FindMethodAsync(compilation, tree, "Plain");
+
+        Assert.That(session.MayReachCallPrecondition(plain, plainSyntax, token), Is.False);
+    }
+
+    [Test]
     public async Task MayReachCallPreconditionCachesTransitiveTargetsInitializersAndDelegates()
     {
         const string source = """
