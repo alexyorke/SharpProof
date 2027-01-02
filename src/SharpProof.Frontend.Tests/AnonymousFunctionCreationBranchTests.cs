@@ -1418,6 +1418,60 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(SourceBodyGraphs.StableCapture(variable!, owner, model, Token), Is.EqualTo(expected));
     }
 
+    [TestCase("static Box Helper(int x) => new Box { Value = x };", true, true)]
+    [TestCase("static bool Helper(string s) => s is { Length: > 0 };", true, true)]
+    [TestCase("static System.Collections.Generic.List<int> Helper(int x) => new System.Collections.Generic.List<int> { x };", true, false)]
+    [TestCase("int Helper(int x) { return new Box { Value = x + local }.Value; }", false, true)]
+    public async Task LocalFunctionImplicitReceiverOrPatternInputIsNotTreatedAsFrameCapture(
+        string localDecl, bool expectsGraphWithoutContext, bool lowersExact)
+    {
+        var (compilation, tree) = Compile(
+            "public sealed class Box { public int Value; } " +
+            "public sealed class C { public int Field; public void Target(int local) { " + localDecl + " } }"
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var local = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(local, model, Token)!;
+
+        var withoutContext = SourceBodyGraphs.CreateGraph(local, method, model, Token);
+        Assert.That(withoutContext != null, Is.EqualTo(expectsGraphWithoutContext));
+
+        var context = new TotalLoweringContext(new IrFactory(), method) { Compilation = compilation };
+        var graph = SourceBodyGraphs.CreateGraph(local, method, model, Token, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        if (lowersExact)
+        {
+            var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        }
+    }
+
+    [TestCase("int Helper(int x) { local++; return new Box { Value = x + local }.Value; }", false, false)]
+    [TestCase("int Helper(int x) { local++; return new Box { Value = x + local }.Value; }", true, false)]
+    [TestCase("int Helper(int x) { return new Box { Value = x + this.Field }.Value; }", false, false)]
+    [TestCase("int Helper(int x) { return new Box { Value = x + this.Field }.Value; }", true, true)]
+    [TestCase("System.Collections.Generic.IEnumerable<int> Helper() { yield return new Box { Value = local }.Value; }", true, false)]
+    public async Task LocalFunctionWithImplicitReceiverStillRejectsInvalidCaptures(string localDecl, bool withContext, bool expectsGraph)
+    {
+        var (compilation, tree) = Compile(
+            "public sealed class Box { public int Value; } " +
+            "public sealed class C { public int Field; public void Target(int local) { " + localDecl + " } }"
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var local = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(local, model, Token)!;
+        var context = withContext ? new TotalLoweringContext(new IrFactory(), method) { Compilation = compilation } : null;
+        var graph = SourceBodyGraphs.CreateGraph(local, method, model, Token, standaloneContext: context);
+
+        Assert.That(graph != null, Is.EqualTo(expectsGraph));
+        if (expectsGraph)
+        {
+            Assert.That(context!.Receiver, Is.Not.Null);
+        }
+    }
+
     private static readonly string[] IndexerCapture = ["i"];
 
     private static readonly string[] ConstructorCapture = ["n"];
