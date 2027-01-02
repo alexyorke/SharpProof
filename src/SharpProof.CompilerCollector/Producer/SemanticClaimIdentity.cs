@@ -258,9 +258,33 @@ internal static partial class SemanticClaimIdentity
             case ITypeOfOperation value:
                 WriteType(writer, value.TypeOperand, context);
                 break;
+            case ISizeOfOperation value:
+                WriteType(writer, value.TypeOperand, context);
+                break;
             case IIsTypeOperation value:
                 WriteType(writer, value.TypeOperand, context);
                 writer.Add(value.IsNegated);
+                break;
+            case IRelationalPatternOperation value:
+                writer.Add(value.OperatorKind.ToString());
+                WriteType(writer, value.InputType, context);
+                WriteType(writer, value.NarrowedType, context);
+                break;
+            case IBinaryPatternOperation value:
+                writer.Add(value.OperatorKind.ToString());
+                WriteType(writer, value.InputType, context);
+                WriteType(writer, value.NarrowedType, context);
+                break;
+            case ITypePatternOperation value:
+                WriteType(writer, value.MatchedType, context);
+                WriteType(writer, value.InputType, context);
+                WriteType(writer, value.NarrowedType, context);
+                break;
+            case IDeclarationPatternOperation value:
+                WriteType(writer, value.MatchedType, context);
+                writer.Add(value.MatchesNull);
+                WriteType(writer, value.InputType, context);
+                WriteType(writer, value.NarrowedType, context);
                 break;
         }
         var children = operation.ChildOperations;
