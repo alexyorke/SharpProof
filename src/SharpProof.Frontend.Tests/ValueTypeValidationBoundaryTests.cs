@@ -88,6 +88,38 @@ public sealed class ValueTypeValidationBoundaryTests
         Assert.That(rejection!.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
     }
 
+    [TestCase("System.DateTime[]", nameof(IrTypeKind.Sequence))]
+    [TestCase("int[]", nameof(IrTypeKind.Sequence))]
+    [TestCase("string", nameof(IrTypeKind.String))]
+    [TestCase("ulong", nameof(IrTypeKind.Integer))]
+    public void SupportedDomainConstantTypeResolves(string typeName, string expectedKind)
+    {
+        var compilation = CompileCSharp($"public unsafe class Subject {{ public {typeName} Value; }}");
+        CompilationAssert.NoErrors(compilation);
+        var type = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").OfType<IFieldSymbol>().Single().Type;
+        var factory = new IrFactory();
+
+        var resolved = RoslynValueTypeValidation.ResolveConstantType(new RoslynTypeMapper(factory), type, type);
+
+        Assert.That(factory.GetTypeInfo(resolved).Kind.ToString(), Is.EqualTo(expectedKind));
+    }
+
+    [TestCase("int*[]")]
+    [TestCase("delegate*<int>")]
+    [TestCase("System.DateTime")]
+    [TestCase("decimal")]
+    public void UnsupportedOrOpaqueConstantTypeRejects(string typeName)
+    {
+        var compilation = CompileCSharp($"public unsafe class Subject {{ public {typeName} Value; }}");
+        CompilationAssert.NoErrors(compilation);
+        var type = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").OfType<IFieldSymbol>().Single().Type;
+
+        var rejection = Assert.Throws<FrontendLoweringRejectionException>(
+            (Action)(() => RoslynValueTypeValidation.ResolveConstantType(new RoslynTypeMapper(new IrFactory()), type, type))
+        );
+        Assert.That(rejection!.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
+    }
+
     [Test]
     public async Task InvalidLocalStorageRejects()
     {
