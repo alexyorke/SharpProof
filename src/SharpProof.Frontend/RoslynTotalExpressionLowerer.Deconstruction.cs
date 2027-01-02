@@ -18,17 +18,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var targets = leaves.ToImmutable();
         if (!AdmitTupleTargets(targets, operation, out var hasParameters, out var hasLocations))
         { return null; }
-        foreach (var leaf in targets)
-        {
-            if (leaf.Target is not IArrayElementReferenceOperation element)
-            { continue; }
-            var location = PinArrayElementTarget(element, block);
-            if (location.Classification.IsExact && leaf.AddressFirst)
-            { location = ElementAccess(element, null, location.Continuation, depth + 1, addressOnly: true); }
-            if (!location.Classification.IsExact)
-            { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
-            block = location.Continuation;
-        }
+        if (PinTupleArrayTargets(targets, operation, ref block, depth) is { } failed)
+        { return failed; }
         // Each nested target contributes at least two leaves, including discards.
         // Only a one-to-one literal can supply the values for direct stores.
         if ((hasParameters || hasLocations) && literal?.Elements.Length == targets.Length)
@@ -132,6 +123,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return true;
     }
 
+    private TotalBodyValue? PinTupleArrayTargets(ImmutableArray<TupleTarget> targets, IOperation operation, ref IrBlockId block,
+        int depth, bool addressAll = false)
+    {
+        foreach (var leaf in targets)
+        {
+            if (leaf.Target is not IArrayElementReferenceOperation element)
+            { continue; }
+            var location = PinArrayElementTarget(element, block);
+            if (location.Classification.IsExact && (addressAll || leaf.AddressFirst))
+            { location = ElementAccess(element, null, location.Continuation, depth + 1, addressOnly: true); }
+            if (!location.Classification.IsExact)
+            { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
+            block = location.Continuation;
+        }
+        return null;
+    }
+
     private TotalBodyValue StoreTupleElements(ImmutableArray<TupleTarget> targets, TotalBodyValue source, int depth,
         (ITupleOperation Tuple, IrTerm[] Values)? literal = null, bool byCall = false)
     {
@@ -145,7 +153,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (target is IArrayElementReferenceOperation element)
             {
                 source = ElementAccess(element, element, block, depth + 1,
-                    tupleElement: (literal?.Tuple.Elements[index] ?? element, value), alreadyChecked: addressFirst);
+                    tupleElement: (literal?.Tuple.Elements[index] ?? element, value), alreadyChecked: byCall || addressFirst);
                 if (!source.Classification.IsExact)
                 { return source; }
                 continue;

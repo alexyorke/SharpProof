@@ -47,6 +47,10 @@ public sealed class DeconstructMethodLoweringTests
     [TestCase("System.Collections.Generic.List<Pt> v", "var t = 0; foreach (var (a, b) in v) { t += a; } return t;")]
     [TestCase("Pt v, int a", "(a, _) = v; return a;")]
     [TestCase("Pair v, int a", "var (x, y) = v; (a, _) = v; return x + a + y;")]
+    [TestCase("Pt v", "int[] z = new int[2]; (z[0], z[1]) = v; return z[0];")]
+    [TestCase("Pair v, int[] z", "(z[0], z[1]) = v; return z[0];")]
+    [TestCase("Pt v, int[] z, int i, int j", "(z[i++], z[j]) = v; return z[0];")]
+    [TestCase("Pt v, int a", "int[] z = new int[1]; (z[0], a) = v; return z[0] + a;")]
     public void TheDeconstructionLowers(string parameter, string body)
     {
         using var subject = TypedProgramSubject.Create("int Target(" + parameter + ") { " + body + " }", Types, admitsUnknownCalls: true);
@@ -59,7 +63,9 @@ public sealed class DeconstructMethodLoweringTests
     [TestCase("Loose v", "var (a, b) = v; return a;")]
     [TestCase("Pt v", "var (a, b) = __refvalue(__makeref(v), Pt); return a;")]
     [TestCase("Pt v", "long a; int b; (a, b) = v; return b;")]
-    [TestCase("Pt v", "int[] z = new int[2]; (z[0], z[1]) = v; return z[0];")]
+    [TestCase("Pt v", "int[] z = new int[2]; var r = (z[0], z[1]) = v; return z[0];")]
+    [TestCase("Pt v, int a", "int[] z = new int[1]; System.Func<int> f = () => a; (z[0], a) = v; return f();")]
+    [TestCase("Loose v", "int[] z = new int[2]; (z[0], z[1]) = v; return z[0];")]
     [TestCase("System.Collections.Generic.List<(Pt, int)> v", "var t = 0; foreach (var ((a, b), c) in v) { t += a; } return t;")]
     [TestCase("System.Collections.Generic.List<(long, int)> v", "var t = 0; foreach ((object a, int b) in v) { t += b; } return t;")]
     [TestCase("Pt v, int a", "System.Func<int> f = () => a; (a, _) = v; return f();")]
@@ -153,6 +159,79 @@ public sealed class DeconstructMethodLoweringTests
         var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
 
         Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ArrayTargetDeconstructionChecksAddressesBeforeCallAndWritesElements()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(Pt v, int[] z, int i, int j) { (z[i++], z[j]) = v; }",
+            Types
+        );
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+        var callIndex = instructions.IndexOf(instructions.OfType<IrCallInstruction>().Single());
+
+        Assert.That(callIndex, Is.GreaterThan(0));
+        Assert.That(
+            instructions.Take(callIndex).OfType<IrThrowInstruction>().Any(static t => t.ExceptionKind == IrExceptionKind.IndexOutOfRange),
+            Is.True
+        );
+        Assert.That(
+            instructions.Take(callIndex).OfType<IrThrowInstruction>().Any(static t => t.ExceptionKind == IrExceptionKind.NullReference),
+            Is.True
+        );
+        Assert.That(
+            instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element),
+            Is.EqualTo(2)
+        );
+    }
+
+    [Test]
+    public void CovariantArrayTargetDeconstructionChecksArrayTypeMismatchBeforeCall()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(Box b, object[] z) { (z[0], z[1]) = b; }",
+            "public sealed class Box { public void Deconstruct(out object x, out object y) { x = null; y = null; } }"
+        );
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+        var callIndex = instructions.IndexOf(
+            instructions.OfType<IrCallInstruction>().Single(c => subject.Factory.GetString(subject.Factory.GetMemberInfo(c.Member).Name).Contains("Deconstruct", StringComparison.Ordinal))
+        );
+
+        Assert.That(
+            instructions.Take(callIndex).OfType<IrThrowInstruction>().Count(static t => t.ExceptionKind == IrExceptionKind.Unknown),
+            Is.GreaterThanOrEqualTo(2)
+        );
+        Assert.That(
+            instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element),
+            Is.EqualTo(2)
+        );
+    }
+
+    [Test]
+    public void ArrayTargetDeconstructionPinningSurvivesReceiverReassignmentInValue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(Pt v, int[] z, int i) { (z[i], z[1]) = Replace(z = null, v); } static Pt Replace(int[] other, Pt v) => v;",
+            Types
+        );
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+        Assert.That(
+            instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element),
+            Is.EqualTo(2)
+        );
     }
 
     private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject)
