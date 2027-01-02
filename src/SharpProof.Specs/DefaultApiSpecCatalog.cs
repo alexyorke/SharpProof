@@ -600,7 +600,7 @@ internal sealed partial class ApiSpecTable
                 new ApiSpecFacets(
                     new SpecEffectFacet(SpecEffect.None, evidenceObserved),
                     new SpecAllocationFacet(SpecAllocationBehavior.MayAllocate, evidenceDocumented),
-                    new SpecThrowFacet(SpecThrowBehavior.DoesNotThrow, [], evidenceDocumented),
+                    new SpecThrowFacet(SpecThrowBehavior.Unknown, [], evidenceDocumented),
                     new SpecNullnessFacet(SpecNullness.NonNull, evidenceDocumented),
                     new SpecCardinalityFacet(SpecCardinality.NotApplicable, null, evidenceDocumented),
                     new SpecTerminationFacet(SpecTerminationBehavior.Terminates, evidenceObserved)),
