@@ -189,9 +189,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
     internal TotalBodyValue? LowerDynamicHeapAddress(IOperation operand, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (operand is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) ||
-            operand is IFieldReferenceOperation { Field: { IsVolatile: false, RefKind: RefKind.None, ContainingType.IsReferenceType: true } } field &&
-                CanLowerFrameworkFieldRef(field, RefKind.Ref, isRoot: true, nesting: 0))
+        var root = CSharpOperationSemantics.StructFieldChainRoot(operand);
+        var isHeapRoot = root is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) ||
+            root is IFieldReferenceOperation { Field: { IsStatic: true } or { ContainingType.IsReferenceType: true } };
+        if (isHeapRoot && (operand is IArrayElementReferenceOperation ||
+                operand is IFieldReferenceOperation { Field: { IsVolatile: false, RefKind: RefKind.None } } field &&
+                    CanLowerFrameworkFieldRef(field, RefKind.Ref, isRoot: true, nesting: 0)))
         {
             return HeapArgumentAddress(operand, block, depth) ??
                 new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
