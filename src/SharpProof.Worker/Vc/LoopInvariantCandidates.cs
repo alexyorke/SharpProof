@@ -28,12 +28,13 @@ internal static class LoopInvariantCandidates
                 }
                 if (factory.GetTypeInfo(type) is not { Kind: IrTypeKind.Integer, Width: > 0 })
                 { continue; }
-                var others = anchors.Concat(tracked.Skip(ordinal + 1)).Append(factory.Integer(type, 0L));
-                foreach (var other in others.Where(other => other.Type == type).Distinct())
+                var others = anchors.Concat(tracked).Append(factory.Integer(type, 0L));
+                foreach (var other in others.Where(other => other.Type == type && other.Id != value.Id).Distinct())
                 {
                     conditions.Add(factory.Binary(IrBinaryOperator.LessThanOrEqual, value, other));
                     conditions.Add(factory.Binary(IrBinaryOperator.LessThanOrEqual, other, value));
                     conditions.Add(factory.Binary(IrBinaryOperator.LessThan, value, other));
+                    conditions.Add(factory.Binary(IrBinaryOperator.LessThan, other, value));
                 }
             }
             invariants.AddRange(conditions.ToImmutable().Where(condition => condition is not IrBooleanTerm).Distinct()
@@ -50,8 +51,6 @@ internal static class LoopInvariantCandidates
         var factory = candidate.Factory;
         var written = new HashSet<IrVarId>(loop.Writes);
         var read = new HashSet<IrVarId>();
-        var visitedRead = new HashSet<IrId>();
-        var pendingRead = new Stack<IrTerm>();
         var constants = new HashSet<IrTerm>();
         var lengths = new List<IrTerm>();
         var copies = new Dictionary<IrVarId, IrTerm?>();
@@ -60,12 +59,6 @@ internal static class LoopInvariantCandidates
             foreach (var instruction in candidate.Program.GetBlock(block).Instructions)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                IrTerm? term = instruction switch
-                {
-                    IrAssignInstruction assign => assign.Value,
-                    IrBranchInstruction branch => branch.Condition,
-                    _ => null
-                };
                 if (instruction is IrAssignInstruction copy)
                 {
                     var source = copy.Value is IrVariableTerm { Variable: var original } && !written.Contains(original) ? copy.Value : null;
@@ -76,22 +69,16 @@ internal static class LoopInvariantCandidates
                     foreach (var variable in havoc.Variables)
                     { copies[variable] = null; }
                 }
-                if (term == null)
-                { continue; }
-                IrTraversal.CollectVariablesInto(term, read, visitedRead, pendingRead);
-                _ = IrTraversal.Any(term, child =>
-                {
-                    System.ArgumentNullException.ThrowIfNull(child);
-                    if (child is IrLengthTerm)
-                    { lengths.Add(child); }
-                    return false;
-                });
-                if (instruction is IrBranchInstruction)
+                foreach (var term in IrInstructionFacts.ReadTerms(instruction))
                 {
                     _ = IrTraversal.Any(term, child =>
                     {
                         System.ArgumentNullException.ThrowIfNull(child);
-                        if (child is IrIntegerTerm)
+                        if (child is IrVariableTerm variable)
+                        { read.Add(variable.Variable); }
+                        else if (child is IrLengthTerm)
+                        { lengths.Add(child); }
+                        else if (instruction is IrBranchInstruction && child is IrIntegerTerm)
                         { constants.Add(child); }
                         return false;
                     });
