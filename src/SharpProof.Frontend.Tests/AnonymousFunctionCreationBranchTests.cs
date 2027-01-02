@@ -1301,6 +1301,74 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(context.ReferenceStorageUnreadAfterExposure(ImmutableArray.Create<ISymbol>(owner.Parameters[0]), null), Is.False);
     }
 
+    [TestCase("public readonly struct Pair { public readonly int A; public Pair(int a) => A = a; } public sealed class C(Pair p) { public System.Func<Pair> Target() => () => p; }", false)]
+    [TestCase("public readonly struct Pair { public readonly int A; public Pair(int a) => A = a; } public sealed class C(Pair p) { public System.Action Target() => () => System.GC.KeepAlive(p); }", false)]
+    [TestCase("public readonly struct Pair { public readonly int A; public Pair(int a) => A = a; } public sealed class C(Pair? p) { public System.Func<bool> Target() => () => p.HasValue; }", true)]
+    public async Task PrimaryConstructorReadOnlyStructInputBindsTheReceiver(string source, bool lowersExact)
+    {
+        var (compilation, tree) = Compile(source);
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(Token))
+            .DescendantNodes()
+            .OfType<AnonymousFunctionExpressionSyntax>()
+            .Single();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, standaloneContext: context);
+
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Receiver, Is.Not.Null);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(lowersExact), lowered.Classification.Abstention.ToString());
+        if (!lowersExact)
+        {
+            Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
+        }
+    }
+
+    [TestCase("public struct Counter { public int Value; public void Bump() { Value++; } } public sealed class C(Counter p) { public System.Func<int> Target() => () => p.Value; }")]
+    [TestCase("public struct Counter { public int Value; public void Bump() { Value++; } } public sealed class C(Counter? p) { public System.Func<bool> Target() => () => p.HasValue; }")]
+    [TestCase("public readonly struct Pair { public readonly int A; public Pair(int a) => A = a; } public sealed class C(Pair p) { public System.Func<int> Target() => () => { p = default; return p.A; }; }")]
+    public async Task PrimaryConstructorMutableOrWrittenStructInputRemainsUnbound(string source)
+    {
+        var (compilation, tree) = Compile(source);
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(Token))
+            .DescendantNodes()
+            .OfType<AnonymousFunctionExpressionSyntax>()
+            .Single();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, standaloneContext: context), Is.Null);
+        Assert.That(context.Receiver, Is.Null);
+    }
+
+    [TestCase("try { } catch (System.Exception e) { System.Func<string> f = () => e.Message; }", true)]
+    [TestCase("try { } catch (System.Exception e) { e = null; System.Func<string> f = () => e.Message; }", false)]
+    [TestCase("System.Action a = () => { }; int x = 1; while (x > 0) { if (x is int y) { System.Func<int> f = () => y; } }", true)]
+    [TestCase("int x = 1; while (int.TryParse(\"1\", out var y)) { System.Func<int> f = () => y; }", false)]
+    public async Task StableCaptureUsesUnifiedMutationAndReentryChecks(string body, bool expected)
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target() { " + body + " } }");
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var owner = await MethodOfAsync(compilation, tree, "Target");
+        var variable = (await tree.GetRootAsync(Token))
+            .DescendantNodes()
+            .OfType<AnonymousFunctionExpressionSyntax>()
+            .Last()
+            .Body.DescendantNodesAndSelf()
+            .OfType<IdentifierNameSyntax>()
+            .Select(node => model.GetSymbolInfo(node, Token).Symbol)
+            .First(symbol => symbol is ILocalSymbol);
+
+        Assert.That(SourceBodyGraphs.StableCapture(variable!, owner, model, Token), Is.EqualTo(expected));
+    }
+
     private static readonly string[] IndexerCapture = ["i"];
 
     private static readonly string[] ConstructorCapture = ["n"];
