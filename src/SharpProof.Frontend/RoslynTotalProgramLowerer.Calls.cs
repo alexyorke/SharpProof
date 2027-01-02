@@ -1547,68 +1547,34 @@ internal sealed partial class RoslynTotalProgramLowerer
                 ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false, ContainingType: not null, StaticConstructors.IsEmpty: true } owner
             } && IsWithinCallerTypeInitialization(owner))
         { initializedOwner = owner; }
+        var contractReadOnly = opaqueConstructor ? unknownConstructorReads : readOnly != null;
+        var contractShared = opaqueConstructor && !unknownConstructorReads ? default : sharedArguments;
         var usedUnknownInitializer = false;
-        var poolMark = _calls?.ExpansionMark() ?? 0;
         var usedLeadingInitializer = false;
+        var poolMark = _calls?.ExpansionMark() ?? 0;
         using (expansionFailed ? default : _calls?.ChargeCallee() ?? default)
         {
-            if (_calls == null || opaqueConstructor && references != null ||
-                !_calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
-                    constructorInitializers: constructedReceiver != null, operands: operands, referenceArguments: references != null,
-                    dispatchSlot: dispatchSlot, contractOnly: opaqueConstructor || !positional.IsDefault || unexpanded, unexpanded: unexpanded,
-                    readOnlyArguments: opaqueConstructor ? unknownConstructorReads : readOnly != null,
-                    copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
-                    sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
-                    detached: detached, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation,
-                    initializedOwner: initializedOwner,
-                    staticFreeConstruction: invocation is IObjectCreationOperation allocation &&
-                        allocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
-                            (IsEntryInput(argument.Value) || HasLeadingStaticArgument(argument.Value)))) &&
-                !(_expressions.AllowOpaqueCalls && writeBack == null && (
-                    !opaqueConstructor && !awaited && references == null &&
-                    _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
-                        constructorInitializers: constructedReceiver != null, operands: operands, dispatchSlot: dispatchSlot,
-                        readOnlyArguments: unknownConstructorReads, projectReferenceReturn: projectReferenceReturn,
-                        sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
-                    references != null && !opaqueConstructor && !awaited && !detached && _calls.IsActive(method) &&
-                    _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
-                        contractOnly: true, constructorInitializers: constructedReceiver != null, operands: operands,
-                        referenceArguments: true, dispatchSlot: dispatchSlot, readOnlyArguments: readOnly != null,
-                        copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
-                        sharedReferences: sharedArguments, awaited: awaited, detached: detached) ||
-                    // Constructions feed through MayConstructWithUnknownInitializer
-                    // below, which also applies the unchecked-base allocation gate.
-                    (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType,
-                        anonymousCall: references == null && readOnly == null && method.MethodKind != MethodKind.Constructor &&
-                            IsAnonymousInitializerCall(invocation, method)) ||
-                        invocation is not IObjectCreationOperation && !OutsideProtectedRegions() &&
-                        _calls.MayAdmitStorageInitializerCall(method) ||
-                        opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method,
+            if (_calls == null || opaqueConstructor && references != null || !(
+                Attempt(opaqueConstructor || !positional.IsDefault || unexpanded, unexpanded, false, true) ||
+                _expressions.AllowOpaqueCalls && writeBack == null && (
+                    !opaqueConstructor && !awaited && (references == null || !detached && _calls.IsActive(method)) &&
+                        Attempt(true, false, false, false) ||
+                    (usedUnknownInitializer = (constructedReceiver != null
+                        ? opaqueConstructor && references == null && !awaited
+                        : unexpanded || !awaited || TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition)) &&
+                        (_calls.MayRunUnknownInitializer(method.ContainingType,
+                            anonymousCall: references == null && readOnly == null && method.MethodKind != MethodKind.Constructor &&
+                                IsAnonymousInitializerCall(invocation, method)) ||
+                         invocation is not IObjectCreationOperation && !OutsideProtectedRegions() &&
+                            _calls.MayAdmitStorageInitializerCall(method) ||
+                         opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method,
                             anonymousCall: references == null && IsAnonymousInitializerCall(creation, method)) ||
-                        leadingBeforeFieldInitCall || laterStraightlineBeforeFieldInitCall) && (
-                        constructedReceiver != null
-                            ? opaqueConstructor && references == null && !awaited &&
-                                _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
-                                    contractOnly: true, constructorInitializers: true, operands: operands, dispatchSlot: dispatchSlot,
-                                    readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default,
-                                    unknownInitializer: true)
-                            : unexpanded
-                                ? _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
-                                    contractOnly: true, unexpanded: true, operands: operands, referenceArguments: references != null,
-                                    dispatchSlot: dispatchSlot, readOnlyArguments: readOnly != null, copyResult: copyResult,
-                                    projectReferenceReturn: projectReferenceReturn,
-                                    sharedReferences: sharedArguments, awaited: awaited, detached: detached,
-                                    unknownInitializer: true)
-                                : references == null && readOnly == null && (!awaited || TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition)) &&
-                                    _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
-                                        contractOnly: true, operands: operands, dispatchSlot: dispatchSlot, awaited: awaited,
-                                        detached: detached, unknownInitializer: true, projectReferenceReturn: projectReferenceReturn)) ||
-                    leadingStatic && constructedReceiver == null && references == null && readOnly == null && !awaited && !detached &&
-                        method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet &&
+                         leadingBeforeFieldInitCall || laterStraightlineBeforeFieldInitCall) &&
+                        Attempt(true, unexpanded, true, false)) ||
+                    leadingStatic && constructedReceiver == null && references == null && readOnly == null &&
+                        !awaited && !detached && method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet &&
                         _calls.CanTakeLeadingInitializer(method.ContainingType) &&
-                        _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
-                            contractOnly: true, unexpanded: unexpanded, operands: operands, dispatchSlot: dispatchSlot,
-                            unknownInitializer: true, projectReferenceReturn: projectReferenceReturn) && (usedLeadingInitializer = true))))
+                        Attempt(true, unexpanded, true, false) && (usedLeadingInitializer = true))))
             {
                 if (!expansionFailed && writeBack != null && _expressions.AllowOpaqueCalls)
                 {
@@ -1619,6 +1585,17 @@ internal sealed partial class RoslynTotalProgramLowerer
                 return null;
             }
         }
+        bool Attempt(bool contractOnly, bool contractUnexpanded, bool unknownInitializer, bool primary) =>
+            _calls!.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
+                constructorInitializers: constructedReceiver != null, operands: operands, referenceArguments: references != null,
+                dispatchSlot: dispatchSlot, contractOnly: contractOnly, unexpanded: contractUnexpanded,
+                readOnlyArguments: contractReadOnly, copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
+                sharedReferences: contractShared, awaited: awaited, detached: detached,
+                chainedConstructor: primary && constructedReceiver != null && invocation is IInvocationOperation,
+                initializedOwner: primary ? initializedOwner : null, unknownInitializer: unknownInitializer,
+                staticFreeConstruction: primary && invocation is IObjectCreationOperation allocation &&
+                    allocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
+                        (IsEntryInput(argument.Value) || HasLeadingStaticArgument(argument.Value))));
         if (usedLeadingInitializer)
         { _ = _calls!.TryTakeLeadingInitializer(method.ContainingType); }
         // A leading static call on a beforefieldinit type whose body reaches
@@ -1927,11 +1904,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage);
             // A caller can catch an exception from an opaque re-entry even when this frame has no handler.
-            var recursive = references != null && writeBack == null && !awaited && !detached && !externalFilterSearch &&
+            var recursive = (references != null || readOnly != null) && writeBack == null && !awaited && !detached && !externalFilterSearch &&
                 _calls != null && _calls.IsActive(method) && exposed.All(static output => output.Local != null);
-            if (!exposed.IsEmpty && (protectedOutputs || recursive ||
+            if (!exposed.IsEmpty && (protectedOutputs || protectedInputs || recursive ||
                 (unexpanded || usedUnknownInitializer) && (references != null || !OutsideProtectedRegions())))
             {
+                if (!unexpanded && method is { MethodKind: MethodKind.LocalFunction, IsStatic: false } &&
+                    !_calls!.ForgetsNestedWrites(_context, method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)))
+                { throw new RegionIncompleteException(); }
                 return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
                     exposedOutputs: exposed);
             }
