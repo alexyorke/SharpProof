@@ -305,7 +305,6 @@ public sealed class TypedMetadataReferenceTests
         Assert.That(TotalIlStack.TryValidate(body, _ => true, out _), Is.False);
     }
 
-    [TestCase("string", "object", "return value;")]
     [TestCase("object", "string", "return (string)value;")]
     [TestCase("string", "bool", "return value == \"x\";")]
     public async Task ReferenceConversionsAndContentCallsRemainClosed(string parameter, string result, string body)
@@ -321,6 +320,19 @@ public sealed class TypedMetadataReferenceTests
         var total = subject.CreateArtifact().Callables.Single().Total;
 
         Assert.That(total == null || CompilerTotalCallableArtifactTests.IsAbstractOrOpaque(total), Is.True);
+    }
+
+    [Test]
+    public async Task StringToObjectWideningLowersThroughMetadataReplay()
+    {
+        using var subject = await MetadataTestSubject.CreateAsync(
+            "public static class Library { public static object Target(string value) { return value; } }",
+            "using SharpProof.Attributes; public static class Subject { public static object Target(string value) { Contract.Ensures(true); return Library.Target(value); } }"
+        );
+        var total = subject.CreateArtifact().Callables.Single().Total;
+
+        Assert.That(total, Is.Not.Null);
+        Assert.That(CompilerTotalCallableArtifactTests.IsAbstractOrOpaque(total!), Is.False);
     }
 
     [TestCase("object", true)]
