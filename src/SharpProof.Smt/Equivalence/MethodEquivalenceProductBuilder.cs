@@ -54,22 +54,11 @@ internal sealed class MethodEquivalenceProductPlan
 
 internal sealed class MethodEquivalenceProductBuilder
 {
-    private const int MaximumSteps = 4096;
-    private const int MaximumWork = MaximumSteps * 256;
-
-    private sealed class ConstructionLimitException : Exception;
-
-    private sealed class Edge(IrTerm reach, Dictionary<IrVarId, IrTerm> state, IrTerm? pendingException)
-    {
-        internal IrTerm Reach { get; } = reach;
-        internal Dictionary<IrVarId, IrTerm> State { get; } = state;
-        internal IrTerm? PendingException { get; } = pendingException;
-    }
+    private const int MaximumWork = IrSymbolicPathEncoder.MaximumSteps * 256;
 
     private readonly IrFactory _productFactory = new();
     private readonly List<IrVarId> _modelVariables = [];
     private readonly CancellationToken _cancellationToken;
-    private int _freshCounter;
     private int _remainingWork = MaximumWork;
 
     private MethodEquivalenceProductBuilder(CancellationToken cancellationToken)
@@ -157,7 +146,7 @@ internal sealed class MethodEquivalenceProductBuilder
             failureReason = default;
             return true;
         }
-        catch (ConstructionLimitException)
+        catch (IrSymbolicPathEncoder.ConstructionLimitException)
         {
             failureReason = AbstentionReason.ResourceLimit;
             return false;
@@ -174,39 +163,34 @@ internal sealed class MethodEquivalenceProductBuilder
         encoding = null;
         var sourceFactory = input.Factory;
         var program = input.Program;
-        if (program.Blocks.Length == 0 || program.Blocks.Length > MaximumSteps)
+        if (program.Blocks.Length == 0 || program.Blocks.Length > IrSymbolicPathEncoder.MaximumSteps)
         {
             return false;
         }
 
+        var sideOp = _productFactory.CreateOperation(prefix + ":eq");
+        var facts = ImmutableArray.CreateBuilder<Assumption>();
+        var encoder = new IrSymbolicPathEncoder(_productFactory, prefix, _remainingWork, _cancellationToken,
+            (predicate, site, _) => facts.Add(new Assumption(_productFactory, predicate, new LoweredJustification(site))),
+            recordModelVariable: variable => _modelVariables.Add(variable), fixedSite: sideOp);
+
         var order = IrBlockOrder.TryCreateAcyclicOrder(
             program,
-            amount => { Spend(amount); return true; },
+            amount => { encoder.Spend(amount); return true; },
             out var orderFailure);
         if (orderFailure != IrAcyclicOrderFailure.None || order.IsDefault)
         {
             return false;
         }
 
-        var totalInstructions = 0;
-        for (var index = 0; index < order.Length; index++)
-        {
-            Spend();
-            totalInstructions += program.GetBlock(order[index]).Instructions.Length;
-            if (totalInstructions > MaximumSteps)
-            {
-                throw new ConstructionLimitException();
-            }
-        }
+        encoder.CountInstructions(program, order);
 
-        var sideOp = _productFactory.CreateOperation(prefix + ":eq");
-        var facts = ImmutableArray.CreateBuilder<Assumption>();
         var inputBindings = new Dictionary<IrVarId, IrTerm>();
         var initialState = new Dictionary<IrVarId, IrTerm>();
 
         for (var index = 0; index < input.Parameters.Length; index++)
         {
-            Spend();
+            encoder.Spend();
             var sharedTerm = _productFactory.Variable(sharedInputs[index]);
             var parameter = input.Parameters[index];
             inputBindings[parameter.Entry] = sharedTerm;
@@ -218,43 +202,43 @@ internal sealed class MethodEquivalenceProductBuilder
         IrTerm precondition = _productFactory.Boolean(true);
         foreach (var clause in input.Requires)
         {
-            Spend();
+            encoder.Spend();
             if (!TryImportTerm(sourceFactory, clause.Safe, inputBindings, out var safeTerm) ||
                 !TryImportTerm(sourceFactory, clause.Value, inputBindings, out var valueTerm))
             {
                 return false;
             }
 
-            precondition = And(precondition, And(safeTerm!, valueTerm!));
+            precondition = encoder.And(precondition, encoder.And(safeTerm!, valueTerm!));
         }
 
-        var incoming = new Dictionary<IrBlockId, List<Edge>>
-        {
-            [program.Entry] = [new Edge(_productFactory.Boolean(true), initialState, null)]
-        };
+        encoder.SeedEntry(program.Entry, initialState);
 
         var returns = new List<(IrTerm Reach, IrTerm? Value)>();
         var exceptions = new List<(IrTerm Reach, IrTerm Kind)>();
 
         for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
         {
-            Spend();
+            encoder.Spend();
             var blockId = order[blockIndex];
-            if (!incoming.TryGetValue(blockId, out var predecessors) || predecessors.Count == 0)
+            if (!encoder.TryGetPredecessors(blockId, out var predecessors))
             {
                 continue;
             }
 
             var block = program.GetBlock(blockId);
-            var reach = Fresh(prefix + ":reach", _productFactory.BooleanType);
-            AddFact(facts, Equal(reach, DisjoinEdges(predecessors)), sideOp);
-
-            var state = MergeStates(prefix, predecessors, facts, sideOp);
-            IrTerm? pendingException = MergePendingExceptions(prefix, predecessors, facts, sideOp);
+            var reach = encoder.EnterBlock(predecessors, sideOp);
+            var state = encoder.MergeStates(predecessors, sideOp);
+            var pendingException = encoder.MergePendingExceptions(predecessors, sideOp);
 
             foreach (var instruction in block.Instructions)
             {
-                Spend();
+                encoder.Spend();
+                if (encoder.TryEncodeTerminator(instruction, reach, state, pendingException,
+                    (term, s) => TryImportTerm(sourceFactory, term, s, out var imported) ? imported : null,
+                    static thrown => (int)thrown.ExceptionKind, (r, k) => exceptions.Add((r, k)), out var ok))
+                { if (!ok) { return false; } continue; }
+
                 switch (instruction)
                 {
                     case IrAssignInstruction assign:
@@ -264,12 +248,8 @@ internal sealed class MethodEquivalenceProductBuilder
                         }
 
                         var targetType = sourceFactory.GetVariableInfo(assign.Target).Type;
-                        if (!TryMapType(sourceFactory, targetType, out var mappedTargetType))
-                        {
-                            return false;
-                        }
-
-                        if (assignedValue!.Type != mappedTargetType)
+                        if (!TryMapType(sourceFactory, targetType, out var mappedTargetType) ||
+                            assignedValue!.Type != mappedTargetType)
                         {
                             return false;
                         }
@@ -280,9 +260,9 @@ internal sealed class MethodEquivalenceProductBuilder
                         }
                         else
                         {
-                            var assignedVar = Fresh(prefix + ":var", mappedTargetType);
-                            var equation = Equal(assignedVar, assignedValue);
-                            AddFact(facts, IsTotalTerm(assignedValue) ? equation : Implies(reach, equation), sideOp);
+                            var assignedVar = encoder.Fresh(mappedTargetType, "var");
+                            var equation = encoder.Equal(assignedVar, assignedValue);
+                            encoder.EmitFact(IsTotalTerm(assignedValue) ? equation : encoder.Guard(reach, equation), sideOp, "var");
                             state[assign.Target] = assignedVar;
                         }
                         break;
@@ -295,7 +275,7 @@ internal sealed class MethodEquivalenceProductBuilder
 
                         foreach (var variable in havoc.Variables)
                         {
-                            Spend();
+                            encoder.Spend();
                             if (!inputBindings.TryGetValue(variable, out var boundInput))
                             {
                                 return false;
@@ -312,52 +292,17 @@ internal sealed class MethodEquivalenceProductBuilder
                         }
                         break;
 
-                    case IrBranchInstruction branch:
-                        if (!TryImportTerm(sourceFactory, branch.Condition, state, out var condition))
-                        {
-                            return false;
-                        }
-
-                        AddEdge(prefix, incoming, branch.WhenTrue, And(reach, condition!), state, pendingException, facts, sideOp);
-                        AddEdge(prefix, incoming, branch.WhenFalse, And(reach, Not(condition!)), state, pendingException, facts, sideOp);
-                        break;
-
-                    case IrGotoInstruction go:
-                        AddEdge(prefix, incoming, go.Target, reach, state, pendingException, facts, sideOp);
-                        break;
-
-                    case IrThrowInstruction thrown:
-                        var kindCode = _productFactory.Integer((int)thrown.ExceptionKind);
-                        AddEdge(prefix, incoming, thrown.Target, reach, state, kindCode, facts, sideOp);
-                        break;
-
-                    case IrExceptionalExitInstruction:
-                        if (pendingException is null)
-                        {
-                            return false;
-                        }
-
-                        exceptions.Add((reach, pendingException));
-                        break;
-
                     case IrReturnInstruction returned:
                         IrTerm? returnedValue = null;
-                        if (returned.Value is { } expr)
+                        if (returned.Value is { } expr &&
+                            !TryImportTerm(sourceFactory, expr, state, out returnedValue))
                         {
-                            if (!TryImportTerm(sourceFactory, expr, state, out returnedValue))
-                            {
-                                return false;
-                            }
+                            return false;
                         }
 
-                        if (commonReturnType is { } expectedReturnType)
-                        {
-                            if (returnedValue is null || returnedValue.Type != expectedReturnType)
-                            {
-                                return false;
-                            }
-                        }
-                        else if (returnedValue is not null)
+                        if (commonReturnType is { } expectedReturnType
+                            ? returnedValue is null || returnedValue.Type != expectedReturnType
+                            : returnedValue is not null)
                         {
                             return false;
                         }
@@ -371,35 +316,26 @@ internal sealed class MethodEquivalenceProductBuilder
             }
         }
 
-        IrTerm normalDisjunction = _productFactory.Boolean(false);
-        foreach (var ret in returns)
-        {
-            Spend();
-            normalDisjunction = Or(normalDisjunction, ret.Reach);
-        }
-
-        var normalCompletion = Fresh(prefix + ":normal", _productFactory.BooleanType);
-        AddFact(facts, Equal(normalCompletion, normalDisjunction), sideOp);
+        var normalCompletion = encoder.CompleteNormalPaths(returns.Select(static r => r.Reach), sideOp);
 
         IrTerm? returnTerm = null;
         if (commonReturnType is { } retType)
         {
-            var resultVar = Fresh(prefix + ":result", retType);
+            var resultVar = encoder.Fresh(retType, "result");
             foreach (var ret in returns)
             {
-                Spend();
-                AddFact(facts, Implies(ret.Reach, Equal(resultVar, ret.Value!)), sideOp);
+                encoder.EmitFact(encoder.Guard(ret.Reach, encoder.Equal(resultVar, ret.Value!)), sideOp, "result");
             }
             returnTerm = resultVar;
         }
 
-        var exceptionKindVar = Fresh(prefix + ":exc_kind", _productFactory.IntegerType);
+        var exceptionKindVar = encoder.Fresh(_productFactory.IntegerType, "exc_kind");
         foreach (var exc in exceptions)
         {
-            Spend();
-            AddFact(facts, Implies(exc.Reach, Equal(exceptionKindVar, exc.Kind)), sideOp);
+            encoder.EmitFact(encoder.Guard(exc.Reach, encoder.Equal(exceptionKindVar, exc.Kind)), sideOp, "exc_kind");
         }
 
+        _remainingWork = encoder.RemainingWork;
         encoding = new MethodEquivalenceSideEncoding(
             facts.ToImmutable(),
             precondition,
@@ -408,122 +344,6 @@ internal sealed class MethodEquivalenceProductBuilder
             returnTerm,
             exceptionKindVar);
         return true;
-    }
-
-    private Dictionary<IrVarId, IrTerm> MergeStates(
-        string prefix,
-        List<Edge> predecessors,
-        ImmutableArray<Assumption>.Builder facts,
-        OperationId site)
-    {
-        var first = predecessors[0].State;
-        var merged = new Dictionary<IrVarId, IrTerm>(first.Count);
-        var keys = new List<IrVarId>(first.Keys);
-        keys.Sort(static (a, b) => a.Value.CompareTo(b.Value));
-
-        foreach (var variable in keys)
-        {
-            Spend(predecessors.Count);
-            var initial = first[variable];
-            var allPresent = true;
-            var allSame = true;
-            for (var index = 1; index < predecessors.Count; index++)
-            {
-                if (!predecessors[index].State.TryGetValue(variable, out var candidate))
-                {
-                    allPresent = false;
-                    break;
-                }
-
-                if (candidate.Id != initial.Id)
-                {
-                    allSame = false;
-                }
-            }
-
-            if (!allPresent)
-            {
-                continue;
-            }
-
-            if (allSame)
-            {
-                merged[variable] = initial;
-                continue;
-            }
-
-            var phi = Fresh(prefix + ":phi", initial.Type);
-            foreach (var predecessor in predecessors)
-            {
-                Spend();
-                AddFact(facts, Implies(predecessor.Reach, Equal(phi, predecessor.State[variable])), site);
-            }
-
-            merged[variable] = phi;
-        }
-
-        return merged;
-    }
-
-    private IrTerm? MergePendingExceptions(
-        string prefix,
-        List<Edge> predecessors,
-        ImmutableArray<Assumption>.Builder facts,
-        OperationId site)
-    {
-        if (!predecessors.All(static edge => edge.PendingException is not null))
-        {
-            return null;
-        }
-
-        var first = predecessors[0].PendingException!;
-        if (predecessors.All(edge => edge.PendingException!.Id == first.Id))
-        {
-            return first;
-        }
-
-        var merged = Fresh(prefix + ":exc_phi", _productFactory.IntegerType);
-        foreach (var predecessor in predecessors)
-        {
-            Spend();
-            AddFact(facts, Implies(predecessor.Reach, Equal(merged, predecessor.PendingException!)), site);
-        }
-
-        return merged;
-    }
-
-    private void AddEdge(
-        string prefix,
-        Dictionary<IrBlockId, List<Edge>> incoming,
-        IrBlockId target,
-        IrTerm condition,
-        Dictionary<IrVarId, IrTerm> state,
-        IrTerm? pendingException,
-        ImmutableArray<Assumption>.Builder facts,
-        OperationId site)
-    {
-        Spend(state.Count);
-        var edgeReach = Fresh(prefix + ":edge", _productFactory.BooleanType);
-        AddFact(facts, Equal(edgeReach, condition), site);
-        if (!incoming.TryGetValue(target, out var list))
-        {
-            list = [];
-            incoming[target] = list;
-        }
-
-        list.Add(new Edge(edgeReach, new Dictionary<IrVarId, IrTerm>(state), pendingException));
-    }
-
-    private IrTerm DisjoinEdges(List<Edge> predecessors)
-    {
-        var result = predecessors[0].Reach;
-        for (var index = 1; index < predecessors.Count; index++)
-        {
-            Spend();
-            result = Or(result, predecessors[index].Reach);
-        }
-
-        return result;
     }
 
     private bool TryImportTerm(
@@ -753,35 +573,13 @@ internal sealed class MethodEquivalenceProductBuilder
         });
     }
 
-    private IrVariableTerm Fresh(string prefix, IrTypeId type)
-    {
-        Spend();
-        var variable = _productFactory.CreateVariable(
-            prefix + ":" + (_freshCounter++).ToString(CultureInfo.InvariantCulture),
-            type);
-        _modelVariables.Add(variable);
-        return _productFactory.Variable(variable);
-    }
-
-    private void AddFact(ImmutableArray<Assumption>.Builder facts, IrTerm predicate, OperationId site)
-    {
-        Spend();
-        facts.Add(new Assumption(_productFactory, predicate, new LoweredJustification(site)));
-    }
-
-    private IrTerm Equal(IrTerm left, IrTerm right) => _productFactory.Binary(IrBinaryOperator.Equal, left, right);
-    private IrTerm And(IrTerm left, IrTerm right) => _productFactory.Binary(IrBinaryOperator.AndAlso, left, right);
-    private IrTerm Or(IrTerm left, IrTerm right) => _productFactory.Binary(IrBinaryOperator.OrElse, left, right);
-    private IrTerm Not(IrTerm value) => _productFactory.Unary(IrUnaryOperator.Not, value);
-    private IrTerm Implies(IrTerm antecedent, IrTerm consequent) => Or(Not(antecedent), consequent);
-
     private void Spend(int amount = 1)
     {
         _cancellationToken.ThrowIfCancellationRequested();
         _remainingWork -= amount;
         if (_remainingWork < 0)
         {
-            throw new ConstructionLimitException();
+            throw new IrSymbolicPathEncoder.ConstructionLimitException();
         }
     }
 }
