@@ -331,6 +331,7 @@ internal static class WorkerProtocolMetadata
             !string.IsNullOrWhiteSpace(value.RightCallable) &&
             !string.IsNullOrWhiteSpace(value.LeftOutcome) &&
             !string.IsNullOrWhiteSpace(value.RightOutcome) &&
+            !string.Equals(value.LeftOutcome.Trim(), value.RightOutcome.Trim(), StringComparison.Ordinal) &&
             !string.IsNullOrWhiteSpace(value.Counterexample);
     }
     internal static readonly ImmutableArray<WorkerProtocolRule<WorkerClaimManifestEntry>> ManifestClaimRules = [
