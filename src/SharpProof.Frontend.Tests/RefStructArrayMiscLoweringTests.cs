@@ -192,6 +192,10 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("System.DateTime Target(System.DateTime[] items, System.Index idx) { return items[idx]; }")]
     [TestCase("System.DateTime Target(System.DateTime[] items, int n) { System.Index i = n; return items[i]; }")]
     [TestCase("System.DateTime Target(System.DateTime[] items, int n) { return items[(System.Index)n]; }")]
+    [TestCase("int Target(System.Span<System.DateTime> s) { return s[^1].Year; }")]
+    [TestCase("int Target(System.ReadOnlySpan<System.DateTime> s) { return s[^1].Year; }")]
+    [TestCase("System.DateTime Target(System.Span<System.DateTime> s) { var d = s[^1]; return d; }")]
+    [TestCase("int Target(System.DateTime[] items) { return items[^1].Year; }")]
     [TestCase("int Target(System.DateTime[] items) { var d = items[^1]; return d.Year; }")]
     [TestCase("int Target(System.DateTime[][] a, int i) { return a[i..].Length; }")]
     [TestCase("int Target(byte[][][] batches) => batches[1..^1].Length;")]
@@ -441,7 +445,10 @@ public sealed class RefStructArrayMiscLoweringTests
     }
 
     [TestCase("void Target(System.Span<byte> s) { Take(ref s[^1]); } static void Take(ref byte b) { }")]
-    [TestCase("int Target(System.Span<System.DateTime> s) { return s[^1].Year; }")]
+    [TestCase("void Target(System.Span<Counter> s) { s[^1].N = 1; } public struct Counter { public int N; }")]
+    [TestCase("void Target(System.Span<Counter> s) { s[^1].Bump(); } public struct Counter { public int N; public void Bump() { N++; } }")]
+    [TestCase("int Target(System.Span<Counter> s) { ref int r = ref s[^1].N; return r; } public struct Counter { public int N; }")]
+    [TestCase("int Target(System.DateTime[] items) { ref var d = ref items[^1]; return d.Year; }")]
     [TestCase("int Target(System.ReadOnlySpan<char> s, int x) { return s[..__refvalue(__makeref(x), int)].Length; }")]
     [TestCase("int Target(object x, int n) { return (((System.Collections.Generic.List<int>[])x)[__refvalue(__makeref(n), int)])[^1]; }")]
     [TestCase("int Target(object x, int n) { return (((System.Collections.Generic.IReadOnlyList<int>[])x)[__refvalue(__makeref(n), int)])[^1]; }")]
