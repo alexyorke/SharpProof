@@ -169,24 +169,25 @@ internal sealed partial class ResourceBoundsAnalysis
     }
 
     private static bool Primitive(ITypeSymbol? type)
+        => type is { IsReferenceType: false } && TryStorage(type, out _);
+
+    private static bool TryStorage(ITypeSymbol type, out ResourceStorageKind storage)
     {
-        return (CSharpOperationSemantics.IsScalar(type) && !CSharpOperationSemantics.IsEnum(type)) ||
-            type?.SpecialType is SpecialType.System_Single or SpecialType.System_Double;
+        type = ArgumentNullGuard.NotNull(type, nameof(type));
+        storage = type.IsReferenceType ? ResourceStorageKind.Reference
+            : ResourceStorageKinds.Primitive(CSharpOperationSemantics.ScalarSpecialType(type), includeFloatingPoint: true);
+        return storage != ResourceStorageKind.Unspecified;
     }
 
     private static ResourceStorageKind Storage(ITypeSymbol type)
     {
-        type = ArgumentNullGuard.NotNull(type, nameof(type));
-        var storage = ResourceStorageKinds.Primitive(type.SpecialType, includeFloatingPoint: true);
-        return storage != ResourceStorageKind.Unspecified ? storage
-            : throw new InvalidOperationException("Unsupported primitive array storage.");
+        if (type.IsReferenceType || !TryStorage(type, out var storage))
+        { throw new InvalidOperationException("Unsupported primitive array storage."); }
+        return storage;
     }
 
     private static bool SupportedType(ITypeSymbol type)
-    {
-        type = ArgumentNullGuard.NotNull(type, nameof(type));
-        return Primitive(type) || type.IsReferenceType;
-    }
+        => TryStorage(type, out _);
 
     private static bool IsCounterInteger(SpecialType type)
     {
@@ -307,11 +308,11 @@ internal sealed partial class ResourceBoundsAnalysis
                 result = Cost.Zero;
                 break;
             case IArrayCreationOperation array when array.Type is IArrayTypeSymbol { Rank: 1, IsSZArray: true } type &&
-                Primitive(type.ElementType) && (array.Parent is not IArgumentOperation input || !TotalSourceCallSession.IsEmptyParamsArray(input)):
+                SupportedType(type.ElementType) && (array.Parent is not IArgumentOperation input || !TotalSourceCallSession.IsEmptyParamsArray(input)):
                 var size = Size(array, charged: true);
                 if (size is null)
                 { return Unknown("UnsupportedAllocationSize"); }
-                var allocation = ResourceProgram.TypedArray(ResourceAllocationShape.Array(Storage(type.ElementType), size.Expression), size.Lower);
+                var allocation = ResourceProgram.TypedArray(ResourceAllocationShape.Array(type.ElementType.IsReferenceType ? ResourceStorageKind.Reference : Storage(type.ElementType), size.Expression), size.Lower);
                 result = new Cost(Bound.Zero, Bound.One, size, allocation).Add(Sequence(array.Initializer?.ElementValues ?? [], depth));
                 break;
             case ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } discarded:
