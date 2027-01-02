@@ -125,6 +125,33 @@ public sealed class NullableValueTests
     [TestCase(
         "public static int M(long? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? (int)n.Value : -1)); return ((int?)n) ?? -1; }"
     )]
+    [TestCase(
+        "public static int M(byte? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? (int)n.Value : 0)); return n.GetHashCode(); }"
+    )]
+    [TestCase(
+        "public static int M(char? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? (int)n.Value : 0)); return n.GetHashCode(); }"
+    )]
+    [TestCase(
+        "public static int M(short? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? (int)n.Value : 0)); return n.GetHashCode(); }"
+    )]
+    [TestCase(
+        "public static int M(ushort? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? (int)n.Value : 0)); return n.GetHashCode(); }"
+    )]
+    [TestCase(
+        "public static System.DayOfWeek? M(System.DayOfWeek? d) { Contract.Requires(d.HasValue); Contract.Ensures((int)Contract.Result<System.DayOfWeek?>().Value == ~(int)d.Value); return ~d; }"
+    )]
+    [TestCase(
+        "public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == n.HasValue); return n is int; }"
+    )]
+    [TestCase(
+        "public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == n.HasValue); return n is int?; }"
+    )]
+    [TestCase(
+        "public static bool M(double? v) { Contract.Ensures(Contract.Result<bool>() == v.HasValue); return v.HasValue; }"
+    )]
+    [TestCase(
+        "public static bool M(System.DateTime? v) { Contract.Ensures(Contract.Result<bool>() == v.HasValue); return v.HasValue; }"
+    )]
     public async Task NullableClaimsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -154,6 +181,10 @@ public sealed class NullableValueTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
+    [TestCase("public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>()); return n is int?; }")]
+    [TestCase("public static int M(long? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? (int)n.Value : 0)); return n.GetHashCode(); }")]
+    [TestCase("public static System.DayOfWeek? M(System.DayOfWeek? d) { Contract.Ensures(Contract.Result<System.DayOfWeek?>() == d); return ~d; }")]
+    [TestCase("public static bool M(double? v) { Contract.Ensures(!Contract.Result<bool>()); return v.HasValue; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return (int)n; }")]
     [TestCase("[DoesNotThrow] public static int M(int? n) { return n.Value; }")]

@@ -1470,7 +1470,7 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("return i == 0;", "Unknown")]
-    [TestCase("return i == 1;", "Unknown")]
+    [TestCase("return i == 1;", "Refuted")]
     [TestCase("return i == 0 || i == 1;", "Proven")]
     public async Task CoalescingAnOpaqueNullableKeepsBothPaths(string body, string outcome)
     {
