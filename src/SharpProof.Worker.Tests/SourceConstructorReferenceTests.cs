@@ -109,4 +109,146 @@ public sealed class SourceConstructorReferenceTests
         Assert.That(claims, Has.Length.EqualTo(2));
         Assert.That(claims.All(static claim => claim.Outcome != WorkerClaimOutcome.Proven), Is.True);
     }
+
+    [TestCase("ref", "ref x", "x = 99;", "System.Int32@")]
+    [TestCase("in", "in x", "System.Runtime.CompilerServices.Unsafe.AsRef(in x) = 99;", "System.Int32@")]
+    [TestCase("ref readonly", "in x", "System.Runtime.CompilerServices.Unsafe.AsRef(in x) = 99;", "System.Int32@")]
+    public async Task ChainedUnmodeledStructConstructorMutatingByRefArgumentDoesNotProveUnchanged(
+        string paramKind, string callArg, string mutation, string signatureArg)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public struct Holder
+            {
+                private readonly System.DateTimeOffset stamp;
+                public Holder({{paramKind}} int x) : this({{callArg}}, 0)
+                {
+                    Contract.Requires(x == 1);
+                    Contract.Ensures(x == 1);
+                }
+                private Holder({{paramKind}} int x, int tag) { {{mutation}} stamp = default; }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        var target = project.Snapshot.Callables.Single(item =>
+            item.Entry.CallableId.Contains($"Holder.#ctor({signatureArg})", StringComparison.Ordinal));
+        Assert.That(target.Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.ClaimResults.Single(item =>
+            response.Manifest.Claims.Single(c => c.ClaimId == item.ClaimId).CallableId.Contains($"Holder.#ctor({signatureArg})", StringComparison.Ordinal));
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), $"{paramKind}: {claim.Outcome} ({claim.Reason})");
+    }
+
+    [Test]
+    public async Task ChainedRefFieldConstructorMutatingInArgumentDoesNotProveUnchanged()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public readonly ref struct Holder
+            {
+                private readonly ref readonly int slot;
+                private readonly ref int other;
+                public Holder(in int x) : this(in x, ref System.Runtime.CompilerServices.Unsafe.NullRef<int>())
+                {
+                    Contract.Requires(x == 1);
+                    Contract.Ensures(x == 1);
+                }
+                private Holder(in int x, ref int second)
+                {
+                    slot = ref x;
+                    other = ref second;
+                    System.Runtime.CompilerServices.Unsafe.AsRef(in x) = 99;
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        var target = project.Snapshot.Callables.Single(item =>
+            item.Entry.CallableId.Contains("Holder.#ctor(System.Int32@)", StringComparison.Ordinal));
+        Assert.That(target.Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.ClaimResults.Single(item =>
+            response.Manifest.Claims.Single(c => c.ClaimId == item.ClaimId).CallableId.Contains("Holder.#ctor(System.Int32@)", StringComparison.Ordinal));
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), $"{claim.Outcome} ({claim.Reason})");
+    }
+
+    [Test]
+    public async Task ChainedUnmodeledStructConstructorPreservesUnrelatedParameter()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public struct Holder
+            {
+                private readonly System.DateTimeOffset stamp;
+                public Holder(ref int x, int unrelated) : this(ref x, 0, true)
+                {
+                    Contract.Requires(unrelated == 7);
+                    Contract.Ensures(unrelated == 7);
+                }
+                private Holder(ref int x, int tag, bool flag) { x = 99; stamp = default; }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.ClaimResults.Single(item =>
+            response.Manifest.Claims.Single(c => c.ClaimId == item.ClaimId).CallableId.Contains("Holder.#ctor(System.Int32@,System.Int32)", StringComparison.Ordinal));
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ChainedRefFieldConstructorPreservesUnrelatedParameter()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public readonly ref struct Holder
+            {
+                private readonly ref readonly int slot;
+                private readonly ref int other;
+                public Holder(in int x, int unrelated) : this(in x, ref System.Runtime.CompilerServices.Unsafe.NullRef<int>())
+                {
+                    Contract.Requires(unrelated == 7);
+                    Contract.Ensures(unrelated == 7);
+                }
+                private Holder(in int x, ref int second) { slot = ref x; other = ref second; }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.ClaimResults.Single(item =>
+            response.Manifest.Claims.Single(c => c.ClaimId == item.ClaimId).CallableId.Contains("Holder.#ctor(System.Int32@,System.Int32)", StringComparison.Ordinal));
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ChainedUnmodeledStructConstructorMutatingStructParameterFieldDoesNotProveUnchanged()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public struct Pair { public int Value; }
+            public struct Holder
+            {
+                private readonly System.DateTimeOffset stamp;
+                public Holder(Pair p) : this(ref p.Value, 0)
+                {
+                    Contract.Requires(p.Value == 1);
+                    Contract.Ensures(p.Value == 1);
+                }
+                private Holder(ref int x, int tag) { x = 99; stamp = default; }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.ClaimResults.Single(item =>
+            response.Manifest.Claims.Single(c => c.ClaimId == item.ClaimId).CallableId.Contains("Holder.#ctor(Pair)", StringComparison.Ordinal));
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), $"{claim.Outcome} ({claim.Reason})");
+    }
 }
