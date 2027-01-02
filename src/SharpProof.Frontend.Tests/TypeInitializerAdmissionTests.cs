@@ -192,6 +192,13 @@ internal sealed class TypeInitializerAdmissionTests
     )]
     [TestCase("private static readonly string Name = typeof(int).Name;", InitializationEffect.FreshValues)]
     [TestCase("private static readonly string Name = typeof(C).Name;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly string Full = typeof(int).FullName;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly string Full = typeof(C).FullName;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly string Qualified = typeof(C).AssemblyQualifiedName;", InitializationEffect.FreshValues)]
+    [TestCase(
+        "private static readonly string Full = typeof(System.Collections.Generic.List<int>).FullName;",
+        InitializationEffect.FreshValues
+    )]
     [TestCase(
         "private static readonly string Ns = typeof(System.Collections.Generic.Dictionary<,>).Namespace;",
         InitializationEffect.FreshValues
@@ -564,8 +571,9 @@ internal sealed class TypeInitializerAdmissionTests
         "private static readonly System.Threading.Tasks.Task<System.Uri> Address = System.Threading.Tasks.Task.FromResult<System.Uri>(null);"
     )]
     [TestCase("private static readonly string Name = typeof(System.Uri).Name;")]
-    [TestCase("private static readonly string Full = typeof(int).FullName;")]
+    [TestCase("private static readonly string Full = typeof(System.Uri).FullName;")]
     [TestCase("private static readonly string Name = typeof(int).Assembly.FullName;")]
+    [TestCase("private static readonly System.Reflection.Assembly Asm = typeof(int).Assembly;")]
     [TestCase("private static readonly bool Instance = typeof(object).IsInstanceOfType(typeof(string));")]
     [TestCase("private static readonly System.Threading.AsyncLocal<int> Current = new(static args => { });")]
     [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"(\");")]
