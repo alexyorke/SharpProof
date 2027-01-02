@@ -168,20 +168,11 @@ internal sealed class TotalContractBinder
         {
             throw new ArgumentException("The context belongs to another factory.", nameof(context));
         }
-        if (_classifier.Api == null)
-        { return Fail(ContractBindingFailure.ContractApiUnavailable); }
-        if (!context.HasScalarSignature)
-        { return Fail(ContractBindingFailure.UnsupportedTarget); }
-        var resolution = _classifier.ContractSources.Resolve(context.Target, implementationBody, cancellationToken);
-        if (!resolution.HasValidDirectClause && context.Target.MethodKind == MethodKind.Ordinary)
-        {
-            var directFailure = resolution.DirectInventory.IntrinsicFailure(_classifier.Intrinsics, requiresOnly);
-            if (directFailure != ContractBindingFailure.None)
-            { return Fail(directFailure); }
-        }
-        if (resolution.Failure != ContractBindingFailure.None &&
-            (!requiresOnly || resolution.Failure != ContractBindingFailure.InvalidClausePlacement || ContractBinder.HasRequiresPlacementErrors(resolution.Inventory)))
-        { return Fail(resolution.Failure); }
+        var failure = _classifier.ResolveAndValidate(
+            context.Target, context.HasScalarSignature, implementationBody, requiresOnly,
+            cancellationToken, out var resolution, out _);
+        if (failure != ContractBindingFailure.None)
+        { return Fail(failure); }
         if (context.Target.IsAsync && !requiresOnly &&
             resolution.Inventory.Clauses.Any(static occurrence => occurrence.IsValid && occurrence.Kind == BoundContractKind.Ensures))
         { return Fail(ContractBindingFailure.UnsupportedTarget); }
@@ -195,17 +186,13 @@ internal sealed class TotalContractBinder
             ContractClauseInventoryBuilder.GetBody(context.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)) == null &&
             resolution.Inventory.ImplementationBody == null
             ? new TotalContractInvocationMaterializationResult([], ContractBindingFailure.None)
-            : TotalContractInvocationMaterialization.Bind(context, _classifier.Api, _classifier.Intrinsics, resolution, candidates, requiresOnly);
+            : TotalContractInvocationMaterialization.Bind(context, _classifier.Api!, _classifier.Intrinsics, resolution, candidates, requiresOnly);
         if (materialized.Failure != ContractBindingFailure.None)
         {
             return Fail(materialized.Failure);
         }
         var clauses = materialized.Clauses.ToBuilder();
-        void AppendClause(BoundTotalContractClause clause)
-        {
-            clauses.Add(clause);
-        }
-        var attributeFailure = includeAttributes ? BindTotalAttributes(context, requiresOnly, AppendClause) : ContractBindingFailure.None;
+        var attributeFailure = includeAttributes ? BindTotalAttributes(context, requiresOnly, clauses.Add) : ContractBindingFailure.None;
         if (attributeFailure != ContractBindingFailure.None)
         { return Fail(attributeFailure); }
         var ordinal = 0;
