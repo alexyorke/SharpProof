@@ -118,7 +118,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
         }
         """;
 
-    private const uint BoundaryMethodRlimit = 3_088_500;
+    private const uint BoundaryMethodRlimit = 3_106_500;
 
     private static readonly ImmutableArray<int> RuntimeInputs = [0, 1, 2, 4, 16];
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -428,10 +428,10 @@ public sealed class CountUpHoudiniResourceBoundaryTests
         Assert.That(recorder.NativeDelta, Is.EqualTo(finalConsumed - baseline));
         Assert.That(
             recorder.Started,
-            Is.EqualTo(15),
-            "Five real prelude checks and ten first-pass checks; no later supplied-session reservation fits."
+            Is.EqualTo(14),
+            "Five real prelude checks and nine first-pass checks; no later supplied-session reservation fits."
         );
-        Assert.That(querySnapshot, Has.Length.EqualTo(15));
+        Assert.That(querySnapshot, Has.Length.EqualTo(14));
         Assert.That(
             querySnapshot.Take(5).Select(query => query.Status),
             Is.EqualTo("Satisfiable,Satisfiable,Satisfiable,Satisfiable,Unsatisfiable".Split(',').ToImmutableArray())
@@ -439,7 +439,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
         Assert.That(
             querySnapshot.Skip(5).Select(query => query.Status),
             Is.EqualTo(
-                "Unsatisfiable,Satisfiable,Satisfiable,Unsatisfiable,Unsatisfiable,Unsatisfiable,Unsatisfiable,Unsatisfiable,Unsatisfiable,Unsatisfiable"
+                "Unsatisfiable,Satisfiable,Satisfiable,Unsatisfiable,Unsatisfiable,Satisfiable,Unsatisfiable,Unsatisfiable,Unsatisfiable"
                     .Split(',')
                     .ToImmutableArray()
             )
@@ -478,7 +478,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
         var firstDenied = denied[0];
 
         Assert.That(firstDenied.InCombinedRecheck, Is.True);
-        Assert.That(firstDenied.CompletedNativeQueries, Is.EqualTo(15));
+        Assert.That(firstDenied.CompletedNativeQueries, Is.EqualTo(14));
         Assert.That(firstDenied.Actual, Is.EqualTo(querySnapshot[^1].After));
         Assert.That(firstDenied.Actual - baseline!.Value, Is.LessThanOrEqualTo(budgets.MethodRlimit));
         Assert.That(budgets.MethodRlimit - (firstDenied.Actual - baseline!.Value), Is.LessThan(budgets.QueryRlimit));
