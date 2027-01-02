@@ -594,6 +594,23 @@ internal static class RecursiveGroupChecks
                     public static string First(string value, string other, bool again) => again ? Second(other, value, false) : (value == other ? value : other);
                     public static string Second(string value, string other, bool again) => again ? First(other, value, false) : value;
                 }
+                """),
+            ("RecursiveGroupOverloadCaptureRejected", """
+                public static class OverloadCapturePair
+                {
+                    public static int First(int value, bool again) => again ? Second(value, false) : value;
+                    public static int Second(int value, bool again) => again ? First(value, false) : value;
+                    public static object First(object value, bool again) => value;
+                    public static object ExistingCaller(string text) => First(text, true);
+                }
+                """),
+            ("RecursiveGroupNaturalDelegateRejected", """
+                public static class NaturalDelegatePair
+                {
+                    public static int First(int value, bool again) => again ? Second(value, false) : value;
+                    public static int Second(int value, bool again) => again ? First(value, false) : value;
+                    public static int DelegateCaller() { var f = First; return f(7, true); }
+                }
                 """)
         ];
         foreach (var (label, rejectedSource) in rejectedControls)
@@ -603,13 +620,61 @@ internal static class RecursiveGroupChecks
             if (controlCompilation.GetDiagnostics(cancellationToken).Any(d => d.Severity == DiagnosticSeverity.Error))
             { throw new InvalidOperationException(label + " must compile natively."); }
             var controlFirst = controlTree.GetRoot(cancellationToken).DescendantNodes()
-                .OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "First");
+                .OfType<MethodDeclarationSyntax>().First(method => method.Identifier.ValueText == "First");
             if (Inference.AnalyzeRecursiveGroup(controlFirst,
                 controlCompilation.GetSemanticModel(controlTree), cancellationToken) is not null)
             { throw new InvalidOperationException(label + " unexpectedly generalized."); }
             Program.Log.Info("PASS " + label);
         }
-        return 24;
+
+        const string overloadRefSource = """
+            public static class OverloadAndRefCycle
+            {
+                public static int First(int value, bool again) => again ? Second(value, false) : value;
+                public static int Second(int value, bool again) => again ? First(value, false) : value;
+                public static int First(int value) => value + 1;
+                public static int ExistingCaller() => First(7, true) + First(1);
+                public static int DelegateCaller() { System.Func<int, bool, int> step = First; return step(5, true); }
+                public static string NameCaller() => nameof(First);
+            }
+            """;
+        var overloadRefTree = CSharpSyntaxTree.ParseText(overloadRefSource, cancellationToken: cancellationToken);
+        var overloadRefCompilation = Program.Compile([overloadRefTree]);
+        if (overloadRefCompilation.GetDiagnostics(cancellationToken).Any(d => d.Severity == DiagnosticSeverity.Error))
+        { throw new InvalidOperationException("Overload and reference control must compile natively."); }
+        var overloadRefFirst = overloadRefTree.GetRoot(cancellationToken).DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(method => method.Identifier.ValueText == "First" && method.ParameterList.Parameters.Count == 2);
+        var overloadRefAnalysis = Inference.AnalyzeRecursiveGroup(overloadRefFirst,
+            overloadRefCompilation.GetSemanticModel(overloadRefTree), cancellationToken)
+            ?? throw new InvalidOperationException("Overloaded recursive group with delegate and nameof references should generalize.");
+        var overloadRefSigs = overloadRefAnalysis.Results.Values.Select(r => r.Signature).ToArray();
+        if (overloadRefSigs.Length != 2
+            || !overloadRefSigs.Contains("T1 First<T1>(T1 value, bool again)")
+            || !overloadRefSigs.Contains("T1 Second<T1>(T1 value, bool again)"))
+        { throw new InvalidOperationException("Unexpected overloaded recursive group signatures."); }
+        var overloadRefRoot = overloadRefAnalysis.RewrittenRoots[overloadRefTree];
+        var overloadRefOwner = overloadRefRoot.DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+        var overloadRefNewCaller = SyntaxFactory.ParseMemberDeclaration(
+            "public static string NewCaller() => Second(\"ok\", true);")!;
+        var overloadRefTestTree = overloadRefTree.WithRootAndOptions(
+            overloadRefRoot.ReplaceNode(overloadRefOwner, overloadRefOwner.AddMembers(overloadRefNewCaller)), overloadRefTree.Options);
+        var overloadRefTestCompilation = overloadRefCompilation.ReplaceSyntaxTree(overloadRefTree, overloadRefTestTree);
+        using var overloadRefImage = new MemoryStream();
+        var overloadRefEmit = overloadRefTestCompilation.Emit(overloadRefImage, cancellationToken: cancellationToken);
+        if (!overloadRefEmit.Success)
+        {
+            throw new InvalidOperationException("Overloaded recursive group failed emission: "
+                + string.Join("\n", overloadRefEmit.Diagnostics.Select(d => d.ToString())));
+        }
+        var overloadRefType = System.Reflection.Assembly.Load(overloadRefImage.ToArray()).GetType("OverloadAndRefCycle")!;
+        if (!Equals(overloadRefType.GetMethod("ExistingCaller")!.Invoke(null, null), 9)
+            || !Equals(overloadRefType.GetMethod("DelegateCaller")!.Invoke(null, null), 5)
+            || !Equals(overloadRefType.GetMethod("NameCaller")!.Invoke(null, null), "First")
+            || !Equals(overloadRefType.GetMethod("NewCaller")!.Invoke(null, null), "ok"))
+        { throw new InvalidOperationException("Overloaded recursive group failed runtime controls."); }
+        Program.Log.Info("PASS RecursiveOverloadAndDelegateAndNameofAtomicRuntime");
+        return 27;
     }
 
     private static void CheckBlockRuntime(string source, string typeName, string label,
