@@ -31,7 +31,22 @@ internal sealed partial class ContractClauseInventory
     {
         validator = RepositoryParameterGuard.NotNull(validator, nameof(validator));
         if (_intrinsicViolations.IsDefault)
-        { _intrinsicViolations = validator.Validate(Callable, ImplementationBody); }
+        {
+            var body = ImplementationBody;
+            if (Callable.MethodKind == MethodKind.Constructor)
+            {
+                for (var operation = body; operation != null; operation = operation.Parent)
+                {
+                    if (operation is IConstructorBodyOperation &&
+                        operation.Syntax is ConstructorDeclarationSyntax { Initializer: not null })
+                    {
+                        body = operation;
+                        break;
+                    }
+                }
+            }
+            _intrinsicViolations = validator.Validate(Callable, body);
+        }
         return _intrinsicViolations;
     }
 
