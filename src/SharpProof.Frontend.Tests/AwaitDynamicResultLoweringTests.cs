@@ -41,8 +41,9 @@ public sealed class AwaitDynamicResultLoweringTests
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("await"));
     }
 
-    [Test]
-    public void BareDynamicAwaitableStillRequiresDynamicDispatch()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void BareDynamicAwaitableFollowsOpaqueCalls(bool opaque)
     {
         using var subject = TypedProgramSubject.Create(
             "async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value;",
@@ -51,7 +52,12 @@ public sealed class AwaitDynamicResultLoweringTests
             admitsUnknownCalls: true
         );
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: opaque);
+        Assert.That(lowering.IsExact, Is.EqualTo(opaque), lowering.Classification.Abstention.ToString());
+        if (opaque)
+        {
+            Assert.That(OpaqueMembers(subject, lowering), Does.Contain("await"));
+        }
     }
 
     private static ImmutableArray<string> OpaqueMembers(TypedProgramSubject subject, FrontendProgramLoweringResult lowering)
