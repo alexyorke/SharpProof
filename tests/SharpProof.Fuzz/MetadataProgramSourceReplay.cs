@@ -47,6 +47,8 @@ internal sealed record MetadataSourceCompilationResult(Type Subject,
 
 internal sealed class MetadataSourceCompilation : IDisposable
 {
+    private static readonly ImmutableArray<MetadataReference> SubjectBaseReferences =
+        TestMetadataReferences.WithAdditionalPaths([typeof(SharpProof.Attributes.Contract).Assembly.Location], sort: true);
     private readonly DirectoryInfo directory;
     private readonly AssemblyLoadContext runtime;
     private readonly ImmutableArray<string> libraryMembers;
@@ -79,8 +81,7 @@ internal sealed class MetadataSourceCompilation : IDisposable
         runtime.LoadFromStream(libraryImage);
         var source = "using SharpProof.Attributes; public static class MetadataSubject { " + string.Join("\n", sourceMembers) + " }";
         var compilation = CSharpCompilation.Create("MetadataSubject", [Parse(source, Path.Combine(directory.FullName, "Subject.cs"))],
-            TestMetadataReferences.WithAdditionalPaths([typeof(SharpProof.Attributes.Contract).Assembly.Location], sort: true)
-                .Add(MetadataReference.CreateFromFile(imagePath)), options);
+            SubjectBaseReferences.Add(MetadataReference.CreateFromFile(imagePath)), options);
         sourceImage = MetadataProgramDifferentialOracle.Emit(compilation, cancellationToken);
         var subject = runtime.LoadFromStream(sourceImage).GetType("MetadataSubject")!;
         timingSink?.Invoke("compile", stage.ElapsedMilliseconds);
@@ -124,20 +125,162 @@ internal sealed class MetadataProgramSourceReplay
         this.timingSink = timingSink;
     }
 
-    private sealed record PreparedMetadataCase(
-        string Name,
-        IrVarId? ParameterEntry,
-        PassiveCallableCandidate? Candidate,
-        string? EarlyFailure)
-    {
-        public string Name { get; init; } = Name ?? throw new ArgumentNullException(nameof(Name));
-    }
-
-    private readonly record struct VerifiedMetadataCase(
+    internal readonly record struct VerifiedMetadataCase(
         bool Proven,
         bool Refuted,
         bool Agreed,
         string? FailureDetail);
+
+    internal sealed class CompiledMetadataBatch : IDisposable
+    {
+        private readonly MetadataSourceCompilation compilation;
+
+        internal CompiledMetadataBatch(
+            MetadataSourceCompilation compilation,
+            ImmutableArray<MetadataProgramSourceCase> cases,
+            int offset,
+            Type subject,
+            ImmutableDictionary<string, CompilerCallablePreparation> byMethodName)
+        {
+            this.compilation = compilation;
+            Cases = cases;
+            Offset = offset;
+            Subject = subject;
+            ByMethodName = byMethodName;
+        }
+
+        internal ImmutableArray<MetadataProgramSourceCase> Cases { get; }
+        internal int Offset { get; }
+        internal Type Subject { get; }
+        internal ImmutableDictionary<string, CompilerCallablePreparation> ByMethodName { get; }
+
+        public void Dispose()
+        {
+            compilation.Dispose();
+        }
+    }
+
+    internal static async Task<CompiledMetadataBatch> CompileBatchAsync(
+        ImmutableArray<MetadataProgramSourceCase> cases,
+        int offset,
+        Action<string, long>? timingSink,
+        CancellationToken cancellationToken)
+    {
+        if (cases.IsDefault)
+        { throw new ArgumentNullException(nameof(cases)); }
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
+        var actual = new MetadataSourceCompilation(cases);
+        try
+        {
+            var compiled = await actual.CompileAsync(cancellationToken, timingSink).ConfigureAwait(false);
+            var preparations = compiled.Preparations;
+            if (preparations.Length != cases.Length)
+            { throw new InvalidOperationException("Metadata case universe does not match collected callables."); }
+            var byMethodNameBuilder = ImmutableDictionary.CreateBuilder<string, CompilerCallablePreparation>(StringComparer.Ordinal);
+            foreach (var item in preparations)
+            {
+                const string prefix = "MetadataSubject.";
+                var start = item.Entry.CallableId.IndexOf(prefix, StringComparison.Ordinal);
+                var end = start >= 0 ? item.Entry.CallableId.IndexOf('(', start + prefix.Length) : -1;
+                if (start >= 0 && end > start + prefix.Length)
+                {
+                    byMethodNameBuilder.Add(item.Entry.CallableId.Substring(start + prefix.Length, end - (start + prefix.Length)), item);
+                }
+            }
+            timingSink?.Invoke("artifact", (long)Stopwatch.GetElapsedTime(compiled.ArtifactStartTimestamp).TotalMilliseconds);
+            return new CompiledMetadataBatch(actual, cases, offset, compiled.Subject, byMethodNameBuilder.ToImmutable());
+        }
+        catch
+        {
+            actual.Dispose();
+            throw;
+        }
+    }
+
+    internal static async Task<ImmutableArray<VerifiedMetadataCase>> VerifyBatchesAsync(
+        ImmutableArray<CompiledMetadataBatch> batches,
+        Action<string, long>? timingSink,
+        CancellationToken cancellationToken)
+    {
+        var total = 0;
+        foreach (var batch in batches)
+        {
+            total += batch.Cases.Length;
+        }
+        var items = new (CompiledMetadataBatch Batch, int LocalIndex)[total];
+        var cursor = 0;
+        foreach (var batch in batches)
+        {
+            for (var localIndex = 0; localIndex < batch.Cases.Length; localIndex++)
+            {
+                items[cursor++] = (batch, localIndex);
+            }
+        }
+        var stage = Stopwatch.StartNew();
+        var verified = await FuzzRunner.RunIndexedAsync(total, (index, token) =>
+        {
+            var (batch, localIndex) = items[index];
+            return VerifySingleAsync(batch, localIndex, token);
+        }, cancellationToken).ConfigureAwait(false);
+        timingSink?.Invoke("verification", stage.ElapsedMilliseconds);
+        return verified;
+    }
+
+    private static async ValueTask<VerifiedMetadataCase> VerifySingleAsync(
+        CompiledMetadataBatch batch,
+        int index,
+        CancellationToken token)
+    {
+        var name = "Target" + (batch.Offset + index).ToString(CultureInfo.InvariantCulture);
+        var preparation = batch.ByMethodName[name];
+        if (preparation.Total is not { } total || total.Result is null)
+        {
+            return new VerifiedMetadataCase(false, false, false, name + ": incomplete metadata artifact");
+        }
+        var input = batch.Cases[index].Input;
+        object? observed;
+        var method = batch.Subject.GetMethod(name)
+            ?? throw new InvalidOperationException("Compiled metadata subject lacks method " + name + ".");
+        try
+        { observed = method.Invoke(null, [input]); }
+        catch (TargetInvocationException exception)
+        {
+            return new VerifiedMetadataCase(false, false, false, name + ": unexpected compiled fault " + exception.InnerException?.GetType().Name);
+        }
+        var factory = total.Program.Factory;
+        var parameter = total.Parameters.Single();
+        var entriesBuilder = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
+        entriesBuilder[parameter.Entry] = TotalProgramDifferentialOracle.Value(factory, factory.GetVariableInfo(parameter.Entry).Type, input, TotalProgramDifferentialOracle.CreateAliases());
+        var entries = entriesBuilder.ToImmutable();
+        var expected = TotalProgramDifferentialOracle.Value(factory, factory.GetVariableInfo(total.Result!.Value).Type, observed, TotalProgramDifferentialOracle.CreateAliases());
+        var execution = new IrProgramInterpreter(factory).Execute(total.Program, entries, maximumSteps: FuzzExecutionDefaults.MaximumReplaySteps, cancellationToken: token);
+        if (execution.Status != IrProgramExecutionStatus.Returned || execution.ConsumedApproximation ||
+            !TotalProgramDifferentialOracle.Equal(execution.ReturnValue!, expected))
+        {
+            return new VerifiedMetadataCase(false, false, false, name + ": compiled/original disagreement");
+        }
+        var site = factory.CreateOperation("metadata-fuzz-postcondition");
+        var goal = factory.Binary(IrBinaryOperator.Equal, factory.Variable(total.Result.Value), TotalProgramDifferentialOracle.Term(factory, expected));
+        var candidate = new PassiveCallableCandidate(name, total.Program,
+            [new(parameter.Entry, parameter.Current, parameter.Old)], total.Result,
+            [new(factory.Binary(IrBinaryOperator.Equal, factory.Variable(parameter.Entry), TotalProgramDifferentialOracle.Term(factory, entries[parameter.Entry])), factory.Boolean(true), site)],
+            [new(goal, factory.Boolean(true), site), new(factory.Unary(IrUnaryOperator.Not, goal), factory.Boolean(true), site)]);
+        if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, token))
+        {
+            return new VerifiedMetadataCase(false, false, false, name + ": native admission " + reason);
+        }
+        using var solver = new PassiveCallableSolver(plan!);
+        var proven = await solver.VerifyEnsuresAsync(0, token).ConfigureAwait(false);
+        var refuted = await solver.VerifyEnsuresAsync(1, token).ConfigureAwait(false);
+        var isProven = proven.Outcome is ProvenOutcome;
+        var isRefuted = refuted.Outcome is RefutedOutcome;
+        if (!isProven || !isRefuted ||
+            refuted.EntryModel.Count != 1 || !refuted.EntryModel.ContainsKey(parameter.Entry))
+        {
+            return new VerifiedMetadataCase(isProven, isRefuted, false, name + ": native agreement " + proven.Reason + "/" + refuted.Reason);
+        }
+        return new VerifiedMetadataCase(isProven, isRefuted, true, null);
+    }
 
     internal MetadataProgramSourceResult Result => new(totalCases, agreements, proofs,
         refutations, failures.ToImmutable());
@@ -147,100 +290,9 @@ internal sealed class MetadataProgramSourceReplay
     {
         if (cases.IsDefault)
         { throw new ArgumentNullException(nameof(cases)); }
-        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
-        var count = cases.Length;
-        var libraryMembers = cases.Select(item => item.LibraryMember).ToImmutableArray();
-        var sourceMembers = cases.Select(item => item.SourceMember).ToImmutableArray();
-        var inputs = cases.Select(item => item.Input).ToImmutableArray();
-        totalCases += count;
-        using var actual = new MetadataSourceCompilation(cases);
-        var compiled = await actual.CompileAsync(cancellationToken, timingSink);
-        var subject = compiled.Subject;
-        var preparations = compiled.Preparations;
-        if (preparations.Length != count)
-        { throw new InvalidOperationException("Metadata case universe does not match collected callables."); }
-        var byMethodNameBuilder = ImmutableDictionary.CreateBuilder<string, CompilerCallablePreparation>(StringComparer.Ordinal);
-        foreach (var item in preparations)
-        {
-            const string prefix = "MetadataSubject.";
-            var start = item.Entry.CallableId.IndexOf(prefix, StringComparison.Ordinal);
-            var end = start >= 0 ? item.Entry.CallableId.IndexOf('(', start + prefix.Length) : -1;
-            if (start >= 0 && end > start + prefix.Length)
-            {
-                byMethodNameBuilder.Add(item.Entry.CallableId.Substring(start + prefix.Length, end - (start + prefix.Length)), item);
-            }
-        }
-        var byMethodName = byMethodNameBuilder.ToImmutable();
-        timingSink?.Invoke("artifact", (long)Stopwatch.GetElapsedTime(compiled.ArtifactStartTimestamp).TotalMilliseconds);
-        var stage = Stopwatch.StartNew();
-        var preparedBuilder = ImmutableArray.CreateBuilder<PreparedMetadataCase>(count);
-        for (var index = 0; index < count; index++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var name = "Target" + (offset + index).ToString(CultureInfo.InvariantCulture);
-            var preparation = byMethodName[name];
-            if (preparation.Total is not { } total || total.Result is null)
-            {
-                preparedBuilder.Add(new(name, default, null, name + ": incomplete metadata artifact"));
-                continue;
-            }
-            object? observed;
-            var method = subject.GetMethod(name)
-                ?? throw new InvalidOperationException("Compiled metadata subject lacks method " + name + ".");
-            try
-            { observed = method.Invoke(null, [inputs[index]]); }
-            catch (TargetInvocationException exception)
-            {
-                preparedBuilder.Add(new(name, default, null, name + ": unexpected compiled fault " + exception.InnerException?.GetType().Name));
-                continue;
-            }
-            var factory = total.Program.Factory;
-            var parameter = total.Parameters.Single();
-            var entriesBuilder = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
-            entriesBuilder[parameter.Entry] = TotalProgramDifferentialOracle.Value(factory, factory.GetVariableInfo(parameter.Entry).Type, inputs[index], TotalProgramDifferentialOracle.CreateAliases());
-            var entries = entriesBuilder.ToImmutable();
-            var expected = TotalProgramDifferentialOracle.Value(factory, factory.GetVariableInfo(total.Result!.Value).Type, observed, TotalProgramDifferentialOracle.CreateAliases());
-            var execution = new IrProgramInterpreter(factory).Execute(total.Program, entries, maximumSteps: FuzzExecutionDefaults.MaximumReplaySteps, cancellationToken: cancellationToken);
-            if (execution.Status != IrProgramExecutionStatus.Returned || execution.ConsumedApproximation ||
-                !TotalProgramDifferentialOracle.Equal(execution.ReturnValue!, expected))
-            {
-                preparedBuilder.Add(new(name, default, null, name + ": compiled/original disagreement"));
-                continue;
-            }
-            var site = factory.CreateOperation("metadata-fuzz-postcondition");
-            var goal = factory.Binary(IrBinaryOperator.Equal, factory.Variable(total.Result.Value), TotalProgramDifferentialOracle.Term(factory, expected));
-            var candidate = new PassiveCallableCandidate(name, total.Program,
-                [new(parameter.Entry, parameter.Current, parameter.Old)], total.Result,
-                [new(factory.Binary(IrBinaryOperator.Equal, factory.Variable(parameter.Entry), TotalProgramDifferentialOracle.Term(factory, entries[parameter.Entry])), factory.Boolean(true), site)],
-                [new(goal, factory.Boolean(true), site), new(factory.Unary(IrUnaryOperator.Not, goal), factory.Boolean(true), site)]);
-            preparedBuilder.Add(new(name, parameter.Entry, candidate, null));
-        }
-
-        var prepared = preparedBuilder.MoveToImmutable();
-        var verified = await FuzzRunner.RunIndexedAsync(prepared.Length, async (index, token) =>
-        {
-            var item = prepared[index];
-            if (item.EarlyFailure != null)
-            {
-                return new VerifiedMetadataCase(false, false, false, item.EarlyFailure);
-            }
-            if (!PassiveCallableVcBuilder.TryBuild(item.Candidate!, out var plan, out var reason, token))
-            {
-                return new VerifiedMetadataCase(false, false, false, item.Name + ": native admission " + reason);
-            }
-            using var solver = new PassiveCallableSolver(plan!);
-            var proven = await solver.VerifyEnsuresAsync(0, token).ConfigureAwait(false);
-            var refuted = await solver.VerifyEnsuresAsync(1, token).ConfigureAwait(false);
-            var isProven = proven.Outcome is ProvenOutcome;
-            var isRefuted = refuted.Outcome is RefutedOutcome;
-            if (!isProven || !isRefuted ||
-                item.ParameterEntry is not { } parameterEntry ||
-                refuted.EntryModel.Count != 1 || !refuted.EntryModel.ContainsKey(parameterEntry))
-            {
-                return new VerifiedMetadataCase(isProven, isRefuted, false, item.Name + ": native agreement " + proven.Reason + "/" + refuted.Reason);
-            }
-            return new VerifiedMetadataCase(isProven, isRefuted, true, null);
-        }, cancellationToken).ConfigureAwait(false);
+        totalCases += cases.Length;
+        using var batch = await CompileBatchAsync(cases, offset, timingSink, cancellationToken).ConfigureAwait(false);
+        var verified = await VerifyBatchesAsync([batch], timingSink, cancellationToken).ConfigureAwait(false);
 
         for (var index = 0; index < verified.Length; index++)
         {
@@ -253,7 +305,8 @@ internal sealed class MetadataProgramSourceReplay
             {
                 if (failures.Count < FuzzRunner.MaximumRetainedFailures)
                 {
-                    var reproducer = libraryMembers[index] + "\n" + sourceMembers[index] + "\n// input: " + JsonSerializer.Serialize(inputs[index]);
+                    var sourceCase = cases[index];
+                    var reproducer = sourceCase.LibraryMember + "\n" + sourceCase.SourceMember + "\n// input: " + JsonSerializer.Serialize(sourceCase.Input);
                     failures.Add(new(offset + index, seed, "metadata-program", reproducer, reproducer, outcome.FailureDetail));
                 }
                 continue;
@@ -261,6 +314,5 @@ internal sealed class MetadataProgramSourceReplay
             if (outcome.Agreed)
             { agreements++; }
         }
-        timingSink?.Invoke("verification", stage.ElapsedMilliseconds);
     }
 }
