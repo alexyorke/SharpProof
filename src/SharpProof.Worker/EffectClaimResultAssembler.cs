@@ -40,7 +40,8 @@ internal static class EffectClaimResultAssembler
 
         var preserveCompilerEvidence =
             entryFeasibility.IsUnknown &&
-            entryFeasibility.Reason == WorkerClaimReason.UnsupportedExpression;
+            entryFeasibility.Reason == WorkerClaimReason.UnsupportedExpression &&
+            evidence.Outcome != WorkerClaimOutcome.Refuted;
         if (entryFeasibility.IsUnknown && !preserveCompilerEvidence)
         {
             return CreateResult(
