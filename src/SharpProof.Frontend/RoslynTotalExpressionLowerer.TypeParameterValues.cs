@@ -22,7 +22,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !SymbolEqualityComparer.Default.Equals(target, declaredTarget);
         var references = source.IsReferenceType && target.IsReferenceType;
         var asks = AsksObject(conversion.Operand, source, target);
-        if (bound && (!references || target is IArrayTypeSymbol) || !AllowOpaqueCalls && (!bound || asks))
+        if (bound && (!references || target is IArrayTypeSymbol &&
+                !(CSharpOperationSemantics.IsReferenceDomain(target) || CSharpOperationSemantics.IsAdmittedArray(target))) ||
+            !AllowOpaqueCalls && (!bound || asks))
         { return null; }
 
         var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
@@ -35,20 +37,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return new(value.Type == type ? value : Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact); }
         var keeps = references &&
             (value.Type == type || _factory.GetTypeInfo(type).Kind != IrTypeKind.Sequence && _factory.CanCast(type, value));
+        var sequence = references && !keeps && _factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence;
         if (asks)
         { current = AskObject(conversion, value, current); }
         if (!source.IsReferenceType)
         { AllocationMayHappen(conversion, current, "boxing"); }
-        if (conversion.IsTryCast && !keeps)
+        if (conversion.IsTryCast && !keeps && !sequence)
         { return new(Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact); }
         if (conversion.IsTryCast || !conversion.Conversion.IsImplicit)
         {
-            var fits = keeps && !asks && !RuntimeTypeRelationsIsOpen(target)
+            var fits = (keeps || sequence) && !asks && !RuntimeTypeRelationsIsOpen(target)
                 ? RuntimeTest(value, target, RuntimeTypeRelations.TestKind.Reference) : Unknown(conversion, current);
             if (conversion.IsTryCast)
             {
-                return Capture(conversion, new(_factory.Conditional(fits, _factory.Cast(type, value), _factory.Null(type)),
-                    current, FrontendSubsetClassification.Exact));
+                return sequence
+                    ? ProjectSequence(conversion, type, fits, current)
+                    : Capture(conversion, new(_factory.Conditional(fits, _factory.Cast(type, value), _factory.Null(type)),
+                        current, FrontendSubsetClassification.Exact));
             }
 
             var faults = ImmutableArray.CreateBuilder<TotalThrow>();
@@ -64,6 +69,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             current = ApplyRule(conversion, new TotalScalarRule(_factory.Boolean(true), faults.ToImmutable(),
                 FrontendSubsetClassification.Exact), current).Continuation;
         }
+        if (sequence)
+        { return ProjectSequence(conversion, type, _factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type)), current); }
         if (!keeps)
         { return new(Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact); }
         var view = conversion.Conversion.IsImplicit ? _context.BridgeValue(value, type) : _factory.Cast(type, value);
