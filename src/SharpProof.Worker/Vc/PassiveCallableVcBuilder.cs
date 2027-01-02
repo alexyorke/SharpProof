@@ -16,13 +16,7 @@ internal sealed class PassiveCallableVcBuilder
         }
     }
 
-    internal const int MaximumSteps = 4096;
-    private sealed class ConstructionLimitException : Exception;
-    private sealed record Edge(IrTerm Reach, Dictionary<IrVarId, IrTerm> State, IrTerm? PendingException)
-    {
-        public IrTerm Reach { get; init; } = Reach ?? throw new System.ArgumentNullException(nameof(Reach));
-        public Dictionary<IrVarId, IrTerm> State { get; init; } = State ?? throw new System.ArgumentNullException(nameof(State));
-    }
+    internal const int MaximumSteps = IrSymbolicPathEncoder.MaximumSteps;
     private sealed record Exit(IrTerm Reach, Dictionary<IrVarId, IrTerm> State, IrTerm? Value, int HeapStoreCount, int BlockIndex)
     {
         public IrTerm Reach { get; init; } = Reach ?? throw new System.ArgumentNullException(nameof(Reach));
@@ -51,7 +45,6 @@ internal sealed class PassiveCallableVcBuilder
     private readonly ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)>.Builder _havocChoices =
         ImmutableArray.CreateBuilder<(IrTerm Reach, IrVarId Variable, IrVarId Choice)>();
     internal ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)> HavocChoices => _havocChoices.ToImmutable();
-    private readonly Dictionary<IrBlockId, List<Edge>> _incoming = [];
     private readonly List<Exit> _returns = [];
     private readonly ImmutableArray<(IrTerm Reach, IrTerm Kind)>.Builder _exceptions = ImmutableArray.CreateBuilder<(IrTerm Reach, IrTerm Kind)>();
     private readonly ImmutableArray<(IrTerm Reach, OperationId Site)>.Builder _allocations = ImmutableArray.CreateBuilder<(IrTerm Reach, OperationId Site)>();
@@ -75,13 +68,12 @@ internal sealed class PassiveCallableVcBuilder
     private readonly List<(IrTerm Predicate, OperationId Site)> _exceptionFacts = [];
     private readonly Dictionary<IrVarId, IrVarId> _oldInputs = [];
     private readonly Dictionary<IrVarId, IrVarId> _inputBindings = [];
-    private int _fresh;
+    private readonly IrSymbolicPathEncoder _encoder;
     private bool _hasStringConcat;
     private bool _observesStringIdentity;
     private readonly List<HeapStore> _heapStores = [];
     private bool _hasUnmodeledStringAllocations;
     private readonly CancellationToken _cancellationToken;
-    private int _remainingWork = MaximumSteps * WorkerBudgets.DefaultMaximumExpressionDepth;
     internal PassiveCallableCandidate Candidate => _candidate;
 
     internal const string ReceiverLabel = "input:receiver";
@@ -143,6 +135,10 @@ internal sealed class PassiveCallableVcBuilder
         _checkpointMarkers = encoding?.Checkpoints ?? ImmutableDictionary<IrInstructionId, int>.Empty;
         _pendingThrows = encoding?.PendingThrows ?? ImmutableDictionary<IrInstructionId, ImmutableArray<IrThrowInstruction>>.Empty;
         _cancellationToken = cancellationToken;
+        _encoder = new IrSymbolicPathEncoder(_factory, "passive",
+            MaximumSteps * WorkerBudgets.DefaultMaximumExpressionDepth, cancellationToken,
+            (predicate, site, kind) => Fact(predicate, site, kind),
+            (predicate, site) => _exceptionFacts.Add((predicate, site)), variable => _model.Add(variable));
     }
 
     internal static bool TryBuild(PassiveCallableCandidate candidate,
@@ -154,7 +150,7 @@ internal sealed class PassiveCallableVcBuilder
         try
         {
             if (candidate.Program.Blocks.Length > MaximumSteps)
-            { throw new ConstructionLimitException(); }
+            { throw new IrSymbolicPathEncoder.ConstructionLimitException(); }
             var order = IrBlockOrder.TryCreateAcyclicOrder(candidate.Program, amount => { builder.Spend(amount); return true; }, out var orderFailure);
             if (orderFailure == IrAcyclicOrderFailure.CyclicControlFlow)
             {
@@ -166,7 +162,7 @@ internal sealed class PassiveCallableVcBuilder
             else
             { plan = order.IsDefault ? null : builder.Build(); }
         }
-        catch (ConstructionLimitException)
+        catch (IrSymbolicPathEncoder.ConstructionLimitException)
         { plan = null; failure = WorkerClaimReason.ResourceLimit; return false; }
         failure = plan == null ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None;
         return plan != null;
@@ -180,7 +176,7 @@ internal sealed class PassiveCallableVcBuilder
         { return null; }
         try
         { return new PassiveCallableVcBuilder(candidate, cancellationToken, encoding).Build(); }
-        catch (ConstructionLimitException)
+        catch (IrSymbolicPathEncoder.ConstructionLimitException)
         { return null; }
     }
 
@@ -215,16 +211,7 @@ internal sealed class PassiveCallableVcBuilder
             _candidate.Requires.Any(clause => !Term(clause.Value, entryFields: true) || !Term(clause.Safe, entryFields: true)) ||
             _candidate.Ensures.Any(clause => !Term(clause.Value) || !Term(clause.Safe)))
         { return null; }
-        var instructions = 0;
-        for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
-        {
-            Spend();
-            var blockId = order[blockIndex];
-            _blockIndices.Add(blockId, blockIndex);
-            instructions += program.GetBlock(blockId).Instructions.Length;
-            if (instructions > MaximumSteps)
-            { throw new ConstructionLimitException(); }
-        }
+        _encoder.CountInstructions(program, order, (blockId, blockIndex) => _blockIndices.Add(blockId, blockIndex));
         _ancestorWordsPerBlock = (order.Length >> 6) + 1;
         _blockAncestors = new ulong[order.Length * _ancestorWordsPerBlock];
         var writesBefore = new bool[order.Length];
@@ -292,7 +279,7 @@ internal sealed class PassiveCallableVcBuilder
             Fact(Equal(_factory.Variable(parameter.Current), _factory.Variable(parameter.Entry)), entry, "input");
         }
 
-        _incoming.Add(program.Entry, [new(_factory.Boolean(true), initial, null)]);
+        _encoder.SeedEntry(program.Entry, initial);
         var freshSeen = new HashSet<IrId>();
         for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
         {
@@ -301,100 +288,51 @@ internal sealed class PassiveCallableVcBuilder
             _activeBlockIndex = blockIndex;
             var block = program.GetBlock(blockId);
             var site = block.Instructions[0].Operation;
-            var predecessors = _incoming[blockId];
-            IrTerm reach = Fresh(_factory.BooleanType);
-            Fact(Equal(reach, DisjoinEdges(predecessors)), site, "reach");
-            var firstState = predecessors[0].State;
-            var state = new Dictionary<IrVarId, IrTerm>(firstState.Count);
-            var stateOrder = new List<IrVarId>(firstState.Count);
+            if (!_encoder.TryGetPredecessors(blockId, out var predecessors))
+            { continue; }
+            var reach = _encoder.EnterBlock(predecessors, site);
+            var stateOrder = new List<IrVarId>(predecessors[0].State.Count);
+            var state = _encoder.MergeStates(predecessors, site, variable => _factory.GetVariableInfo(variable).Type,
+                (edges, variable) =>
+                {
+                    if (!edges.Exists(edge => HasStringConcat(edge.State[variable])))
+                    { return null; }
+                    var merged = edges[^1].State[variable];
+                    for (var index = edges.Count - 2; index >= 0; index--)
+                    { merged = _factory.Conditional(edges[index].Reach, edges[index].State[variable], merged); }
+                    return merged;
+                },
+                (variable, phi, edges) =>
+                {
+                    IrTerm? receiverPath = null;
+                    var onlyInputs = true;
+                    foreach (var predecessor in edges)
+                    {
+                        var origin = Origin(predecessor.State[variable]);
+                        onlyInputs &= origin.OnlyInputs;
+                        if (origin.ReceiverPath is { } path)
+                        { var via = And(predecessor.Reach, path); receiverPath = receiverPath == null ? via : Or(receiverPath, via); }
+                    }
+                    if (receiverPath != null || onlyInputs)
+                    { origins.Add(phi.Id, (receiverPath, onlyInputs)); }
+                }, stateOrder);
             void SetState(IrVarId variable, IrTerm replacement)
             {
                 if (!state.ContainsKey(variable))
                 { stateOrder.Add(variable); }
                 state[variable] = replacement;
             }
-            var candidateVariables = new IrVarId[firstState.Count];
-            var candidatePosition = 0;
-            foreach (var variable in firstState.Keys)
-            { candidateVariables[candidatePosition++] = variable; }
-            Array.Sort(candidateVariables, static (left, right) => left.Value.CompareTo(right.Value));
-            for (var variableIndex = 0; variableIndex < candidateVariables.Length; variableIndex++)
-            {
-                var variable = candidateVariables[variableIndex];
-                Spend(predecessors.Count);
-                var incomingValue = firstState[variable];
-                var allPresent = true;
-                var allSame = true;
-                for (var predIndex = 1; predIndex < predecessors.Count; predIndex++)
-                {
-                    if (!predecessors[predIndex].State.TryGetValue(variable, out var predValue))
-                    { allPresent = false; break; }
-                    if (predValue.Id != incomingValue.Id)
-                    { allSame = false; }
-                }
-                if (!allPresent)
-                { continue; }
-                if (allSame)
-                {
-                    state.Add(variable, incomingValue);
-                    stateOrder.Add(variable);
-                    continue;
-                }
-                var anyConcat = false;
-                for (var predIndex = 0; predIndex < predecessors.Count; predIndex++)
-                {
-                    if (HasStringConcat(predecessors[predIndex].State[variable]))
-                    { anyConcat = true; break; }
-                }
-                if (anyConcat)
-                {
-                    var merged = predecessors[^1].State[variable];
-                    for (var index = predecessors.Count - 2; index >= 0; index--)
-                    { merged = _factory.Conditional(predecessors[index].Reach, predecessors[index].State[variable], merged); }
-                    state.Add(variable, merged);
-                    stateOrder.Add(variable);
-                    continue;
-                }
-                var phi = Fresh(_factory.GetVariableInfo(variable).Type);
-                IrTerm? receiverPath = null;
-                var onlyInputs = true;
-                for (var predIndex = 0; predIndex < predecessors.Count; predIndex++)
-                {
-                    var predecessor = predecessors[predIndex];
-                    var incoming = predecessor.State[variable];
-                    Fact(Guard(predecessor.Reach, Equal(phi, incoming)), site, "phi");
-                    var origin = Origin(incoming);
-                    onlyInputs &= origin.OnlyInputs;
-                    if (origin.ReceiverPath is { } path)
-                    {
-                        var viaReceiver = And(predecessor.Reach, path);
-                        receiverPath = receiverPath == null ? viaReceiver : Or(receiverPath, viaReceiver);
-                    }
-                }
-                if (receiverPath != null || onlyInputs)
-                { origins.Add(phi.Id, (receiverPath, onlyInputs)); }
-                state.Add(variable, phi);
-                stateOrder.Add(variable);
-            }
-            IrTerm? pendingException = null;
-            if (predecessors.All(edge => edge.PendingException != null))
-            {
-                pendingException = predecessors[0].PendingException!;
-                if (predecessors.Any(edge => edge.PendingException!.Id != pendingException.Id))
-                {
-                    pendingException = Fresh(_factory.IntegerType);
-                    foreach (var predecessor in predecessors)
-                    {
-                        Spend();
-                        _exceptionFacts.Add((Guard(predecessor.Reach, Equal(pendingException, predecessor.PendingException!)), site));
-                    }
-                }
-            }
+            var pendingException = _encoder.MergePendingExceptions(predecessors, site);
             foreach (var instruction in block.Instructions)
             {
                 Spend();
                 if (_sequenceReaders.Contains(instruction.Id))
                 { _reads.Add(reach); }
+                if (_encoder.TryEncodeTerminator(instruction, reach, state, pendingException,
+                    (term, s) => TryRewrite(EvaluatedIfObserved(term), s, out var rewritten) ? rewritten : null,
+                    ExceptionCode, (r, k) => _exceptions.Add((r, k)), out var ok,
+                    throwReach => _potentialExceptionAllocations.Add(throwReach)))
+                { if (!ok) { return null; } continue; }
                 switch (instruction)
                 {
                     case IrAllocationInstruction allocation:
@@ -660,24 +598,6 @@ internal sealed class PassiveCallableVcBuilder
                         Fact(Equal(filtered, And(reach, condition)), assume.Operation, "assume", userAssume: !_stops.Contains(assume.Id));
                         reach = filtered;
                         break;
-                    case IrBranchInstruction branch:
-                        if (!TryRewrite(EvaluatedIfObserved(branch.Condition), state, out var branchCondition))
-                        { return null; }
-                        AddEdge(branch.WhenTrue, And(reach, branchCondition), state, pendingException, branch.Operation);
-                        AddEdge(branch.WhenFalse, And(reach, Not(branchCondition)), state, pendingException, branch.Operation);
-                        break;
-                    case IrGotoInstruction go:
-                        AddEdge(go.Target, reach, state, pendingException, go.Operation);
-                        break;
-                    case IrThrowInstruction thrown:
-                        _potentialExceptionAllocations.Add(reach);
-                        AddEdge(thrown.Target, reach, state, _factory.Integer(ExceptionCode(thrown)), thrown.Operation);
-                        break;
-                    case IrExceptionalExitInstruction:
-                        if (pendingException == null)
-                        { return null; }
-                        _exceptions.Add((reach, pendingException));
-                        break;
                     case IrReturnInstruction returned:
                         IrTerm? returnedValue = null;
                         if (returned.Value is { } expression && !TryRewrite(EvaluatedIfObserved(expression), state, out returnedValue))
@@ -734,14 +654,7 @@ internal sealed class PassiveCallableVcBuilder
         }
         var frozenEntryAssumptions = entryAssumptions.ToImmutable();
         var frozenGoals = goals.ToImmutable();
-        IrTerm normalCompletion = _factory.Boolean(false);
-        foreach (var returned in _returns)
-        {
-            Spend();
-            normalCompletion = _factory.Binary(IrBinaryOperator.OrElse, normalCompletion, returned.Reach);
-        }
-        var completionVariable = Fresh(_factory.BooleanType);
-        Fact(Equal(completionVariable, normalCompletion), entry, "normal-completion");
+        var completionVariable = _encoder.CompleteNormalPaths(_returns.Select(static r => r.Reach), entry);
         foreach (var fact in _exceptionFacts)
         { Fact(fact.Predicate, fact.Site, "exception-kind"); }
         return new(this, frozenEntryAssumptions, frozenGoals, completionVariable, loopSearch, boundedSearch);
@@ -757,26 +670,10 @@ internal sealed class PassiveCallableVcBuilder
         return ExplicitSiteCode + _explicitSites.IndexOf(thrown.Operation);
     }
 
-    private void AddEdge(IrBlockId destination, IrTerm condition, Dictionary<IrVarId, IrTerm> state,
-        IrTerm? pendingException, OperationId site)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(destination.IsDefault, nameof(destination));
-        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        Spend(state.Count);
-        var edge = Fresh(_factory.BooleanType);
-        Fact(Equal(edge, condition), site, "edge");
-        if (!_incoming.TryGetValue(destination, out var predecessors))
-        { _incoming.Add(destination, predecessors = []); }
-        predecessors.Add(new(edge, new Dictionary<IrVarId, IrTerm>(state), pendingException));
-    }
-
     private IrVariableTerm Fresh(IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        Spend();
-        var variable = _factory.CreateVariable("passive:" + _fresh++.ToString(CultureInfo.InvariantCulture), type);
-        _model.Add(variable);
-        return _factory.Variable(variable);
+        return _encoder.Fresh(type);
     }
 
     private void Fact(IrTerm predicate, OperationId site, string kind, bool userAssume = false)
@@ -1076,13 +973,7 @@ internal sealed class PassiveCallableVcBuilder
         }
     }
 
-    private void Spend(int amount = 1)
-    {
-        _cancellationToken.ThrowIfCancellationRequested();
-        if (_remainingWork < amount)
-        { throw new ConstructionLimitException(); }
-        _remainingWork -= amount;
-    }
+    private void Spend(int amount = 1) => _encoder.Spend(amount);
 
     private bool MayShareStorage(IrMemberId first, IrMemberId second)
     {
@@ -1113,16 +1004,11 @@ internal sealed class PassiveCallableVcBuilder
                     _factory.TryGetClosedClassReferenceBase(type, out _)));
     }
 
-    private IrTerm Equal(IrTerm left, IrTerm right)
-    { return _factory.Binary(IrBinaryOperator.Equal, left, right); }
-    private IrTerm And(IrTerm left, IrTerm right)
-    { return _factory.Binary(IrBinaryOperator.AndAlso, left, right); }
-    private IrTerm Or(IrTerm left, IrTerm right)
-    { return _factory.Binary(IrBinaryOperator.OrElse, left, right); }
-    private IrTerm Not(IrTerm value)
-    { return _factory.Unary(IrUnaryOperator.Not, value); }
-    private IrTerm Guard(IrTerm reach, IrTerm predicate)
-    { return Or(Not(reach), predicate); }
+    private IrTerm Equal(IrTerm left, IrTerm right) => _encoder.Equal(left, right);
+    private IrTerm And(IrTerm left, IrTerm right) => _encoder.And(left, right);
+    private IrTerm Or(IrTerm left, IrTerm right) => _encoder.Or(left, right);
+    private IrTerm Not(IrTerm value) => _encoder.Not(value);
+    private IrTerm Guard(IrTerm reach, IrTerm predicate) => _encoder.Guard(reach, predicate);
 
     private bool IsIntegerCastOfAtom(IrTerm value)
     {
@@ -1154,12 +1040,5 @@ internal sealed class PassiveCallableVcBuilder
         return value is IrOpaqueTerm { Receiver: { } owner } && IrFieldSites.IsFieldRead(_factory, value)
             ? Not(Equal(owner, _factory.Null(owner.Type)))
             : _factory.Boolean(true);
-    }
-    private IrTerm DisjoinEdges(List<Edge> edges)
-    {
-        IrTerm result = _factory.Boolean(false);
-        for (var index = 0; index < edges.Count; index++)
-        { result = Or(result, edges[index].Reach); }
-        return result;
     }
 }
