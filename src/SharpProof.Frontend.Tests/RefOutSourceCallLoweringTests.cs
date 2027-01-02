@@ -554,7 +554,7 @@ public sealed class RefOutSourceCallLoweringTests
     [TestCase("int Target(Box b, string s) { int before = b.Count; return BeforeFieldInitParser.TryParse(s, out var x) ? before + x : before; }", false)]
     [TestCase("bool Target(Box b, out int x) => BeforeFieldInitParser.TryParse(b.Name!, out x);", false)]
     [TestCase("int Target(string s) { try { return BeforeFieldInitParser.TryParse(s, out var x) ? x : -1; } catch { return 0; } }", true)]
-    [TestCase("bool Target(string s, out int x) => ExplicitEnclosing.Nested.TryParse(s, out x);", false)]
+    [TestCase("bool Target(string s, out int x) => ExplicitEnclosing.Nested.TryParse(s, out x);", true)]
     [TestCase("bool Target(string s, out int x) => BeforeFieldInitParser.Guarded(s, out x);", false)]
     [TestCase("bool Target(BeforeFieldInitReader r, string s, out int x) => r.TryRead(s, out x);", true)]
     [TestCase("int Target(BeforeFieldInitReader r, string s) => r.TryRead(s, out var x) ? x : -1;", true)]

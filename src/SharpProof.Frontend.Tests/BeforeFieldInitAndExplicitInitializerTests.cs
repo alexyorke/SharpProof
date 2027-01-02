@@ -1147,7 +1147,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => StaticHelpers.CallsExplicit();", true)]
     [TestCase("int Target(int x) => StaticHelpers.Repeats(x);", true)]
     [TestCase("int Target(int x) { int y = StaticHelpers.WritesField(); if (y < 0) throw new System.InvalidOperationException(); return y + x; }", true)]
-    [TestCase("int Target(int x) => Enclosing.Nested.Plain(x);", false)]
+    [TestCase("int Target(int x) => Enclosing.Nested.Plain(x);", true)]
     public void BeforeFieldInitStaticMethodsLowerWhenTheyReachNoStaticState(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);

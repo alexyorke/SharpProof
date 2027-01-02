@@ -76,9 +76,12 @@ public sealed class NestedInitGateSessionLoweringTests
             admitsUnknownCalls: true);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
+        // The type-local initializer rule now admits the combine operator
+        // through expansion instead of an unexpanded call snapshot.
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That(CallNames(subject, lowered).Any(name => name.Contains("op_BitwiseAnd", StringComparison.Ordinal)), Is.True,
-            "combine operator call expected");
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
     }
 
     [Test] public void LiftedAdditionOnCleanNestedStructLowersExactly()
