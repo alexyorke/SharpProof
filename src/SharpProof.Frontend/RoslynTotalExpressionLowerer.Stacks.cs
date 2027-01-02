@@ -15,16 +15,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return _factory.Binary(IrBinaryOperator.BitwiseAnd, value, _factory.Integer(int.MaxValue));
     }
 
-    private GuardedExpression? StackClause(IPropertyReferenceOperation property, TotalParameterState state, int depth)
-        => LinearClause(property, state, depth, isQueue: false);
-
     private GuardedExpression? QueueClause(IPropertyReferenceOperation property, TotalParameterState state, int depth)
-        => LinearClause(property, state, depth, isQueue: true);
+        => StackClause(property, state, depth);
 
-    private GuardedExpression? LinearClause(IPropertyReferenceOperation property, TotalParameterState state, int depth, bool isQueue)
+    private GuardedExpression? StackClause(IPropertyReferenceOperation property, TotalParameterState state, int depth)
     {
-        if (property.Instance is not { } instance || property.Property.GetMethod is not { } getter ||
-            !(isQueue ? CSharpOperationSemantics.IsQueueStateMember(getter) : CSharpOperationSemantics.IsStackStateMember(getter)))
+        if (property.Instance is not { } instance || property.Property.GetMethod is not { } getter)
+        { return null; }
+        var isQueue = CSharpOperationSemantics.IsFrameworkFifoQueueType(getter.ContainingType);
+        if (!CSharpOperationSemantics.IsLinearCollectionStateMember(getter, isQueue, null))
         { return null; }
         var receiver = LowerClause(instance, state, depth + 1);
         if (!receiver.Classification.IsExact)
@@ -35,13 +34,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             FrontendSubsetClassification.Exact);
     }
 
-    private TotalBodyValue? StackBody(IOperation operation, IrBlockId block, int depth)
-        => LinearBody(operation, block, depth, isQueue: false);
-
     private TotalBodyValue? QueueBody(IOperation operation, IrBlockId block, int depth)
-        => LinearBody(operation, block, depth, isQueue: true);
+        => StackBody(operation, block, depth);
 
-    private TotalBodyValue? LinearBody(IOperation operation, IrBlockId block, int depth, bool isQueue)
+    private TotalBodyValue? StackBody(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
@@ -52,9 +48,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var method = creation?.Constructor ?? invocation?.TargetMethod ?? property?.Property.GetMethod;
         var instance = invocation?.Instance ?? property?.Instance;
         var knownElement = method == null ? null : _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault());
-        var admitted = method != null && (isQueue
-            ? CSharpOperationSemantics.IsQueueStateMember(method, knownElement)
-            : CSharpOperationSemantics.IsStackStateMember(method, knownElement));
+        var isQueue = method != null && CSharpOperationSemantics.IsFrameworkFifoQueueType(method.ContainingType);
+        var admitted = method != null && CSharpOperationSemantics.IsLinearCollectionStateMember(method, isQueue, knownElement);
         if (method == null || creation == null && instance == null || !admitted ||
             creation?.Initializer is { Initializers.IsEmpty: false })
         { return null; }
@@ -93,27 +88,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var prefix = isQueue ? "queue" : "stack";
         var owner = AsObject(receiver.Value.Value);
         var countField = LinearField(prefix, "count", _factory.IntegerType);
+        var headField = LinearField(prefix, "head", _factory.IntegerType);
         var count = MaskNonNegative(_factory.PureOpaque(countField, owner));
         var name = method.AssociatedSymbol?.Name ?? method.Name;
         if (name == "Count")
         { return new(count, block, FrontendSubsetClassification.Exact); }
+        if (method.ReturnsVoid && arguments.IsEmpty)
+        {
+            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField, _factory.Integer(0));
+            _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, headField, _factory.Integer(0));
+            return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
+        }
         var oldCount = Pin(operation, new(count, block, FrontendSubsetClassification.Exact));
         block = oldCount.Continuation;
-        IrTerm? oldHead = null;
-        IrMemberId headField = default;
-        if (isQueue)
-        {
-            headField = LinearField(prefix, "head", _factory.IntegerType);
-            var pinnedHead = Pin(operation, new(MaskNonNegative(_factory.PureOpaque(headField, owner)), block, FrontendSubsetClassification.Exact));
-            oldHead = pinnedHead.Value;
-            block = pinnedHead.Continuation;
-        }
+        var pinnedHead = Pin(operation, new(MaskNonNegative(_factory.PureOpaque(headField, owner)), block, FrontendSubsetClassification.Exact));
+        block = pinnedHead.Continuation;
         var contents = LinearField(prefix, "value", _context.Type(method.ContainingType.TypeArguments[0]));
-        if (name is "Push" or "Enqueue")
+        if (method.ReturnsVoid)
         {
             block = ListRuntimeEffects(operation, method, [owner, values[0]],
                 _factory.Binary(IrBinaryOperator.Equal, oldCount.Value, _factory.Integer(int.MaxValue)), block);
-            var slot = isQueue ? MaskNonNegative(_factory.Binary(IrBinaryOperator.Add, oldHead!, oldCount.Value)) : oldCount.Value;
+            var slot = isQueue ? MaskNonNegative(_factory.Binary(IrBinaryOperator.Add, pinnedHead.Value, oldCount.Value)) : oldCount.Value;
             _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, values[0], slot);
             _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, oldCount.Value, _factory.Integer(1)));
@@ -121,15 +116,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         block = LinearExceptionalPath(operation, method, [owner],
             _factory.Binary(IrBinaryOperator.Equal, oldCount.Value, _factory.Integer(0)), block, prefix);
-        var index = isQueue ? oldHead! : _factory.Binary(IrBinaryOperator.Subtract, oldCount.Value, _factory.Integer(1));
+        var index = isQueue ? pinnedHead.Value : _factory.Binary(IrBinaryOperator.Subtract, oldCount.Value, _factory.Integer(1));
         var popped = Pin(operation, new(_factory.PureOpaque(contents, owner, index), block, FrontendSubsetClassification.Exact));
-        if (isQueue)
+        if (name != "Peek")
         {
-            _builder!.FieldStore(popped.Continuation, _context.Site(operation), IrWriteRegion.Field, owner, headField,
-                MaskNonNegative(_factory.Binary(IrBinaryOperator.Add, oldHead!, _factory.Integer(1))));
+            if (isQueue)
+            {
+                _builder!.FieldStore(popped.Continuation, _context.Site(operation), IrWriteRegion.Field, owner, headField,
+                    MaskNonNegative(_factory.Binary(IrBinaryOperator.Add, pinnedHead.Value, _factory.Integer(1))));
+            }
+            _builder!.FieldStore(popped.Continuation, _context.Site(operation), IrWriteRegion.Field, owner, countField,
+                _factory.Binary(IrBinaryOperator.Subtract, oldCount.Value, _factory.Integer(1)));
         }
-        _builder!.FieldStore(popped.Continuation, _context.Site(operation), IrWriteRegion.Field, owner, countField,
-            _factory.Binary(IrBinaryOperator.Subtract, oldCount.Value, _factory.Integer(1)));
         return popped;
     }
 
