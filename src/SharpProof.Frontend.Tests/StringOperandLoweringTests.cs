@@ -130,6 +130,29 @@ public sealed class StringOperandLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [TestCase("System.FormattableString Target() => $\"plain\";", true)]
+    [TestCase("System.FormattableString Target(int i) => $\"{i}\";", true)]
+    [TestCase("System.FormattableString Target(string s, int i, bool b, char c) => $\"{s}/{i}/{b}/{c}\";", true)]
+    [TestCase("System.FormattableString Target(double d, decimal m, System.DayOfWeek e) => $\"{d}/{m}/{e}\";", true)]
+    [TestCase("System.FormattableString Target(object o) => $\"{o}\";", false)]
+    [TestCase("System.FormattableString Target(int? n) => $\"{n}\";", false)]
+    [TestCase("System.FormattableString Target(P p) => $\"{p}\";", false)]
+    [TestCase("System.FormattableString Target(Box b) => $\"{b}\";", false)]
+    public void FormattableStringFactoryEffectsMatchHoleKinds(string member, bool allocatesOnly)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, Types);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain("FormattableStringFactory"));
+        Assert.That(
+            IrOpaqueCallSite.Effects(subject.Factory, call.Operation),
+            Is.EqualTo(allocatesOnly ? IrOpaqueCallEffects.Allocates : IrOpaqueCallEffects.All)
+        );
+    }
+
     [TestCase("System.FormattableString Target(string s) => $\"{(nint?)s.Length + 1}\";")]
     public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
     {
