@@ -50,7 +50,9 @@ internal static class MethodEquivalenceVerifier
             if (peerTarget.Total is not { } leftTotal ||
                 target.Total is not { } rightTotal ||
                 leftTotal.IsBodyAbstraction ||
-                rightTotal.IsBodyAbstraction)
+                rightTotal.IsBodyAbstraction ||
+                !leftTotal.EffectsCompleteAtEntry ||
+                !rightTotal.EffectsCompleteAtEntry)
             {
                 publish(Unknown(target, claim.ClaimId, WorkerClaimReason.UnsupportedBody));
                 continue;
