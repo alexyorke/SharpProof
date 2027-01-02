@@ -63,7 +63,7 @@ internal sealed partial class WorkerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(native.Outcome, Is.Null);
-            Assert.That(native.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+            Assert.That(native.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
             Assert.That(native.LockWitness, Is.Null);
             Assert.That(native.Core, Is.Empty);
         }
@@ -72,7 +72,7 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var result = AssertClaimVerdict(response, WorkerClaimOutcome.Unknown, WorkerClaimReason.UnsupportedBody, WorkerVacuityKind.None);
+        var result = AssertClaimVerdict(response, WorkerClaimOutcome.Unknown, WorkerClaimReason.CounterexampleNotReplayable, WorkerVacuityKind.None);
 
         using (Assert.EnterMultipleScope())
         {
@@ -81,6 +81,51 @@ internal sealed partial class WorkerTests
             Assert.That(result.EffectCertainty, Is.EqualTo(WorkerEffectEvidenceCertainty.Unavailable));
             Assert.That(result.ProofCore, Is.Empty);
             Assert.That(result.EffectWitness, Is.Null);
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+        }
+    }
+
+    [TestCase(10, true)]
+    [TestCase(6, false)]
+    [TestCase(0, false)]
+    public async Task SynchronizationAllowedLoopUsesInvariantProofWithoutTrustingBoundedSearch(int threshold, bool expectProven)
+    {
+        var source = $$"""
+            using System.Linq;
+            using SharpProof.Attributes;
+            public static class Subject {
+                [AllowedCapabilities(SharpProofCapability.Synchronization)]
+                public static void Target(int n, object gate) {
+                    Contract.Requires(n >= 0 && n <= 10);
+                    Contract.Requires(gate != null);
+                    for (int i = 0; i < n; i++) {
+                        lock (gate) { }
+                        if (i >= {{threshold}}) {
+                            Enumerable.Empty<int>();
+                        }
+                    }
+                }
+            }
+            """;
+        using var project = await TestProject.CreateAsync(source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
+        using var worker = SharpProofWorker.Create(request.Budgets);
+        var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = response.ClaimResults.Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+            Assert.That(response.Errors, Is.Empty);
+            Assert.That(
+                result.Outcome,
+                expectProven ? Is.EqualTo(WorkerClaimOutcome.Proven) : Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+                WorkerProtocolJson.SerializeResponse(response)
+            );
+            if (expectProven)
+            {
+                Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
+            }
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }
     }

@@ -35,7 +35,7 @@ internal sealed partial class WorkerTests
                 Is.EqualTo(resourceMessage ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Proven),
                 WorkerProtocolJson.SerializeResponse(response)
             );
-            Assert.That(result.Reason, Is.EqualTo(resourceMessage ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
+            Assert.That(result.Reason, Is.EqualTo(resourceMessage ? WorkerClaimReason.CounterexampleNotReplayable : WorkerClaimReason.None));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }
     }
