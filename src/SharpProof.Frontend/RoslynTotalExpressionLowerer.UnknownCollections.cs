@@ -201,58 +201,37 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 !(collection.Parent is IArgumentOperation { Parent: IInvocationOperation invocation } && IsForkJoinJoin(invocation.TargetMethod))
                 ? UnknownCollectionShape.Compiler : null;
         }
-        if (type is not INamedTypeSymbol named || !named.DeclaringSyntaxReferences.IsEmpty)
-        { return type is INamedTypeSymbol source ? SourceCollectionShape(collection, source) : null; }
-        if (named.TypeKind == TypeKind.Interface)
+        if (type is not INamedTypeSymbol named)
+        { return null; }
+        var isSource = !named.DeclaringSyntaxReferences.IsEmpty;
+        if (!isSource && named.TypeKind == TypeKind.Interface)
         { return IsFrameworkCollectionInterface(named) ? UnknownCollectionShape.Compiler : null; }
-        if (named.TypeKind == TypeKind.Struct && IsFrameworkSpan(named))
+        if (!isSource && named.TypeKind == TypeKind.Struct && IsFrameworkSpan(named))
         { return UnknownCollectionShape.Span; }
         var construct = collection.ConstructMethod;
+        var isEmpty = collection.Syntax is CollectionExpressionSyntax { Elements.Count: 0 };
         if (construct == null)
-        {
-            return named.TypeKind == TypeKind.Struct && IsEmptyBrackets(collection)
-                ? UnknownCollectionShape.DefaultStruct : null;
-        }
-        if (!construct.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(construct.ContainingNamespace) ||
-            MetadataCallee?.Invoke(construct) != null)
-        { return null; }
+        { return named.TypeKind == TypeKind.Struct && isEmpty ? UnknownCollectionShape.DefaultStruct : null; }
+        var isMetadataConstruct = construct.DeclaringSyntaxReferences.IsEmpty &&
+            !IsSharpProofApi(construct.ContainingNamespace) && MetadataCallee?.Invoke(construct) == null;
         if (construct.MethodKind != MethodKind.Constructor)
-        { return construct.IsStatic && construct.Parameters.Length == 1 ? UnknownCollectionShape.Builder : null; }
-        if (named.TypeKind is not (TypeKind.Class or TypeKind.Struct) || !TakesNoWrittenArgument(construct) ||
-            !IsEmptyBrackets(collection) && !HasMetadataAddCollection(named, collection))
-        { return null; }
-        return named.TypeKind == TypeKind.Class ? UnknownCollectionShape.Class
-            : IsEmptyBrackets(collection) && construct.IsImplicitlyDeclared ? UnknownCollectionShape.DefaultStruct
-            : UnknownCollectionShape.Struct;
-    }
-
-    private UnknownCollectionShape? SourceCollectionShape(ICollectionExpressionOperation collection, INamedTypeSymbol type)
-    {
-        if (collection.ConstructMethod is { MethodKind: MethodKind.Ordinary, IsStatic: true, Parameters.Length: 1 } builder &&
-            builder.Parameters[0].RefKind == RefKind.None)
         {
-            if (builder.DeclaringSyntaxReferences.IsEmpty)
-            {
-                return !IsSharpProofApi(builder.ContainingNamespace) && MetadataCallee?.Invoke(builder) == null
-                    ? UnknownCollectionShape.Builder : null;
-            }
-            return SourceCollectionBuilder?.Invoke(builder, type) == true ? UnknownCollectionShape.Builder : null;
+            return construct.MethodKind == MethodKind.Ordinary && construct.IsStatic &&
+                construct.Parameters.Length == 1 && construct.Parameters[0].RefKind == RefKind.None &&
+                (isMetadataConstruct || isSource && SourceCollectionBuilder?.Invoke(construct, named) == true)
+                ? UnknownCollectionShape.Builder : null;
         }
-        if (!IsEmptyBrackets(collection))
+        if (named.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
+            !construct.Parameters.All(static p => p.RefKind == RefKind.None && (p.IsOptional || p.IsParams)))
         { return null; }
-        if (type.TypeKind == TypeKind.Struct)
-        {
-            if (collection.ConstructMethod is null or { IsImplicitlyDeclared: true })
-            { return UnknownCollectionShape.DefaultStruct; }
-            return collection.ConstructMethod is { MethodKind: MethodKind.Constructor } structCtor &&
-                TakesNoWrittenArgument(structCtor) && SourceCollectionConstruction?.Invoke(structCtor) == true
-                ? UnknownCollectionShape.Struct : null;
-        }
-        return type.TypeKind == TypeKind.Class &&
-            collection.ConstructMethod is { MethodKind: MethodKind.Constructor } declared && TakesNoWrittenArgument(declared) &&
-            _factory.GetTypeInfo(_context.Type(type)).Kind == IrTypeKind.Reference &&
-            SourceCollectionConstruction?.Invoke(declared) == true
-            ? UnknownCollectionShape.Class : null;
+        if (named.TypeKind == TypeKind.Struct && isEmpty && construct.IsImplicitlyDeclared)
+        { return UnknownCollectionShape.DefaultStruct; }
+        if (!isSource ? !isMetadataConstruct
+            : (named.TypeKind == TypeKind.Class && _factory.GetTypeInfo(_context.Type(named)).Kind != IrTypeKind.Reference) ||
+                SourceCollectionConstruction?.Invoke(construct) != true)
+        { return null; }
+        return !isEmpty && !HasMetadataAddCollection(named, collection) ? null
+            : named.TypeKind == TypeKind.Class ? UnknownCollectionShape.Class : UnknownCollectionShape.Struct;
     }
 
     private bool IsFrameworkSpan(INamedTypeSymbol type)
@@ -261,16 +240,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return type.Arity == 1 &&
             (CSharpOperationSemantics.IsBoundFrameworkType(type, "System.ReadOnlySpan`1", compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(type, "System.Span`1", compilation));
-    }
-
-    private static bool IsEmptyBrackets(ICollectionExpressionOperation collection)
-    {
-        return collection.Syntax is CollectionExpressionSyntax { Elements.Count: 0 };
-    }
-
-    private static bool TakesNoWrittenArgument(IMethodSymbol constructor)
-    {
-        return constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None && (parameter.IsOptional || parameter.IsParams));
     }
 
     private static bool IsFrameworkCollectionInterface(INamedTypeSymbol type)
@@ -282,8 +251,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private bool HasMetadataAddCollection(INamedTypeSymbol type, ICollectionExpressionOperation collection)
     {
-        if (type.IsAbstract || !type.DeclaringSyntaxReferences.IsEmpty ||
-            type.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
+        if (type.IsAbstract || type.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
             _context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp)
         { return false; }
         var adds = ImmutableArray.CreateBuilder<IMethodSymbol>();
@@ -291,12 +259,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             foreach (var add in current.GetMembers("Add").OfType<IMethodSymbol>())
             {
-                if (add.IsStatic || add.DeclaredAccessibility != Accessibility.Public || add.Parameters.IsEmpty)
+                if (add.IsStatic || add.Parameters.IsEmpty)
                 { continue; }
-                if (!add.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(add.ContainingNamespace) ||
-                    MetadataCallee?.Invoke(add) != null)
+                if (!add.DeclaringSyntaxReferences.IsEmpty ||
+                    add.DeclaredAccessibility == Accessibility.Public &&
+                    (IsSharpProofApi(add.ContainingNamespace) || MetadataCallee?.Invoke(add) != null))
                 { return false; }
-                if (add.Parameters.Length == 1 && add.Parameters[0].RefKind == RefKind.None)
+                if (add.DeclaredAccessibility == Accessibility.Public &&
+                    add.Parameters.Length == 1 && add.Parameters[0].RefKind == RefKind.None)
                 { adds.Add(add); }
             }
         }

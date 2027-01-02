@@ -89,8 +89,12 @@ public sealed class UnknownCollectionLoweringTests
 
     [TestCase("Ctx x = []; return a;")]
     [TestCase("Ctx x = []; return x.Count;")]
+    [TestCase("Ctx x = [a]; return a;")]
     [TestCase("Bag x = []; return a;")]
     [TestCase("Bag x = []; return x.Count;")]
+    [TestCase("Bag x = [a]; return x.Count;")]
+    [TestCase("Bag x = [a, 1]; return x.Count;")]
+    [TestCase("int[] s = new int[2]; Bag x = [..s, 1]; return x.Count;")]
     [TestCase("System.Text.Json.Nodes.JsonObject x = []; return a;")]
     [TestCase("System.Text.Json.Nodes.JsonArray x = []; return a;")]
     [TestCase("BuiltStruct x = [a, 1]; return a;")]
@@ -124,7 +128,6 @@ public sealed class UnknownCollectionLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    [TestCase("Ctx x = [a]; return a;")]
     [TestCase("Stateful x = []; return a;")]
     [TestCase("StatefulImplicit x = []; return a;")]
     [TestCase("InitializerBag x = []; return a;")]
@@ -150,7 +153,6 @@ public sealed class UnknownCollectionLoweringTests
         Assert.That(subject.LowerSourceCalls(true, opaqueCalls: true).IsExact, Is.False);
     }
 
-    [TestCase("Bag x = [a]; return x.Count;")]
     [TestCase("System.Collections.Generic.List<int> x = [.. new Bag(), Name(a).Length]; return x.Count;")]
     [TestCase("System.Text.Json.Nodes.JsonArray x = [.. new Bag(), 1]; return a;")]
     [TestCase("System.Collections.Generic.List<int> x = [__refvalue(__makeref(a), int)]; return x.Count;")]
@@ -488,5 +490,70 @@ public sealed class UnknownCollectionLoweringTests
         );
 
         Assert.That(lowering.IsExact, Is.EqualTo(expectedExact), lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("Bag x = [a, 1]; return x.Count;", 3)]
+    [TestCase("int[] s = new int[2]; Bag x = [..s, 1]; return x.Count;", 4)]
+    [TestCase("OpenBag x = [a, 1]; return x.Count;", 3)]
+    public void SourceSubclassInheritingMetadataAddLowersWithOpaqueSteps(string body, int expectedCalls)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int a) { " + body + " }",
+            Types + " public class OpenBag : System.Collections.Generic.List<int> { }"
+        );
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks
+            .SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
+            .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name))
+            .ToArray();
+        Assert.That(calls, Has.Length.EqualTo(expectedCalls));
+        Assert.That(calls[0], Does.StartWith("collection-expression:construct:"));
+        Assert.That(calls[^1], Does.StartWith("collection-expression:add:"));
+    }
+
+    [TestCase("ShadowAddBag x = [a, 1]; return a;")]
+    [TestCase("InternalAddBag x = [a, 1]; return a;")]
+    [TestCase("SourceBaseBag x = [a, 1]; return a;")]
+    [TestCase("OverrideAddBag x = [a, 1]; return a;")]
+    [TestCase("StatefulBag x = [a, 1]; return a;")]
+    public void SourceSubclassWithSourceOrUnsafeAddStaysRefused(string body)
+    {
+        var metadata = CSharpCompilation.Create(
+            "VirtualAddLib",
+            [
+                CSharpSyntaxTree.ParseText(
+                    """
+                    using System.Collections;
+                    using System.Collections.Generic;
+                    public class VirtualAddBase : IEnumerable<int>
+                    {
+                        public virtual void Add(int item) { }
+                        public IEnumerator<int> GetEnumerator() => null!;
+                        IEnumerator IEnumerable.GetEnumerator() => null!;
+                    }
+                    """
+                ),
+            ],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        using var pe = new MemoryStream();
+        CompilationAssert.EmitSucceeded(metadata.Emit(pe));
+        var references = TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(pe.ToArray()));
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int a) { " + body + " }",
+            "public sealed class ShadowAddBag : System.Collections.Generic.List<int> { public new void Add(int item) { throw new System.InvalidOperationException(); } } "
+                + "public sealed class InternalAddBag : System.Collections.Generic.List<int> { internal void Add(int item) { throw new System.InvalidOperationException(); } } "
+                + "public class SourceBase : System.Collections.Generic.IEnumerable<int> { public void Add(int item) { } public System.Collections.Generic.IEnumerator<int> GetEnumerator() => null!; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null!; } "
+                + "public sealed class SourceBaseBag : SourceBase { } "
+                + "public sealed class OverrideAddBag : VirtualAddBase { public override void Add(int item) { throw new System.InvalidOperationException(); } } "
+                + "public sealed class StatefulBag : System.Collections.Generic.List<int> { static StatefulBag() { System.Console.WriteLine(); } }",
+            references: references
+        );
+
+        Assert.That(Lower(subject).IsExact, Is.False);
     }
 }
