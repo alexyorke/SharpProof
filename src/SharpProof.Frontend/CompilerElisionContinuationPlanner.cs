@@ -14,8 +14,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
     private readonly ImmutableHashSet<BasicBlock>.Builder _compilerRestoredBlocks = ImmutableHashSet.CreateBuilder<BasicBlock>();
     private readonly ImmutableHashSet<BasicBlock>.Builder _regionSpecificationConditionals = ImmutableHashSet.CreateBuilder<BasicBlock>();
     private ImmutableQueue<BasicBlock> _compilerRestorePending = ImmutableQueue<BasicBlock>.Empty;
-    private ImmutableDictionary<(SyntaxTree Tree, int Start, int Length), (BasicBlock? Block, int Operation)>.Builder? _compilerOwnerBlocks;
-
     internal BasicBlock SpecificationContinuation(BasicBlock source)
     {
         if (_context.TryGetExactSpecificationContinuation(_regionGraph, _emissionCompilation, source, out var cached))
@@ -39,12 +37,8 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         { _regionSpecificationConditionals.Add(source); return; }
         if (!IsElidedSpecificationPart(value) || source.FallThroughSuccessor?.Destination == null)
         { return; }
-        if (_compilerElidedContinuations.TryGetValue(source, out var cached))
-        {
-            _compilerElidedPlans.AddUnique(source, cached);
-            return;
-        }
-        var continuation = RequireCompilerContinuation(source);
+        var continuation = _compilerElidedContinuations.TryGetValue(source, out var cached)
+            ? cached : RequireCompilerContinuation(source);
         _compilerElidedPlans.AddUnique(source, continuation);
     }
 
@@ -66,31 +60,45 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         if (source.BranchValue is not { } value || _emission?.OwningInvocation(value) is not { } owner ||
             !_emission.IsInvocationElided(owner))
         { return false; }
+        bool AllBelong(IEnumerable<IOperation?> operations)
+        {
+            foreach (var operation in operations)
+            {
+                SpendRegion();
+                if (operation == null) { continue; }
+                if (!BelongsToCompilerElidedOwner(operation, owner)) { return false; }
+            }
+            return true;
+        }
         foreach (var block in omitted)
         {
             SpendRegion();
-            foreach (var operation in block.Operations.Append(block.BranchValue))
-            {
-                if (operation == null)
-                { continue; }
-                SpendRegion();
-                if (!BelongsToCompilerElidedOwner(operation, owner))
-                { return false; }
-            }
+            if (!AllBelong(block.Operations.Append(block.BranchValue))) { return false; }
         }
-        IndexCompilerElidedOwners();
-        var syntax = owner.Syntax;
-        if (!_compilerOwnerBlocks!.TryGetValue((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length), out var candidate) ||
-            candidate.Block == null ||
-            !ReferenceEquals(CompilerElisionBoundary(source.EnclosingRegion), CompilerElisionBoundary(candidate.Block.EnclosingRegion)))
-        { return false; }
-        for (var ordinal = 0; ordinal <= candidate.Operation; ordinal++)
+        BasicBlock? candidateBlock = null;
+        var candidateOperation = 0;
+        foreach (var block in _regionGraph.Blocks)
         {
             SpendRegion();
-            if (!BelongsToCompilerElidedOwner(candidate.Block.Operations[ordinal], owner))
-            { return false; }
+            for (var ordinal = 0; ordinal < block.Operations.Length; ordinal++)
+            {
+                SpendRegion();
+                var operation = block.Operations[ordinal];
+                var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
+                if (expression is IInvocationOperation invocation && ReferenceEquals(invocation.Syntax.SyntaxTree, owner.Syntax.SyntaxTree) &&
+                    invocation.Syntax.Span == owner.Syntax.Span)
+                {
+                    if (candidateBlock != null) { return false; }
+                    candidateBlock = block;
+                    candidateOperation = ordinal;
+                }
+            }
         }
-        continuation = candidate.Block;
+        if (candidateBlock == null ||
+            !ReferenceEquals(CompilerElisionBoundary(source.EnclosingRegion), CompilerElisionBoundary(candidateBlock.EnclosingRegion)))
+        { return false; }
+        if (!AllBelong(candidateBlock.Operations.Take(candidateOperation + 1))) { return false; }
+        continuation = candidateBlock;
         RestoreCompilerBlock(continuation);
         return true;
     }
@@ -101,28 +109,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         return !_context.IsSpecificationOperation(expression) && _emission?.OwningInvocation(expression) is { } actual &&
             ReferenceEquals(actual.Syntax.SyntaxTree, owner.Syntax.SyntaxTree) && actual.Syntax.Span == owner.Syntax.Span &&
             _emission.IsInvocationElided(actual);
-    }
-
-    private void IndexCompilerElidedOwners()
-    {
-        if (_compilerOwnerBlocks != null)
-        { return; }
-        _compilerOwnerBlocks = ImmutableDictionary.CreateBuilder<(SyntaxTree Tree, int Start, int Length), (BasicBlock? Block, int Operation)>();
-        foreach (var block in _regionGraph.Blocks)
-        {
-            SpendRegion();
-            for (var ordinal = 0; ordinal < block.Operations.Length; ordinal++)
-            {
-                SpendRegion();
-                var operation = block.Operations[ordinal];
-                var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
-                if (expression is not IInvocationOperation invocation)
-                { continue; }
-                var syntax = invocation.Syntax;
-                var key = (syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length);
-                _compilerOwnerBlocks[key] = _compilerOwnerBlocks.ContainsKey(key) ? (null, 0) : (block, ordinal);
-            }
-        }
     }
 
     private ControlFlowRegion CompilerElisionBoundary(ControlFlowRegion region)
@@ -137,8 +123,7 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
 
     private void RestoreCompilerBlock(BasicBlock block)
     {
-        if (block.IsReachable || !_compilerRestoredBlocks.Add(block))
-        { return; }
+        if (block.IsReachable || !_compilerRestoredBlocks.Add(block)) { return; }
         _compilerRestorePending = _compilerRestorePending.Enqueue(block);
     }
 
@@ -182,16 +167,14 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
 
     private void RestoreCompilerEdge(ControlFlowBranch? edge)
     {
-        if (edge == null)
-        { return; }
+        if (edge == null) { return; }
         SpendRegion();
         foreach (var region in edge.FinallyRegions)
         {
             SpendRegion();
             RestoreCompilerBlock(_regionGraph.Blocks[region.FirstBlockOrdinal]);
         }
-        if (edge.Semantics == ControlFlowBranchSemantics.Regular && edge.Destination is { } destination)
-        { RestoreCompilerBlock(destination); }
+        if (edge.Semantics == ControlFlowBranchSemantics.Regular && edge.Destination is { } destination) { RestoreCompilerBlock(destination); }
     }
 
     internal static ControlFlowBranch ElidedEmissionSuccessor(BasicBlock source,
@@ -201,14 +184,12 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         if (source.ConditionKind == ControlFlowConditionKind.None || fall.Destination!.IsReachable ||
             allowUnreachableCompilerElision && !source.IsReachable)
         {
-            if (fall.Semantics != ControlFlowBranchSemantics.Regular || !fall.FinallyRegions.IsEmpty)
-            { throw new RoslynTotalProgramLowerer.RegionIncompleteException(); }
+            if (fall.Semantics != ControlFlowBranchSemantics.Regular || !fall.FinallyRegions.IsEmpty) { throw new RoslynTotalProgramLowerer.RegionIncompleteException(); }
             return fall;
         }
         var alternative = source.ConditionalSuccessor;
         if (alternative?.Destination is not { IsReachable: true } ||
-            alternative.Semantics != ControlFlowBranchSemantics.Regular || !alternative.FinallyRegions.IsEmpty)
-        { throw new RoslynTotalProgramLowerer.RegionIncompleteException(); }
+            alternative.Semantics != ControlFlowBranchSemantics.Regular || !alternative.FinallyRegions.IsEmpty) { throw new RoslynTotalProgramLowerer.RegionIncompleteException(); }
         return alternative;
     }
     internal bool IsElidedSpecificationPart(IOperation operation)
@@ -232,8 +213,8 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         var visited = ImmutableHashSet.CreateBuilder<BasicBlock>();
         var visitedOrder = ImmutableArray.CreateBuilder<BasicBlock>();
         var stops = new OrderedStops();
-        if (source.FallThroughSuccessor?.Destination == null || source.ConditionalSuccessor?.Destination == null ||
-            !EnqueueElidedEdge(source.FallThroughSuccessor, ref pending) || !EnqueueElidedEdge(source.ConditionalSuccessor, ref pending))
+        if (!EnqueueElidedEdge(source.FallThroughSuccessor, ref pending) ||
+            !EnqueueElidedEdge(source.ConditionalSuccessor, ref pending))
         { return false; }
         var owner = compilerMode && source.BranchValue is { } branch ? _emission?.OwningInvocation(branch) : null;
         var boundary = compilerMode ? null : CompilerElisionBoundary(source.EnclosingRegion);
@@ -323,30 +304,19 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
     private static bool EnqueueElidedEdge(ControlFlowBranch? edge, ref ImmutableStack<BasicBlock> pending)
     {
         RepositoryParameterGuard.NotNull(pending, nameof(pending));
-        if (edge == null)
-        { return true; }
+        if (edge == null) { return true; }
         if (edge.Semantics != ControlFlowBranchSemantics.Regular ||
-            !edge.FinallyRegions.IsEmpty || edge.Destination == null)
-        { return false; }
+            !edge.FinallyRegions.IsEmpty || edge.Destination == null) { return false; }
         pending = pending.Push(edge.Destination);
         return true;
     }
 
     internal bool IsRestored(BasicBlock block)
-    {
-        block = RepositoryParameterGuard.NotNull(block, nameof(block));
-        return _compilerRestoredBlocks.Contains(block);
-    }
+    { return _compilerRestoredBlocks.Contains(RepositoryParameterGuard.NotNull(block, nameof(block))); }
     internal bool IsSpecificationConditional(BasicBlock block)
-    {
-        block = RepositoryParameterGuard.NotNull(block, nameof(block));
-        return _regionSpecificationConditionals.Contains(block);
-    }
+    { return _regionSpecificationConditionals.Contains(RepositoryParameterGuard.NotNull(block, nameof(block))); }
     internal bool TryGetPlan(BasicBlock block, out BasicBlock target)
-    {
-        block = RepositoryParameterGuard.NotNull(block, nameof(block));
-        return _compilerElidedPlans.TryGetValue(block, out target!);
-    }
+    { return _compilerElidedPlans.TryGetValue(RepositoryParameterGuard.NotNull(block, nameof(block)), out target!); }
     internal sealed class OrderedStops : IEnumerable<BasicBlock>
     {
         private readonly ImmutableHashSet<BasicBlock>.Builder _members = ImmutableHashSet.CreateBuilder<BasicBlock>();
@@ -356,18 +326,13 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         internal int Count => _members.Count;
 
         internal bool Contains(BasicBlock block)
-        {
-            block = RepositoryParameterGuard.NotNull(block, nameof(block));
-            return _members.Contains(block);
-        }
+        { return _members.Contains(RepositoryParameterGuard.NotNull(block, nameof(block))); }
 
         internal bool Add(BasicBlock block)
         {
             block = RepositoryParameterGuard.NotNull(block, nameof(block));
-            if (!_members.Add(block))
-            { return false; }
-            if (_freeSlots.IsEmpty)
-            { _slots.Add(block); }
+            if (!_members.Add(block)) { return false; }
+            if (_freeSlots.IsEmpty) { _slots.Add(block); }
             else
             {
                 var slot = _freeSlots.Peek();
@@ -380,8 +345,7 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         internal bool Remove(BasicBlock block)
         {
             block = RepositoryParameterGuard.NotNull(block, nameof(block));
-            if (!_members.Remove(block))
-            { return false; }
+            if (!_members.Remove(block)) { return false; }
             var slot = _slots.IndexOf(block);
             _slots[slot] = null;
             _freeSlots = _freeSlots.Push(slot);
@@ -392,8 +356,7 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         {
             foreach (var block in _slots)
             {
-                if (block != null)
-                { yield return block; }
+                if (block != null) { yield return block; }
             }
         }
 

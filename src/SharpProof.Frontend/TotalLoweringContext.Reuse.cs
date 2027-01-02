@@ -7,9 +7,7 @@ internal sealed partial class TotalLoweringContext
     internal CalleeKey? ReuseKey()
     {
         if (UncheckedTypeInitialization || AdmitsStorageInitializer || CaptureOwner != null || CaptureCallFrames || CaptureShadowCallAncestry || _sharedReferences is { Count: > 0 } ||
-            !SourceCallPreconditions.IsEmpty || !MetadataCallPreconditions.IsEmpty || !ExportedCallPreconditions.IsEmpty ||
-            _arrayReceivers is { Count: > 0 } || _defaultComparers is { Count: > 0 } || _entryNullableDefaultComparers is { Count: > 0 } ||
-            HasCollectionOriginSpecialization())
+            !SourceCallPreconditions.IsEmpty || !MetadataCallPreconditions.IsEmpty || !ExportedCallPreconditions.IsEmpty)
         { return null; }
         var flags = 0;
         var bit = 0;
@@ -25,6 +23,17 @@ internal sealed partial class TotalLoweringContext
             .SelectMany(static pair => new[] { pair.Key, pair.Value }).ToImmutableArray();
         if (_runtimeTypeArguments is { Count: > 0 })
         { specialized = specialized.AddRange(_runtimeTypeArguments.SelectMany(static pair => new[] { pair.Key, pair.Value })); }
+        foreach (var parameter in Target.OriginalDefinition.Parameters)
+        {
+            specialized = specialized
+                .Add(_arrayReceivers?.TryGetValue(parameter, out var array) == true ? array : null)
+                .Add(_defaultComparers?.TryGetValue(parameter, out var nonNull) == true && nonNull ? parameter.Type : null)
+                .Add(_defaultComparers?.TryGetValue(parameter, out var nullable) == true && !nullable ||
+                    _entryNullableDefaultComparers?.Contains(parameter, SymbolEqualityComparer.Default) == true ? parameter.Type : null)
+                .Add(CollectionOriginStateOrNull(CollectionOriginKind.ExactSequence)?.Symbols?.ContainsKey(parameter) == true ? parameter.Type : null)
+                .Add(CollectionOriginStateOrNull(CollectionOriginKind.DefaultMapOrigin)?.Symbols?.ContainsKey(parameter) == true ? parameter.Type : null)
+                .Add(CollectionOriginStateOrNull(CollectionOriginKind.DefaultSetOrigin)?.Symbols?.ContainsKey(parameter) == true ? parameter.Type : null);
+        }
         return new(Target, flags, types.ToImmutable(), specialized);
     }
 
