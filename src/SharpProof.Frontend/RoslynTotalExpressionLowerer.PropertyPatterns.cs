@@ -149,7 +149,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return false; }
         return recursive.DeconstructionSubpatterns.IsEmpty || AllowOpaqueCalls &&
             recursive.DeconstructSymbol is IMethodSymbol deconstruct &&
-            CanCallDeconstructPattern(matched, deconstruct, recursive.DeconstructionSubpatterns.Length);
+            CanInvokeDeconstruct(matched, deconstruct, recursive.DeconstructionSubpatterns.Length) &&
+            deconstruct.Parameters.Skip(deconstruct.IsExtensionMethod ? 1 : 0).All(static parameter =>
+                parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsValueDomain(parameter.Type));
     }
 
     private static bool IsFrameworkTuplePattern(ITypeSymbol inputType, IRecursivePatternOperation recursive)
@@ -157,26 +159,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return CSharpOperationSemantics.IsFrameworkTupleType(inputType) &&
             recursive.DeconstructSymbol == null &&
             recursive.DeconstructionSubpatterns.Length == ((INamedTypeSymbol)inputType).TupleElements.Length;
-    }
-
-    private bool CanCallDeconstructPattern(ITypeSymbol matched, IMethodSymbol method, int elementCount)
-    {
-        var receiverType = _context.SpecializeSourceType(matched) ?? matched;
-        var extension = method.IsExtensionMethod;
-        var first = extension ? 1 : 0;
-        var declaredHere = !method.DeclaringSyntaxReferences.IsEmpty;
-        return method is { Name: "Deconstruct", ReturnsVoid: true } &&
-            !IsSharpProofApi(method.ContainingNamespace) && !method.ContainingType.IsExtension &&
-            method.IsStatic == extension && method.Parameters.Length == elementCount + first &&
-            CSharpOperationSemantics.IsValueDomain(matched) &&
-            (!extension || method.Parameters[0].RefKind == RefKind.None &&
-                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, matched)) &&
-            (extension || method.IsReadOnly || !CSharpOperationSemantics.IsMutableModeledStruct(receiverType)) &&
-            method.Parameters.Skip(first).All(static parameter =>
-                parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsValueDomain(parameter.Type)) &&
-            (declaredHere
-                ? method.IsImplicitlyDeclared && method.ContainingType.IsRecord || HasNoPreconditions?.Invoke(method, _context) == true
-                : MetadataCallee?.Invoke(method) == null);
     }
 
     private TotalBodyValue MatchRecursivePattern(IOperation operation, IRecursivePatternOperation recursive, IOperation? inputOperation,
@@ -202,47 +184,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
         _builder!.Assign(current, site, held, projected);
         if (declared != null)
         { BindPatternLocal(operation, declared, heldValue, current); }
-        if (IsFrameworkTuplePattern(inputType, recursive))
+        if (!recursive.DeconstructionSubpatterns.IsEmpty)
         {
-            var tuple = (INamedTypeSymbol)inputType;
+            var isTuple = IsFrameworkTuplePattern(inputType, recursive);
+            var deconstruct = isTuple ? null : (IMethodSymbol)recursive.DeconstructSymbol!;
+            var first = deconstruct?.IsExtensionMethod == true ? 1 : 0;
+            if (deconstruct != null)
+            { current = EmitDeconstructCall(operation, deconstruct, heldValue, current); }
             for (var index = 0; index < recursive.DeconstructionSubpatterns.Length; index++)
             {
                 var subpattern = recursive.DeconstructionSubpatterns[index];
                 if (subpattern is IDiscardPatternOperation)
                 { continue; }
-                var elementType = tuple.TupleElements[index].Type;
-                var element = _context.Temporary(_context.Type(elementType));
-                _builder!.Havoc(current, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
-                var sub = MatchSubpattern(operation, subpattern, elementType, _factory.Variable(element), current, skipped, depth + 1);
-                if (!sub.Classification.IsExact)
-                { return sub; }
-                current = BranchOnSubpattern(sub.Value, sub.Continuation, skipped, site);
-            }
-        }
-        else if (!recursive.DeconstructionSubpatterns.IsEmpty)
-        {
-            var deconstruct = (IMethodSymbol)recursive.DeconstructSymbol!;
-            var extension = deconstruct.IsExtensionMethod;
-            var first = extension ? 1 : 0;
-            var values = ImmutableArray.CreateBuilder<IrTerm>(deconstruct.Parameters.Length);
-            if (extension)
-            { values.Add(heldValue); }
-            foreach (var parameter in deconstruct.Parameters.Skip(first))
-            { values.Add(CSharpOperationSemantics.DefaultValue(_factory, _context.Type(parameter.Type))); }
-            var declaredHere = !deconstruct.DeclaringSyntaxReferences.IsEmpty;
-            var dispatched = deconstruct.IsVirtual || deconstruct.IsAbstract || deconstruct.IsOverride ||
-                deconstruct.ContainingType.TypeKind == TypeKind.Interface;
-            current = EmitOpaqueCall(operation, deconstruct, values.MoveToImmutable(), current, null,
-                (dispatched || declaredHere ? null : OpaqueEffects?.Invoke(deconstruct)) ?? IrOpaqueCallEffects.All).Continuation;
-            for (var index = 0; index < recursive.DeconstructionSubpatterns.Length; index++)
-            {
-                var subpattern = recursive.DeconstructionSubpatterns[index];
-                if (subpattern is IDiscardPatternOperation)
-                { continue; }
-                var paramType = deconstruct.Parameters[index + first].Type;
-                var output = _context.Temporary(_context.Type(paramType));
-                _builder.Havoc(current, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, output);
-                var sub = MatchSubpattern(operation, subpattern, paramType, _factory.Variable(output), current, skipped, depth + 1);
+                var elementType = isTuple
+                    ? ((INamedTypeSymbol)inputType).TupleElements[index].Type
+                    : deconstruct!.Parameters[index + first].Type;
+                var output = _context.Temporary(_context.Type(elementType));
+                _builder!.Havoc(current, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, output);
+                var sub = MatchSubpattern(operation, subpattern, elementType, _factory.Variable(output), current, skipped, depth + 1);
                 if (!sub.Classification.IsExact)
                 { return sub; }
                 current = BranchOnSubpattern(sub.Value, sub.Continuation, skipped, site);
