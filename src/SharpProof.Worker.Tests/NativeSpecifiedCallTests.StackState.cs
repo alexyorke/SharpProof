@@ -176,4 +176,19 @@ internal sealed partial class NativeSpecifiedCallTests
             members: "public sealed class Holder { public System.Collections.Generic.Stack<int> First; public System.Collections.Generic.Stack<string> Second; }"
         );
     }
+
+    [Test]
+    public async Task StackAdmitsJaggedArrayElementsWithoutSnappingContents()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "int[][] row",
+            "Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.Stack<int[][]>(); data.Push(row); return data.Count == 1 && object.ReferenceEquals(data.Pop(), row) && data.Count == 0 ? 1 : 0;",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "int[][] row",
+            "Contract.Requires(row != null && row.Length > 0 && row[0] != null && row[0].Length > 0); Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Stack<int[][]>(); row[0][0] = 17; data.Push(row); row[0][0] = 99; return data.Pop()[0][0];",
+            WorkerClaimOutcome.Unknown
+        );
+    }
 }
