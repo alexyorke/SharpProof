@@ -751,6 +751,79 @@ public sealed class CallableSolverSessionTests
         return new(factory, assumptions, new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), variables);
     }
 
+    [Test]
+    public async Task NominalWitnessRetryDropsConflictingSmallReferenceBound()
+    {
+        var factory = new IrFactory();
+        var firstType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "First");
+        var secondType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Second");
+        var first = factory.CreateVariable("first", firstType);
+        var second = factory.CreateVariable("second", secondType);
+        var text = factory.CreateVariable("text", factory.StringType);
+        var alias = Equal(
+            factory,
+            factory.Cast(factory.ObjectType, factory.Variable(first)),
+            factory.Cast(factory.ObjectType, factory.Variable(second))
+        );
+        var longText = factory.Binary(
+            IrBinaryOperator.GreaterThan,
+            factory.Length(factory.Variable(text)),
+            factory.Integer(64)
+        );
+        ImmutableArray<Assumption> assumptions =
+        [
+            Assume(factory, factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(first), factory.Null(firstType))),
+            Assume(factory, factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(second), factory.Null(secondType))),
+            Assume(factory, factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(text), factory.Null(factory.StringType))),
+            Assume(factory, factory.Binary(IrBinaryOperator.OrElse, alias, longText)),
+        ];
+        ImmutableArray<IrVarId> variables = [first, second, text];
+        var query = Query(factory, assumptions, factory.Boolean(false), variables);
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+        var kernel = new ProofKernel(session);
+
+        var outcome = await kernel.VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
+    }
+
+    [Test]
+    public async Task NominalWitnessRetryWithoutSmallReferenceBoundRemainsUnknownWhenAliasIsRequired()
+    {
+        var factory = new IrFactory();
+        var firstType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "First");
+        var secondType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Second");
+        var first = factory.CreateVariable("first", firstType);
+        var second = factory.CreateVariable("second", secondType);
+        var text = factory.CreateVariable("text", factory.StringType);
+        var alias = Equal(
+            factory,
+            factory.Cast(factory.ObjectType, factory.Variable(first)),
+            factory.Cast(factory.ObjectType, factory.Variable(second))
+        );
+        var longText = factory.Binary(
+            IrBinaryOperator.GreaterThan,
+            factory.Length(factory.Variable(text)),
+            factory.Integer(64)
+        );
+        ImmutableArray<Assumption> assumptions =
+        [
+            Assume(factory, factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(first), factory.Null(firstType))),
+            Assume(factory, factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(second), factory.Null(secondType))),
+            Assume(factory, factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(text), factory.Null(factory.StringType))),
+            Assume(factory, alias),
+            Assume(factory, longText),
+        ];
+        ImmutableArray<IrVarId> variables = [first, second, text];
+        var query = Query(factory, assumptions, factory.Boolean(false), variables);
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+        var kernel = new ProofKernel(session);
+
+        var outcome = await kernel.VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
+    }
+
     private sealed class CoreLabel(string name) : IDisposable
     {
         private readonly string _guarded_name = name ?? throw new System.ArgumentNullException(nameof(name));
