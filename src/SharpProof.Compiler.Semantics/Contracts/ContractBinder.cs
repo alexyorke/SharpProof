@@ -175,71 +175,46 @@ internal sealed class ContractBinder
     }
 
     private ContractBindingResult BindCore(
-        IMethodSymbol target,
-        IOperation? implementationBody,
-        bool requiresOnly,
-        CancellationToken cancellationToken)
+        IMethodSymbol target, IOperation? implementationBody, bool requiresOnly, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_api == null)
-        {
-            return ContractBindingResult.Fail(ContractBindingFailure.ContractApiUnavailable);
-        }
+        var failure = ResolveAndValidate(target, IsSupportedTargetKind(target.MethodKind), implementationBody,
+            requiresOnly, cancellationToken, out var resolution, out var directIntrinsicsValidated);
+        if (failure != ContractBindingFailure.None) return ContractBindingResult.Fail(failure);
+        var clauses = ImmutableArray.CreateBuilder<BoundContractClause>();
+        failure = ClassifyInvocations(resolution, requiresOnly, directIntrinsicsValidated && !resolution.UsesCompanion, clauses);
+        if (failure == ContractBindingFailure.None) failure = ClassifyClosedAttributes(target, requiresOnly, clauses);
+        return failure != ContractBindingFailure.None
+            ? ContractBindingResult.Fail(failure)
+            : ContractBindingResult.Success(new BoundMethodContracts(target, resolution.Source, clauses.ToImmutable(), resolution.UsesCompanion));
+    }
 
-        if (!IsSupportedTargetKind(target.MethodKind))
-        {
-            return ContractBindingResult.Fail(ContractBindingFailure.UnsupportedTarget);
-        }
-
-        var resolution = _contractSources.Resolve(
-            target,
-            implementationBody,
-            cancellationToken);
+    internal ContractBindingFailure ResolveAndValidate(
+        IMethodSymbol target, bool targetSupported, IOperation? implementationBody, bool requiresOnly,
+        CancellationToken cancellationToken, out EffectiveContractSourceResolution resolution,
+        out bool directIntrinsicsValidated)
+    {
+        resolution = null!;
+        directIntrinsicsValidated = false;
+        if (_api == null) return ContractBindingFailure.ContractApiUnavailable;
+        if (!targetSupported) return ContractBindingFailure.UnsupportedTarget;
+        resolution = _contractSources.Resolve(target, implementationBody, cancellationToken);
         if (resolution.DirectInventory.HasRejectedContractApiUsage &&
             resolution.DirectInventory.ImplementationBody == null &&
             resolution.DirectInventory.Clauses.IsEmpty)
-        {
-            return ContractBindingResult.Fail(
-                ContractBindingFailure.UnsupportedTarget);
-        }
-        var directIntrinsicsValidated = false;
-        if (!resolution.HasValidDirectClause &&
-            target.MethodKind == MethodKind.Ordinary)
+            return ContractBindingFailure.UnsupportedTarget;
+        if (!resolution.HasValidDirectClause && target.MethodKind == MethodKind.Ordinary)
         {
             var directFailure = resolution.DirectInventory.IntrinsicFailure(_intrinsics, requiresOnly);
-            if (directFailure != ContractBindingFailure.None)
-            {
-                return ContractBindingResult.Fail(directFailure);
-            }
-
+            if (directFailure != ContractBindingFailure.None) return directFailure;
             directIntrinsicsValidated = true;
         }
-        if (resolution.Failure != ContractBindingFailure.None &&
-            (!requiresOnly ||
-             resolution.Failure != ContractBindingFailure.InvalidClausePlacement ||
-             HasRequiresPlacementErrors(resolution.Inventory)))
-        {
-            return ContractBindingResult.Fail(resolution.Failure);
-        }
-
-        var source = resolution.Source;
-        var usesCompanion = resolution.UsesCompanion;
-        var clauses = ImmutableArray.CreateBuilder<BoundContractClause>();
-        var invocationFailure = ClassifyInvocations(
-            resolution, requiresOnly, directIntrinsicsValidated && !usesCompanion, clauses);
-        if (invocationFailure != ContractBindingFailure.None)
-        {
-            return ContractBindingResult.Fail(invocationFailure);
-        }
-
-        var attributeFailure = ClassifyClosedAttributes(target, requiresOnly, clauses);
-        if (attributeFailure != ContractBindingFailure.None)
-        {
-            return ContractBindingResult.Fail(attributeFailure);
-        }
-
-        return ContractBindingResult.Success(new BoundMethodContracts(
-            target, source, clauses.ToImmutable(), usesCompanion));
+        return resolution.Failure != ContractBindingFailure.None &&
+               (!requiresOnly || resolution.Failure != ContractBindingFailure.InvalidClausePlacement ||
+                resolution.Inventory.Clauses.Any(static clause =>
+                    clause.Kind == BoundContractKind.Requires && !clause.IsValid &&
+                    clause.Placement != ContractClausePlacement.NestedCallable))
+            ? resolution.Failure : ContractBindingFailure.None;
     }
 
     internal static bool IsSupportedTargetKind(MethodKind kind)
@@ -248,16 +223,6 @@ internal sealed class ContractBinder
             MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove or
             MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation or
             MethodKind.UserDefinedOperator or MethodKind.Conversion;
-    }
-
-    internal static bool HasRequiresPlacementErrors(
-        ContractClauseInventory inventory)
-    {
-        inventory = RepositoryParameterGuard.NotNull(inventory, nameof(inventory));
-        return inventory.Clauses.Any(static clause =>
-            clause.Kind == BoundContractKind.Requires &&
-            !clause.IsValid &&
-            clause.Placement != ContractClausePlacement.NestedCallable);
     }
 
     private ContractBindingFailure ClassifyInvocations(

@@ -260,6 +260,43 @@ public sealed class TotalContractInvocationMaterializationRepresentativeTests
         }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void BindTotalRejectsForeignImplementationBodyLikeContractBinder(bool requiresOnly)
+    {
+        var compilation = Compile();
+        var target = Method(compilation, "Direct", "Run");
+        var otherMethod = Method(compilation, "Direct", "Raw");
+        var tree = target.DeclaringSyntaxReferences[0].SyntaxTree;
+        var model = compilation.GetSemanticModel(tree);
+        var foreignBody = model.GetOperation(otherMethod.DeclaringSyntaxReferences[0].GetSyntax());
+        var matchingBody = model.GetOperation(target.DeclaringSyntaxReferences[0].GetSyntax());
+
+        var classifier = new ContractBinder(compilation);
+        var factory = new IrFactory();
+        var totalBinder = new TotalContractBinder(classifier, factory);
+        var context = new TotalLoweringContext(factory, target);
+
+        var classifierRejected = requiresOnly
+            ? classifier.BindRequires(target, foreignBody)
+            : classifier.Bind(target, foreignBody);
+        var totalRejected = requiresOnly
+            ? totalBinder.BindTotalRequires(context, foreignBody)
+            : totalBinder.BindTotal(context, foreignBody);
+
+        Assert.That(classifierRejected.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
+        Assert.That(totalRejected.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
+        Assert.That(totalRejected.IsSuccess, Is.False);
+        Assert.That(totalRejected.Clauses, Is.Empty);
+
+        var totalAccepted = requiresOnly
+            ? totalBinder.BindTotalRequires(context, matchingBody)
+            : totalBinder.BindTotal(context, matchingBody);
+        Assert.That(totalAccepted.Failure, Is.EqualTo(ContractBindingFailure.None));
+        Assert.That(totalAccepted.IsSuccess, Is.True);
+        Assert.That(totalAccepted.Clauses, Has.Length.EqualTo(requiresOnly ? 1 : 3));
+    }
+
     private static ImmutableArray<ContractInvocationCandidate> Candidates(EffectiveContractSourceResolution resolution)
     {
         ArgumentNullException.ThrowIfNull(resolution);
