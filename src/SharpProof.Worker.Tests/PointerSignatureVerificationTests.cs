@@ -5,6 +5,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class PointerSignatureVerificationTests
 {
     private const string SupportingTypes = """

@@ -18,6 +18,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 internal sealed class NativeTaskEmittedFaultSiteTests
 {
     [TestCase(OptimizationLevel.Debug, false)]

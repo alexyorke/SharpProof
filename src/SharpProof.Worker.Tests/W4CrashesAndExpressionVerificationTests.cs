@@ -7,6 +7,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class W4CrashesAndExpressionVerificationTests
 {
     private const string SupportingTypes = """

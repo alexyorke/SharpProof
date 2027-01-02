@@ -4,6 +4,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class MetadataOutArgumentTests
 {
     private const string Types = "using SharpProof.Attributes;\npublic static class S { public static int F; }\n";

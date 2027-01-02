@@ -6,6 +6,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 internal sealed class NativeAliasingBoundaryTests
 {
     internal const string DistinctSealedFieldSource =

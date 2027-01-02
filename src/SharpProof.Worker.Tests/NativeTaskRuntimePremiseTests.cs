@@ -16,6 +16,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 internal sealed class NativeTaskRuntimePremiseTests
 {
     private const string DeploymentHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

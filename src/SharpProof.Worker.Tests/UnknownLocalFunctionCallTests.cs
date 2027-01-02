@@ -7,6 +7,7 @@ namespace SharpProof.Worker.Test;
 // function that an earlier one stored, suspended or deferred, so each variable that nested functions change
 // is unknown after every such call.
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class UnknownLocalFunctionCallTests
 {
     private const string Types = """

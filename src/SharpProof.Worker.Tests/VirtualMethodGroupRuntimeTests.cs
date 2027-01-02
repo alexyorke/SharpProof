@@ -5,6 +5,7 @@ using NUnit.Framework;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class VirtualMethodGroupRuntimeTests
 {
     private const string Types = """

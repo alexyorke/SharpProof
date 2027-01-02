@@ -14,6 +14,7 @@ using SharpProof.Specs;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class NativeTaskCarrierStorageTests
 {
     private static readonly ResourceStorageKind[] PrimitiveCarrierFields =

@@ -4,6 +4,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class InterpolatedStringTests
 {
     private const string Types = "using SharpProof.Attributes;\n";
