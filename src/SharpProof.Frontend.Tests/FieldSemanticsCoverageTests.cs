@@ -128,12 +128,12 @@ internal sealed class FieldSemanticsCoverageTests
 
     [TestCase("Boxed", true, true)]
     [TestCase("Declared", true, true)]
-    [TestCase("WithPrimary", false, false)]
+    [TestCase("WithPrimary", true, true)]
     [TestCase("ReadonlyPrimary", true, false)]
     [TestCase("Immutable", true, false)]
     [TestCase("Mutable", true, true)]
     [TestCase("Positional", true, false)]
-    [TestCase("MutablePositional", false, false)]
+    [TestCase("MutablePositional", true, true)]
     // Only the well-known System.Runtime.InteropServices.StructLayoutAttribute affects layout;
     // a same-named attribute in another InteropServices namespace, or nested in one, is ignored
     // by the compiler, so the struct keeps its default layout and stays modeled.

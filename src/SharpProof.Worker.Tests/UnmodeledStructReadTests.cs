@@ -20,7 +20,6 @@ public sealed class UnmodeledStructReadTests
     [TestCase("Pair p", "return p.X == p.X;")]
     [TestCase("Pair p", "return p.Y == p.Y;")]
     [TestCase("Pair p", "return p.Z == p.X;")]
-    [TestCase("Point p", "return p.X == p.X;")]
     [TestCase("Box<int> p", "return p.Count == p.Count;")]
     [TestCase("(int A, int B) p", "return p.A == p.A;")]
     [TestCase("int x", "var p = (A: x, B: 0); return p.A == x;")]
@@ -39,6 +38,7 @@ public sealed class UnmodeledStructReadTests
     }
 
     [TestCase("Pair p", "var x = p.X; return x == x;")]
+    [TestCase("Point p", "return p.X == p.X;")]
     [TestCase("int x", "int n = 0; var p = (n = 1, n += 2, n *= 3); return n == 9;")]
     [TestCase("int x", "int n = 0; var p = (n++, (n++, n++)); return n == 3;")]
     [TestCase("Holder h", "if (h == null) { return true; } var x = h.P.X; return h != null;")]
