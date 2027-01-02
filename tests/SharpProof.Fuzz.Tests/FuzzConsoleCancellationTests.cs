@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using NUnit.Framework;
@@ -7,7 +6,6 @@ using SharpProof.Fuzz;
 namespace SharpProof.Fuzz.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class FuzzConsoleCancellationTests
 {
     [Test]
@@ -16,73 +14,52 @@ public sealed class FuzzConsoleCancellationTests
     {
         TestRepository.RequireCanonicalContainer();
 
-        Assert.That(
-            Environment.GetEnvironmentVariable("SHARPPROOF_FUZZ_CONSOLE_ISOLATED"),
-            Is.EqualTo("1"),
-            "This fixture requires its sole isolated testhost."
-        );
-
-        var originalOutput = Console.Out;
-        var originalError = Console.Error;
-        using var output = new StringWriter(CultureInfo.InvariantCulture);
-        using var error = new StringWriter(CultureInfo.InvariantCulture);
-        using var stopSignalTimer = new CancellationTokenSource();
-        var observedSignal = 0;
-        ConsoleCancelEventHandler protectHost = (_, eventArgs) =>
+        var start = new ProcessStartInfo("dotnet")
         {
-            ArgumentNullException.ThrowIfNull(eventArgs);
-            eventArgs.Cancel = true;
-            Interlocked.Exchange(ref observedSignal, 1);
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
         };
-        Console.CancelKeyPress += protectHost;
-        Console.SetOut(output);
-        Console.SetError(error);
-        var signalTask = SendInterruptAsync(stopSignalTimer.Token);
+        start.ArgumentList.Add("exec");
+        start.ArgumentList.Add(typeof(FuzzRunner).Assembly.Location);
+        start.ArgumentList.Add("--cases");
+        start.ArgumentList.Add("1000");
+        start.ArgumentList.Add("--seed");
+        start.ArgumentList.Add("12345");
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start SharpProof.Fuzz executable.");
+        var stdoutTask = child.StandardOutput.ReadToEndAsync(timeout.Token);
+        var stderrTask = child.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
-            var entryPoint = typeof(FuzzRunner).Assembly.EntryPoint;
-            Assert.That(entryPoint, Is.Not.Null);
-            ImmutableArray<string> arguments = ["--cases", "1000", "--seed", "12345"];
-            var result = await Task.Run(() => entryPoint!.Invoke(null, [arguments.ToArray()]));
-            var exitCode = result switch
-            {
-                Task<int> task => await task,
-                int code => code,
-                _ => throw new InvalidOperationException("Unexpected executable entrypoint result."),
-            };
-            await signalTask;
+            await SendInterruptAsync(child.Id, timeout.Token);
+            await child.WaitForExitAsync(timeout.Token);
+            var output = await stdoutTask;
+            var error = await stderrTask;
 
-            Assert.That(observedSignal, Is.EqualTo(1));
-            Assert.That(exitCode, Is.EqualTo(130));
-            Assert.That(output.ToString(), Is.Empty);
-            Assert.That(error.ToString(), Is.EqualTo("SharpProof fuzz run cancelled." + Environment.NewLine));
+            Assert.That(child.ExitCode, Is.EqualTo(130));
+            Assert.That(output, Is.Empty);
+            Assert.That(error, Is.EqualTo("SharpProof fuzz run cancelled." + Environment.NewLine));
         }
         finally
         {
-            await stopSignalTimer.CancelAsync();
-            try
+            if (!child.HasExited)
             {
-                await signalTask;
-            }
-            catch (OperationCanceledException) when (stopSignalTimer.IsCancellationRequested) { }
-            finally
-            {
-                Console.CancelKeyPress -= protectHost;
-                Console.SetOut(originalOutput);
-                Console.SetError(originalError);
+                child.Kill(entireProcessTree: true);
             }
         }
     }
 
-    private static async Task SendInterruptAsync(CancellationToken cancellationToken)
+    private static async Task SendInterruptAsync(int processId, CancellationToken cancellationToken)
     {
         await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
         var start = new ProcessStartInfo("/bin/bash") { UseShellExecute = false };
         start.ArgumentList.Add("-c");
         start.ArgumentList.Add("kill -INT \"$1\"");
         start.ArgumentList.Add("fuzz-console-interrupt");
-        start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-        using var signal = Process.Start(start) ?? throw new InvalidOperationException("Could not start the isolated host interrupt.");
+        start.ArgumentList.Add(processId.ToString(CultureInfo.InvariantCulture));
+        using var signal = Process.Start(start) ?? throw new InvalidOperationException("Could not start the child process interrupt.");
         await signal.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
         Assert.That(signal.ExitCode, Is.Zero);
     }
