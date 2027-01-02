@@ -104,7 +104,7 @@ internal static class DeveloperCommands
                         throw new ArgumentException("Specify either --write <baseline.json> or --check <baseline.json>.");
                     }
                     var baselineResultFile = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
-                    var baselineEvidence = await EvidenceSet.LoadExplainableAsync(baselineResultFile, options.Get("request"), options.Get("compiler-manifest"), cancellationToken).ConfigureAwait(false);
+                    var (baselineEvidence, assemblyIdentity, targetFramework) = await EvidenceSet.LoadExplainableWithIdentityAsync(baselineResultFile, options.Get("request"), options.Get("compiler-manifest"), cancellationToken).ConfigureAwait(false);
                     var baselineGeneratedFiles = new List<CommandGeneratedFile>();
                     if (options.Get("sarif") is { } baselineSarifPath)
                     {
@@ -113,7 +113,7 @@ internal static class DeveloperCommands
                     }
                     if (writeTarget != null)
                     {
-                        var snapshot = BaselineRatchet.Create(baselineEvidence);
+                        var snapshot = BaselineRatchet.Create(baselineEvidence, assemblyIdentity, targetFramework);
                         await BaselineRatchet.WriteAsync(snapshot, writeTarget, cancellationToken).ConfigureAwait(false);
                         var fullTarget = Path.GetFullPath(writeTarget);
                         baselineGeneratedFiles.Add(new(fullTarget));
@@ -124,7 +124,7 @@ internal static class DeveloperCommands
                     else
                     {
                         var loaded = await BaselineRatchet.ReadAsync(checkTarget!, cancellationToken).ConfigureAwait(false);
-                        var evaluated = BaselineRatchet.Evaluate(loaded, baselineEvidence);
+                        var evaluated = BaselineRatchet.Evaluate(loaded, baselineEvidence, assemblyIdentity, targetFramework);
                         BaselineRatchet.WriteSummary(rendered, evaluated);
                         exitCode = evaluated.HasRegressions ? 1 : 0;
                     }
