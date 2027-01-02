@@ -165,11 +165,11 @@ internal static class SourceBodyGraphs
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||
-                        !shareOwnerStorage && Captures(operation, method, cancellationToken) &&
-                            (standaloneContext == null || method.RefKind != RefKind.None ||
-                                method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
-                                local.DescendantNodes().Any(static node => node is YieldStatementSyntax) ||
-                                !BindStableInputs(operation, method, model, standaloneContext, cancellationToken)))
+                        !shareOwnerStorage && !BindStableInputs(operation, method, model,
+                            standaloneContext != null && method.RefKind == RefKind.None &&
+                            !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) &&
+                            !local.DescendantNodes().Any(static node => node is YieldStatementSyntax) ? standaloneContext : null,
+                            cancellationToken))
                     { return null; }
                     return FindLocalFunctionGraph(ControlFlowGraph.Create(RootOperation(operation).Syntax, model, cancellationToken), method, cancellationToken);
                 case AnonymousFunctionExpressionSyntax anonymous:
@@ -198,9 +198,8 @@ internal static class SourceBodyGraphs
                 (checkExpressionTree || QuotedLambdaBody.Conversion(model, anonymous, cancellationToken) == null) ||
             model.GetOperation(anonymous, cancellationToken) is not IAnonymousFunctionOperation operation)
         { return null; }
-        if (Captures(operation, operation.Symbol, cancellationToken, quoted: quoted) &&
-            (context is not { AdmitsAnonymousFunction: true } ||
-                !BindStableInputs(operation, operation.Symbol, model, context, cancellationToken, quoted)))
+        if (!BindStableInputs(operation, operation.Symbol, model,
+            context is { AdmitsAnonymousFunction: true } ? context : null, cancellationToken, quoted))
         { return null; }
         return FindAnonymousFunctionGraph(ControlFlowGraph.Create(RootOperation(operation).Syntax, model, cancellationToken), anonymous, cancellationToken);
     }
@@ -208,15 +207,16 @@ internal static class SourceBodyGraphs
     // This is a standalone analysis. Inlined calls use the caller's actual frame
     // via shareOwnerStorage and must never manufacture independent inputs.
     private static bool BindStableInputs(IOperation operation, IMethodSymbol method, SemanticModel model,
-        TotalLoweringContext context, CancellationToken cancellationToken, bool quoted = false)
+        TotalLoweringContext? context, CancellationToken cancellationToken, bool quoted = false)
     {
-        var captures = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        if (method.IsStatic || !SymbolEqualityComparer.Default.Equals(context.Target, method) ||
-            Captures(operation, method, cancellationToken, inputs: captures, quoted: quoted))
+        var captures = context == null ? null : new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        if (Captures(operation, method, cancellationToken, out var needsReceiver, inputs: captures, quoted: quoted))
+        { return false; }
+        if (captures == null || captures.Count == 0 && !needsReceiver)
+        { return true; }
+        if (method.IsStatic || !SymbolEqualityComparer.Default.Equals(context!.Target, method))
         { return false; }
         var owner = method.ContainingSymbol as IMethodSymbol;
-        var needsReceiver = operation.Descendants().Any(static use => use is IInstanceReferenceOperation
-            { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance });
         var boundCaptures = new List<ISymbol>();
         foreach (var variable in captures)
         {
@@ -226,8 +226,8 @@ internal static class SourceBodyGraphs
                 needsReceiver = true;
                 continue;
             }
-            var enclosing = FindEnclosingOwner(method, variable);
-            if (enclosing == null || !StableCapture(variable, enclosing, model, cancellationToken))
+            if (variable.ContainingSymbol is not IMethodSymbol enclosing || !DeclaredWithin(method, enclosing) ||
+                !StableCapture(variable, enclosing, model, cancellationToken))
             { return false; }
             boundCaptures.Add(variable);
         }
@@ -246,16 +246,6 @@ internal static class SourceBodyGraphs
             context.ModelCaptureInputs(owner, [.. boundCaptures.OrderBy(static symbol => symbol.Locations.FirstOrDefault()?.SourceSpan.Start)]);
         }
         return true;
-
-        static IMethodSymbol? FindEnclosingOwner(IMethodSymbol current, ISymbol variable)
-        {
-            for (var enclosing = current.ContainingSymbol as IMethodSymbol; enclosing != null; enclosing = enclosing.ContainingSymbol as IMethodSymbol)
-            {
-                if (SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, enclosing))
-                { return enclosing; }
-            }
-            return null;
-        }
 
         static bool IsPrimaryConstructorRead(IParameterSymbol parameter, IMethodSymbol target, IOperation body, CancellationToken token)
         {
@@ -485,8 +475,9 @@ internal static class SourceBodyGraphs
     }
 
     private static bool Captures(IOperation body, IMethodSymbol method, CancellationToken cancellationToken,
-        ImmutableHashSet<IMethodSymbol>.Builder? visited = null, HashSet<ISymbol>? inputs = null, bool quoted = false)
+        out bool needsReceiver, ImmutableHashSet<IMethodSymbol>.Builder? visited = null, HashSet<ISymbol>? inputs = null, bool quoted = false)
     {
+        needsReceiver = false;
         if (visited is null)
         {
             visited = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
@@ -504,7 +495,7 @@ internal static class SourceBodyGraphs
                 // The validated quote contains another expression tree. Its
                 // parameters belong to the projection, not the owner's frame.
                 case IAnonymousFunctionOperation nested when !quoted:
-                    if (method.ContainingSymbol is not IMethodSymbol || Captures(nested, method, cancellationToken, visited))
+                    if (method.ContainingSymbol is not IMethodSymbol || Captures(nested, method, cancellationToken, out _, visited))
                     { return true; }
                     continue;
                 case ILocalReferenceOperation local:
@@ -515,10 +506,10 @@ internal static class SourceBodyGraphs
                     if (NeedsFrame(parameter.Parameter))
                     { return true; }
                     break;
-                case IInstanceReferenceOperation instance:
-                    if (inputs == null && (body is not IAnonymousFunctionOperation ||
-                        instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance))
+                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
+                    if (inputs == null)
                     { return true; }
+                    needsReceiver = true;
                     break;
                 case IInvocationOperation invocation:
                     if (InvokesCapturingLocal(invocation.TargetMethod))
@@ -637,7 +628,9 @@ internal static class SourceBodyGraphs
 
         bool Classify(IOperation reference, ISymbol variable, RefKind refKind)
         {
-            owned &= IsSharedStorage(variable, owner, method) && refKind == RefKind.None;
+            owned &= variable.ContainingSymbol is IMethodSymbol containing &&
+                (SymbolEqualityComparer.Default.Equals(containing, owner) || DeclaredWithin(method, containing)) &&
+                refKind == RefKind.None;
             captured.Add(variable);
             return !NestedWriteForbidden(reference, variable, body);
         }
@@ -686,22 +679,6 @@ internal static class SourceBodyGraphs
                 receiver |= shared.Receiver;
             }
         }
-    }
-
-    private static bool IsSharedStorage(ISymbol variable, IMethodSymbol owner, IMethodSymbol method)
-    {
-        if (SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, owner))
-        { return true; }
-        // A nested local function shares cells with every lexically
-        // enclosing function: its display class is rooted at the outermost
-        // enclosing function declaring the variable, and each intervening
-        // frame chains to that frame, so any ancestor's cell is the same cell.
-        for (var enclosing = method.ContainingSymbol as IMethodSymbol; enclosing != null; enclosing = enclosing.ContainingSymbol as IMethodSymbol)
-        {
-            if (SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, enclosing))
-            { return true; }
-        }
-        return false;
     }
 
     private static bool NestedWriteForbidden(IOperation reference, ISymbol variable, IOperation body)
@@ -761,6 +738,6 @@ internal static class SourceBodyGraphs
         return target.DeclaringSyntaxReferences.Length != 1 ||
             target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax declaration ||
             body.SemanticModel is not { } model || declaration.SyntaxTree != model.SyntaxTree ||
-            model.GetOperation(declaration, cancellationToken) is not { } callee || Captures(callee, target, cancellationToken, visited);
+            model.GetOperation(declaration, cancellationToken) is not { } callee || Captures(callee, target, cancellationToken, out _, visited);
     }
 }
