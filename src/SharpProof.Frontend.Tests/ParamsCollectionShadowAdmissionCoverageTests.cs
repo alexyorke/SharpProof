@@ -73,15 +73,79 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
         Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Null);
     }
 
+    [TestCase("string.GetHashCode([a, b])", 2)]
+    [TestCase("string.GetHashCode([])", 0)]
+    [TestCase("string.GetHashCode((System.ReadOnlySpan<char>)[a, b])", 2)]
+    public async Task StringGetHashCodeSpanCollectionLowersWithOpaqueEffects(string expression, int count)
+    {
+        var (invocation, compilation, lowered, factory) = await LowerStringInstanceAsync("int", expression);
+
+        Assert.That(CSharpOperationSemantics.ExpandedStringStaticSpanArgument(invocation, compilation)?.Collection.Elements.Length, Is.EqualTo(count));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(call.Arguments.Length, Is.EqualTo(count));
+        Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("string.Concat(System.MemoryExtensions.AsSpan(s), [a, b])", 3)]
+    [TestCase("string.Concat(System.MemoryExtensions.AsSpan(s), System.MemoryExtensions.AsSpan(s), [a, b])", 4)]
+    public async Task StringConcatCharSpanOverloadsLowerWithOpaqueEffects(string expression, int callArguments)
+    {
+        var (invocation, compilation, lowered, factory) = await LowerStringInstanceAsync("string", expression);
+
+        Assert.That(CSharpOperationSemantics.ExpandedStringStaticSpanArgument(invocation, compilation)?.Collection.Elements.Length, Is.EqualTo(2));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var concatCall = calls.Last();
+        Assert.That(concatCall.Arguments.Length, Is.EqualTo(callArguments));
+        Assert.That(IrOpaqueCallSite.Effects(factory, concatCall.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("string.GetHashCode([.. new[] { a }, b])")]
+    [TestCase("string.GetHashCode(new System.ReadOnlySpan<char>(new[] { a, b }))")]
+    [TestCase("string.GetHashCode(System.MemoryExtensions.AsSpan(s))")]
+    public async Task StringGetHashCodeKeepsSpreadAndNonCollectionExpressionsOutsideTheRule(string expression)
+    {
+        var (invocation, compilation, _, _) = await LowerStringInstanceAsync("int", expression);
+
+        Assert.That(CSharpOperationSemantics.ExpandedStringStaticSpanArgument(invocation, compilation), Is.Null);
+    }
+
+    [Test]
+    public async Task StringGetHashCodePreservesDynamicElementSideEffectsAndConservativeCallEffects()
+    {
+        var (invocation, compilation, lowered, factory) = await LowerStringInstanceAsync("int", "string.GetHashCode([a, (char)((dynamic)s).GetSeparator(ref s)])");
+
+        Assert.That(CSharpOperationSemantics.ExpandedStringStaticSpanArgument(invocation, compilation), Is.Not.Null);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls.Last().Arguments.Length, Is.EqualTo(2));
+        Assert.That(IrOpaqueCallSite.Effects(factory, calls.Last().Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(calls.Length, Is.GreaterThan(1));
+    }
+
+    private static Task<(
+        IInvocationOperation Invocation,
+        Compilation Compilation,
+        FrontendProgramLoweringResult Lowered,
+        IrFactory Factory
+    )> LowerSplitAsync(string expression) => LowerStringInstanceAsync("string[]", expression);
+
     private static async Task<(
         IInvocationOperation Invocation,
         Compilation Compilation,
         FrontendProgramLoweringResult Lowered,
         IrFactory Factory
-    )> LowerSplitAsync(string expression)
+    )> LowerStringInstanceAsync(string returnType, string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
-        var source = "public static class Subject { public static string[] Target(string s, char a, char b) => " + expression + "; }";
+        var source = "public static class Subject { public static " + returnType + " Target(string s, char a, char b) => " + expression + "; }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "string-split.cs");
         var directory = Directory
             .GetDirectories(DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref", "10.*")
