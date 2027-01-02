@@ -1380,7 +1380,7 @@ public static partial class Inference
             if (IsDynamicIdentityBoundary(info.Type, converted))
             { return DynamicIdentityShape(CSharpTypes.Rigid(info.Type), CSharpTypes.Rigid(converted), Expression(expression)); }
             var sameTuple = info.Type is INamedTypeSymbol { IsTupleType: true } sourceTuple && converted is INamedTypeSymbol { IsTupleType: true } declaredTuple
-                && SymbolEqualityComparer.Default.Equals(sourceTuple.TupleUnderlyingType, declaredTuple.TupleUnderlyingType);
+                && SymbolEqualityComparer.Default.Equals(sourceTuple.TupleUnderlyingType ?? sourceTuple, declaredTuple.TupleUnderlyingType ?? declaredTuple);
             if (SymbolEqualityComparer.Default.Equals(info.Type, converted) || sameTuple || model.ClassifyConversion(expression, converted).IsIdentity)
             {
                 var inferred = Expression(expression).Root;
