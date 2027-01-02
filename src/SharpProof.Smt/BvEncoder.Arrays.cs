@@ -11,8 +11,7 @@ internal sealed partial class BvEncoder
     {
         var info = factory.GetTypeInfo(access.Type);
         var classification = Classify(info);
-        if (classification is not (ScalarEncodingKind.Boolean or ScalarEncodingKind.Integer) &&
-            !(classification == ScalarEncodingKind.Reference && factory.IsValueStructType(access.Type)))
+        if (classification == ScalarEncodingKind.Unsupported)
         { throw new UnsupportedIrEncodingException(); }
         var array = Encode(access.Sequence, meter);
         var index = (BitVecExpr)Encode(access.Index, meter);
@@ -62,7 +61,7 @@ internal sealed partial class BvEncoder
             { continue; }
             using var value = model.Evaluate(Encode(access, meter), true);
             var decoded = decode(access.Type, value) ?? throw new UnsupportedIrEncodingException();
-            var key = (ArrayStorageType(access.Type), array.ToString());
+            var key = (factory.GetTypeInfo(access.Type).Kind == IrTypeKind.Integer ? ArrayStorageType(access.Type) : access.Type, array.ToString());
             if (!observations.TryGetValue(key, out var elements))
             {
                 elements = ImmutableDictionary.CreateBuilder<int, IrValue>();
@@ -78,7 +77,9 @@ internal sealed partial class BvEncoder
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var info = factory.GetTypeInfo(type);
-        return info.Kind == IrTypeKind.Integer ? factory.GetOrCreateIntegerType(info.Width, false) : type;
+        return info.Kind == IrTypeKind.Integer ? factory.GetOrCreateIntegerType(info.Width, false)
+            : IsReference(info) ? factory.ObjectType
+            : type;
     }
 
     private IrValue DecodeArrayWitness(IrTypeId type, int count, string token,
@@ -87,7 +88,8 @@ internal sealed partial class BvEncoder
         var elementType = factory.GetTypeInfo(type).ElementType
             ?? throw new UnsupportedIrEncodingException();
         var elements = Enumerable.Repeat(DefaultValue(elementType), count).ToImmutableArray();
-        if (observations.TryGetValue((ArrayStorageType(elementType), token), out var observed))
+        var observationType = factory.GetTypeInfo(elementType).Kind == IrTypeKind.Integer ? ArrayStorageType(elementType) : elementType;
+        if (observations.TryGetValue((observationType, token), out var observed))
         {
             elements = SmtNativeUtilities.WithArrayObservations(factory, elementType, elements, observed);
         }
