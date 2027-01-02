@@ -17,6 +17,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CompanionScaffoldingTests
 {
     private static readonly ImmutableArray<string> DebugSymbols = ["DEBUG"];
