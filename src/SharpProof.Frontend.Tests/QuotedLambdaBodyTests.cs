@@ -612,4 +612,126 @@ public sealed class QuotedLambdaBodyTests
         var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
         Assert.That(SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false), Is.Null);
     }
+
+    [TestCase("System.Func<Row, int>", "value => (value ?? this).Count")]
+    [TestCase("System.Func<Row, int>", "value => (value != null ? value : this).Count")]
+    [TestCase("System.Func<Row, int>", "value => (value ?? this).Double")]
+    [TestCase("System.Func<Row, string>", "value => (value ?? this).ToString()")]
+    [TestCase("System.Func<Row, bool>", "value => value == this")]
+    [TestCase("System.Func<Row, bool>", "value => ReferenceEquals(value, this)")]
+    [TestCase("System.Func<Row, int>", "value => Read(this)")]
+    public async Task QuotedEnclosingReceiverIsAdmittedInAnyExpressionPosition(string delegateType, string body)
+    {
+        ArgumentNullException.ThrowIfNull(delegateType);
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            $"System.Linq.Expressions.Expression<{delegateType}> Target() => new Row {{ Count = 7 }}.Filter();",
+            "public sealed class Row { public int Count; public int Double => Count * 2; " +
+            "static int Read(Row row) => row.Count + 1; " +
+            $"public System.Linq.Expressions.Expression<{delegateType}> Filter() => {body}; }}"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Receiver, Is.Not.Null);
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+    }
+
+    [TestCase("row => row.Double", 3, 6)]
+    [TestCase("row => row.Inverted", 4, 15)]
+    [TestCase("row => row.Number + Config.Offset", 3, 13)]
+    public async Task QuotedSourceGettersLowerWithDeferredEvaluation(string body, int number, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            $"System.Linq.Expressions.Expression<System.Func<Row, int>> Target() => {body};",
+            "public static class Config { public static int Offset => 10; } " +
+            "public sealed class Row { public int Number; public int Double => Number * 2; public int Inverted => 60 / Number; }"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var ownerFaults = owner.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>();
+        Assert.That(ownerFaults.Any(static fault => fault.ExceptionKind == IrExceptionKind.DivideByZero), Is.False);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+
+        var compiled = (LambdaExpression)subject.Invoke([])!;
+        var rowType = compiled.Parameters.Single().Type;
+        var row = Activator.CreateInstance(rowType)!;
+        rowType.GetField("Number")!.SetValue(row, number);
+        Assert.That(compiled.Compile().DynamicInvoke(row), Is.EqualTo(expected));
+        if (body == "row => row.Inverted")
+        {
+            var zeroRow = Activator.CreateInstance(rowType)!;
+            var thrown = Assert.Throws<System.Reflection.TargetInvocationException>(() => compiled.Compile().DynamicInvoke(zeroRow));
+            Assert.That(thrown!.InnerException, Is.InstanceOf<DivideByZeroException>());
+            var faults = projection.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>();
+            Assert.That(faults.Any(static fault => fault.ExceptionKind == IrExceptionKind.DivideByZero), Is.True);
+        }
+    }
+
+    [TestCase("row => row.Mutating")]
+    [TestCase("row => Config.Next")]
+    [TestCase("row => Config.FieldValue")]
+    [TestCase("row => row.Synced")]
+    [TestCase("row => row.VirtualValue")]
+    [TestCase("row => row.Loop")]
+    [TestCase("value => Mutate(this)")]
+    [TestCase("value => (value ?? this).Refresh()")]
+    [TestCase("value => value.BaseCount")]
+    [TestCase("value => value.BaseRefresh()")]
+    public async Task GeneralisedQuotedRulesStillRejectUnsafeReceiversAndGetters(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<Sub, int>> Target() => new Sub().Filter();",
+            "public static class Config { static int s_counter; public static int Next => ++s_counter; public static int FieldValue => s_counter; } " +
+            "public class Row { public int Count; public int Refresh() => Count++; } " +
+            "public class Sub : Row { public int BaseCount => base.Count; public int BaseRefresh() => base.Refresh(); " +
+            "public int Mutating => Count++; public virtual int VirtualValue => Count; public int Loop => Loop; " +
+            "public int Synced { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] get => Count; } " +
+            "static int Mutate(Sub row) => row.Count++; " +
+            $"public System.Linq.Expressions.Expression<System.Func<Sub, int>> Filter() => {body}; }}"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        Assert.That(SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context), Is.Null);
+    }
+
+    [Test]
+    public async Task ConstructorEnclosingReceiverIsNotAdmittedByOwnerLowering()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<Box, int>> Target() => new Box().Filter;",
+            "public sealed class Box { public int Count; public readonly System.Linq.Expressions.Expression<System.Func<Box, int>> Filter; " +
+            "public Box() { Filter = value => (value ?? this).Count; } }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var conversion = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var op = model.GetOperation(conversion, token)!;
+        Assert.That(AnonymousFunctionCreation.Captures((Microsoft.CodeAnalysis.Operations.IConversionOperation)op.Parent!, subject.Compilation, token), Is.Null);
+    }
 }
