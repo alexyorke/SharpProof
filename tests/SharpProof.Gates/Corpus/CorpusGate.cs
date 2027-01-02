@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
@@ -67,6 +68,58 @@ internal readonly record struct ContractCoverageKey(string OwnerId, string Calle
 internal sealed record ContractCoverageMatch(int Expected, int Matched, ImmutableArray<string> Failures)
 {
     public ImmutableArray<string> Failures { get; init; } = Failures.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Failures)) : Failures;
+}
+
+internal sealed class CorpusObservationCache
+{
+    private readonly ConcurrentDictionary<string, Entry> _sources = new(StringComparer.Ordinal);
+    private readonly Entry _synthetic = new();
+
+    internal Task<ImmutableArray<CorpusObservation>> GetOrAddSyntheticAsync(
+        Func<CancellationToken, Task<ImmutableArray<CorpusObservation>>> factory,
+        CancellationToken cancellationToken)
+    {
+        return _synthetic.GetOrCreateAsync(factory, cancellationToken);
+    }
+
+    internal Task<ImmutableArray<CorpusObservation>> GetOrAddSourceAsync(
+        string fingerprint,
+        Func<CancellationToken, Task<ImmutableArray<CorpusObservation>>> factory,
+        CancellationToken cancellationToken)
+    {
+        var entry = _sources.GetOrAdd(fingerprint, static _ => new Entry());
+        return entry.GetOrCreateAsync(factory, cancellationToken);
+    }
+
+    private sealed class Entry
+    {
+        private readonly SemaphoreSlim _gate = new(1, 1);
+        private ImmutableArray<CorpusObservation> _value;
+
+        internal async Task<ImmutableArray<CorpusObservation>> GetOrCreateAsync(
+            Func<CancellationToken, Task<ImmutableArray<CorpusObservation>>> factory,
+            CancellationToken cancellationToken)
+        {
+            if (!_value.IsDefault)
+            {
+                return _value;
+            }
+
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_value.IsDefault)
+                {
+                    _value = await factory(cancellationToken).ConfigureAwait(false);
+                }
+                return _value;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+    }
 }
 
 internal static class CorpusGate
@@ -169,8 +222,16 @@ internal static class CorpusGate
         return new(expected.Count, matched.Count, failures.ToImmutable());
     }
 
-    public static async Task<CorpusGateResult> RunAsync(
+    public static Task<CorpusGateResult> RunAsync(
         string repositoryRoot,
+        CancellationToken cancellationToken)
+    {
+        return RunAsync(repositoryRoot, observationCache: null, cancellationToken);
+    }
+
+    internal static async Task<CorpusGateResult> RunAsync(
+        string repositoryRoot,
+        CorpusObservationCache? observationCache,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
@@ -197,6 +258,7 @@ internal static class CorpusGate
         var observations = await ObserveAllAsync(
                 cases,
                 openSourceDocument,
+                observationCache,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -528,6 +590,7 @@ internal static class CorpusGate
         var observations = await ObserveAllAsync(
                 CorpusCatalog.CreateSyntheticCases(),
                 openSourceDocument,
+                observationCache: null,
                 cancellationToken)
             .ConfigureAwait(false);
         var snapshot = CorpusSnapshotFormat.Render(
@@ -624,22 +687,39 @@ internal static class CorpusGate
     private static async Task<ImmutableArray<CorpusObservation>> ObserveAllAsync(
         ImmutableArray<CorpusCase> cases,
         OpenSourceCorpusDocument openSourceDocument,
+        CorpusObservationCache? observationCache,
         CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(openSourceDocument);
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
-        var observations = ImmutableArray.CreateBuilder<CorpusObservation>();
-        foreach (var item in cases.Where(static item => item.Origin == CorpusOrigin.SyntheticMetamorphic))
+        var syntheticCases = cases.Where(static item => item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
+        var syntheticTask = observationCache is null
+            ? ObserveSyntheticAsync(syntheticCases, cancellationToken)
+            : observationCache.GetOrAddSyntheticAsync(
+                ct => ObserveSyntheticAsync(syntheticCases, ct),
+                cancellationToken);
+        var openSourceTask = OpenSourceCorpusRunner.ObserveAsync(
+                openSourceDocument,
+                observationCache,
+                cancellationToken);
+        await Task.WhenAll(syntheticTask, openSourceTask).ConfigureAwait(false);
+        var observations = ImmutableArray.CreateBuilder<CorpusObservation>(
+            syntheticTask.Result.Length + openSourceTask.Result.Length);
+        observations.AddRange(syntheticTask.Result);
+        observations.AddRange(openSourceTask.Result);
+        return observations.ToImmutable();
+    }
+
+    private static async Task<ImmutableArray<CorpusObservation>> ObserveSyntheticAsync(
+        ImmutableArray<CorpusCase> syntheticCases,
+        CancellationToken cancellationToken)
+    {
+        var observations = ImmutableArray.CreateBuilder<CorpusObservation>(syntheticCases.Length);
+        foreach (var item in syntheticCases)
         {
             cancellationToken.ThrowIfCancellationRequested();
             observations.Add(await ObserveCaseAsync(item, cancellationToken).ConfigureAwait(false));
         }
-
-        var openSourceObservations = await OpenSourceCorpusRunner.ObserveAsync(
-                openSourceDocument,
-                cancellationToken)
-            .ConfigureAwait(false);
-        observations.AddRange(openSourceObservations);
         return observations.ToImmutable();
     }
 

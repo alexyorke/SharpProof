@@ -55,22 +55,24 @@ internal static class NativeEffectOracleGate
         var selected = SelectMethods(document, maximumMethods);
         var universeSha256 = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(
             Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "oss-methods.json"), cancellationToken).ConfigureAwait(false)));
-        var reports = ImmutableArray.CreateBuilder<NativeEffectOracleReport>();
         var batches = wholeSource == null
             ? [selected]
             : selected.Methods.Chunk(WholeSourceBatchSize).Select(batch => selected with { Methods = [.. batch] }).ToImmutableArray();
-        foreach (var batch in batches)
+        var sources = batches.SelectMany(static batch => OpenSourceCorpusRunner.SplitBySource(batch)).ToImmutableArray();
+        ImmutableArray<NativeEffectOracleReport> reports;
+        if (sources.Length <= 1)
         {
-            foreach (var source in OpenSourceCorpusRunner.SplitBySource(batch))
+            var local = ImmutableArray.CreateBuilder<NativeEffectOracleReport>();
+            if (sources.Length == 1)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await ObserveSourceAdaptiveAsync(
-                    source,
+                    sources[0],
                     document,
                     root,
                     universeSha256,
                     document.Methods.Length,
-                    reports,
+                    local,
                     allocations,
                     purity,
                     capabilities,
@@ -79,6 +81,31 @@ internal static class NativeEffectOracleGate
                     maximumManifestBytes: CompilerManifestArtifactFile.MaximumBytes,
                     cancellationToken).ConfigureAwait(false);
             }
+            reports = local.ToImmutable();
+        }
+        else
+        {
+            var sourceReports = await Task.WhenAll(sources.Select(source => Task.Run(async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var local = ImmutableArray.CreateBuilder<NativeEffectOracleReport>();
+                await ObserveSourceAdaptiveAsync(
+                    source,
+                    document,
+                    root,
+                    universeSha256,
+                    document.Methods.Length,
+                    local,
+                    allocations,
+                    purity,
+                    capabilities,
+                    summary,
+                    allowAdaptiveSplit: wholeSource != null,
+                    maximumManifestBytes: CompilerManifestArtifactFile.MaximumBytes,
+                    cancellationToken).ConfigureAwait(false);
+                return local.ToImmutable();
+            }, cancellationToken))).ConfigureAwait(false);
+            reports = [.. sourceReports.SelectMany(static batch => batch)];
         }
         var rows = reports.SelectMany(static report => report.Rows).OrderBy(static row => row.MethodId, StringComparer.Ordinal).ToImmutableArray();
         return Summarize(universeSha256, document.Methods.Length, rows, wall.Elapsed.TotalSeconds) with
@@ -286,9 +313,74 @@ internal static class NativeEffectOracleGate
             return null;
         }
         var validatedArtifact = CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken);
+        return await ObservePreparedAsync(
+            compilation,
+            methodIds,
+            discovery,
+            validatedArtifact,
+            preparations,
+            universeSha256,
+            universeMethodCount,
+            wall,
+            allocations,
+            purity,
+            capabilities,
+            summary,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<NativeEffectOracleReport> ObservePreparedAsync(
+        CSharpCompilation compilation,
+        ImmutableArray<string> methodIds,
+        ClaimManifestBuildResult discovery,
+        CompilerManifestArtifact validatedArtifact,
+        ImmutableArray<CompilerCallablePreparation> preparations,
+        string universeSha256,
+        int universeMethodCount,
+        CancellationToken cancellationToken,
+        bool allocations = false,
+        bool purity = false,
+        bool capabilities = false,
+        bool summary = false)
+    {
+        return await ObservePreparedAsync(
+            compilation,
+            methodIds,
+            discovery,
+            validatedArtifact,
+            preparations,
+            universeSha256,
+            universeMethodCount,
+            Stopwatch.StartNew(),
+            allocations,
+            purity,
+            capabilities,
+            summary,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<NativeEffectOracleReport> ObservePreparedAsync(
+        CSharpCompilation compilation,
+        ImmutableArray<string> methodIds,
+        ClaimManifestBuildResult discovery,
+        CompilerManifestArtifact validatedArtifact,
+        ImmutableArray<CompilerCallablePreparation> preparations,
+        string universeSha256,
+        int universeMethodCount,
+        Stopwatch wall,
+        bool allocations,
+        bool purity,
+        bool capabilities,
+        bool summary,
+        CancellationToken cancellationToken)
+    {
         var sourceSummaries = validatedArtifact.ReachableSource is { } source
             ? EffectSummaryFixpoint.ComputeValidated(source, cancellationToken)
             : ImmutableSortedDictionary<string, SourceEffectSummary>.Empty;
+        var targets = discovery.Targets.Values.Where(target => OpenSourceCorpusRunner.CorpusMethodId(target.Declaration) != null)
+            .ToImmutableDictionary(target => OpenSourceCorpusRunner.CorpusMethodId(target.Declaration)!, StringComparer.Ordinal);
+        if (!targets.Keys.ToImmutableHashSet(StringComparer.Ordinal).SetEquals(methodIds))
+        { throw new InvalidDataException("The declared exception probes do not equal the selected corpus universe."); }
         var owned = preparations.ToImmutableDictionary(preparation => preparation.Entry.CallableId, StringComparer.Ordinal);
         await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
         var orderedIds = methodIds.OrderBy(static id => id, StringComparer.Ordinal).ToImmutableArray();

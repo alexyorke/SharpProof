@@ -89,7 +89,7 @@ public sealed class NativeEffectOracleSelectionTests
             WorkerBudgets.DefaultMaximumExpressionDepth,
             TestContext.CurrentContext.CancellationToken
         );
-        CompilerManifestArtifactJson.DeserializePrepared(
+        var validatedArtifact = CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
                 artifact,
                 cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -104,10 +104,12 @@ public sealed class NativeEffectOracleSelectionTests
             Is.True,
             "construction=" + failure + "; blocks=" + candidate.Program.Blocks.Length
         );
-        var report = await NativeEffectOracleGate.ObserveAsync(
+        var report = await NativeEffectOracleGate.ObservePreparedAsync(
             compilation,
             [methodId],
-            root,
+            discovery,
+            validatedArtifact,
+            preparations,
             "selected-prefix-witness",
             200,
             TestContext.CurrentContext.CancellationToken,
