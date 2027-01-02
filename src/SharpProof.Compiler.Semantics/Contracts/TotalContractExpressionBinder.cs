@@ -170,10 +170,10 @@ internal sealed class TotalContractBinder
         }
         var failure = _classifier.ResolveAndValidate(
             context.Target, context.HasScalarSignature, implementationBody, requiresOnly,
-            cancellationToken, out var resolution, out _);
+            cancellationToken, out var resolution);
         if (failure != ContractBindingFailure.None)
         { return Fail(failure); }
-        if (context.Target.IsAsync && !requiresOnly &&
+        if (context.Target.IsAsync && context.Target.ReturnsVoid && !requiresOnly &&
             resolution.Inventory.Clauses.Any(static occurrence => occurrence.IsValid && occurrence.Kind == BoundContractKind.Ensures))
         { return Fail(ContractBindingFailure.UnsupportedTarget); }
         var candidates = resolution.Inventory.Clauses
@@ -233,7 +233,7 @@ internal sealed class TotalContractBinder
                 syntax => context.AttributeSite(syntax!));
             if (bound.Failure != ContractBindingFailure.None)
             {
-                return site.IsReturn && context.Target.IsAsync ? ContractBindingFailure.UnsupportedTarget : bound.Failure;
+                return bound.Failure;
             }
             foreach (var clause in bound.Clauses)
             {
