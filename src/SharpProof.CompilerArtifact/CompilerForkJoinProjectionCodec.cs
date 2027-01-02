@@ -138,9 +138,9 @@ internal static partial class CompilerForkJoinProjectionCodec
                 "Fork-join child carries an invalid proof role.");
             foreach (var block in body.Program.Blocks)
             { remaining -= block.Instructions.Length; Require(remaining >= 0, "Fork-join projection exceeds its instruction budget."); }
-            var encodedCost = encoded.GetProperty("cost");
-            Require(encodedCost.ValueKind == JsonValueKind.String, "Fork-join cost program is missing.");
-            var cost = ResourceProgramCodec.Decode(encodedCost.GetBytesFromBase64(), cancellation);
+            var cost = ResourceProgramCodec.Decode(
+                CanonicalBase64(encoded.GetProperty("cost"), MaximumPayloadBytes, "Fork-join cost program is missing or malformed."),
+                cancellation);
             ResourceProgramOwnership.Validate(cost, identity, body, cancellation);
             var encodedArguments = encoded.GetProperty("arguments");
             Require(encodedArguments.ValueKind == JsonValueKind.Array && encodedArguments.GetArrayLength() == body.Parameters.Length,
@@ -192,6 +192,16 @@ internal static partial class CompilerForkJoinProjectionCodec
 
     private static int Integer(JsonElement value)
     { if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var number)) { throw new InvalidDataException("Fork-join projection integer is malformed."); } return number; }
+
+    private static byte[] CanonicalBase64(JsonElement value, int maximumEncodedLength, string message)
+    {
+        Require(value.ValueKind == JsonValueKind.String, message);
+        var text = value.GetString()!;
+        Require(text.Length > 0 && text.Length <= maximumEncodedLength, message);
+        var bytes = Convert.FromBase64String(text);
+        Require(Convert.ToBase64String(bytes) == text, message);
+        return bytes;
+    }
 
     private static void Require(bool condition, string message)
     { message = ArgumentNullGuard.NotNull(message, nameof(message)); if (!condition) { throw new InvalidDataException(message); } }

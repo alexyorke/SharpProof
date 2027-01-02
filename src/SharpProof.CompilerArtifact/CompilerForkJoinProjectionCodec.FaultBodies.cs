@@ -83,12 +83,9 @@ internal static partial class CompilerForkJoinProjectionCodec
         {
             cancellation.ThrowIfCancellationRequested();
             Properties(body, ["method", "code", "sha256", "arrays"]);
-            var codeValue = body.GetProperty("code");
-            Require(codeValue.ValueKind == JsonValueKind.String, "Emitted fault body code is invalid.");
-            var codeText = codeValue.GetString()!;
-            Require(codeText.Length > 0 && codeText.Length <= (CompilerTaskPrimitiveIlScanner.MaximumCodeBytes + 2) / 3 * 4,
-                "Emitted fault body code exceeds its budget.");
-            ImmutableArray<byte> code = [.. codeValue.GetBytesFromBase64()];
+            var maximumCodeTextLength = (CompilerTaskPrimitiveIlScanner.MaximumCodeBytes + 2) / 3 * 4;
+            ImmutableArray<byte> code =
+                [.. CanonicalBase64(body.GetProperty("code"), maximumCodeTextLength, "Emitted fault body code is invalid.")];
             var arrays = body.GetProperty("arrays");
             Require(arrays.ValueKind == JsonValueKind.Array && arrays.GetArrayLength() <= code.Length, "Emitted array operand count is invalid.");
             var operands = ImmutableArray.CreateBuilder<CompilerTaskEmittedArrayTypeOperand>(arrays.GetArrayLength());
