@@ -15,6 +15,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (isDynamic && !AllowOpaqueCalls ||
             operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsAdmittedReferenceReturnType(operation.Type))
         { return null; }
+        if (awaited is IConversionOperation { IsTryCast: false, OperatorMethod: null, Conversion: { IsUserDefined: false, IsIdentity: true } or { IsUserDefined: false, IsReference: true } } cast)
+        { awaited = cast.Operand; }
         if (!isDynamic)
         {
             if (RoslynVersionCompatibility.CheckDispatch(operation.Operation, _context.Compilation) == CompilerSupport.Unsupported ||
@@ -31,11 +33,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
                 { return inlined; }
             }
-        }
-        else
-        {
-            if (awaited is IConversionOperation { IsTryCast: false, OperatorMethod: null, Conversion: { IsUserDefined: false, IsIdentity: true } or { IsUserDefined: false, IsReference: true } } cast)
-            { awaited = cast.Operand; }
         }
         if (!AllowOpaqueCalls || awaited.Type == null || !CSharpOperationSemantics.IsValueDomainOrDynamic(awaited.Type))
         { return null; }
@@ -103,7 +100,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var result = operation.Type!;
         if (awaited is IPropertyReferenceOperation { Instance: null, Property: { IsStatic: true, Name: "CompletedTask" } property } &&
                 TotalLoweringContext.IsTaskType(property.ContainingType) ||
-            task.Name == "ValueTask" && awaited is IDefaultValueOperation or
+            task.IsValueType && awaited is IDefaultValueOperation or
                 IObjectCreationOperation { Constructor.Parameters.IsEmpty: true, Arguments.IsEmpty: true, Initializer: null })
         {
             if (result.SpecialType != SpecialType.System_Void && CSharpOperationSemantics.IsOpaqueDomain(result))
@@ -114,17 +111,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var payload = awaited switch
         {
-            IInvocationOperation { TargetMethod: { Name: "FromResult", IsStatic: true, ContainingType: { Arity: 0 } owner }, Arguments.Length: 1 } call
+            IInvocationOperation { TargetMethod: { Name: "FromResult", ContainingType: { } owner }, Arguments.Length: 1 } call
                 when TotalLoweringContext.IsTaskType(owner) => call.Arguments[0],
-            IObjectCreationOperation { Constructor.Parameters.Length: 1, Arguments.Length: 1, Initializer: null } creation
-                when task.Name == "ValueTask" => creation.Arguments[0],
+            IObjectCreationOperation { Constructor.Parameters.Length: 1, Arguments.Length: 1, Initializer: null } creation => creation.Arguments[0],
             _ => null
         };
         if (payload?.Parameter is not { } parameter || !SymbolEqualityComparer.Default.Equals(parameter.Type, result))
         { return null; }
         if (LowerAwaitedExactValue(operation, payload.Value, block, depth, out var value) is { } approximate)
         { return approximate; }
-        if (task.Name == "Task")
+        if (!task.IsValueType)
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
                 IrOpaqueCallSite.MemberName(FromResultMember), _factory.BooleanType, true);
@@ -136,13 +132,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
     internal static IOperation WithoutConfigureAwait(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        // SuppressThrowing (ConfigureAwaitOptions bit 2) changes fault propagation; never peel it.
         return operation is IInvocationOperation
         {
-            TargetMethod: { Name: "ConfigureAwait", IsStatic: false, IsExtensionMethod: false, ReducedFrom: null, Parameters.Length: 1 } configure,
+            TargetMethod: { Name: "ConfigureAwait", Parameters.Length: 1 } configure,
             Instance: { } awaited,
             Arguments.Length: 1
-        } invocation && configure.Parameters[0].Type.SpecialType == SpecialType.System_Boolean &&
-            invocation.Arguments[0].Value.ConstantValue.HasValue &&
-            TotalLoweringContext.IsTaskType(configure.ContainingType) ? awaited : operation;
+        } invocation && TotalLoweringContext.IsTaskType(configure.ContainingType) &&
+            invocation.Arguments[0].Value is { ConstantValue.HasValue: true } or IParameterReferenceOperation or
+                ILocalReferenceOperation { Local.RefKind: RefKind.None } &&
+            (configure.Parameters[0].Type.SpecialType == SpecialType.System_Boolean ||
+                invocation.Arguments[0].Value.ConstantValue.Value is int options && (options & 2) == 0)
+            ? awaited : operation;
     }
 }

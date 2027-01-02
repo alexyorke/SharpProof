@@ -138,4 +138,39 @@ public sealed class AsyncTaskLikeClassLoweringTests
         Assert.That(builder.TypeArguments[0].SpecialType, Is.EqualTo(SpecialType.System_Int32));
         Assert.That(subject.Lower().IsExact, Is.True);
     }
+
+    [Test]
+    public void BuilderWithUnrelatedRefStartOverloadStillLowers()
+    {
+        var source = TaskLikeClassFixture.Source.Replace(
+            "public void Start<S>(ref S machine) where S : System.Runtime.CompilerServices.IAsyncStateMachine => machine.MoveNext();",
+            "public void Start<S>(ref S machine) where S : System.Runtime.CompilerServices.IAsyncStateMachine => machine.MoveNext();\n        public void Start(ref int slot) { slot = 0; }",
+            StringComparison.Ordinal);
+        using var subject = TypedProgramSubject.Create("async Work<int> Target(int x) => x + 1;", source, admitsAsync: true, admitsUnknownCalls: true);
+
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(subject.Context.Target, allowRootBuilders: true), Is.True);
+        Assert.That(subject.Context.HasScalarSignature, Is.True);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+    }
+
+    [TestCase("public sealed class Builder<T>", true)]
+    [TestCase("public class Builder<T>", false)]
+    public void SealedOverrideStartIsDirectAndUnsealedOverrideIsNot(string declaration, bool direct)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        var source = """
+            public abstract class BaseBuilder<T>
+            {
+                public abstract void Start<S>(ref S machine) where S : System.Runtime.CompilerServices.IAsyncStateMachine;
+            }
+            DECLARATION : BaseBuilder<T>
+            {
+                public override void Start<S>(ref S machine) => machine.MoveNext();
+            }
+            """.Replace("DECLARATION", declaration, StringComparison.Ordinal);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var builder = subject.Compilation.GetTypeByMetadataName("Builder`1")!;
+
+        Assert.That(TotalLoweringContext.HasDirectTaskLikeStart(builder), Is.EqualTo(direct));
+    }
 }
