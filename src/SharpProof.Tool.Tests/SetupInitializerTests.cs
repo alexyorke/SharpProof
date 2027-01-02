@@ -551,6 +551,34 @@ public sealed class SetupInitializerTests
     }
 
     [Test]
+    public void DoctorFindsComposeBelowHomeBeforeTheHomeBoundary()
+    {
+        var probeRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "sharpproof-doctor-probe-" + Guid.NewGuid().ToString("N")
+        );
+        var srcDirectory = Path.Combine(probeRoot, "src");
+        var directory = Path.Combine(srcDirectory, "app");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(srcDirectory, "compose.yaml"), "services: {}\n");
+
+            Assert.That(
+                SetupDoctor.FindComposeDirectory(directory, TestContext.CurrentContext.CancellationToken),
+                Is.EqualTo(srcDirectory)
+            );
+        }
+        finally
+        {
+            if (Directory.Exists(probeRoot))
+            {
+                Directory.Delete(probeRoot, recursive: true);
+            }
+        }
+    }
+
+    [Test]
     public async Task DoctorDoesNotAdoptAnUnmarkedAncestorCompose()
     {
         using var fixture = await InitFixture.CreateAsync();

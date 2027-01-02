@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -8,7 +7,6 @@ namespace SharpProof.Tool;
 internal static class SetupDoctor
 {
     private static readonly string[] ComposeNames = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
-    private static readonly SearchValues<char> DigestCharacters = SearchValues.Create("0123456789abcdef");
 
     internal delegate Task<(int ExitCode, string Output)> ProcessRunner(
         string command, string directory, CancellationToken cancellationToken, params string[] arguments);
@@ -228,12 +226,8 @@ internal static class SetupDoctor
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (current.FullName != directory && string.Equals(current.FullName, home, StringComparison.OrdinalIgnoreCase))
-            { return directory; }
-            var composeFiles = ComposeNames.Count(name =>
-            {
-                ArgumentNullException.ThrowIfNull(name);
-                return File.Exists(Path.Combine(current.FullName, name));
-            });
+            { return candidate ?? directory; }
+            var composeFiles = ComposeNames.Count(name => File.Exists(Path.Combine(current.FullName, name)));
             if (composeFiles > 1)
             { throw new InvalidOperationException("Multiple compose files make workspace inspection ambiguous."); }
             if (composeFiles == 1)
@@ -256,7 +250,10 @@ internal static class SetupDoctor
         ArgumentNullException.ThrowIfNull(image);
         const string marker = "@sha256:";
         var separator = image.IndexOf(marker, StringComparison.Ordinal);
-        return separator >= 0 && image[..separator] is "ghcr.io/alexyorke/sharpproof" or "ghcr.io/alexyorke/sharpproof-preview" &&
-            image.Length == separator + marker.Length + 64 && image.AsSpan(separator + marker.Length).IndexOfAnyExcept(DigestCharacters) < 0;
+        var name = separator >= 0 ? image[..separator] : image;
+        if (name.LastIndexOf(':') > name.LastIndexOf('/'))
+        { name = name[..name.LastIndexOf(':')]; }
+        return separator >= 0 && name is "ghcr.io/alexyorke/sharpproof" or "ghcr.io/alexyorke/sharpproof-preview" &&
+            image.Length == separator + marker.Length + 64 && image.AsSpan(separator + marker.Length).IndexOfAnyExcept("0123456789abcdef") < 0;
     }
 }

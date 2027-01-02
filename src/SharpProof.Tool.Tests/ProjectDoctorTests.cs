@@ -654,6 +654,8 @@ public sealed class ProjectDoctorTests
     [TestCase("ghcr.io/alexyorke/sharpproof:latest", false)]
     [TestCase("ghcr.io/otheryorke/sharpproof@sha256:", false)]
     [TestCase("ghcr.io/alexyorke/sharpproof@sha256:", true)]
+    [TestCase("ghcr.io/alexyorke/sharpproof:v1@sha256:", true)]
+    [TestCase("ghcr.io/otheryorke/sharpproof:v1@sha256:", false)]
     public void ConsumerImageRequiresTheExactRepositoryAndHexDigest(string prefix, bool expected)
     {
         ArgumentNullException.ThrowIfNull(prefix);
