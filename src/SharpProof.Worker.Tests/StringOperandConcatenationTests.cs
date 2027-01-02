@@ -23,6 +23,26 @@ public sealed class StringOperandConcatenationTests
         "Proven"
     )]
     [TestCase(
+        "public static string M(System.Guid id, string[] labels) { Contract.Ensures(Contract.Result<string>() != null); return \"id \" + id + labels[0]; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static bool M(System.DateTime when) { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = \"at \" + when + (i++ == 0 ? \"a\" : \"b\"); return i == 1; }",
+        "Proven"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(System.Guid id, string[] labels) { return \"id \" + id + labels[0]; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static bool M(System.DateTime when) { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = \"at \" + when + (i++ == 0 ? \"a\" : \"b\"); return i == 0; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "[EnforcePure] public static string M(System.TimeSpan elapsed, string[] labels) { return \"in \" + elapsed + labels[0]; }",
+        "Unknown"
+    )]
+    [TestCase(
         "[DoesNotThrow] public static string M(int? id, string[] labels) { return \"item \" + id + labels[0]; }",
         "Unknown"
     )]

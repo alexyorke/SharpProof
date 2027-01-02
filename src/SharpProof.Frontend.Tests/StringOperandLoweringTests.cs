@@ -26,6 +26,12 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(decimal amount, bool taxed) => \"total \" + amount + (taxed ? \" tax\" : \" net\");")]
     [TestCase("string Target(double price, Box box) => \"price \" + price + box.F;")]
     [TestCase("string Target(char? c, bool flag) => \"key \" + c + (flag ? \"a\" : \"b\");")]
+    [TestCase("string Target(System.Guid id, string[] labels) => \"id \" + id + labels[0];")]
+    [TestCase("string Target(System.Guid? id, Box b) => \"id \" + id + b.F;")]
+    [TestCase("string Target(System.DateTime when, bool utc) => \"at \" + when + (utc ? \"Z\" : \"\");")]
+    [TestCase("string Target(System.DateTime? when, string[] labels) => \"at \" + when + labels[0];")]
+    [TestCase("string Target(System.DateTimeOffset when, Box b) => \"at \" + when + b.F;")]
+    [TestCase("string Target(System.TimeSpan elapsed, Box b) => \"in \" + elapsed + b.F;")]
     [TestCase(
         "string Target(System.IO.DriveInfo drive) => \"volume \" + drive?.Name + \"/\" + drive?.DriveType + \"/\" + drive?.DriveFormat;"
     )]
@@ -130,6 +136,20 @@ public sealed class StringOperandLoweringTests
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Types);
+
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void SourceGuidBeforeHeapReadStaysRefused()
+    {
+        const string declarations =
+            "namespace System { public struct Guid { public override string ToString() { Subject.Count++; return \"guid\"; } } } "
+            + "public sealed class Box { public string F; }";
+        using var subject = TypedProgramSubject.Create(
+            "string Target(System.Guid g, Box b) => \"id \" + g + b.F; public static int Count;",
+            declarations
+        );
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
