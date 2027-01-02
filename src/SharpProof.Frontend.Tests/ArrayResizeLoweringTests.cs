@@ -292,4 +292,26 @@ public sealed class ArrayResizeLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, called[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         Assert.That(called.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(localWrites));
     }
+
+    [TestCase("int Target() { var b = new Box(); b.Values = new[] { 1, 2 }; Grow(b); return b.Values.Length; } static void Grow(Box b) => System.Array.Resize(ref b.Values, 4);", true, 4)]
+    [TestCase("int Target() => GrowLocal(); static int GrowLocal() { var a = new[] { 1 }; System.Array.Resize(ref a, 3); return a.Length; }", true, 3)]
+    [TestCase("int Target() { var b = new Box(); b.Values = new[] { 1, 2 }; Grow(b); return b.Values.Length; } static void Grow(Box b) { System.Func<int> f = () => b.Values.Length; var a = new int[1]; System.Array.Resize(ref a, 2); System.Func<int> g = () => a.Length; }", false, 0)]
+    [TestCase("int Target() { var b = new VolatileBox(); Grow(b); return 0; } static void Grow(VolatileBox b) => System.Array.Resize(ref b.Values, 2); public sealed class VolatileBox { public volatile int[] Values; }", false, 0)]
+    public void HelperResizesFollowTheSameStorageAdmissionAsRootResizes(string member, bool modeled, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, Box);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls.Length == 0, Is.EqualTo(modeled));
+        if (modeled)
+        {
+            var replay = subject.Execute(lowered, []);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(expected)));
+        }
+    }
 }
