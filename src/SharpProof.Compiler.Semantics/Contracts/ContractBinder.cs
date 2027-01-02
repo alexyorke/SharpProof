@@ -179,10 +179,10 @@ internal sealed class ContractBinder
     {
         cancellationToken.ThrowIfCancellationRequested();
         var failure = ResolveAndValidate(target, IsSupportedTargetKind(target.MethodKind), implementationBody,
-            requiresOnly, cancellationToken, out var resolution, out var directIntrinsicsValidated);
+            requiresOnly, cancellationToken, out var resolution);
         if (failure != ContractBindingFailure.None) return ContractBindingResult.Fail(failure);
         var clauses = ImmutableArray.CreateBuilder<BoundContractClause>();
-        failure = ClassifyInvocations(resolution, requiresOnly, directIntrinsicsValidated && !resolution.UsesCompanion, clauses);
+        failure = ClassifyInvocations(resolution, requiresOnly, clauses);
         if (failure == ContractBindingFailure.None) failure = ClassifyClosedAttributes(target, requiresOnly, clauses);
         return failure != ContractBindingFailure.None
             ? ContractBindingResult.Fail(failure)
@@ -191,11 +191,9 @@ internal sealed class ContractBinder
 
     internal ContractBindingFailure ResolveAndValidate(
         IMethodSymbol target, bool targetSupported, IOperation? implementationBody, bool requiresOnly,
-        CancellationToken cancellationToken, out EffectiveContractSourceResolution resolution,
-        out bool directIntrinsicsValidated)
+        CancellationToken cancellationToken, out EffectiveContractSourceResolution resolution)
     {
         resolution = null!;
-        directIntrinsicsValidated = false;
         if (_api == null) return ContractBindingFailure.ContractApiUnavailable;
         if (!targetSupported) return ContractBindingFailure.UnsupportedTarget;
         resolution = _contractSources.Resolve(target, implementationBody, cancellationToken);
@@ -207,7 +205,6 @@ internal sealed class ContractBinder
         {
             var directFailure = resolution.DirectInventory.IntrinsicFailure(_intrinsics, requiresOnly);
             if (directFailure != ContractBindingFailure.None) return directFailure;
-            directIntrinsicsValidated = true;
         }
         return resolution.Failure != ContractBindingFailure.None &&
                (!requiresOnly || resolution.Failure != ContractBindingFailure.InvalidClausePlacement ||
@@ -228,22 +225,10 @@ internal sealed class ContractBinder
     private ContractBindingFailure ClassifyInvocations(
         EffectiveContractSourceResolution resolution,
         bool requiresOnly,
-        bool intrinsicsAlreadyValidated,
         ImmutableArray<BoundContractClause>.Builder clauses)
     {
         var inventory = resolution.Inventory;
-        if (inventory.HasFastEmptyOwnedBody(inventory.Callable, out _))
-        {
-            return ContractBindingFailure.None;
-        }
-        var body = inventory.ImplementationBody;
-        if (body == null)
-        {
-            return ContractBindingFailure.None;
-        }
-        var failure = intrinsicsAlreadyValidated
-            ? ContractBindingFailure.None
-            : inventory.IntrinsicFailure(_intrinsics, requiresOnly);
+        var failure = inventory.IntrinsicFailure(_intrinsics, requiresOnly);
         var selected = inventory.Clauses.Where(occurrence => occurrence is { IsValid: true } &&
             (!requiresOnly || occurrence.Kind == BoundContractKind.Requires)).ToImmutableArray();
         failure = failure != ContractBindingFailure.None || selected.All(static occurrence =>
