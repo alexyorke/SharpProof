@@ -63,6 +63,8 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("System.Collections.Generic.IList<int> alias = values; values = new int[1]; return alias[0];")]
     [TestCase("System.Collections.Generic.IList<int> alias; if (choose) alias = values; else alias = other; return alias[0];")]
     [TestCase("System.Collections.Generic.IList<int> alias = choose ? values : other; return alias[0];")]
+    [TestCase("System.Collections.Generic.IList<int> a = values; System.Collections.Generic.IList<int> b = other; System.Collections.Generic.IList<int> alias = values; alias = choose ? a : b; return alias[0];")]
+    [TestCase("System.Collections.Generic.IList<int> a = values; System.Collections.Generic.IList<int> b = other; System.Collections.Generic.IList<int> alias = values; alias = a ?? b; return alias[0];")]
     [TestCase("System.Collections.Generic.IList<int> alias = values; alias = other; return alias[0];")]
     public async Task TrackedArrayAliasesPreserveConcreteIdentity(string body)
     {
@@ -139,6 +141,8 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("System.Collections.Generic.IList<int> alias = values; (alias, choose) = (unknown, false); return alias[0];")]
     [TestCase("System.Collections.Generic.IList<int> alias = values; alias = unknown; return alias[0];")]
     [TestCase("System.Collections.Generic.IList<int> alias = choose ? values : unknown; return alias[0];")]
+    [TestCase("System.Collections.Generic.IList<int> a = values; System.Collections.Generic.IList<int> alias = values; alias = choose ? a : unknown; return alias[0];")]
+    [TestCase("System.Collections.Generic.IList<int> a = values; System.Collections.Generic.IList<int> alias = values; alias = a ?? unknown; return alias[0];")]
     [TestCase(
         "System.Collections.Generic.IList<int> alias = values; Change(ref alias, unknown); return alias[0]; static void Change(ref System.Collections.Generic.IList<int> list, System.Collections.Generic.IList<int> other) { list = other; }"
     )]
