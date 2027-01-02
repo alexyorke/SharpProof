@@ -9,6 +9,8 @@ namespace SharpProof.Gates.Test;
 [Parallelizable(ParallelScope.Children)]
 public sealed class CorpusSnapshotWorkflowTests
 {
+    private readonly CorpusObservationCache _observationCache = new();
+
     [Test]
     public void DefaultDataLinesRejectAtTheRenderingBoundary()
     {
@@ -44,7 +46,7 @@ public sealed class CorpusSnapshotWorkflowTests
         file["contentSha256"] = OpenSourceCorpusCatalog.ComputeNormalizedSha256(changed);
         await File.WriteAllTextAsync(manifestPath, manifest.ToJsonString(), TestContext.CurrentContext.CancellationToken);
 
-        var result = await CorpusGate.RunAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken);
+        var result = await CorpusGate.RunAsync(temporary.FullName, _observationCache, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
@@ -137,7 +139,7 @@ public sealed class CorpusSnapshotWorkflowTests
         CorpusGateResult result;
         try
         {
-            result = await CorpusGate.RunAsync(temporary.FullName, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            result = await CorpusGate.RunAsync(temporary.FullName, _observationCache, cancellationToken: TestContext.CurrentContext.CancellationToken);
         }
         catch (InvalidOperationException exception) when (exception.Data["SharpProof.Corpus.WorkerFailure"] is string diagnostics)
         {
