@@ -5,21 +5,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? LowerFunctionPointerInvocation(
         IFunctionPointerInvocationOperation invocation, IrBlockId block, int depth)
     {
-        // Any function-pointer signature whose result is void or an admitted
-        // non-ref-like call type dispatches as an unknown call with all
-        // effects (the callee address is opaque, and managed/unmanaged
-        // conventions only govern the native transfer). Ref-returning
-        // signatures stay refused: a by-ref result aliases callee storage
-        // that the havoc result cannot represent.
-        if ((invocation.Type == null || invocation.Type.SpecialType != SpecialType.System_Void) &&
-            (invocation.Type == null || invocation.Type.IsRefLikeType || !IsAdmittedCallType(invocation.Type)) ||
-            (invocation.Target?.Type as IFunctionPointerTypeSymbol)?.Signature is not { } signature ||
+        // The signature dispatches as an unknown call with all effects (the
+        // callee address is opaque); DynamicBinding below decides admission
+        // per argument and havocs the result, so result/parameter types need
+        // no gate here. Ref-returning signatures stay refused: a by-ref
+        // result aliases callee storage the havoc result cannot represent.
+        if ((invocation.Target?.Type as IFunctionPointerTypeSymbol)?.Signature is not { } signature ||
             ReturnsByRefOrReadonly(signature) ||
-            invocation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax ||
-            syntax.ArgumentList.Arguments.Count != invocation.Arguments.Length ||
-            invocation.Arguments.Length != signature.Parameters.Length ||
-            signature.Parameters.Any(parameter =>
-                parameter.Type.IsRefLikeType || !IsAdmittedCallType(parameter.Type)))
+            invocation.Arguments.Length != signature.Parameters.Length)
         { return null; }
 
         // The shared DynamicBinding loop pins the target and each by-value
@@ -33,7 +26,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // compilation requirement.
         return DynamicBinding(invocation, invocation.Target,
             [.. invocation.Arguments.Select(static argument => argument.Value)], null, block, depth,
-            FunctionPointerDispatchBoundary, signature.ReturnsVoid ? signature.ReturnType : invocation.Type,
+            FunctionPointerDispatchBoundary, invocation.Type ?? signature.ReturnType,
             argumentRefKind: index =>
             {
                 var kind = (invocation.Arguments[index].Parameter ?? signature.Parameters[index]).RefKind;
