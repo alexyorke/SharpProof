@@ -6,7 +6,7 @@ internal sealed partial class TotalLoweringContext
     private Dictionary<CaptureId, IrTerm>? _managedValueCaptureLocations;
     private Dictionary<IOperation, IrTerm>? _managedValueLocations;
     private HashSet<ISymbol>? _managedReceiverReassignments;
-    private Dictionary<CaptureId, IOperation>? _managedCaptureValues;
+    private Dictionary<CaptureId, IOperation?>? _managedCaptureValues;
 
     internal void TrackManagedValueReceivers(ControlFlowGraph graph)
     {
@@ -14,7 +14,7 @@ internal sealed partial class TotalLoweringContext
         foreach (var operation in FactsOf(graph).Flow.Keys)
         {
             if (operation is IFlowCaptureOperation flowCapture)
-            { (_managedCaptureValues ??= [])[flowCapture.Id] = flowCapture.Value; }
+            { var values = _managedCaptureValues ??= []; values[flowCapture.Id] = values.ContainsKey(flowCapture.Id) ? null : flowCapture.Value; }
             if (operation is IInvocationOperation { Instance: IFlowCaptureReferenceOperation capture } invocation &&
                 (IsConstrainedIntegerComparable(invocation) || CSharpOperationSemantics.IsIntegerCompareTo(invocation.TargetMethod)) &&
                 IsVariableComparableReceiver(invocation))
@@ -29,14 +29,6 @@ internal sealed partial class TotalLoweringContext
             { MarkReassigned(incremented); }
             if (operation is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument && Symbol(argument.Value) is { } passed)
             { MarkReassigned(passed); }
-            if (operation is IDeconstructionAssignmentOperation deconstruction)
-            {
-                foreach (var target in deconstruction.Target.DescendantsAndSelf())
-                {
-                    if (Symbol(target) is { } deconstructed)
-                    { MarkReassigned(deconstructed); }
-                }
-            }
         }
 
         void MarkReassigned(ISymbol symbol)

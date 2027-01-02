@@ -29,22 +29,16 @@ internal sealed partial class TotalLoweringContext
 
     internal void TrackDefaultComparers(ControlFlowGraph graph)
     {
-        if (_entryNullableDefaultComparers is { } nullable)
-        {
-            var comparers = _defaultComparers ??= new(SymbolEqualityComparer.Default);
-            foreach (var parameter in nullable)
-            {
-                if (!comparers.ContainsKey(parameter)) { comparers[parameter] = false; }
-            }
-        }
-        TrackReceiverOrigins(graph, _defaultComparers is { Count: > 0 } || TrackingBases(graph).Comparers,
+        TrackReceiverOrigins(graph, _defaultComparers is { Count: > 0 } || _entryNullableDefaultComparers is { Count: > 0 } || TrackingBases(graph).Comparers,
             ref _defaultComparers, ref _defaultComparerCaptures, local => IsIntegerComparerType(local.Type),
             (operation, depth) => DefaultComparerOrigin(operation, depth) is { } nonNull ? (true, nonNull) : default,
             static conversion => !conversion.IsTryCast && (conversion.Conversion.IsIdentity || conversion.Conversion is { IsReference: true, IsImplicit: true }),
             null,
             static (left, right, isCoalesce) => (true, isCoalesce ? left || right : left && right),
-            parameter => TryGetStoredValue(_defaultComparers, parameter, out var nonNull) ? (true, nonNull) : default,
-            followParameterWrites: true);
+            parameter => TryGetStoredValue(_defaultComparers, parameter, out var nonNull) ? (true, nonNull)
+                : _entryNullableDefaultComparers?.Contains(parameter, SymbolEqualityComparer.Default) == true ? (true, false) : default,
+            followParameterWrites: true,
+            extraSymbols: _entryNullableDefaultComparers);
     }
 
     private void TrackReceiverOrigins<T>(
@@ -59,6 +53,7 @@ internal sealed partial class TotalLoweringContext
         Func<T, T, bool, (bool Ok, T Value)> combine,
         Func<IParameterSymbol, (bool Ok, T Value)> entryParameter,
         bool followParameterWrites = false,
+        List<ISymbol>? extraSymbols = null,
         Func<IMethodSymbol, bool>? isIndexerStateMember = null)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
@@ -76,6 +71,17 @@ internal sealed partial class TotalLoweringContext
         {
             foreach (var symbol in excluded)
             { symbolMap.Remove(symbol); }
+        }
+        if (extraSymbols != null)
+        {
+            foreach (var symbol in extraSymbols)
+            {
+                var result = ResolveSymbol(symbol, 0);
+                if (result.Ok)
+                { (symbolMap ??= new(SymbolEqualityComparer.Default))[symbol] = result.Value; }
+                else if (followParameterWrites)
+                { symbolMap?.Remove(symbol); }
+            }
         }
         foreach (var key in inventory.DefinitionOrder)
         {
@@ -219,6 +225,10 @@ internal sealed partial class TotalLoweringContext
             { ExcludeDeep(initializer.Value); }
             if (operation is IDeconstructionAssignmentOperation deconstruction)
             {
+                foreach (var target in deconstruction.Target.DescendantsAndSelf())
+                {
+                    if (Symbol(target) is { } deconstructed) { AddDefinition(deconstructed, deconstruction.Target); }
+                }
                 ExcludeDeep(deconstruction.Target);
                 if (deconstruction.Value.Type?.IsTupleType != true)
                 { ExcludeDeep(deconstruction.Value); }
