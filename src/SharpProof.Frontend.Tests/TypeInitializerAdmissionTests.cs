@@ -92,6 +92,24 @@ internal sealed class TypeInitializerAdmissionTests
         InitializationEffect.FreshValues
     )]
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(30);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromTicks(5);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromMicroseconds(5);", InitializationEffect.FreshValues)]
+    [TestCase(
+        "private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromTicks(50000));",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Generic.HashSet<decimal> Keys = new() { 1m, 1.0m };",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Generic.Dictionary<decimal, int> Map = new() { { 1m, 2 }, { 2m, 3 } };",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Generic.Dictionary<decimal, int> Map = new() { [1m] = 2, [1.00m] = 3 };",
+        InitializationEffect.FreshValues
+    )]
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromMinutes(5.5);", InitializationEffect.FreshValues)]
     [TestCase(
         "private static readonly System.TimeSpan Timeout = System.TimeSpan.FromMilliseconds(-250);",
@@ -184,6 +202,14 @@ internal sealed class TypeInitializerAdmissionTests
     )]
     [TestCase(
         "private static readonly System.Threading.Tasks.Task<string> Name = System.Threading.Tasks.Task.FromResult(\"x\");",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Threading.Tasks.Task<System.Uri> Address = System.Threading.Tasks.Task.FromResult<System.Uri>(null);",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Threading.Tasks.Task<E> Value = System.Threading.Tasks.Task.FromResult(E.A); public enum E { A }",
         InitializationEffect.FreshValues
     )]
     [TestCase(
@@ -309,6 +335,14 @@ internal sealed class TypeInitializerAdmissionTests
     )]
     [TestCase(
         "private static readonly System.Collections.Immutable.ImmutableArray<int> Empty = System.Collections.Immutable.ImmutableArray<int>.Empty;",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Immutable.ImmutableSortedSet<int> Empty = System.Collections.Immutable.ImmutableSortedSet<int>.Empty;",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Immutable.ImmutableSortedDictionary<string, int> Empty = System.Collections.Immutable.ImmutableSortedDictionary<string, int>.Empty;",
         InitializationEffect.FreshValues
     )]
     [TestCase(
@@ -500,7 +534,13 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(double.PositiveInfinity);")]
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromDays(long.MinValue);")]
     [TestCase("private static int seconds = 3; private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(seconds);")]
-    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromTicks(5);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromTicks(2000000);")]
+    [TestCase(
+        "private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromTicks(5));"
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Generic.Dictionary<decimal, int> Map = new() { { 1m, 2 }, { 1.00m, 3 } };"
+    )]
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.Parse(\"00:00:05\");")]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(-1);")]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(2, 1);")]
@@ -566,9 +606,6 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Threading.Tasks.Task<object> Boxed = System.Threading.Tasks.Task.FromResult(new object());")]
     [TestCase(
         "private static int n = 1; private static readonly System.Threading.Tasks.Task<int> Counted = System.Threading.Tasks.Task.FromResult(n);"
-    )]
-    [TestCase(
-        "private static readonly System.Threading.Tasks.Task<System.Uri> Address = System.Threading.Tasks.Task.FromResult<System.Uri>(null);"
     )]
     [TestCase("private static readonly string Name = typeof(System.Uri).Name;")]
     [TestCase("private static readonly string Full = typeof(System.Uri).FullName;")]
@@ -700,6 +737,10 @@ internal sealed class TypeInitializerAdmissionTests
     }
 
     [TestCase("System.TimeSpan Wait = System.TimeSpan.FromSeconds(30);")]
+    [TestCase("System.TimeSpan Wait = System.TimeSpan.FromTicks(30);")]
+    [TestCase("System.Collections.Generic.HashSet<decimal> Keys = new() { 1m, 2m };")]
+    [TestCase("System.Collections.Immutable.ImmutableSortedSet<int> Empty = System.Collections.Immutable.ImmutableSortedSet<int>.Empty;")]
+    [TestCase("System.Text.ASCIIEncoding Text = new();")]
     [TestCase("System.DateTimeOffset Epoch = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.Zero);")]
     [TestCase("System.Threading.AsyncLocal<int> Current = new();")]
     [TestCase("System.Lazy<int> Size = new(() => 4);")]
@@ -758,6 +799,9 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Latin1;")]
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new();")]
     [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding();")]
+    [TestCase("private static readonly System.Text.ASCIIEncoding Text = new();")]
+    [TestCase("private static readonly System.Text.UnicodeEncoding Text = new();")]
+    [TestCase("private static readonly System.Text.UTF32Encoding Text = new();")]
     public void TheFrameworkEncodingsAreFresh(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -796,8 +840,6 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.GetEncoding(\"utf-8\");")]
     [TestCase("private static readonly string Text = System.Text.Encoding.UTF8.WebName;")]
     [TestCase("private static readonly byte[] Bytes = System.Text.Encoding.UTF8.GetBytes(\"a\");")]
-    [TestCase("private static readonly System.Text.UnicodeEncoding Text = new();")]
-    [TestCase("private static readonly System.Text.ASCIIEncoding Text = new();")]
     public void OtherEncodingValuesStayEffectful(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
