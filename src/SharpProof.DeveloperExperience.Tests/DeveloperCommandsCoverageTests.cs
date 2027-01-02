@@ -12,6 +12,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 internal sealed class DeveloperCommandsCoverageTests
 {
     [TestCase(false)]

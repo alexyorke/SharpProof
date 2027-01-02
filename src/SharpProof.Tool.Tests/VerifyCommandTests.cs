@@ -4,6 +4,7 @@ using SharpProof.Tool;
 namespace SharpProof.Tool.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class VerifyCommandTests
 {
     [Test]

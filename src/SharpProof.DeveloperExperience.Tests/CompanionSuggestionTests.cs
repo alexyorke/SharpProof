@@ -21,6 +21,7 @@ using SuggestionInputValidation = EditorSuggestionsAssembly::SharpProof.Internal
 namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CompanionSuggestionTests
 {
     [TestCase("public interface Api { int Read(int value); }")]
