@@ -855,6 +855,8 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase("integer-kind")]
     [TestCase("extra-argument")]
     [TestCase("bad-cost")]
+    [TestCase("non-canonical-cost-padding")]
+    [TestCase("non-canonical-cost-whitespace")]
     [TestCase("duplicate")]
     [TestCase("duplicate-body")]
     [TestCase("configured-kind")]
@@ -920,6 +922,12 @@ internal sealed class NativeForkJoinProjectionTests
             case "bad-cost":
                 child["cost"] = "invalid-base64!";
                 break;
+            case "non-canonical-cost-padding":
+                child["cost"] = NonCanonicalBase64(child["cost"]!.GetValue<string>());
+                break;
+            case "non-canonical-cost-whitespace":
+                child["cost"] = " " + child["cost"]!.GetValue<string>() + "\n";
+                break;
         }
         var json = node.ToJsonString();
         if (mutation == "duplicate")
@@ -943,6 +951,29 @@ internal sealed class NativeForkJoinProjectionTests
         };
 
         Assert.Throws<InvalidDataException>(decode);
+    }
+
+    private static string NonCanonicalBase64(string canonical)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        var mutated = canonical;
+        if (canonical.EndsWith("==", StringComparison.Ordinal))
+        {
+            var index = alphabet.IndexOf(canonical[^3], StringComparison.Ordinal);
+            mutated = canonical[..^3] + alphabet[index ^ 1] + "==";
+        }
+        else if (canonical.EndsWith('='))
+        {
+            var index = alphabet.IndexOf(canonical[^2], StringComparison.Ordinal);
+            mutated = canonical[..^2] + alphabet[index ^ 1] + "=";
+        }
+        else
+        {
+            mutated = canonical + "\n";
+        }
+        Assert.That(mutated, Is.Not.EqualTo(canonical));
+        Assert.That(Convert.FromBase64String(mutated), Is.EqualTo(Convert.FromBase64String(canonical)));
+        return mutated;
     }
 
     [Test]
