@@ -92,22 +92,11 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
     {
         ArgumentNullGuard.NotNull(writeViolates, nameof(writeViolates));
         ArgumentNullGuard.NotNull(callViolates, nameof(callViolates));
-        if (_plan.HasBodyAbstraction)
-        { return new(null, WorkerClaimReason.UnsupportedBody, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
-        var proof = await VerifyAsync(_plan.EffectSiteQuery(writeViolates, readsViolate, locksViolate, callViolates), null, cancellationToken)
-            .ConfigureAwait(false);
-        if (proof.Outcome is ProvenOutcome)
-        { return proof; }
-        var encoding = _plan.LoopSearch ?? _plan;
-        var witness = _plan.LoopSearch == null ? proof
-            : await VerifyAsync(encoding.EffectSiteQuery(writeViolates, readsViolate, locksViolate, callViolates), null, cancellationToken, encoding)
-                .ConfigureAwait(false);
-        if (witness.Outcome is not RefutedOutcome)
-        {
-            return await ProveWithInvariantsAsync(witness, plan => plan.EffectSiteQuery(writeViolates, readsViolate, locksViolate, callViolates, proofOnly: true),
-                cancellationToken).ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
-        }
-        return ReplayWriteSites(witness, writeViolates, locksViolate, cancellationToken);
+        var witness = await VerifyWithLoopSearchAsync(
+            plan => plan.EffectSiteQuery(writeViolates, readsViolate, locksViolate, callViolates),
+            plan => plan.EffectSiteQuery(writeViolates, readsViolate, locksViolate, callViolates, proofOnly: true),
+            cancellationToken).ConfigureAwait(false);
+        return witness.Outcome is RefutedOutcome ? ReplayWriteSites(witness, writeViolates, locksViolate, cancellationToken) : witness;
     }
 
     private PassiveCallableCheckResult ReplayWriteSites(PassiveCallableCheckResult witness,
@@ -183,40 +172,36 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
 
     private async Task<PassiveCallableCheckResult> VerifySitesAsync(bool allocations, CancellationToken cancellationToken)
     {
-        if (_plan.HasBodyAbstraction || allocations && _plan.HasUnmodeledAllocations)
-        { return new(null, WorkerClaimReason.UnsupportedBody, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
-        var proof = await VerifyAsync(allocations ? _plan.AllocationQuery() : _plan.PurityQuery(), null, cancellationToken).ConfigureAwait(false);
-        if (proof.Outcome is ProvenOutcome)
-        { return proof; }
-        var encoding = _plan.LoopSearch ?? _plan;
         PassiveCallableCheckResult? earlyPrefixWitness = null;
-        if (!allocations && _plan.LoopSearch != null && proof.Reason == WorkerClaimReason.ResourceLimit && _session != null &&
-            encoding.FirstPurityPrefixQuery() is { } earlyPrefix)
+        var encoding = _plan.LoopSearch ?? _plan;
+        async Task<PassiveCallableCheckResult?> TryPurityPrefixAsync(PassiveCallableCheckResult proof, PassiveCallableCheckResult? witness)
         {
-            earlyPrefixWitness = await VerifyInFreshSessionAsync(earlyPrefix, null, encoding, cancellationToken).ConfigureAwait(false);
-            if (earlyPrefixWitness.Outcome is RefutedOutcome)
-            {
-                var replayed = ReplayWriteSites(earlyPrefixWitness, null, true, cancellationToken);
-                if (replayed.Outcome is RefutedOutcome)
-                { return replayed; }
-            }
-        }
-        var witness = _plan.LoopSearch == null ? proof
-            : await VerifyAsync(allocations ? encoding.AllocationQuery() : encoding.PurityQuery(), null, cancellationToken, encoding).ConfigureAwait(false);
-        if (!allocations && (proof.Reason == WorkerClaimReason.ResourceLimit || witness.Reason == WorkerClaimReason.ResourceLimit) && _session != null)
-        {
+            if (allocations || _session == null || proof.Reason != WorkerClaimReason.ResourceLimit && witness?.Reason != WorkerClaimReason.ResourceLimit)
+            { return null; }
             var prefixWitness = earlyPrefixWitness ?? (encoding.FirstPurityPrefixQuery() is { } prefix
                 ? await VerifyInFreshSessionAsync(prefix, null, encoding, cancellationToken).ConfigureAwait(false) : null);
-            if (prefixWitness?.Outcome is RefutedOutcome)
-            { witness = prefixWitness; }
+            earlyPrefixWitness = prefixWitness;
+            return prefixWitness;
         }
+        var witness = await VerifyWithLoopSearchAsync(
+            plan => allocations ? plan.AllocationQuery() : plan.PurityQuery(),
+            plan => allocations ? plan.AllocationQuery(proofOnly: true) : plan.PurityQuery(proofOnly: true),
+            cancellationToken,
+            unavailable: allocations && _plan.HasUnmodeledAllocations,
+            onProofIncomplete: async proof =>
+            {
+                if (_plan.LoopSearch == null || await TryPurityPrefixAsync(proof, null).ConfigureAwait(false) is not { Outcome: RefutedOutcome } prefix)
+                { return null; }
+                var replayed = ReplayWriteSites(prefix, null, true, cancellationToken);
+                return replayed.Outcome is RefutedOutcome ? replayed : null;
+            },
+            onWitnessIncomplete: async (proof, current) =>
+                await TryPurityPrefixAsync(proof, current).ConfigureAwait(false) is { Outcome: RefutedOutcome } prefix ? prefix : null)
+            .ConfigureAwait(false);
         if (witness.Outcome is not RefutedOutcome)
-        {
-            return await ProveWithInvariantsAsync(witness, plan => allocations ? plan.AllocationQuery(proofOnly: true) : plan.PurityQuery(proofOnly: true), cancellationToken)
-                .ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
-        }
+        { return witness; }
         if (!allocations)
-        { return ReplayWriteSites(witness, null, true, cancellationToken); }
+        { return witness.WriteWitness != null || witness.LockWitness != null ? witness : ReplayWriteSites(witness, null, true, cancellationToken); }
         if (ReplayAllocation(witness, cancellationToken) is { } site)
         { return witness with { AllocationWitness = site }; }
         // Replay cannot follow an extreme input, such as a loop bound in the billions, so ask once for a small one.
@@ -245,29 +230,18 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         Func<OperationId, bool>? allowedSite = null, Func<OperationId, bool>? exactSite = null)
     {
         ArgumentNullGuard.NotNull(allowed, nameof(allowed));
-        var query = _plan.ExceptionQuery(allowed, allowedSite);
-        if (_plan.HasBodyAbstraction)
-        { return new(null, WorkerClaimReason.UnsupportedBody, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
-        var proof = await VerifyAsync(query, null, cancellationToken).ConfigureAwait(false);
-        if (proof.Outcome is ProvenOutcome)
-        { return proof; }
-        var encoding = _plan.LoopSearch ?? _plan;
-        var witness = _plan.LoopSearch == null ? proof
-            : await VerifyAsync(encoding.ExceptionQuery(allowed, allowedSite), null, cancellationToken, encoding).ConfigureAwait(false);
+        var witness = await VerifyWithLoopSearchAsync(
+            plan => plan.ExceptionQuery(allowed, allowedSite),
+            plan => plan.ExceptionQuery(allowed, allowedSite, proofOnly: true),
+            cancellationToken).ConfigureAwait(false);
         if (witness.Outcome is not RefutedOutcome)
-        {
-            return await ProveWithInvariantsAsync(witness, plan => plan.ExceptionQuery(allowed, allowedSite, proofOnly: true), cancellationToken)
-                .ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
-        }
-        if (!_plan.HasBodyAbstraction)
-        {
-            var replay = _plan.ReplayException(witness.EntryModel, cancellationToken);
-            if (replay.Status == IrProgramExecutionStatus.Exception && !replay.ConsumedApproximation &&
-                replay.Instruction is IrThrowInstruction && replay.Exception is { } exception && !allowed.Contains(exception.Kind) &&
-                (exception.Kind != IrExceptionKind.Explicit || allowsNoException ||
-                    exception.Site is { } site && exactSite?.Invoke(site) == true && allowedSite?.Invoke(site) != true))
-            { return witness with { ExceptionWitness = exception }; }
-        }
+        { return witness; }
+        var replay = _plan.ReplayException(witness.EntryModel, cancellationToken);
+        if (replay.Status == IrProgramExecutionStatus.Exception && !replay.ConsumedApproximation &&
+            replay.Instruction is IrThrowInstruction && replay.Exception is { } exception && !allowed.Contains(exception.Kind) &&
+            (exception.Kind != IrExceptionKind.Explicit || allowsNoException ||
+                exception.Site is { } site && exactSite?.Invoke(site) == true && allowedSite?.Invoke(site) != true))
+        { return witness with { ExceptionWitness = exception }; }
         return new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
     }
     internal async Task<PassiveCallableCheckResult> VerifyCallPreconditionAsync(int ordinal, CancellationToken cancellationToken)
@@ -350,19 +324,10 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         };
     }
 
-    internal async Task<PassiveCallableCheckResult> VerifyEnsuresAsync(int ordinal, CancellationToken cancellationToken)
+    internal Task<PassiveCallableCheckResult> VerifyEnsuresAsync(int ordinal, CancellationToken cancellationToken)
     {
-        if (_plan.HasBodyAbstraction)
-        { return await VerifyBodyAsync(_plan.EnsuresQuery(ordinal), _plan.Replay(ordinal), cancellationToken).ConfigureAwait(false); }
-        if (_plan.LoopSearch is not { } search)
-        { return await VerifyBodyAsync(_plan.EnsuresQuery(ordinal), _plan.Replay(ordinal), cancellationToken).ConfigureAwait(false); }
-        var proof = await VerifyAsync(_plan.EnsuresQuery(ordinal), null, cancellationToken).ConfigureAwait(false);
-        if (proof.Outcome is ProvenOutcome)
-        { return proof; }
-        var witness = await VerifyAsync(search.EnsuresQuery(ordinal), search.Replay(ordinal), cancellationToken, search).ConfigureAwait(false);
-        if (await ProveWithInvariantsAsync(witness, plan => plan.EnsuresQuery(ordinal, proofOnly: true), cancellationToken).ConfigureAwait(false) is { } proven)
-        { return proven; }
-        return witness.Outcome is RefutedOutcome or UnknownOutcome || witness.Outcome == null ? witness : Inconclusive();
+        return VerifyWithLoopSearchAsync(plan => plan.EnsuresQuery(ordinal), plan => plan.EnsuresQuery(ordinal, proofOnly: true),
+            cancellationToken, plan => plan.Replay(ordinal), allowAbstractBody: true);
     }
 
     private async Task<PassiveCallableCheckResult?> ProveWithInvariantsAsync(PassiveCallableCheckResult witness,
@@ -512,24 +477,48 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         }
     }
 
-    internal async Task<PassiveCallableCheckResult> VerifyNormalCompletionAsync(CancellationToken cancellationToken)
+    internal Task<PassiveCallableCheckResult> VerifyNormalCompletionAsync(CancellationToken cancellationToken)
     {
+        return VerifyWithLoopSearchAsync(static plan => plan.NormalCompletionQuery(), static plan => plan.NormalCompletionQuery(),
+            cancellationToken, static plan => plan.NormalCompletionReplay(), allowAbstractBody: true);
+    }
+
+    private async Task<PassiveCallableCheckResult> VerifyWithLoopSearchAsync(
+        Func<PassiveCallableVcPlan, VerificationQuery> query,
+        Func<PassiveCallableVcPlan, VerificationQuery> invariantQuery,
+        CancellationToken cancellationToken,
+        Func<PassiveCallableVcPlan, CallableReplayContext>? replay = null,
+        bool allowAbstractBody = false,
+        bool unavailable = false,
+        Func<PassiveCallableCheckResult, Task<PassiveCallableCheckResult?>>? onProofIncomplete = null,
+        Func<PassiveCallableCheckResult, PassiveCallableCheckResult, Task<PassiveCallableCheckResult?>>? onWitnessIncomplete = null)
+    {
+        if (unavailable || !allowAbstractBody && _plan.HasBodyAbstraction)
+        { return new(null, WorkerClaimReason.UnsupportedBody, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
         if (_plan.HasBodyAbstraction)
-        { return await VerifyBodyAsync(_plan.NormalCompletionQuery(), _plan.NormalCompletionReplay(), cancellationToken).ConfigureAwait(false); }
-        if (_plan.LoopSearch is not { } search)
-        { return await VerifyBodyAsync(_plan.NormalCompletionQuery(), _plan.NormalCompletionReplay(), cancellationToken).ConfigureAwait(false); }
-        var proof = await VerifyAsync(_plan.NormalCompletionQuery(), null, cancellationToken).ConfigureAwait(false);
+        { return await VerifyBodyAsync(query(_plan), replay?.Invoke(_plan), cancellationToken).ConfigureAwait(false); }
+        var proof = _plan.LoopSearch == null && replay != null
+            ? await VerifyBodyAsync(query(_plan), replay(_plan), cancellationToken).ConfigureAwait(false)
+            : await VerifyAsync(query(_plan), null, cancellationToken).ConfigureAwait(false);
         if (proof.Outcome is ProvenOutcome)
         { return proof; }
-        var witness = await VerifyAsync(search.NormalCompletionQuery(), search.NormalCompletionReplay(), cancellationToken, search).ConfigureAwait(false);
-        return witness.Outcome is RefutedOutcome or UnknownOutcome || witness.Outcome == null ? witness : Inconclusive();
+        if (onProofIncomplete != null && await onProofIncomplete(proof).ConfigureAwait(false) is { } early)
+        { return early; }
+        var witness = _plan.LoopSearch is not { } search ? proof
+            : await VerifyAsync(query(search), replay?.Invoke(search), cancellationToken, search).ConfigureAwait(false);
+        if (onWitnessIncomplete != null && await onWitnessIncomplete(proof, witness).ConfigureAwait(false) is { } fallback)
+        { witness = fallback; }
+        if (witness.Outcome is not RefutedOutcome &&
+            await ProveWithInvariantsAsync(witness, invariantQuery, cancellationToken).ConfigureAwait(false) is { } proven)
+        { return proven; }
+        return witness.Outcome is ProvenOutcome ? Inconclusive() : witness;
     }
 
     internal bool CanCheckWithoutNormalWitness =>
         (_plan.LoopSearch != null || _plan.HasBodyAbstraction || _approximateNormalReturn) && _entryFeasible;
 
     private async Task<PassiveCallableCheckResult> VerifyBodyAsync(VerificationQuery query,
-        CallableReplayContext replay, CancellationToken cancellationToken)
+        CallableReplayContext? replay, CancellationToken cancellationToken)
     {
         var evidence = await VerifyAsync(query, _plan.HasBodyAbstraction ? null : replay, cancellationToken).ConfigureAwait(false);
         return _plan.HasBodyAbstraction && evidence.Outcome is RefutedOutcome
