@@ -93,8 +93,6 @@ internal static class ContractStructuralKey
     private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType,
         ref Dictionary<ISymbol, int>? patternLocals)
     {
-        builder = ArgumentNullGuard.NotNull(builder, nameof(builder));
-        operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
         var offset = 0;
         if (instanceCompanion != null && operation is IParameterReferenceOperation reference &&
             reference.Parameter.ContainingSymbol is IMethodSymbol owner &&
@@ -112,6 +110,7 @@ internal static class ContractStructuralKey
             IDeclarationPatternOperation declaration => declaration.DeclaredSymbol,
             IRecursivePatternOperation recursivePattern => recursivePattern.DeclaredSymbol,
             IListPatternOperation listPattern => listPattern.DeclaredSymbol,
+            IDeclarationExpressionOperation { Expression: ILocalReferenceOperation declared } => declared.Local,
             _ => null
         };
         if (declaredLocal != null)
