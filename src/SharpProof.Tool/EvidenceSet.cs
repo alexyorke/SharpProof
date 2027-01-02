@@ -21,6 +21,9 @@ internal sealed class EvidenceSet
     internal WorkerVerifyRequest Request { get; }
     internal CompilerManifestArtifact Artifact { get; }
     internal static async Task<WorkerVerifyResponse> LoadExplainableAsync(string resultPath, string? requestPath, string? manifestPath, CancellationToken cancellationToken)
+        => (await LoadExplainableWithIdentityAsync(resultPath, requestPath, manifestPath, cancellationToken).ConfigureAwait(false)).Response;
+
+    internal static async Task<(WorkerVerifyResponse Response, string? AssemblyIdentity, string? TargetFramework)> LoadExplainableWithIdentityAsync(string resultPath, string? requestPath, string? manifestPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resultPath);
         var directory = Path.GetDirectoryName(Path.GetFullPath(resultPath))!;
@@ -32,9 +35,10 @@ internal sealed class EvidenceSet
             var response = WorkerProtocolJson.DeserializeResponse(await ReadBoundedAsync(resultPath, WorkerProtocolJson.MaximumJsonBytes, cancellationToken).ConfigureAwait(false))
                 ?? throw new InvalidDataException("The result is empty.");
             RequireValid(WorkerProtocolJson.Validate(response));
-            return response;
+            return (response, null, null);
         }
-        return (await LoadAsync(resultPath, requestPath, manifestPath, cancellationToken).ConfigureAwait(false)).Response;
+        var evidence = await LoadAsync(resultPath, requestPath, manifestPath, cancellationToken).ConfigureAwait(false);
+        return (evidence.Response, evidence.Artifact.Compilation.AssemblyIdentity, evidence.Artifact.Compilation.TargetFramework);
     }
 
     internal static async Task<EvidenceSet> LoadAsync(string resultPath, string? requestPath, string? manifestPath, CancellationToken cancellationToken)

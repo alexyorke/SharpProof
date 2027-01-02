@@ -108,7 +108,7 @@ internal static class VerifyCommand
                 arguments.Add("--no-restore");
             }
             var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference,PackageVersion",
-                "-getProperty:TargetFrameworks,SharpProofProfile,SharpProofVerify,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled,DesignTimeBuild,Language" };
+                "-getProperty:TargetFramework,TargetFrameworks,SharpProofProfile,SharpProofVerify,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled,DesignTimeBuild,Language" };
             query.AddRange(arguments.Where(static argument => argument.StartsWith("-p:", StringComparison.Ordinal)));
             if (!string.IsNullOrWhiteSpace(configuration))
             {
@@ -132,24 +132,32 @@ internal static class VerifyCommand
                     using var document = JsonDocument.Parse(evaluation.Output);
                     var root = document.RootElement;
                     if (root.TryGetProperty("Properties", out var properties) &&
-                        properties.GetProperty("TargetFrameworks").GetString() is { Length: > 0 } frameworks)
+                        properties.ValueKind == JsonValueKind.Object)
                     {
-                        multiTarget = true;
-                        if (target.Length == 0)
+                        if (Metadata(properties, "TargetFrameworks") is { Length: > 0 } frameworks)
                         {
-                            foreach (var inner in frameworks.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                            multiTarget = true;
+                            if (target.Length == 0)
                             {
-                                targets.Enqueue(inner);
-                            }
-                            if (targets.Count > 0)
-                            {
-                                if (usesBaseline && targets.Count > 1)
+                                foreach (var inner in frameworks.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
                                 {
-                                    return (1, "Select one target with --framework when writing or checking a baseline.");
+                                    targets.Enqueue(inner);
                                 }
-                                baselineFramework = targets.Peek();
-                                continue;
+                                if (targets.Count > 0)
+                                {
+                                    if (usesBaseline && targets.Count > 1)
+                                    {
+                                        return (1, "Select one target with --framework when writing or checking a baseline.");
+                                    }
+                                    baselineFramework = targets.Peek();
+                                    continue;
+                                }
                             }
+                        }
+                        else if (string.IsNullOrWhiteSpace(baselineFramework) &&
+                                 Metadata(properties, "TargetFramework") is { Length: > 0 } singleFramework)
+                        {
+                            baselineFramework = singleFramework.Trim();
                         }
                     }
                     if (properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty("SharpProofProfile", out var profile) &&
@@ -280,10 +288,11 @@ internal static class VerifyCommand
                 {
                     return (1, summary + Environment.NewLine + "No verification result was produced for the requested baseline.");
                 }
-                var response = await EvidenceSet.LoadExplainableAsync(baselineResultPath, null, null, cancellationToken).ConfigureAwait(false);
+                var (response, assemblyIdentity, targetFramework) = await EvidenceSet.LoadExplainableWithIdentityAsync(baselineResultPath, null, null, cancellationToken).ConfigureAwait(false);
+                var effectiveTargetFramework = targetFramework ?? baselineFramework;
                 if (!string.IsNullOrWhiteSpace(writeBaselinePath))
                 {
-                    var baseline = BaselineRatchet.Create(response);
+                    var baseline = BaselineRatchet.Create(response, assemblyIdentity, effectiveTargetFramework);
                     await BaselineRatchet.WriteAsync(baseline, writeBaselinePath, cancellationToken).ConfigureAwait(false);
                     var fullBaseline = Path.GetFullPath(writeBaselinePath);
                     summary += string.Create(CultureInfo.InvariantCulture,
@@ -292,7 +301,7 @@ internal static class VerifyCommand
                 }
 
                 var loadedBaseline = await BaselineRatchet.ReadAsync(baselinePath!, cancellationToken).ConfigureAwait(false);
-                var evaluation = BaselineRatchet.Evaluate(loadedBaseline, response);
+                var evaluation = BaselineRatchet.Evaluate(loadedBaseline, response, assemblyIdentity, effectiveTargetFramework);
                 using var writer = new StringWriter(CultureInfo.InvariantCulture);
                 BaselineRatchet.WriteSummary(writer, evaluation);
                 summary += Environment.NewLine + writer.ToString();

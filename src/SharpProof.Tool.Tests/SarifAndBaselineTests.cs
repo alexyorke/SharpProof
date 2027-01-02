@@ -213,7 +213,9 @@ public sealed class SarifAndBaselineTests
             var refutedLegacy = CreateResponse("C.cs", [("c-legacy-1", WorkerClaimOutcome.Refuted, WorkerClaimReason.None, [])]);
             var refutedEvaluation = BaselineRatchet.Evaluate(loaded, refutedLegacy);
             Assert.That(refutedEvaluation.RefutedClaims, Does.Contain("c-legacy-1"));
-            Assert.That(refutedEvaluation.ResolvedBaselineEntries, Does.Not.Contain("c-legacy-1"));
+            Assert.That(refutedEvaluation.MissingProvenClaims, Does.Contain("c-proven"));
+            Assert.That(refutedEvaluation.MissingUnknownClaims, Does.Contain("c-legacy-2"));
+            Assert.That(refutedEvaluation.ResolvedBaselineEntries, Is.Empty);
             var regressed = CreateResponse(
                 "C.cs",
                 [
@@ -233,13 +235,15 @@ public sealed class SarifAndBaselineTests
                 Assert.That(failEval.RefutedClaims, Is.EqualTo(ImmutableArray.Create("c-refuted")));
                 Assert.That(failEval.NewUnknownClaims, Is.EqualTo(ImmutableArray.Create("c-new-unk")));
                 Assert.That(failEval.RegressedFromProvenClaims, Is.EqualTo(ImmutableArray.Create("c-proven")));
-                Assert.That(failEval.ResolvedBaselineEntries, Is.EqualTo(ImmutableArray.Create("c-legacy-2")));
+                Assert.That(failEval.MissingUnknownClaims, Is.EqualTo(ImmutableArray.Create("c-legacy-2")));
+                Assert.That(failEval.ResolvedBaselineEntries, Is.Empty);
                 Assert.That(
                     summary,
                     Does.Contain("REFUTED c-refuted")
                         .And.Contain("REGRESSED PROVEN->UNKNOWN c-proven")
                         .And.Contain("NEW UNKNOWN c-new-unk")
-                        .And.Contain("RESOLVED BASELINE c-legacy-2")
+                        .And.Contain("MISSING BASELINE UNKNOWN c-legacy-2")
+                        .And.Not.Contain("RESOLVED BASELINE c-legacy-2")
                 );
             }
 
@@ -614,6 +618,140 @@ public sealed class SarifAndBaselineTests
         );
 
         Assert.That(formatted, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void BaselineRatchetRejectsDroppedClaimsIdentityMismatchesVacuityAndIncompleteCoverage()
+    {
+        var initial = CreateResponse(
+            "C.cs",
+            [
+                ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
+                ("c-unknown", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
+            ]
+        );
+        var baseline = BaselineRatchet.Create(initial, "MyLib, Version=1.0.0.0", "net10.0");
+
+        // Positive control: matching identity, prior Unknown becomes Proven, prior Proven stays Proven.
+        var matchingResolved = CreateResponse(
+            "C.cs",
+            [
+                ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
+                ("c-unknown", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
+            ]
+        );
+        var pass = BaselineRatchet.Evaluate(baseline, matchingResolved, "MyLib, Version=1.0.0.0", "net10.0");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(pass.HasRegressions, Is.False);
+            Assert.That(pass.ResolvedBaselineEntries, Is.EqualTo(ImmutableArray.Create("c-unknown")));
+            Assert.That(pass.MissingProvenClaims, Is.Empty);
+            Assert.That(pass.MissingUnknownClaims, Is.Empty);
+            Assert.That(pass.NewVacuousProvenClaims, Is.Empty);
+            Assert.That(pass.NewIncompleteCallables, Is.Empty);
+        }
+
+        // Negative control 1: dropped Proven claim triggers HasRegressions.
+        var droppedProven = CreateResponse(
+            "C.cs",
+            [
+                ("c-unknown", WorkerClaimOutcome.Unknown, WorkerClaimReason.SolverIncomplete, []),
+            ]
+        );
+        var droppedProvenEval = BaselineRatchet.Evaluate(baseline, droppedProven, "MyLib, Version=1.0.0.0", "net10.0");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(droppedProvenEval.HasRegressions, Is.True);
+            Assert.That(droppedProvenEval.MissingProvenClaims, Is.EqualTo(ImmutableArray.Create("c-proven")));
+        }
+
+        // Negative control 2: dropped Unknown claim is NOT reported as RESOLVED BASELINE.
+        var droppedUnknown = CreateResponse(
+            "C.cs",
+            [
+                ("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, []),
+            ]
+        );
+        var droppedUnknownEval = BaselineRatchet.Evaluate(baseline, droppedUnknown, "MyLib, Version=1.0.0.0", "net10.0");
+        using var droppedSummaryWriter = new StringWriter(CultureInfo.InvariantCulture);
+        BaselineRatchet.WriteSummary(droppedSummaryWriter, droppedUnknownEval);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(droppedUnknownEval.HasRegressions, Is.True);
+            Assert.That(droppedUnknownEval.MissingUnknownClaims, Is.EqualTo(ImmutableArray.Create("c-unknown")));
+            Assert.That(droppedUnknownEval.ResolvedBaselineEntries, Is.Empty);
+            Assert.That(
+                droppedSummaryWriter.ToString(),
+                Does.Contain("MISSING BASELINE UNKNOWN c-unknown").And.Not.Contain("RESOLVED BASELINE")
+            );
+        }
+
+        // Negative control 3: mismatched ProtocolVersion / ApiSpecContentSha256 / AssemblyIdentity / TargetFramework.
+        var wrongProtocol = matchingResolved with { ProtocolVersion = matchingResolved.ProtocolVersion + "-other" };
+        Assert.Throws<InvalidDataException>(() => BaselineRatchet.Evaluate(baseline, wrongProtocol, "MyLib, Version=1.0.0.0", "net10.0"));
+
+        var wrongSpec = matchingResolved with
+        {
+            Summary = matchingResolved.Summary with
+            {
+                Versions = matchingResolved.Summary.Versions with { ApiSpecContentSha256 = new string('f', 64) },
+            },
+        };
+        Assert.Throws<InvalidDataException>(() => BaselineRatchet.Evaluate(baseline, wrongSpec, "MyLib, Version=1.0.0.0", "net10.0"));
+
+        Assert.Throws<InvalidDataException>(() => BaselineRatchet.Evaluate(baseline, matchingResolved, "OtherLib, Version=1.0.0.0", "net10.0"));
+        Assert.Throws<InvalidDataException>(() => BaselineRatchet.Evaluate(baseline, matchingResolved, "MyLib, Version=1.0.0.0", "net8.0"));
+
+        // Negative control 4: reused ClaimId with different CallableId or Kind is rejected.
+        var mismatchedManifest = new WorkerClaimManifest
+        {
+            Callables = matchingResolved.Manifest.Callables,
+            Claims =
+            [
+                .. matchingResolved.Manifest.Claims.Select(static c =>
+                    c.ClaimId == "c-proven" ? c with { Kind = WorkerClaimKind.Effect } : c),
+            ],
+        };
+        WorkerProtocolJson.SealManifest(mismatchedManifest);
+        var reusedClaimId = matchingResolved with { Manifest = mismatchedManifest };
+        Assert.Throws<InvalidDataException>(() => BaselineRatchet.Evaluate(baseline, reusedClaimId, "MyLib, Version=1.0.0.0", "net10.0"));
+
+        // Negative control 5: newly vacuous Proven claim triggers HasRegressions.
+        var vacuousProven = matchingResolved with
+        {
+            ClaimResults =
+            [
+                .. matchingResolved.ClaimResults.Select(static r =>
+                    r.ClaimId == "c-proven" ? r with { Vacuity = WorkerVacuityKind.ContradictoryPreconditions } : r),
+            ],
+        };
+        var vacuousEval = BaselineRatchet.Evaluate(baseline, vacuousProven, "MyLib, Version=1.0.0.0", "net10.0");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(vacuousEval.HasRegressions, Is.True);
+            Assert.That(vacuousEval.NewVacuousProvenClaims, Is.EqualTo(ImmutableArray.Create("c-proven")));
+        }
+
+        // Negative control 6: callable that was Complete becomes Incomplete without a new Unknown claim.
+        var completeBaseline = BaselineRatchet.Create(matchingResolved, "MyLib, Version=1.0.0.0", "net10.0");
+        var incompleteCallable = matchingResolved with
+        {
+            CallableResults =
+            [
+                .. matchingResolved.CallableResults.Select(static c =>
+                    c with
+                    {
+                        Coverage = WorkerCallableCoverage.Incomplete,
+                        Reason = WorkerCallableCoverageReason.SemanticUnknown,
+                    }),
+            ],
+        };
+        var incompleteEval = BaselineRatchet.Evaluate(completeBaseline, incompleteCallable, "MyLib, Version=1.0.0.0", "net10.0");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(incompleteEval.HasRegressions, Is.True);
+            Assert.That(incompleteEval.NewIncompleteCallables, Is.EqualTo(ImmutableArray.Create("M:Counter.Check(System.String,System.Double)")));
+        }
     }
 
     private static WorkerVerifyResponse CreateResponse(
