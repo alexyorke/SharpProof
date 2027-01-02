@@ -22,18 +22,15 @@ jobs:
       fail-fast: ${{ github.event_name == 'merge_group' || startsWith(github.head_ref, 'mergify/merge-queue/') }}
       matrix:
         lane:
-          - core-tests
+          - core-and-fuzz-tests
           - core-rest-tests
           - worker-tests
           - worker-tests-b
           - worker-tests-c
           - worker-tests-d
           - gates-tests
-          - fuzz-and-gates-tests
-          - package-tests-msbuild
-          - package-tests-layout
-          - package-tests-other
-          - package-tests-other-b
+          - package-tests-a
+          - package-tests-b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,7 +157,7 @@ jobs:
               # The container is discarded after the job, so the compiler server that
               # Directory.Build.rsp turns off can safely speed up the builds here.
               build_flags="-p:UseSharedCompilation=true"
-              # Run the serial snapshot update with fuzz and the native oracles after package layout.
+              # Run the serial snapshot update with core and fuzz, and the native oracles in package-tests-b.
               snapshot_update="FullyQualifiedName~.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot"
               oracle_gates="FullyQualifiedName~.NativeEffectOracleGateTests.|FullyQualifiedName~.NativeEffectOracleSelectionTests."
               other_gates="FullyQualifiedName!~.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot&FullyQualifiedName!~.NativeEffectOracleGateTests.&FullyQualifiedName!~.NativeEffectOracleSelectionTests."
@@ -192,9 +189,30 @@ jobs:
               }
 
               case "$LANE" in
-                core-tests)
+                core-and-fuzz-tests)
+                  # Build all projects sequentially before the concurrent test phase so
+                  # --no-build runs do not share build outputs.
                   dotnet build src/SharpProof.Frontend.Tests -c Release $build_flags
-                  run_tests src/SharpProof.Frontend.Tests
+                  dotnet build tests/SharpProof.Fuzz.Tests -c Release $build_flags
+                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0 $build_flags
+                  dotnet build tests/SharpProof.Gates.Tests -c Release $build_flags
+                  # Frontend, non-cancel fuzz, and the serial snapshot test write distinct
+                  # TRX files and use private temp directories, so run them concurrently
+                  # and capture all three exit codes: any failure fails the lane.
+                  run_tests src/SharpProof.Frontend.Tests &
+                  frontend_tests=$!
+                  run_tests tests/SharpProof.Fuzz.Tests --filter "FullyQualifiedName!~FuzzConsoleCancellationTests" &
+                  fuzz_tests=$!
+                  gates_status=0
+                  run_tests tests/SharpProof.Gates.Tests --filter "$snapshot_update" || gates_status=$?
+                  frontend_status=0
+                  wait "$frontend_tests" || frontend_status=$?
+                  fuzz_status=0
+                  wait "$fuzz_tests" || fuzz_status=$?
+                  if [ "$frontend_status" -ne 0 ] || [ "$fuzz_status" -ne 0 ] || [ "$gates_status" -ne 0 ]; then
+                    echo "core-and-fuzz-tests failed: frontend=$frontend_status fuzz=$fuzz_status gates=$gates_status" >&2
+                    exit 1
+                  fi
                   ;;
                 core-rest-tests)
                   dotnet build SharpProof.slnx -c Release $build_flags
@@ -252,28 +270,6 @@ jobs:
                 gates-tests)
                   run_gates "$other_gates"
                   ;;
-                fuzz-and-gates-tests)
-                  dotnet build tests/SharpProof.Fuzz.Tests -c Release $build_flags
-                  # Build the gates projects before the test phase so both test
-                  # runs below can use --no-build concurrently without sharing
-                  # build outputs; the builds themselves stay sequential.
-                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0 $build_flags
-                  dotnet build tests/SharpProof.Gates.Tests -c Release $build_flags
-                  # The fuzz tests and the serial snapshot test write distinct
-                  # TRX files and use private temp directories, so run them
-                  # concurrently and capture both exit codes: either failure
-                  # fails the lane.
-                  run_tests tests/SharpProof.Fuzz.Tests --filter "FullyQualifiedName!~FuzzConsoleCancellationTests" &
-                  fuzz_tests=$!
-                  gates_status=0
-                  run_tests tests/SharpProof.Gates.Tests --filter "$snapshot_update" || gates_status=$?
-                  fuzz_status=0
-                  wait "$fuzz_tests" || fuzz_status=$?
-                  if [ "$gates_status" -ne 0 ] || [ "$fuzz_status" -ne 0 ]; then
-                    echo "fuzz-and-gates-tests failed: fuzz=$fuzz_status gates=$gates_status" >&2
-                    exit 1
-                  fi
-                  ;;
                 package-tests-*)
                   dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release $build_flags
                   dotnet build src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release $build_flags
@@ -322,29 +318,22 @@ jobs:
                   wait "$pack_attributes"
                   wait "$pack_verifier"
                   wait "$pack_package"
-                  # The other lane runs as two matrix lanes on separate runners, split by the
-                  # two disjoint halves below: MainPackageChecks tests in
-                  # package-tests-other, and everything else (including MainPackagePublishes)
-                  # in package-tests-other-b. Publishes was moved off the saturated other lane
-                  # (151.6s summed in run 52911848018 TRX) to balance against other-b.
+                  # Split Package.IntegrationTests into two exact-complement lanes:
+                  # WorkerMsBuildIntegrationTests and PackageLayoutSmokeTests.MainPackageChecks
+                  # run in package-tests-a; everything else plus oracle_gates run in
+                  # package-tests-b.
                   case "$LANE" in
-                    package-tests-msbuild)
-                      pkg_filter="FullyQualifiedName~WorkerMsBuildIntegrationTests"
+                    package-tests-a)
+                      pkg_filter="FullyQualifiedName~WorkerMsBuildIntegrationTests|FullyQualifiedName~PackageLayoutSmokeTests.MainPackageChecks"
                       ;;
-                    package-tests-layout)
-                      pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests&FullyQualifiedName!~PackageLayoutSmokeTests.MainPackageChecks&FullyQualifiedName!~PackageLayoutSmokeTests.MainPackagePublishes"
-                      ;;
-                    package-tests-other)
-                      pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests.MainPackageChecks"
-                      ;;
-                    package-tests-other-b)
-                      pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&(FullyQualifiedName!~PackageLayoutSmokeTests|FullyQualifiedName~PackageLayoutSmokeTests.MainPackagePublishes)"
+                    package-tests-b)
+                      pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&FullyQualifiedName!~PackageLayoutSmokeTests.MainPackageChecks"
                       ;;
                   esac
                   SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
                   SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
                     run_tests src/SharpProof.Package.IntegrationTests --blame-hang-timeout 3m --filter "$pkg_filter"
-                  if [ "$LANE" = "package-tests-layout" ]; then
+                  if [ "$LANE" = "package-tests-b" ]; then
                     run_gates "$oracle_gates"
                   fi
                   ;;
@@ -358,7 +347,7 @@ jobs:
           path: ${{ runner.temp }}/nuget-cache
           key: nuget-linux-${{ hashFiles('Directory.Packages.props', '**/packages.lock.json') }}
       - name: Run the process interrupt test in its own container
-        if: ${{ matrix.lane == 'fuzz-and-gates-tests' && !cancelled() }}
+        if: ${{ matrix.lane == 'core-and-fuzz-tests' && !cancelled() }}
         run: |
           # DOTNET_GCHeapHardLimit=0 disables the image's capped-lane GC heap limit in CI.
           docker run --rm \
