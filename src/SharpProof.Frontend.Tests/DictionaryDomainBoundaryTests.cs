@@ -515,6 +515,84 @@ public sealed class DictionaryDomainBoundaryTests
         );
     }
 
+    [TestCase("System.Collections.Generic.IReadOnlyDictionary<int, int>")]
+    [TestCase("System.Collections.Generic.IDictionary<int, int>")]
+    public async Task DictionaryInterfaceCountClauseUsesTrackedReceiver(string viewType)
+    {
+        ArgumentNullException.ThrowIfNull(viewType);
+
+        var (model, syntax, graph, context) = await PrepareAsync(
+            "",
+            "var data = new System.Collections.Generic.Dictionary<int, int>(); " + viewType + " view = data; return view.Count;"
+        );
+        context.TrackDefaultDictionaries(graph);
+        var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
+            model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
+
+        Assert.That(context.IsDefaultDictionaryOrigin(property.Instance!), Is.True);
+        Assert.That(new RoslynTotalExpressionLowerer(context).LowerClause(property).Classification.IsExact, Is.True);
+    }
+
+    [TestCase("System.Collections.Generic.IReadOnlyDictionary<int, int>")]
+    [TestCase("System.Collections.Generic.IDictionary<int, int>")]
+    public async Task DictionaryInterfaceCountClauseRequiresProvenReceiver(string viewType)
+    {
+        ArgumentNullException.ThrowIfNull(viewType);
+
+        var (model, syntax, _, context) = await PrepareAsync(viewType + " view", "return view.Count;");
+        var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
+            model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
+
+        Assert.That(new RoslynTotalExpressionLowerer(context).LowerClause(property).Classification.IsExact, Is.False);
+    }
+
+    [Test]
+    public void DictionaryInterfaceCountAfterModeledAddReadsStoredCount()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { var data = new System.Collections.Generic.Dictionary<int, int>(); data.Add(1, 17); "
+                + "System.Collections.Generic.IReadOnlyDictionary<int, int> view = data; return view.Count; }"
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(UsesDictionaryCount(subject, lowered.Program), Is.True);
+        var options = new IrProgramReplayOptions(request =>
+            subject.Factory.GetVariableInfo(request.Variable).Type == subject.Factory.BooleanType
+                ? subject.Factory.CreateBooleanValue(false)
+                : null
+        );
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, null, 5000, options);
+
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void DictionaryInterfaceCountAfterOpaqueAddDoesNotReadModeledCount()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Collections.Generic.IDictionary<int, int> incoming) { var edit = incoming; edit.Add(1, 17); return edit.Count; }"
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(UsesDictionaryCount(subject, lowered.Program), Is.False);
+    }
+
+    private static bool UsesDictionaryCount(TypedProgramSubject subject, IrProgram program)
+    {
+        var terms = program.Blocks.SelectMany(static block => block.Instructions).OfType<IrAssignInstruction>()
+            .Select(static instruction => instruction.Value)
+            .Concat(
+                program.Blocks.SelectMany(static block => block.Instructions).OfType<IrReturnInstruction>()
+                    .Select(static instruction => instruction.Value!)
+            );
+        return terms.OfType<IrOpaqueTerm>()
+            .Any(term => subject.Factory.GetString(subject.Factory.GetMemberInfo(term.Member).Name)
+                .EndsWith("dictionary:count", StringComparison.Ordinal));
+    }
+
     private static async Task<(
         SemanticModel Model,
         MethodDeclarationSyntax Syntax,
