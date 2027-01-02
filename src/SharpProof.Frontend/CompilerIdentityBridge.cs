@@ -408,9 +408,9 @@ internal static class CompilerIdentityBridge
         }
         return operation.ConstantValue.Value switch
         {
-            null => "<null>",
-            IFormattable formattable => formattable.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
-            object value => value.ToString()
+            null => "N",
+            IFormattable formattable => "V:" + formattable.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+            object value => "V:" + value.ToString()
         };
     }
 
