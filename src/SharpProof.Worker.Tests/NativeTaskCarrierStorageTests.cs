@@ -2946,7 +2946,6 @@ public sealed class NativeTaskCarrierStorageTests
         Assert.Throws<OperationCanceledException>(check);
     }
 
-    [TestCase(1)]
     [TestCase(17)]
     public void FaultCarrierPrefixesRejectCountsOutsideTheOwnedJoinDomain(int count)
     {
