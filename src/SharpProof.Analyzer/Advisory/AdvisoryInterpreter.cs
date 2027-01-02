@@ -803,82 +803,21 @@ internal sealed class CoreIrAdvisoryInterpreter
             return (evaluated.SingletonValue != 0) == truth ? state : _domain.Bottom;
         }
 
-        if (condition is IrBinaryTerm
-            {
-                Operator: IrBinaryOperator.LessThan or IrBinaryOperator.LessThanOrEqual or
-                    IrBinaryOperator.GreaterThan or IrBinaryOperator.GreaterThanOrEqual or
-                    IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or
-                    IrBinaryOperator.StringEquals
-            } binary && ResolveCapturedScalar(state, binary.Left) is IrIntegerTerm or IrNullTerm)
+        if (condition is IrBinaryTerm binary && binary.Operator is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.LessThan or
+            IrBinaryOperator.LessThanOrEqual or IrBinaryOperator.GreaterThan or IrBinaryOperator.GreaterThanOrEqual or IrBinaryOperator.StringEquals)
         {
-            var reversed = binary.Operator switch
+            if (binary.Operator is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.StringEquals &&
+                ((binary.Left, binary.Right) switch { (IrVariableTerm variable, IrNullTerm) => (IrVarId?)variable.Variable, (IrNullTerm, IrVariableTerm variable) => variable.Variable, _ => null }) is { } nullRoot)
             {
-                IrBinaryOperator.LessThan => IrBinaryOperator.GreaterThan,
-                IrBinaryOperator.LessThanOrEqual => IrBinaryOperator.GreaterThanOrEqual,
-                IrBinaryOperator.GreaterThan => IrBinaryOperator.LessThan,
-                IrBinaryOperator.GreaterThanOrEqual => IrBinaryOperator.LessThanOrEqual,
-                _ => binary.Operator
-            };
-            condition = _factory.Binary(reversed, binary.Right, binary.Left);
-        }
-
-        if (condition is IrBinaryTerm { Operator: IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.StringEquals, Left: IrVariableTerm nullable, Right: IrNullTerm } nullComparison)
-        {
-            var isNull = truth == (nullComparison.Operator != IrBinaryOperator.NotEqual);
-            var aliasVariable = nullable.Variable;
-            var seen = ImmutableHashSet.CreateBuilder<IrVarId>();
-            while (state.Reachable && seen.Add(aliasVariable))
-            {
-                var current = CoreIrAdvisoryDomain.GetNull(state, aliasVariable);
-                var value = isNull ? NullnessDomain.Instance.AssumeNull(current) : NullnessDomain.Instance.AssumeNonNull(current);
-                state = _domain.SetReference(state, aliasVariable, value, CoreIrAdvisoryDomain.GetCard(state, aliasVariable));
-                if (!state.Reachable || !state.Origins.TryGetValue(aliasVariable, out var alias) || alias is not IrVariableTerm source)
-                { break; }
-                aliasVariable = source.Variable;
+                var isNull = truth == (binary.Operator != IrBinaryOperator.NotEqual);
+                return WalkAliases(state, nullRoot, (current, variable) => _domain.SetReference(current, variable, isNull ? NullnessDomain.Instance.AssumeNull(CoreIrAdvisoryDomain.GetNull(current, variable)) : NullnessDomain.Instance.AssumeNonNull(CoreIrAdvisoryDomain.GetNull(current, variable)), CoreIrAdvisoryDomain.GetCard(current, variable)));
             }
-            return state;
-        }
-        if (condition is IrBinaryTerm
-            {
-                Operator: IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or
-                    IrBinaryOperator.LessThan or IrBinaryOperator.LessThanOrEqual or
-                    IrBinaryOperator.GreaterThan or IrBinaryOperator.GreaterThanOrEqual
-            } comparison && ResolveCapturedScalar(state, comparison.Right) is IrIntegerTerm constant)
-        {
-            var op = truth ? comparison.Operator : comparison.Operator switch { IrBinaryOperator.LessThan => IrBinaryOperator.GreaterThanOrEqual, IrBinaryOperator.LessThanOrEqual => IrBinaryOperator.GreaterThan, IrBinaryOperator.GreaterThan => IrBinaryOperator.LessThanOrEqual, IrBinaryOperator.GreaterThanOrEqual => IrBinaryOperator.LessThan, IrBinaryOperator.Equal => IrBinaryOperator.NotEqual, IrBinaryOperator.NotEqual => IrBinaryOperator.Equal, _ => comparison.Operator };
-            var bound = constant.Value;
-            var intervals = IntervalDomain.Instance;
-            var lengthTarget = ResolveCapturedScalar(state, comparison.Left) is IrLengthTerm { Value: IrVariableTerm sequence } ? sequence.Variable : default;
-            var scalarTarget = comparison.Left is IrVariableTerm variable ? variable.Variable : default;
-            for (var kind = 0; kind < 2 && state.Reachable; kind++)
-            {
-                var isLength = kind == 1;
-                var aliasVariable = isLength ? lengthTarget : scalarTarget;
-                if (aliasVariable.IsDefault)
-                { continue; }
-                var seen = ImmutableHashSet.CreateBuilder<IrVarId>();
-                while (state.Reachable && seen.Add(aliasVariable))
-                {
-                    var value = isLength ? CoreIrAdvisoryDomain.GetCard(state, aliasVariable).Length : _domain.Get(state, aliasVariable);
-                    value = op switch
-                    {
-                        IrBinaryOperator.LessThan => bound == long.MinValue ? IntervalValue.Bottom : intervals.AssumeAtMost(value, bound - 1),
-                        IrBinaryOperator.LessThanOrEqual => intervals.AssumeAtMost(value, bound),
-                        IrBinaryOperator.GreaterThan => bound == long.MaxValue ? IntervalValue.Bottom : intervals.AssumeAtLeast(value, bound + 1),
-                        IrBinaryOperator.GreaterThanOrEqual => intervals.AssumeAtLeast(value, bound),
-                        IrBinaryOperator.Equal => intervals.AssumeAtMost(intervals.AssumeAtLeast(value, bound), bound),
-                        IrBinaryOperator.NotEqual when value.LowerBound == bound => bound == long.MaxValue ? IntervalValue.Bottom : intervals.AssumeAtLeast(value, bound + 1),
-                        IrBinaryOperator.NotEqual when value.UpperBound == bound => bound == long.MinValue ? IntervalValue.Bottom : intervals.AssumeAtMost(value, bound - 1),
-                        _ => value
-                    };
-                    state = isLength
-                        ? _domain.SetReference(state, aliasVariable, CoreIrAdvisoryDomain.GetNull(state, aliasVariable), SequenceCardinalityDomain.Instance.Create(SequenceCardinalityKind.Top, value))
-                        : _domain.Set(state, aliasVariable, value);
-                    if (!state.Reachable || !state.Origins.TryGetValue(aliasVariable, out var alias) || alias is not IrVariableTerm source)
-                    { break; }
-                    aliasVariable = source.Variable;
-                }
-            }
+            if (binary.Operator == IrBinaryOperator.StringEquals) { return state; }
+            var op = truth ? binary.Operator : binary.Operator switch { IrBinaryOperator.LessThan => IrBinaryOperator.GreaterThanOrEqual, IrBinaryOperator.LessThanOrEqual => IrBinaryOperator.GreaterThan, IrBinaryOperator.GreaterThan => IrBinaryOperator.LessThanOrEqual, IrBinaryOperator.GreaterThanOrEqual => IrBinaryOperator.LessThan, IrBinaryOperator.Equal => IrBinaryOperator.NotEqual, _ => IrBinaryOperator.Equal };
+            var left = Bound(state, binary.Left); var right = Bound(state, binary.Right);
+            if (right is { } rightBound) { state = RefineSide(state, binary.Left, rightBound, op); }
+            if (state.Reachable && left is { } leftBound)
+            { state = RefineSide(state, binary.Right, leftBound, op switch { IrBinaryOperator.LessThan => IrBinaryOperator.GreaterThan, IrBinaryOperator.LessThanOrEqual => IrBinaryOperator.GreaterThanOrEqual, IrBinaryOperator.GreaterThan => IrBinaryOperator.LessThan, IrBinaryOperator.GreaterThanOrEqual => IrBinaryOperator.LessThanOrEqual, _ => op }); }
             return state;
         }
         if (condition is IrVariableTerm boolVariable && _factory.GetTypeInfo(condition.Type).Kind == IrTypeKind.Boolean)
@@ -888,10 +827,7 @@ internal sealed class CoreIrAdvisoryInterpreter
             return origin is IrVariableTerm ? state : Refine(state, origin, truth);
         }
 
-        if (condition is IrUnaryTerm { Operator: IrUnaryOperator.Not } negation)
-        {
-            return Refine(state, negation.Operand, !truth);
-        }
+        if (condition is IrUnaryTerm { Operator: IrUnaryOperator.Not } negation) { return Refine(state, negation.Operand, !truth); }
 
         return state;
     }
@@ -906,5 +842,48 @@ internal sealed class CoreIrAdvisoryInterpreter
             term = origin;
         }
         return term;
+    }
+    private static CoreIrAdvisoryState WalkAliases(CoreIrAdvisoryState state, IrVarId root, Func<CoreIrAdvisoryState, IrVarId, CoreIrAdvisoryState> apply)
+    {
+        var seen = ImmutableHashSet.CreateBuilder<IrVarId>();
+        var alias = root;
+        while (state.Reachable && seen.Add(alias))
+        {
+            state = apply(state, alias);
+            if (!state.Reachable || !state.Origins.TryGetValue(alias, out var origin) || origin is not IrVariableTerm source) { break; }
+            alias = source.Variable;
+        }
+        return state;
+    }
+    private CoreIrAdvisoryState RefineSide(CoreIrAdvisoryState state, IrTerm term, IntervalValue bound, IrBinaryOperator op)
+    {
+        if (term is IrVariableTerm variable && _factory.GetTypeInfo(_factory.GetVariableInfo(variable.Variable).Type).Kind is IrTypeKind.Integer or IrTypeKind.Boolean)
+        { state = WalkAliases(state, variable.Variable, (current, alias) => _domain.Set(current, alias, RefineInterval(_domain.Get(current, alias), op, bound))); }
+        if (state.Reachable && ResolveCapturedScalar(state, term) is IrLengthTerm { Value: IrVariableTerm sequence })
+        {
+            state = WalkAliases(state, sequence.Variable, (current, alias) => _domain.SetReference(current, alias, CoreIrAdvisoryDomain.GetNull(current, alias), SequenceCardinalityDomain.Instance.Create(SequenceCardinalityKind.Top, RefineInterval(CoreIrAdvisoryDomain.GetCard(current, alias).Length, op, bound))));
+        }
+        return state;
+    }
+    private IntervalValue? Bound(CoreIrAdvisoryState state, IrTerm term) => ResolveCapturedScalar(state, term) switch
+    {
+        IrIntegerTerm integer => IntervalValue.Constant(integer.Value), IrBooleanTerm boolean => IntervalValue.Constant(boolean.Value ? 1 : 0),
+        IrVariableTerm variable => _domain.Get(state, variable.Variable), IrLengthTerm { Value: IrVariableTerm sequence } => CoreIrAdvisoryDomain.GetCard(state, sequence.Variable).Length,
+        _ => null
+    };
+    private static IntervalValue RefineInterval(IntervalValue value, IrBinaryOperator op, IntervalValue bound)
+    {
+        var intervals = IntervalDomain.Instance;
+        return op switch
+        {
+            IrBinaryOperator.LessThan => bound.UpperBound is { } upper ? upper == long.MinValue ? IntervalValue.Bottom : intervals.AssumeAtMost(value, upper - 1) : value,
+            IrBinaryOperator.LessThanOrEqual => bound.UpperBound is { } upper ? intervals.AssumeAtMost(value, upper) : value,
+            IrBinaryOperator.GreaterThan => bound.LowerBound is { } lower ? lower == long.MaxValue ? IntervalValue.Bottom : intervals.AssumeAtLeast(value, lower + 1) : value,
+            IrBinaryOperator.GreaterThanOrEqual => bound.LowerBound is { } lower ? intervals.AssumeAtLeast(value, lower) : value,
+            IrBinaryOperator.Equal => intervals.AssumeAtMost(intervals.AssumeAtLeast(value, bound.LowerBound ?? long.MinValue), bound.UpperBound ?? long.MaxValue),
+            IrBinaryOperator.NotEqual when bound.IsSingleton && value.LowerBound == bound.SingletonValue => bound.SingletonValue == long.MaxValue ? IntervalValue.Bottom : intervals.AssumeAtLeast(value, bound.SingletonValue + 1),
+            IrBinaryOperator.NotEqual when bound.IsSingleton && value.UpperBound == bound.SingletonValue => bound.SingletonValue == long.MinValue ? IntervalValue.Bottom : intervals.AssumeAtMost(value, bound.SingletonValue - 1),
+            _ => value
+        };
     }
 }
