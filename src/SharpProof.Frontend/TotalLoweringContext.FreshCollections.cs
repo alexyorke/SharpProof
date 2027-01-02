@@ -199,16 +199,15 @@ internal sealed partial class TotalLoweringContext
 
     private sealed class CollectionOriginState
     {
-        internal HashSet<ISymbol> Symbols { get; } = new(SymbolEqualityComparer.Default);
-        internal HashSet<CaptureId> Captures { get; } = [];
+        internal Dictionary<ISymbol, bool>? Symbols;
+        internal Dictionary<CaptureId, bool>? Captures;
     }
 
     private Dictionary<CollectionOriginKind, CollectionOriginState>? _collectionOrigins;
 
     private CollectionOriginState? CollectionOriginStateOrNull(CollectionOriginKind kind)
     {
-        return TryGetStoredValue(_collectionOrigins,
-            kind == CollectionOriginKind.DefaultMap ? CollectionOriginKind.DefaultMapOrigin : kind, out var state) ? state : null;
+        return TryGetStoredValue(_collectionOrigins, kind, out var state) ? state : null;
     }
 
     private CollectionOriginState GetOrCreateCollectionOriginState(CollectionOriginKind kind)
@@ -225,7 +224,8 @@ internal sealed partial class TotalLoweringContext
     {
         if (CollectionOriginStateOrNull(kind) is not { } state)
         { return false; }
-        return IsTrackedSymbolOrCapture(operation, state.Symbols, state.Captures);
+        return Symbol(operation) is { } symbol && TryGetStoredValue(state.Symbols, symbol, out _) ||
+            operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(state.Captures, capture.Id, out _);
     }
 
     private bool IsTrackedCollectionOrigin(IOperation operation, CollectionOriginKind kind, Func<IOperation, bool> isDirectCreation)
@@ -248,12 +248,12 @@ internal sealed partial class TotalLoweringContext
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         HasCallerSpecialization = true;
-        GetOrCreateCollectionOriginState(kind).Symbols.Add(parameter);
+        (GetOrCreateCollectionOriginState(kind).Symbols ??= new(SymbolEqualityComparer.Default))[parameter] = true;
     }
 
     private bool HasCollectionOriginSpecialization()
     {
-        return _collectionOrigins?.Values.Any(static state => state.Symbols.Count > 0) == true;
+        return _collectionOrigins?.Values.Any(static state => state.Symbols is { Count: > 0 }) == true;
     }
 
     internal static bool IsCollectionReceiverType(ITypeSymbol? type)
@@ -266,57 +266,28 @@ internal sealed partial class TotalLoweringContext
     {
         var lists = kind == CollectionOriginKind.ExactSequence;
         var hashSetOrigins = kind == CollectionOriginKind.DefaultSetOrigin;
-        var existingTracked = CollectionOriginStateOrNull(kind)?.Symbols;
+        var existing = CollectionOriginStateOrNull(kind)?.Symbols;
         var hasBase = kind switch
         {
             CollectionOriginKind.DefaultSetOrigin => TrackingBases(graph).HashSets,
             CollectionOriginKind.ExactSequence => TrackingBases(graph).Lists,
             _ => TrackingBases(graph).Dictionaries
         };
-        if (kind == CollectionOriginKind.DefaultMap ||
-            !hasBase && !(existingTracked?.Count > 0 && existingTracked.Any(static symbol => symbol is IParameterSymbol)))
+        if (!hasBase && existing?.Keys.Any(static symbol => symbol is IParameterSymbol) != true)
         { return; }
         var state = GetOrCreateCollectionOriginState(kind);
-        var inventory = CollectReceiverDefinitions(FactsOf(graph).All,
+        TrackReceiverOrigins(graph, hasWork: true, ref state.Symbols, ref state.Captures,
+            static _ => true,
+            (operation, _) => operation.Type?.IsReferenceType == true && operation.ConstantValue is { HasValue: true, Value: null } ||
+                (hashSetOrigins ? CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation)
+                    : lists ? CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation)
+                    : CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation)) ? (true, true) : default,
+            static conversion => !(conversion.Type?.IsReferenceType == true && conversion.ConstantValue is { HasValue: true, Value: null }) &&
+                (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit),
+            null,
+            static (left, right, _) => left && right ? (true, true) : default,
+            parameter => TryGetStoredValue(state.Symbols, parameter, out _) ? (true, true) : default,
             isIndexerStateMember: getter => lists ? CSharpOperationSemantics.IsListStateMember(getter) : CSharpOperationSemantics.IsDefaultDictionaryStateMember(getter));
-        var remaining = 4096;
-        foreach (var key in inventory.DefinitionOrder)
-        {
-            if (key is ILocalSymbol { RefKind: RefKind.None } && !Contains(inventory.Excluded, key) &&
-                TryGetStoredValue(inventory.Definitions, key, out var values) && All(values, 0))
-            { state.Symbols.Add(key); }
-        }
-        foreach (var key in inventory.CaptureOrder)
-        {
-            if (TryGetStoredValue(inventory.Captures, key, out var capturedValues) && All(capturedValues, 0))
-            { state.Captures.Add(key); }
-        }
-
-        bool All(ImmutableArray<IOperation>.Builder values, int depth)
-        {
-            return values.Count != 0 && values.All(value => Resolve(value, depth + 1));
-        }
-        bool Resolve(IOperation operation, int depth)
-        {
-            if (depth > 64 || --remaining < 0)
-            { return false; }
-            if (operation.Type?.IsReferenceType == true && operation.ConstantValue is { HasValue: true, Value: null })
-            { return true; }
-            if (operation is IConversionOperation { OperatorMethod: null } conversion &&
-                (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit))
-            { return Resolve(conversion.Operand, depth + 1); }
-            if (operation is ISimpleAssignmentOperation { IsRef: false } assignment)
-            { return Resolve(assignment.Value, depth + 1); }
-            if (Symbol(operation) is { } symbol)
-            {
-                return !Contains(inventory.Excluded, symbol) && (symbol is IParameterSymbol && Contains(state.Symbols, symbol) ||
-                    symbol is ILocalSymbol && TryGetStoredValue(inventory.Definitions, symbol, out var values) && All(values, depth + 1));
-            }
-            if (operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(inventory.Captures, capture.Id, out var captured))
-            { return All(captured, depth + 1); }
-            return hashSetOrigins ? CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation) :
-                lists ? CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation) : CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation);
-        }
     }
 
 }

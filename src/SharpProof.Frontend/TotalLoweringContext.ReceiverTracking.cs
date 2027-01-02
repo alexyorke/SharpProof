@@ -53,14 +53,15 @@ internal sealed partial class TotalLoweringContext
         Func<T, T, bool, (bool Ok, T Value)> combine,
         Func<IParameterSymbol, (bool Ok, T Value)> entryParameter,
         bool followParameterWrites = false,
-        List<ISymbol>? extraSymbols = null)
+        List<ISymbol>? extraSymbols = null,
+        Func<IMethodSymbol, bool>? isIndexerStateMember = null)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         if (!hasWork)
         { return; }
         var symbolMap = symbols;
         var trackedCaptures = captureMap;
-        var inventory = CollectReceiverDefinitions(FactsOf(graph).All);
+        var inventory = CollectReceiverDefinitions(FactsOf(graph).All, isIndexerStateMember: isIndexerStateMember);
         var definitions = inventory.Definitions;
         var captures = inventory.Captures;
         var excluded = inventory.Excluded;
@@ -135,6 +136,8 @@ internal sealed partial class TotalLoweringContext
                 var inner = Resolve(conversion.Operand, depth + 1);
                 return inner.Ok && (accepts == null || accepts(conversion, inner.Value)) ? inner : default;
             }
+            if (operation is ISimpleAssignmentOperation { IsRef: false } assignment)
+            { return Resolve(assignment.Value, depth + 1); }
             if (operation is ICoalesceOperation coalesce)
             { return CombinePair(coalesce.Value, coalesce.WhenNull, true, depth); }
             if (operation is IConditionalOperation { WhenFalse: { } otherwise } conditional)
@@ -639,14 +642,6 @@ internal sealed partial class TotalLoweringContext
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Interface, TypeArguments.Length: 1 } named &&
             named.GetMembers().OfType<IPropertySymbol>().Any(CSharpOperationSemantics.IsArrayCollectionDeclaration);
-    }
-
-    // Tracked storage reached either as a symbol reference or through the
-    // flow capture that carried it; symbol form is tested first, as before.
-    private static bool IsTrackedSymbolOrCapture(IOperation operation, HashSet<ISymbol>? symbols, HashSet<CaptureId>? captures)
-    {
-        return Symbol(operation) is { } symbol && Contains(symbols, symbol) ||
-            operation is IFlowCaptureReferenceOperation capture && Contains(captures, capture.Id);
     }
 
     private static ISymbol? Symbol(IOperation operation)
