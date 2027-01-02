@@ -52,20 +52,18 @@ internal static class CompilerTaskPrimitiveIlScanner
             var target = -1;
             if (opcode is >= 0x2b and <= 0x44)
             {
-                var destination = (long)cursor + operand;
-                if (destination < 0 || destination >= code.Length)
+                target = cursor + operand;
+                if ((uint)target >= (uint)code.Length)
                 { return new(null, "TaskEmittedFaultBodyInstructionUnsupported"); }
-                target = (int)destination;
             }
             starts.Add(offset);
             instructions.Add(new(offset, opcode, operand, cursor, target, Faults(opcode)));
         }
-        if (instructions[instructions.Count - 1].OpCode != 0x2a)
-        { return new(null, "TaskEmittedFaultBodyInstructionUnsupported"); }
         foreach (var instruction in instructions)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (instruction.TargetOffset >= 0 && !starts.Contains(instruction.TargetOffset))
+            if (instruction.TargetOffset >= 0 && !starts.Contains(instruction.TargetOffset) ||
+                instruction.NextOffset == code.Length && instruction.OpCode != 0x2a)
             { return new(null, "TaskEmittedFaultBodyInstructionUnsupported"); }
         }
         return new(instructions.ToImmutable(), null);
@@ -77,10 +75,11 @@ internal static class CompilerTaskPrimitiveIlScanner
         {
             0x0e or 0x10 or 0x11 or 0x13 or 0x1f or >= 0x2b and <= 0x37 => 1,
             0xfe09 or 0xfe0b or 0xfe0c or 0xfe0e => 2,
-            0x20 or >= 0x38 and <= 0x44 or 0x8d => 4,
+            0x20 or 0x22 or >= 0x38 and <= 0x44 or 0x8d => 4,
+            0x21 or 0x23 => 8,
             0x00 or >= 0x02 and <= 0x0d or 0x14 or >= 0x15 and <= 0x1e or 0x25 or 0x26 or 0x2a or
-            >= 0x58 and <= 0x69 or 0x6d or 0x82 or 0x83 or 0x84 or 0x86 or 0x87 or 0x88 or
-            0x8e or 0x94 or 0x9e or >= 0xb3 and <= 0xb8 or 0xd1 or 0xd2 or >= 0xd6 and <= 0xdb or
+            >= 0x58 and <= 0x6e or >= 0x82 and <= 0x89 or
+            0x8e or 0x94 or 0x9e or >= 0xb3 and <= 0xba or 0xd1 or 0xd2 or >= 0xd6 and <= 0xdb or
             >= 0xfe01 and <= 0xfe05 => 0,
             _ => -1
         };
@@ -92,7 +91,7 @@ internal static class CompilerTaskPrimitiveIlScanner
         {
             0x5b or 0x5d => CompilerTaskPrimitiveFaultKind.DivideByZero | CompilerTaskPrimitiveFaultKind.Overflow,
             0x5c or 0x5e => CompilerTaskPrimitiveFaultKind.DivideByZero,
-            0x82 or 0x83 or 0x84 or 0x86 or 0x87 or 0x88 or >= 0xb3 and <= 0xb8 or >= 0xd6 and <= 0xdb => CompilerTaskPrimitiveFaultKind.Overflow,
+            >= 0x82 and <= 0x89 or >= 0xb3 and <= 0xba or >= 0xd6 and <= 0xdb => CompilerTaskPrimitiveFaultKind.Overflow,
             0x8d => CompilerTaskPrimitiveFaultKind.NewArray,
             0x8e => CompilerTaskPrimitiveFaultKind.NullReference,
             0x94 or 0x9e => CompilerTaskPrimitiveFaultKind.NullReference | CompilerTaskPrimitiveFaultKind.RangeCheck,
