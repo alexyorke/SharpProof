@@ -7,6 +7,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class RefPointerArrayDynamicLocalSoundnessTests
 {
     private const string SupportingTypes = """
@@ -172,7 +173,7 @@ public sealed class RefPointerArrayDynamicLocalSoundnessTests
         var compilation = CSharpCompilation.Create(
             "LocalSoundness",
             [tree],
-            TestMetadataReferences.Platform.Add(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)),
+            TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
         );
         CompilationAssert.NoErrors(compilation);
