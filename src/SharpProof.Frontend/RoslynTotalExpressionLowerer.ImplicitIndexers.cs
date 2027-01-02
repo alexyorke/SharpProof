@@ -7,7 +7,7 @@ namespace SharpProof.Frontend;
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? ImplicitIndexerAccess(IImplicitIndexerReferenceOperation access, IrBlockId block, int depth,
-        ISimpleAssignmentOperation? store = null)
+        ISimpleAssignmentOperation? store = null, bool forMutation = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
@@ -24,7 +24,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             (null, IMethodSymbol { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 2 } sliceMethod) => sliceMethod,
             (null, IPropertySymbol { IsStatic: false, Parameters.Length: 1, GetMethod: { } indexerGetter })
-                when !(indexerGetter.ReturnsByRef || indexerGetter.ReturnsByRefReadonly) || IsElementValueUse(access) => indexerGetter,
+                when forMutation || !(indexerGetter.ReturnsByRef || indexerGetter.ReturnsByRefReadonly) || IsByRefPropertyValueUse(access, indexerGetter.ReturnsByRefReadonly) => indexerGetter,
             (not null, IPropertySymbol { IsIndexer: true, IsStatic: false, Parameters.Length: 1, SetMethod: { } indexerSetter }) => indexerSetter,
             _ => null
         };
@@ -168,17 +168,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.TryGetScalarInteger(type.SpecialType, out var index) && index.BitWidth > 32;
     }
 
-    private bool IsElementValueUse(IOperation access)
-    {
-        var parent = access.Parent;
-        var keepsReference = parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or
-                ISimpleAssignmentOperation { IsRef: true } or IAddressOfOperation ||
-            parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly);
-        return !keepsReference && (access.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(access.Type) ||
-            CSharpOperationSemantics.IsFloatingPoint(access.Type) ||
-            parent is null or IArgumentOperation or IReturnOperation ||
-            parent is ISimpleAssignmentOperation assignment && assignment.Value == access);
-    }
+    private bool IsElementValueUse(IOperation access) =>
+        IsByRefPropertyValueUse(access, isReadOnlyRef: false);
 
     private static bool IsFrameworkSpanOrMemory(ITypeSymbol type, Compilation? compilation)
     {

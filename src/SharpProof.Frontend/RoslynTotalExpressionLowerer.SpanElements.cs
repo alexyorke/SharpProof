@@ -25,7 +25,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         const int maximumIndexedBytes = 128;
         if (access is not { Property.IsIndexer: true, Type.SpecialType: SpecialType.System_Byte, Arguments.Length: 1 } ||
             access.Arguments[0].Value.Type?.SpecialType != SpecialType.System_Int32 ||
-            !IsElementValueUse(access) || literal.Value.Length > maximumIndexedBytes)
+            !IsByRefPropertyValueUse(access, isReadOnlyRef: true) || literal.Value.Length > maximumIndexedBytes)
         { return null; }
         var bytes = System.Text.Encoding.UTF8.GetBytes(literal.Value);
         if (bytes.Length > maximumIndexedBytes)
@@ -81,7 +81,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsBoundFrameworkType(owner, "System.ReadOnlySpan`1", compilation));
     }
 
-    private bool IsByRefPropertyValueUse(IPropertyReferenceOperation element, bool isReadOnlyRef)
+    private bool IsByRefPropertyValueUse(IOperation element, bool isReadOnlyRef)
     {
         IOperation current = element;
         while (current.Parent is IParenthesizedOperation parenthesized)
@@ -89,7 +89,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var parent = current.Parent;
         if (!IsValueUse(current) ||
             parent is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } ||
-            parent is IFlowCaptureOperation capture && _context.IsStoreTargetCapture(capture.Id) && !IsAdmittedSpanElement(element))
+            parent is IFlowCaptureOperation capture && _context.IsStoreTargetCapture(capture.Id) &&
+                !(element is IPropertyReferenceOperation span && IsAdmittedSpanElement(span)))
         { return false; }
         if (element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
             CSharpOperationSemantics.IsFloatingPoint(element.Type))
@@ -137,7 +138,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (target is IImplicitIndexerReferenceOperation
             { IndexerSymbol: IPropertySymbol { GetMethod: { ReturnsByRef: true } indexer } } implicitTarget &&
             CSharpOperationSemantics.IsBoundFrameworkType(indexer.ContainingType, "System.Span`1", _context.Compilation ?? implicitTarget.SemanticModel?.Compilation) &&
-            ImplicitIndexerAccess(implicitTarget, block, depth) is { } old)
+            ImplicitIndexerAccess(implicitTarget, block, depth, forMutation: true) is { } old)
         { return MutateDereference(operation, indexer, block, depth, IrOpaqueCallEffects.Writes, old); }
         var element = target switch
         {
