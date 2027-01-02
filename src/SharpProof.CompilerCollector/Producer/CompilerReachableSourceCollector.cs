@@ -47,17 +47,13 @@ internal static class CompilerReachableSourceCollector
             var method = pending.Dequeue();
             var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
             var body = bodies[Id(syntax)];
-            body = UpdateRegisteredBody(body with
-            {
-                EffectsCompleteAtEntry = CompilerTotalCallableLowerer.HasNoEffectEntryInitialization(
-                compilation, method.ContainingType, cancellationToken)
-            });
+            var effectsComplete = CompilerTotalCallableLowerer.HasNoEffectEntryInitialization(
+                compilation, method.ContainingType, cancellationToken);
             var model = SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
             var operation = model.GetOperation(syntax, cancellationToken);
             var calls = new HashSet<string>(StringComparer.Ordinal);
-            body = UpdateRegisteredBody(body with { CallsComplete = operation != null });
-            if (operation == null)
-            { complete = false; }
+            body = UpdateRegisteredBody(body with { EffectsCompleteAtEntry = effectsComplete, CallsComplete = operation != null });
+            complete = complete && operation != null;
             if (operation != null)
             {
                 operationStack.Clear();
@@ -84,11 +80,10 @@ internal static class CompilerReachableSourceCollector
                         { body = UpdateRegisteredBody(body with { CallsComplete = false }); complete = false; }
                         if (SymbolEqualityComparer.Default.Equals(callee.ContainingAssembly, compilation.Assembly))
                         {
-                            var destination = Enqueue(callee);
-                            if (destination == null)
-                            { body = UpdateRegisteredBody(body with { CallsComplete = false }); complete = false; }
-                            else
+                            if (Enqueue(callee) is { } destination)
                             { calls.Add(destination.BodyId); }
+                            else
+                            { body = UpdateRegisteredBody(body with { CallsComplete = false }); complete = false; }
                         }
                     }
                     foreach (var child in current.ChildOperations)
@@ -96,9 +91,7 @@ internal static class CompilerReachableSourceCollector
                 }
             }
             body = UpdateRegisteredBody(body with { Callees = [.. calls.OrderBy(id => id, StringComparer.Ordinal)] });
-            if (syntax is MethodDeclarationSyntax declaration && method.IsStatic && !method.IsGenericMethod &&
-                !method.ContainingType.IsGenericType &&
-                !method.ContainingType.StaticConstructors.Any(constructor => !constructor.IsImplicitlyDeclared) &&
+            if (syntax is MethodDeclarationSyntax declaration && !method.IsGenericMethod && !method.ContainingType.IsGenericType &&
                 method.Parameters.All(parameter => parameter.RefKind == RefKind.None &&
                     CSharpOperationSemantics.IsValueDomain(parameter.Type)) &&
                 (method.ReturnsVoid || CSharpOperationSemantics.IsValueDomain(method.ReturnType)))
@@ -122,20 +115,17 @@ internal static class CompilerReachableSourceCollector
                         if (lowered.Classification.IsExact && body.CallsComplete)
                         {
                             var encoded = PortableIrGraphCodec.Encode(context.Factory, lowered.Program, [], variables: null, cancellationToken: cancellationToken);
-                            body = UpdateRegisteredBody(body with { Graph = encoded.Graph });
-                            body = UpdateRegisteredBody(body with { IsCallSkeleton = lowered.PreservedSourceCalls.Count != 0 });
-                            body = UpdateRegisteredBody(body with
-                            {
-                                SourceCalls = [.. lowered.PreservedSourceCalls.Select(call => new CompilerSourceCallArtifact
+                            var sourceCalls = lowered.PreservedSourceCalls.Select(call => new CompilerSourceCallArtifact
                             {
                                 InstructionIndex = encoded.InstructionIndices[call.Key.Id],
                                 CalleeBodyId = (Enqueue(call.Value) ?? throw new InvalidOperationException("Preserved source call has no collectable callee body.")).BodyId
-                            }).OrderBy(call => call.InstructionIndex)]
-                            });
+                            }).OrderBy(call => call.InstructionIndex).ToImmutableArray();
                             body = UpdateRegisteredBody(body with
                             {
-                                Callees = [.. body.SourceCalls.Select(call => call.CalleeBodyId).Distinct(StringComparer.Ordinal)
-                                .OrderBy(id => id, StringComparer.Ordinal)]
+                                Graph = encoded.Graph,
+                                IsCallSkeleton = sourceCalls.Length != 0,
+                                SourceCalls = sourceCalls,
+                                Callees = [.. sourceCalls.Select(call => call.CalleeBodyId).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal)]
                             });
                         }
                     }
@@ -143,9 +133,7 @@ internal static class CompilerReachableSourceCollector
             }
         }
         var retained = new HashSet<string>(StringComparer.Ordinal);
-        var reachable = new Stack<string>();
-        foreach (var root in roots)
-        { reachable.Push(root.BodyId); }
+        var reachable = new Stack<string>(roots.Select(static root => root.BodyId));
         while (reachable.Count != 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -206,8 +194,7 @@ internal static class CompilerReachableSourceCollector
                 Start = syntax.SpanStart,
                 Length = syntax.Span.Length
             };
-            body = body with { CallIdentity = CompilerIdentityBridge.CreateSymbolDisplay(method) };
-            body = body with { IsStatic = method.IsStatic };
+            body = body with { CallIdentity = CompilerIdentityBridge.CreateSymbolDisplay(method), IsStatic = method.IsStatic };
             if (method.Parameters.Length <= CompilerArtifactLimits.MaximumInstructions &&
                 method.Parameters.All(parameter => CSharpOperationSemantics.IsValueDomain(parameter.Type)) &&
                 (method.ReturnsVoid || CSharpOperationSemantics.IsValueDomain(method.ReturnType)))
@@ -217,10 +204,7 @@ internal static class CompilerReachableSourceCollector
                 body = body with
                 {
                     ParameterTypes = [.. method.Parameters.Select(parameter =>
-                    CompilerReachableSourceValidator.TypeKey(signatureFactory, mapper.GetTypeId(parameter.Type)))]
-                };
-                body = body with
-                {
+                    CompilerReachableSourceValidator.TypeKey(signatureFactory, mapper.GetTypeId(parameter.Type)))],
                     ReturnType = method.ReturnsVoid ? null :
                     CompilerReachableSourceValidator.TypeKey(signatureFactory, mapper.GetTypeId(method.ReturnType))
                 };
@@ -237,15 +221,14 @@ internal static class CompilerReachableSourceCollector
         if (operation is IDeconstructionAssignmentOperation deconstruction)
         {
             var syntax = (AssignmentExpressionSyntax)deconstruction.Syntax;
-            var pending = ImmutableArray.CreateBuilder<DeconstructionInfo>();
-            pending.Add(model.GetDeconstructionInfo(syntax));
+            var pending = new Stack<DeconstructionInfo>();
+            pending.Push(model.GetDeconstructionInfo(syntax));
             while (pending.Count != 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (--remaining < 0)
                 { return true; }
-                var info = pending[pending.Count - 1];
-                pending.RemoveAt(pending.Count - 1);
+                var info = pending.Pop();
                 if (IsUncollectedMethod(info.Method, compilation) ||
                     IsUncollectedMethod(info.Conversion?.MethodSymbol, compilation))
                 { return true; }
@@ -254,7 +237,7 @@ internal static class CompilerReachableSourceCollector
                 if (info.Nested.Length > remaining - pending.Count)
                 { return true; }
                 foreach (var nested in info.Nested)
-                { pending.Add(nested); }
+                { pending.Push(nested); }
             }
         }
         if (operation is IRecursivePatternOperation { DeconstructSymbol: not null and not IMethodSymbol })
@@ -297,13 +280,9 @@ internal static class CompilerReachableSourceCollector
 
     private static bool IsUncollectedMember(ISymbol member, Compilation compilation)
     {
-        if (member is IMethodSymbol method)
-        {
-            return IsUncollectedMethod(method, compilation);
-        }
-        var property = (IPropertySymbol)member;
-        return IsUncollectedMethod(property.GetMethod, compilation) ||
-            IsUncollectedMethod(property.SetMethod, compilation);
+        return member is IMethodSymbol method
+            ? IsUncollectedMethod(method, compilation)
+            : IsUncollectedMethod(((IPropertySymbol)member).GetMethod, compilation) || IsUncollectedMethod(((IPropertySymbol)member).SetMethod, compilation);
     }
 
     private static bool RestoreEmittedSpecifications(IOperation operation, TotalLoweringContext context,
