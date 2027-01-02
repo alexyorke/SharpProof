@@ -159,18 +159,6 @@ internal static partial class CSharpOperationSemantics
         return true;
     }
 
-    internal static bool IsTypeNameProperty(IPropertySymbol property, Compilation? compilation)
-    {
-        property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        return property.Name switch
-        {
-            "Namespace" => IsBoundFrameworkType(property.ContainingType, "System.Type", compilation),
-            "Name" => IsBoundFrameworkType(property.ContainingType, "System.Type", compilation) ||
-                IsBoundFrameworkType(property.ContainingType, "System.Reflection.MemberInfo", compilation),
-            _ => false
-        };
-    }
-
     private static bool IsConstantTaskResult(IInvocationOperation invocation, Compilation? compilation)
     {
         return invocation.TargetMethod is { IsStatic: true, Name: "FromResult", TypeArguments.Length: 1 } method &&

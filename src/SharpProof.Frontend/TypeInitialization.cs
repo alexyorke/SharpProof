@@ -483,9 +483,9 @@ internal static class TypeInitialization
                     return InitializationEffect.FreshValues;
                 case IPropertyReferenceOperation
                 {
-                    Instance: ITypeOfOperation named, Arguments.IsEmpty: true, Property: { IsStatic: false } nameProperty
+                    Instance: ITypeOfOperation named, Arguments.IsEmpty: true, Property: { } metadataProperty
                 } when immutableCache == null &&
-                    CSharpOperationSemantics.IsTypeNameProperty(nameProperty, _compilation) &&
+                    IsTypeMetadataProperty(metadataProperty) &&
                     IsLoadedTypeOf(named, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IInvocationOperation
@@ -896,15 +896,19 @@ internal static class TypeInitialization
                 };
         }
 
+        private bool IsTypeMetadataProperty(IPropertySymbol property, bool assembly = false)
+        {
+            return !property.IsStatic &&
+                (CSharpOperationSemantics.IsBoundFrameworkType(property.ContainingType, "System.Type", _compilation) ||
+                    CSharpOperationSemantics.IsBoundFrameworkType(property.ContainingType, "System.Reflection.MemberInfo", _compilation)) &&
+                (assembly
+                    ? CSharpOperationSemantics.IsBoundFrameworkType(property.Type, "System.Reflection.Assembly", _compilation)
+                    : property.Type.SpecialType == SpecialType.System_String);
+        }
+
         // The two-argument ResourceManager constructor stores the resource
         // name and assembly. Resource lookup remains a separate call. Limit
         // this to non-null metadata of the same loaded, closed source type.
-        // The argument properties are selected by type, not name: ordinal 0
-        // takes a string property reachable on a System.Type instance
-        // (FullName, AssemblyQualifiedName, Namespace declared on System.Type;
-        // Name declared on its base System.Reflection.MemberInfo) and ordinal 1
-        // the bound System.Reflection.Assembly property, the only
-        // Assembly-typed property on System.Type.
         private bool IsResourceManagerCreation(IObjectCreationOperation creation, INamedTypeSymbol owner)
         {
             if (creation is not { Initializer: null, Constructor: { Parameters.Length: 2 } constructor, Arguments.Length: 2 } ||
@@ -922,15 +926,12 @@ internal static class TypeInitialization
                         ArgumentKind: ArgumentKind.Explicit, Parameter: { RefKind: RefKind.None } parameter,
                         Value: IPropertyReferenceOperation
                         {
-                            Arguments.IsEmpty: true, Property: { IsStatic: false } property,
+                            Arguments.IsEmpty: true, Property: { } property,
                             Instance: ITypeOfOperation typeOf
                         }
                     } ||
                     !SymbolEqualityComparer.Default.Equals(typeOf.TypeOperand, owner) || !IsLoadedTypeOf(typeOf) ||
-                    (!CSharpOperationSemantics.IsBoundFrameworkType(property.ContainingType, "System.Type", _compilation) &&
-                        !CSharpOperationSemantics.IsBoundFrameworkType(property.ContainingType, "System.Reflection.MemberInfo", _compilation)) ||
-                    (parameter.Ordinal == 0 ? property.Type.SpecialType != SpecialType.System_String
-                        : !CSharpOperationSemantics.IsBoundFrameworkType(property.Type, "System.Reflection.Assembly", _compilation)))
+                    !IsTypeMetadataProperty(property, assembly: parameter.Ordinal != 0))
                 { return false; }
             }
             return true;
