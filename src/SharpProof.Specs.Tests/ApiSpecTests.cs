@@ -1261,6 +1261,82 @@ public sealed class ApiSpecTests
         return HashEncoding.ToLowerHex(symbol.Identity.PublicKeyToken);
     }
 
+    [Test]
+    public void DualReferenceSurfacesResolveCompletely()
+    {
+        var references = Directory
+            .EnumerateFiles(FindNet8ReferenceDirectory(), "*.dll", SearchOption.AllDirectories)
+            .OrderBy(static path => path, StringComparer.OrdinalIgnoreCase)
+            .Select(static path => MetadataReference.CreateFromFile(path))
+            .Concat(
+                Directory
+                    .EnumerateFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll")
+                    .OrderBy(static path => path, StringComparer.OrdinalIgnoreCase)
+                    .Select(static path => MetadataReference.CreateFromFile(path))
+            )
+            .Append(MetadataReference.CreateFromFile(typeof(Contract).Assembly.Location));
+        var compilation = CSharpCompilation.Create(
+            "ApiSpecDualRef",
+            references: references,
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
+        var groups = string.Join(";", resolved.Failures.GroupBy(static failure => failure.Kind).Select(static group => group.Key + "=" + group.Count()));
+        Assert.That(
+            resolved.IsComplete,
+            Is.True,
+            groups + " | " + string.Join(";", resolved.Failures.Take(5).Select(static failure => failure.WitnessIdentifier + ": " + failure.Detail))
+        );
+    }
+
+    [Test]
+    public void InMemoryReferenceSurfacesResolveCompletely()
+    {
+        var compilation = CreateInMemoryNet8Compilation("ApiSpecInMemory");
+        var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
+        var groups = string.Join(";", resolved.Failures.GroupBy(static failure => failure.Kind).Select(static group => group.Key + "=" + group.Count()));
+        Assert.That(
+            resolved.IsComplete,
+            Is.True,
+            groups + " | " + string.Join(";", resolved.Failures.Take(5).Select(static failure => failure.WitnessIdentifier + ": " + failure.Detail))
+        );
+    }
+
+    [Test]
+    public void InMemoryReferencesResolveStringLengthSpec()
+    {
+        var compilation = CreateInMemoryNet8Compilation(
+            "ApiSpecInMemorySource",
+            "public static class C { public static int M(string s) => s.Length; }"
+        );
+        var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
+        var length = compilation
+            .GetSpecialType(SpecialType.System_String)
+            .GetMembers("Length")
+            .OfType<IPropertySymbol>()
+            .Single()
+            .GetMethod!;
+
+        Assert.That(resolved.TryGet(length, out var spec), Is.True);
+        Assert.That(spec!.Template.Target.WitnessIdentifier, Is.EqualTo("bcl.string.length"));
+        Assert.That(spec.Template.Facets.Allocation.Behavior, Is.EqualTo(SpecAllocationBehavior.None));
+    }
+
+    private static CSharpCompilation CreateInMemoryNet8Compilation(string assemblyName, string source = "")
+    {
+        var references = Directory
+            .EnumerateFiles(FindNet8ReferenceDirectory(), "*.dll", SearchOption.AllDirectories)
+            .OrderBy(static path => path, StringComparer.OrdinalIgnoreCase)
+            .Select(static path => MetadataReference.CreateFromImage(File.ReadAllBytes(path)))
+            .Append(MetadataReference.CreateFromFile(typeof(Contract).Assembly.Location));
+        return CSharpCompilation.Create(
+            assemblyName,
+            [CSharpSyntaxTree.ParseText(source)],
+            references: references,
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+    }
+
     private static CSharpCompilation CreatePlatformCompilation()
     {
         var references = TestMetadataReferences.WithoutSharpProof.Append(
