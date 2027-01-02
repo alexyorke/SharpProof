@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -14,16 +16,28 @@ internal static class OpenSourceCorpusRunner
 {
     private const string AnnotationKind = "SharpProofOssCorpusMethod";
 
-    internal static async Task<ImmutableArray<CorpusObservation>> ObserveAsync(
+    internal static Task<ImmutableArray<CorpusObservation>> ObserveAsync(
         OpenSourceCorpusDocument document,
         CancellationToken cancellationToken)
     {
+        return ObserveAsync(document, observationCache: null, cancellationToken);
+    }
+
+    internal static async Task<ImmutableArray<CorpusObservation>> ObserveAsync(
+        OpenSourceCorpusDocument document,
+        CorpusObservationCache? observationCache,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(document);
+        var sources = SplitBySource(document);
+        var batches = sources.Length <= 1
+            ? [await ObserveSourceCachedAsync(sources[0], document, observationCache, cancellationToken).ConfigureAwait(false)]
+            : await Task.WhenAll(sources.Select(source => Task.Run(
+                () => ObserveSourceCachedAsync(source, document, observationCache, cancellationToken),
+                cancellationToken))).ConfigureAwait(false);
         var bySource = ImmutableDictionary.CreateBuilder<string, CorpusObservation>(StringComparer.Ordinal);
-        foreach (var source in SplitBySource(document))
+        foreach (var batch in batches)
         {
-            var batch = await ObserveSourceAsync(source, document, cancellationToken)
-                .ConfigureAwait(false);
             foreach (var observation in batch)
             {
                 bySource.Add(observation.CaseId, observation);
@@ -31,6 +45,82 @@ internal static class OpenSourceCorpusRunner
         }
 
         return [.. document.Methods.Select(method => bySource[$"{method.Id}.baseline"])];
+    }
+
+    private static Task<ImmutableArray<CorpusObservation>> ObserveSourceCachedAsync(
+        OpenSourceCorpusDocument source,
+        OpenSourceCorpusDocument loaded,
+        CorpusObservationCache? observationCache,
+        CancellationToken cancellationToken)
+    {
+        if (observationCache is null)
+        {
+            return ObserveSourceAsync(source, loaded, cancellationToken);
+        }
+
+        var fingerprint = ComputeSourceFingerprint(source);
+        return observationCache.GetOrAddSourceAsync(
+            fingerprint,
+            ct => ObserveSourceAsync(source, loaded, ct),
+            cancellationToken);
+    }
+
+    internal static string ComputeSourceFingerprint(OpenSourceCorpusDocument source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        static void Append(IncrementalHash h, string? value)
+        {
+            var bytes = Encoding.UTF8.GetBytes(value ?? string.Empty);
+            Span<byte> length = stackalloc byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(length, bytes.Length);
+            h.AppendData(length);
+            h.AppendData(bytes);
+        }
+
+        if (!source.Sources.IsDefault)
+        {
+            foreach (var entry in source.Sources.OrderBy(static s => s.Id, StringComparer.Ordinal))
+            {
+                Append(hash, "S");
+                Append(hash, entry.Id);
+                var options = OpenSourceCorpusCatalog.GetCompilationOptions(source, entry.Id);
+                Append(hash, options.Nullable ? "1" : "0");
+                Append(hash, options.CheckOverflow ? "1" : "0");
+                Append(hash, options.AllowUnsafe ? "1" : "0");
+                if (!options.GlobalUsings.IsDefault)
+                {
+                    foreach (var globalUsing in options.GlobalUsings.OrderBy(static u => u, StringComparer.Ordinal))
+                    {
+                        Append(hash, globalUsing);
+                    }
+                }
+            }
+        }
+
+        foreach (var file in source.Files.OrderBy(static f => f.SourceId, StringComparer.Ordinal)
+                     .ThenBy(static f => f.Path, StringComparer.Ordinal))
+        {
+            Append(hash, "F");
+            Append(hash, file.SourceId);
+            Append(hash, file.Path);
+            Append(hash, OpenSourceCorpusCatalog.NormalizeLineEndings(file.Content));
+        }
+
+        foreach (var method in source.Methods.OrderBy(static m => m.Id, StringComparer.Ordinal))
+        {
+            Append(hash, "M");
+            Append(hash, method.Id);
+            Append(hash, method.SourceId);
+            Append(hash, method.Path);
+            Append(hash, method.StartLine.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Append(hash, method.EndLine.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Append(hash, method.DeclarationSha256);
+            Append(hash, method.MethodName);
+            Append(hash, method.Mode);
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     internal static ImmutableArray<OpenSourceCorpusDocument> SplitBySource(
