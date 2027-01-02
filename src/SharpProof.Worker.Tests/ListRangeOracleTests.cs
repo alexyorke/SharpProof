@@ -41,6 +41,9 @@ public sealed class ListRangeOracleTests
     [TestCase(
         "var values = new System.Collections.Generic.List<bool>(); values.Insert(0, false); values.Insert(1, true); var copy = values.GetRange(0, 2); values[1] = false; return !copy[0] && copy[1] && !values[1] ? 1 : 0;"
     )]
+    [TestCase("var copy = new System.Collections.Generic.List<int>(data); copy[0] = 18; return copy[0] * 100 + copy[1] * 10 + data[0] + data[1];")]
+    [TestCase("var copy = new System.Collections.Generic.List<int>(data); copy.Add(7); return copy.Count * 100 + copy[2] * 10 + data.Count;")]
+    [TestCase("var copy = new System.Collections.Generic.List<int>(data); data[0] = 99; return copy[0] * 100 + copy.Count * 10 + data[0];")]
     [TestCase("int i = 0; data.Insert(item: (i = 1), index: i++); return data[0] * 100 + data[1] * 10 + data[2] + i;")]
     [TestCase("int i = 0; var copy = data.GetRange(count: ++i, index: i++); return copy[0] * 100 + copy.Count * 10 + i;")]
     public async Task RangeContentsOrderAndFaultsAgreeWithCompiledRuntime(string body)
