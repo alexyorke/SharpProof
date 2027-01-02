@@ -147,6 +147,7 @@ internal static class FuzzRunner
 {
     private const int FrontendCompilationBatchSize = 256;
     internal const int MaximumRetainedFailures = 64;
+    private static readonly int DefaultMaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4);
 
     internal static async Task<int> RunCliAsync(
         ImmutableArray<string> arguments,
@@ -200,12 +201,30 @@ internal static class FuzzRunner
     private static ImmutableArray<FrontendDifferentialResult> CompareFrontend(
         ImmutableArray<GeneratedCSharpCase> cases, CancellationToken cancellationToken)
     {
-        var results = ImmutableArray.CreateBuilder<FrontendDifferentialResult>(cases.Length);
-        for (var offset = 0; offset < cases.Length; offset += FrontendCompilationBatchSize)
+        var batchCount = (cases.Length + FrontendCompilationBatchSize - 1) / FrontendCompilationBatchSize;
+        if (batchCount <= 1)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            return cases.Length == 0
+                ? []
+                : FrontendDifferentialOracle.CompareBatch(cases, cancellationToken);
+        }
+
+        var batches = new ImmutableArray<FrontendDifferentialResult>[batchCount];
+        Parallel.For(0, batchCount, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = DefaultMaxDegreeOfParallelism,
+            CancellationToken = cancellationToken
+        }, batchIndex =>
+        {
+            var offset = batchIndex * FrontendCompilationBatchSize;
             var count = Math.Min(FrontendCompilationBatchSize, cases.Length - offset);
-            results.AddRange(FrontendDifferentialOracle.CompareBatch(cases.Slice(offset, count), cancellationToken));
+            batches[batchIndex] = FrontendDifferentialOracle.CompareBatch(cases.Slice(offset, count), cancellationToken);
+        });
+
+        var results = ImmutableArray.CreateBuilder<FrontendDifferentialResult>(cases.Length);
+        foreach (var batch in batches)
+        {
+            results.AddRange(batch);
         }
         return results.MoveToImmutable();
     }
@@ -216,13 +235,29 @@ internal static class FuzzRunner
     {
         ArgumentNullException.ThrowIfNull(execute);
         RepositoryParameterGuard.RequireInitialized(count < 0, nameof(count), "Value must be initialized.");
-        var ordered = ImmutableArray.CreateBuilder<T>(count);
-        for (var index = 0; index < count; index++)
+        if (count == 0)
+        {
+            return [];
+        }
+        if (count == 1)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            ordered.Add(await execute(index, cancellationToken).ConfigureAwait(false));
+            return [await execute(0, cancellationToken).ConfigureAwait(false)];
         }
-        return ordered.MoveToImmutable();
+
+        var ordered = new T[count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, count),
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = DefaultMaxDegreeOfParallelism,
+                CancellationToken = cancellationToken
+            },
+            async (index, token) =>
+            {
+                ordered[index] = await execute(index, token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        return [.. ordered];
     }
 
     public static async Task<FuzzSummary> RunAsync(
@@ -251,35 +286,44 @@ internal static class FuzzRunner
                     maximumDepth: 4));
         }
         var frontendCases = caseBuffer.ToImmutable();
-        var frontendResults = CompareFrontend(frontendCases, cancellationToken);
+        var nativeInputs = Enumerable.Range(0, options.Cases)
+            .Select(index => FuzzSourceCaseExecutor.NativeInput.Generated(CreateCaseSeed(options.Seed, index)))
+            .ToImmutableArray();
+
+        var frontendTask = Task.Run(() => CompareFrontend(frontendCases, cancellationToken), cancellationToken);
+        var smtTask = RunIndexedAsync(nativeInputs.Length, async (index, token) =>
+        {
+            var comparison = nativeInputs[index].CreateComparison();
+            var smtStatus = (await comparison.CompareFiniteAsync(token).ConfigureAwait(false)).Status;
+            var partialStatus = (await comparison.ComparePartialAsync(token).ConfigureAwait(false)).Status;
+            return (smtStatus, partialStatus);
+        }, cancellationToken);
+        var totalProgramsTask = TotalProgramDifferentialOracle.RunAsync(options.Cases, options.Seed, cancellationToken);
+        var metadataProgramsTask = MetadataProgramDifferentialOracle.RunAsync(options.Cases, options.Seed, cancellationToken);
+
+        await Task.WhenAll(frontendTask, smtTask, totalProgramsTask, metadataProgramsTask).ConfigureAwait(false);
+
+        var frontendResults = await frontendTask.ConfigureAwait(false);
+        var smtOutcomes = await smtTask.ConfigureAwait(false);
+        var totalPrograms = await totalProgramsTask.ConfigureAwait(false);
+        var metadataPrograms = await metadataProgramsTask.ConfigureAwait(false);
+
         var frontendCoverage = CreateFrontendCoverage(
             frontendCases.AsSpan(),
             frontendResults.AsSpan());
         var coverageSatisfied =
             options.Cases < FuzzOptions.DefaultCases ||
             HasRequiredFrontendCoverage(frontendCoverage);
-        var nativeInputs = Enumerable.Range(0, options.Cases)
-            .Select(index => FuzzSourceCaseExecutor.NativeInput.Generated(CreateCaseSeed(options.Seed, index)))
-            .ToImmutableArray();
-        var smtStatuses = ImmutableArray.CreateBuilder<FuzzOracleStatus>(options.Cases);
-        var partialStatuses = ImmutableArray.CreateBuilder<FuzzOracleStatus>(options.Cases);
-        foreach (var input in nativeInputs)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var comparison = input.CreateComparison();
-            smtStatuses.Add((await comparison.CompareFiniteAsync(cancellationToken).ConfigureAwait(false)).Status);
-            partialStatuses.Add((await comparison.ComparePartialAsync(cancellationToken).ConfigureAwait(false)).Status);
-        }
+        var smtStatuses = smtOutcomes.Select(static outcome => outcome.smtStatus).ToImmutableArray();
+        var partialStatuses = smtOutcomes.Select(static outcome => outcome.partialStatus).ToImmutableArray();
 
         var (agreements, abstentions, frontendAgreements, smtAgreements, partialSmtAgreements, retainedFailures) =
             await CompleteCaseStageAsync(options, frontendCases, frontendResults,
-                smtStatuses.MoveToImmutable(), partialStatuses.MoveToImmutable(), nativeInputs, cancellationToken).ConfigureAwait(false);
+                smtStatuses, partialStatuses, nativeInputs, cancellationToken).ConfigureAwait(false);
         var failures = ImmutableArray.CreateBuilder<FuzzFailure>();
         failures.AddRange(retainedFailures);
-        var totalPrograms = await TotalProgramDifferentialOracle.RunAsync(options.Cases, options.Seed, cancellationToken);
         failures.AddRange(totalPrograms.Failures.Take(Math.Max(0, MaximumRetainedFailures - failures.Count)));
         coverageSatisfied &= options.Cases < FuzzOptions.DefaultCases || totalPrograms.Coverage.HasExpandedCategories;
-        var metadataPrograms = await MetadataProgramDifferentialOracle.RunAsync(options.Cases, options.Seed, cancellationToken);
         failures.AddRange(metadataPrograms.Failures.Take(Math.Max(0, MaximumRetainedFailures - failures.Count)));
         coverageSatisfied &= options.Cases < FuzzOptions.DefaultCases || metadataPrograms.Coverage.HasExpandedCategories;
         return new FuzzSummary(
