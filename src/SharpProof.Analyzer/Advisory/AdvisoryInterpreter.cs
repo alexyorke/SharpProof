@@ -671,9 +671,10 @@ internal sealed class CoreIrAdvisoryInterpreter
             return CoreIrAdvisoryDomain.Restrict(Reference(length.Value, state, depth + 1).Cardinality.Length, _domain.RangeType(term.Type));
         }
 
-        if (term is IrBinaryTerm { Operator: IrBinaryOperator.Equal or IrBinaryOperator.NotEqual, Right: IrNullTerm } nullComparison)
+        if (term is IrBinaryTerm { Operator: IrBinaryOperator.Equal or IrBinaryOperator.NotEqual } nullComparison &&
+            (nullComparison.Right is IrNullTerm ? nullComparison.Left : nullComparison.Left is IrNullTerm ? nullComparison.Right : null) is { } compared)
         {
-            var value = Reference(nullComparison.Left, state, depth + 1).Nullness;
+            var value = Reference(compared, state, depth + 1).Nullness;
             if (value is NullnessValue.Null or NullnessValue.NonNull)
             {
                 return IntervalValue.Constant((value == NullnessValue.Null) == (nullComparison.Operator == IrBinaryOperator.Equal) ? 1 : 0);
@@ -806,7 +807,8 @@ internal sealed class CoreIrAdvisoryInterpreter
             {
                 Operator: IrBinaryOperator.LessThan or IrBinaryOperator.LessThanOrEqual or
                     IrBinaryOperator.GreaterThan or IrBinaryOperator.GreaterThanOrEqual or
-                    IrBinaryOperator.Equal or IrBinaryOperator.NotEqual
+                    IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or
+                    IrBinaryOperator.StringEquals
             } binary && ResolveCapturedScalar(state, binary.Left) is IrIntegerTerm or IrNullTerm)
         {
             var reversed = binary.Operator switch
@@ -820,11 +822,21 @@ internal sealed class CoreIrAdvisoryInterpreter
             condition = _factory.Binary(reversed, binary.Right, binary.Left);
         }
 
-        if (condition is IrBinaryTerm { Operator: IrBinaryOperator.Equal or IrBinaryOperator.NotEqual, Left: IrVariableTerm nullable, Right: IrNullTerm } nullComparison)
+        if (condition is IrBinaryTerm { Operator: IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.StringEquals, Left: IrVariableTerm nullable, Right: IrNullTerm } nullComparison)
         {
-            var isNull = truth == (nullComparison.Operator == IrBinaryOperator.Equal);
-            var value = isNull ? NullnessDomain.Instance.AssumeNull(CoreIrAdvisoryDomain.GetNull(state, nullable.Variable)) : NullnessDomain.Instance.AssumeNonNull(CoreIrAdvisoryDomain.GetNull(state, nullable.Variable));
-            return _domain.SetReference(state, nullable.Variable, value, CoreIrAdvisoryDomain.GetCard(state, nullable.Variable));
+            var isNull = truth == (nullComparison.Operator != IrBinaryOperator.NotEqual);
+            var aliasVariable = nullable.Variable;
+            var seen = ImmutableHashSet.CreateBuilder<IrVarId>();
+            while (state.Reachable && seen.Add(aliasVariable))
+            {
+                var current = CoreIrAdvisoryDomain.GetNull(state, aliasVariable);
+                var value = isNull ? NullnessDomain.Instance.AssumeNull(current) : NullnessDomain.Instance.AssumeNonNull(current);
+                state = _domain.SetReference(state, aliasVariable, value, CoreIrAdvisoryDomain.GetCard(state, aliasVariable));
+                if (!state.Reachable || !state.Origins.TryGetValue(aliasVariable, out var alias) || alias is not IrVariableTerm source)
+                { break; }
+                aliasVariable = source.Variable;
+            }
+            return state;
         }
         if (condition is IrBinaryTerm
             {
