@@ -291,14 +291,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             foreach (var add in current.GetMembers("Add").OfType<IMethodSymbol>())
             {
-                if (!add.IsStatic && add.DeclaredAccessibility == Accessibility.Public &&
-                    add.Parameters.Length == 1 && add.Parameters[0].RefKind == RefKind.None)
-                {
-                    if (!add.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(add.ContainingNamespace) ||
-                        MetadataCallee?.Invoke(add) != null)
-                    { return false; }
-                    adds.Add(add);
-                }
+                if (add.IsStatic || add.DeclaredAccessibility != Accessibility.Public || add.Parameters.IsEmpty)
+                { continue; }
+                if (!add.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(add.ContainingNamespace) ||
+                    MetadataCallee?.Invoke(add) != null)
+                { return false; }
+                if (add.Parameters.Length == 1 && add.Parameters[0].RefKind == RefKind.None)
+                { adds.Add(add); }
             }
         }
         if (adds.Count == 0)
