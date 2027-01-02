@@ -8,6 +8,7 @@ using SharpProof.Gates.Corpus;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CorpusInputParserTests
 {
     private static readonly JsonSerializerOptions ImportJsonOptions = new()
@@ -16,11 +17,30 @@ public sealed class CorpusInputParserTests
         Converters = { new JsonStringEnumConverter() },
     };
 
-    [Test]
-    public async Task ExistingSupportPreservesTheWholeReviewedCatalog()
+    private OpenSourceCorpusDocument? catalog;
+    private string? ossMethodsJson;
+    private string? provenToUnknownJson;
+
+    [OneTimeSetUp]
+    public async Task LoadSharedInputsAsync()
     {
-        var catalog = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
-        var expected = catalog.Methods.ToImmutableDictionary(
+        var root = RepositoryLayout.FindRoot();
+        var token = TestContext.CurrentContext.CancellationToken;
+        catalog = await OpenSourceCorpusCatalog.LoadAsync(root, token);
+        ossMethodsJson = await File.ReadAllTextAsync(
+            Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "oss-methods.json"),
+            token
+        );
+        provenToUnknownJson = await File.ReadAllTextAsync(
+            Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "proven-to-unknown.json"),
+            token
+        );
+    }
+
+    [Test]
+    public void ExistingSupportPreservesTheWholeReviewedCatalog()
+    {
+        var expected = catalog!.Methods.ToImmutableDictionary(
             method => method.DeclarationSha256,
             method => method.Support,
             StringComparer.Ordinal
@@ -33,13 +53,12 @@ public sealed class CorpusInputParserTests
 
     [TestCase("missing", "The existing OSS corpus manifest has no methods array.")]
     [TestCase("null-entry", "The existing OSS corpus manifest contains a null method entry.")]
-    public async Task ExistingSupportRequiresAnInitializedArrayOfMethods(string input, string message)
+    public void ExistingSupportRequiresAnInitializedArrayOfMethods(string input, string message)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(message);
 
-        var path = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "oss-methods.json");
-        var json = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken))!.AsObject();
+        var json = JsonNode.Parse(ossMethodsJson!)!.AsObject();
         if (input == "missing")
         {
             json.Remove("methods");
@@ -55,10 +74,9 @@ public sealed class CorpusInputParserTests
     }
 
     [Test]
-    public async Task ReviewedAllowancesRemainEmpty()
+    public void ReviewedAllowancesRemainEmpty()
     {
-        var path = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "proven-to-unknown.json");
-        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken));
+        using var document = JsonDocument.Parse(provenToUnknownJson!);
         var actual = CorpusInputParsers.ReadAllowances(document.RootElement);
 
         Assert.That(actual, Is.Empty);
@@ -66,9 +84,9 @@ public sealed class CorpusInputParserTests
     }
 
     [Test]
-    public async Task ParserPreservesAnActualCatalogCaseAndItsExplanation()
+    public void ParserPreservesAnActualCatalogCaseAndItsExplanation()
     {
-        var json = await CreateAllowanceInputAsync();
+        var json = CreateAllowanceInput();
         var entry = json["allowances"]!.AsArray()[0]!.AsObject();
         var caseId = entry["caseId"]!.GetValue<string>();
         var reason = entry["reason"]!.GetValue<string>();
@@ -84,20 +102,20 @@ public sealed class CorpusInputParserTests
     [TestCase("allowances")]
     [TestCase("caseId")]
     [TestCase("reason")]
-    public async Task AllowancePropertiesAreRequired(string property)
+    public void AllowancePropertiesAreRequired(string property)
     {
         ArgumentNullException.ThrowIfNull(property);
 
-        var json = await CreateAllowanceInputAsync();
+        var json = CreateAllowanceInput();
         var target = property is "schemaVersion" or "allowances" ? json : json["allowances"]!.AsArray()[0]!.AsObject();
         target.Remove(property);
         AssertAllowanceError(json, $"Corpus JSON is missing required property '{property}'.");
     }
 
     [Test]
-    public async Task UnsupportedAllowanceSchemaRetainsItsError()
+    public void UnsupportedAllowanceSchemaRetainsItsError()
     {
-        var json = await CreateAllowanceInputAsync();
+        var json = CreateAllowanceInput();
         json["schemaVersion"] = 2;
         AssertAllowanceError(json, "Unsupported Proven->Unknown allowance schema.");
     }
@@ -108,33 +126,32 @@ public sealed class CorpusInputParserTests
     [TestCase("reason", null)]
     [TestCase("reason", "")]
     [TestCase("reason", " \t")]
-    public async Task AllowanceFieldsRequireText(string field, string? value)
+    public void AllowanceFieldsRequireText(string field, string? value)
     {
         ArgumentNullException.ThrowIfNull(field);
 
-        var json = await CreateAllowanceInputAsync();
+        var json = CreateAllowanceInput();
         json["allowances"]!.AsArray()[0]!.AsObject()[field] = value;
         AssertAllowanceError(json, "Every Proven->Unknown allowance needs a caseId and explanation.");
     }
 
     [Test]
-    public async Task DuplicateActualCatalogCaseRetainsItsError()
+    public void DuplicateActualCatalogCaseRetainsItsError()
     {
-        var json = await CreateAllowanceInputAsync();
+        var json = CreateAllowanceInput();
         var entries = json["allowances"]!.AsArray();
         var caseId = entries[0]!["caseId"]!.GetValue<string>();
         entries.Add(entries[0]!.DeepClone());
         AssertAllowanceError(json, $"Duplicate Proven->Unknown allowance: {caseId}");
     }
 
-    private static async Task<JsonObject> CreateAllowanceInputAsync()
+    private JsonObject CreateAllowanceInput()
     {
-        var catalog = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
         return new JsonObject
         {
             ["schemaVersion"] = 1,
             ["allowances"] = new JsonArray(
-                new JsonObject { ["caseId"] = catalog.Methods[0].Id, ["reason"] = "Parser control for the existing reviewed corpus case." }
+                new JsonObject { ["caseId"] = catalog!.Methods[0].Id, ["reason"] = "Parser control for the existing reviewed corpus case." }
             ),
         };
     }

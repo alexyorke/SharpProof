@@ -5,6 +5,7 @@ using SharpProof.Gates.Corpus;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CorpusPolicyWorkflowTests
 {
     [TestCase("proven-to-unknown.json", "{\"schemaVersion\":2,\"allowances\":[]}", "Unsupported Proven->Unknown allowance schema.")]
