@@ -164,4 +164,38 @@ internal sealed partial class NativeSpecifiedCallTests
             true
         );
     }
+
+    [Test]
+    public async Task ForwardedSwappedExceptionConstructionKeepsCallbackFreeProof()
+    {
+        var preparation = Prepare(
+            "public sealed class Failure : System.ArgumentException { public static int Count; public override string ToString() => \"Failure\"; public Failure(string paramName, string message) : base(message, paramName) { } }"
+                + "[EnforcePure] public static void Target() { _ = new Failure(\"parameter\", \"message\"); }"
+        );
+
+        var verified = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(verified.Outcome, Is.TypeOf<ProvenOutcome>(), verified.Reason.ToString());
+    }
+
+    [Test]
+    public async Task InitializedExceptionConstructionCannotProvePurity()
+    {
+        var preparation = Prepare(
+            "public sealed class Failure : System.ArgumentException { public static int Hits; public int Tag = Touch(); public static int Touch() { Hits++; return 1; } public Failure(string text) : base(text) { } }"
+                + "[EnforcePure] public static void Target() { _ = new Failure(\"message\"); }"
+        );
+
+        var verified = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(verified.Outcome, Is.Not.TypeOf<ProvenOutcome>(), verified.Reason.ToString());
+    }
 }
