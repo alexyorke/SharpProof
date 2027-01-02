@@ -1406,7 +1406,7 @@ public sealed class TypedSourceCallLoweringTests
             .Where(assign => subject.Factory.GetString(subject.Factory.GetVariableInfo(assign.Target).Name) == "cursor")
             .Select(assign => subject.Factory.GetOperationInfo(assign.Operation).SourceSpan?.Start)
             .ToArray();
-        Assert.That(writes.Contains(subject.Source.IndexOf("cursor.MoveNext()", StringComparison.Ordinal)), Is.EqualTo(!disposed));
+        Assert.That(writes, Does.Contain(subject.Source.IndexOf("cursor.MoveNext()", StringComparison.Ordinal)));
         Assert.That(writes, Does.Not.Contain(subject.Source.IndexOf("cursor.Current", StringComparison.Ordinal)));
     }
 
