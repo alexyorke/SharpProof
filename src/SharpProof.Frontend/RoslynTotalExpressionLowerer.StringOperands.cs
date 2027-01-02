@@ -17,9 +17,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (effects != IrOpaqueCallEffects.None && (method == null || !AllowOpaqueCalls || ShadowCallSkeleton))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedInvocationShape); }
 
-        // A primitive formatter cannot run user code or fault before a later operand.
-        var type = CompilerIdentityBridge.GetNullableUnderlyingType(operand.Type) ?? operand.Type;
-        if (method != null && !CSharpOperationSemantics.IsScalar(type) && !CSharpOperationSemantics.IsFloatingPoint(type) &&
+        if ((effects & ~(IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates)) != 0 &&
             (deferred || !leaves.Skip(index + 1).All(IsUnaffectedByCalls)))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedControlFlow); }
         var value = LowerBodyValue(operand, block, depth + 1);
