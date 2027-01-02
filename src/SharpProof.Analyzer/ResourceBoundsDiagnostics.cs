@@ -1,23 +1,25 @@
+using System.Linq;
+
 namespace SharpProof.Analyzer;
 
 internal static class ResourceBoundsDiagnostics
 {
-    internal static DiagnosticDescriptor Rule => GeneratedDiagnosticDescriptors.ResourceBoundsRule;
+    private static readonly ImmutableArray<SyntaxKind> DeclarationKinds =
+    [
+        SyntaxKind.MethodDeclaration, SyntaxKind.ConstructorDeclaration, SyntaxKind.GetAccessorDeclaration, SyntaxKind.SetAccessorDeclaration,
+        SyntaxKind.AddAccessorDeclaration, SyntaxKind.RemoveAccessorDeclaration, SyntaxKind.OperatorDeclaration, SyntaxKind.ConversionOperatorDeclaration, SyntaxKind.DestructorDeclaration,
+        SyntaxKind.LocalFunctionStatement
+    ];
 
     internal static void Register(CompilationStartAnalysisContext context)
     {
         context = RepositoryParameterGuard.ValidateInitialized(context, context.Compilation is null, nameof(context), "Value must be initialized.");
-        var options = context.Compilation.Options;
-        var enabledByDefault = options.SpecificDiagnosticOptions.TryGetValue("SP0060", out var severity) &&
-            severity is not (ReportDiagnostic.Suppress or ReportDiagnostic.Default);
         var enabledTrees = new HashSet<SyntaxTree>(ReferenceComparer<SyntaxTree>.Instance);
-        var treeCount = 0;
         foreach (var tree in context.Compilation.SyntaxTrees)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
-            treeCount++;
-            if (IsEnabled(tree, options.SyntaxTreeOptionsProvider, context.Options.AnalyzerConfigOptionsProvider,
-                enabledByDefault, context.CancellationToken))
+            if (IsEnabled(tree, context.Compilation.Options.SyntaxTreeOptionsProvider, context.Options.AnalyzerConfigOptionsProvider,
+                context.Compilation, context.CancellationToken))
             {
                 enabledTrees.Add(tree);
             }
@@ -26,22 +28,17 @@ internal static class ResourceBoundsDiagnostics
         {
             return;
         }
-        if (enabledTrees.Count == treeCount)
+
+        void AnalyzeEnabled(SyntaxNodeAnalysisContext nodeContext)
         {
-            context.RegisterSyntaxNodeAction(Analyze, SyntaxKind.MethodDeclaration);
-            return;
+            if (enabledTrees.Contains(nodeContext.Node.SyntaxTree)) { Analyze(nodeContext); }
         }
-        context.RegisterSyntaxNodeAction(nodeContext =>
-        {
-            if (enabledTrees.Contains(nodeContext.Node.SyntaxTree))
-            {
-                Analyze(nodeContext);
-            }
-        }, SyntaxKind.MethodDeclaration);
+
+        context.RegisterSyntaxNodeAction(AnalyzeEnabled, DeclarationKinds);
     }
 
     private static bool IsEnabled(SyntaxTree tree, SyntaxTreeOptionsProvider? treeOptions,
-        AnalyzerConfigOptionsProvider options, bool enabledByDefault, CancellationToken cancellationToken)
+        AnalyzerConfigOptionsProvider options, Compilation compilation, CancellationToken cancellationToken)
     {
         const string key = "dotnet_diagnostic.SP0060.severity";
         if (treeOptions is not null &&
@@ -53,33 +50,32 @@ internal static class ResourceBoundsDiagnostics
         if (options.GetOptions(tree).TryGetValue(key, out var configured) ||
             options.GlobalOptions.TryGetValue(key, out configured))
         {
-            return configured.Equals("suggestion", StringComparison.OrdinalIgnoreCase) ||
-                configured.Equals("warning", StringComparison.OrdinalIgnoreCase) ||
-                configured.Equals("error", StringComparison.OrdinalIgnoreCase) ||
-                configured.Equals("silent", StringComparison.OrdinalIgnoreCase);
+            return configured.ToLowerInvariant() is "suggestion" or "warning" or "error" or "silent";
         }
-        return enabledByDefault;
+        return compilation.Options.SpecificDiagnosticOptions.TryGetValue("SP0060", out var severity) &&
+            severity is not (ReportDiagnostic.Suppress or ReportDiagnostic.Default);
     }
 
     private static void Analyze(SyntaxNodeAnalysisContext context)
     {
         context = RepositoryParameterGuard.ValidateInitialized(context, context.Node is null, nameof(context), "Value must be initialized.");
-        var declaration = (MethodDeclarationSyntax)context.Node;
-        AnalyzeBoundDeclaration(context, context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken));
+        AnalyzeBoundDeclaration(context, context.SemanticModel.GetDeclaredSymbol(context.Node, context.CancellationToken));
     }
 
     internal static void AnalyzeBoundDeclaration(SyntaxNodeAnalysisContext context, ISymbol? binding)
     {
         context = RepositoryParameterGuard.ValidateInitialized(context, context.Node is null, nameof(context), "Value must be initialized.");
-        var declaration = (MethodDeclarationSyntax)context.Node;
+        var declaration = context.Node;
         if (binding is not IMethodSymbol method)
         { return; }
         if (AnalyzerGeneratedCodePolicy.IsGenerated(method, declaration.SyntaxTree, context.Compilation, context.CancellationToken))
         { return; }
-        var body = declaration.Body is { } block
-            ? context.SemanticModel.GetOperation(block, context.CancellationToken)
-            : declaration.ExpressionBody is { } arrow
-                ? context.SemanticModel.GetOperation(arrow.Expression, context.CancellationToken) : null;
+        var block = declaration.ChildNodes().OfType<BlockSyntax>().FirstOrDefault();
+        var arrow = declaration.ChildNodes().OfType<ArrowExpressionClauseSyntax>().FirstOrDefault();
+        var body = block is { } blockSyntax
+            ? context.SemanticModel.GetOperation(blockSyntax, context.CancellationToken)
+            : arrow is { } arrowClause
+                ? context.SemanticModel.GetOperation(arrowClause.Expression, context.CancellationToken) : null;
         var result = ResourceBoundsAnalysis.Analyze(method, body, context.CancellationToken);
         var properties = ImmutableDictionary<string, string?>.Empty
             .Add("ResourceStatus", result.Proven ? "Proven" : "Unknown")
@@ -87,15 +83,14 @@ internal static class ResourceBoundsDiagnostics
         string message;
         if (result.Bounds is { } bounds)
         {
-            properties = properties.Add("LoopIterationsUpperBound", bounds.LoopIterations.Text)
-                .Add("ArrayAllocationsUpperBound", bounds.Arrays.Text)
-                .Add("AllocatedElementsUpperBound", bounds.Elements.Text);
-            properties = properties.Add("ResourceAsymptoticModel", ResourceAsymptoticGrowth.ModelId);
-            properties = AddAsymptotic(properties, "LoopIterations", bounds.LoopIterations.Expression, context.CancellationToken);
-            properties = AddAsymptotic(properties, "ArrayAllocations", bounds.Arrays.Expression, context.CancellationToken);
-            properties = AddAsymptotic(properties, "AllocatedElements", bounds.Elements.Expression, context.CancellationToken);
-            properties = properties.Add("ResourceExpressionModel", ResourceExpression.ModelVersion.ToString(CultureInfo.InvariantCulture));
-            properties = properties.Add("ResourceProofBasis", result.Assumptions.IsEmpty ? "Structural" : "ConditionalOnMetadataSpecifications");
+            foreach (var (metric, upper) in new[] { ("LoopIterations", bounds.LoopIterations), ("ArrayAllocations", bounds.Arrays), ("AllocatedElements", bounds.Elements) })
+            {
+                properties = properties.Add(metric + "UpperBound", upper.Text);
+                properties = AddAsymptotic(properties, metric, upper.Expression, context.CancellationToken);
+            }
+            properties = properties.Add("ResourceAsymptoticModel", ResourceAsymptoticGrowth.ModelId)
+                .Add("ResourceExpressionModel", ResourceExpression.ModelVersion.ToString(CultureInfo.InvariantCulture))
+                .Add("ResourceProofBasis", result.Assumptions.IsEmpty ? "Structural" : "ConditionalOnMetadataSpecifications");
             if (!result.Assumptions.IsEmpty)
             {
                 properties = properties.Add("ResourceAssumptions", string.Join("\n", result.Assumptions))
@@ -112,7 +107,7 @@ internal static class ResourceBoundsDiagnostics
             properties = properties.Add("UnknownReason", result.UnknownReason);
             message = "Unknown resource bounds: " + result.UnknownReason;
         }
-        context.ReportDiagnostic(Diagnostic.Create(Rule, declaration.Identifier.GetLocation(), properties, method.Name, message));
+        context.ReportDiagnostic(Diagnostic.Create(GeneratedDiagnosticDescriptors.ResourceBoundsRule, declaration.GetLocation(), properties, method.Name, message));
     }
 
     private static string OrderText(ImmutableDictionary<string, string?> properties, string metric)
