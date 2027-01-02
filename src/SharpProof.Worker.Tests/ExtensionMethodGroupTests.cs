@@ -9,7 +9,9 @@ public sealed class ExtensionMethodGroupTests
     private const string Types =
         "using System;\nusing SharpProof.Attributes;\n"
         + "public static class Text { public static int Count; public static void Bump(this string s) { Count++; } }\n"
-        + "public static class Notifications { public static void Notify<T>(this T item) where T : class { throw new InvalidOperationException(); } }\n";
+        + "public static class Notifications { public static void Notify<T>(this T item) where T : class { throw new InvalidOperationException(); } }\n"
+        + "public interface IBox { int M(); }\n"
+        + "public readonly struct RS10 : IBox { public readonly int X; public RS10(int x) { X = x; } public int M() => X; }\n";
 
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Text.Count = 0; Action<string> a = Text.Bump; a(null); return Text.Count; }",
@@ -72,6 +74,15 @@ public sealed class ExtensionMethodGroupTests
     )]
     [TestCase(
         "[DoesNotThrow] public static int M() { Action a = new Action(Next().Bump); return 1; } static string Next() { throw new InvalidOperationException(); }",
+        "Refuted"
+    )]
+    [TestCase("[DoesNotThrow] public static int M(RS10 s) => ((IBox)s).M();", "Proven")]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 7); var s = new RS10(7); return ((IBox)s).M(); }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 8); var s = new RS10(7); return ((IBox)s).M(); }",
         "Refuted"
     )]
     public async Task ClaimsOverAnExtensionMethodDelegate(string member, string outcome)
