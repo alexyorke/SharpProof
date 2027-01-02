@@ -60,7 +60,11 @@ public static partial class Inference
                 if (member is null)
                 { return (selected, true); }
                 var implementation = (type as INamedTypeSymbol)?.FindImplementationForInterfaceMember(member) as IMethodSymbol;
-                if (!type.IsRefLikeType && SymbolEqualityComparer.Default.Equals(implementation?.OriginalDefinition, selected.OriginalDefinition))
+                // Async using resolves DisposeAsync on the static receiver type first;
+                // only sealed, value, or interface receivers guarantee IAsyncDisposable
+                // dispatch invokes the same method as the pattern-selected member.
+                var interfaceDispatch = !asynchronous || type.IsSealed || type.IsValueType || type.TypeKind == TypeKind.Interface;
+                if (!type.IsRefLikeType && interfaceDispatch && SymbolEqualityComparer.Default.Equals(implementation?.OriginalDefinition, selected.OriginalDefinition))
                 { return (member, false); }
                 if (selected.ContainingType.TypeKind == TypeKind.Interface && SymbolEqualityComparer.Default.Equals(selected.OriginalDefinition, member.OriginalDefinition))
                 { return (member, false); }

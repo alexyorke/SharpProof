@@ -38,6 +38,12 @@ internal static class ResourceChecks
         public static class SpecializedDisposalExtensions {public static DisposalAwaiter<int> GetAwaiter(this SpecializedDisposalAwaitable<int> pending)=>new(ResourceTrace.Gate.Task.GetAwaiter());}
         public sealed class SpecializedResource<T>(T value){public T Value=>value;public SpecializedDisposalAwaitable<T> DisposeAsync()=>default;}
         public sealed class PatternResource<T>(T value){public T Value=>value;public ValueTask DisposeAsync(){ResourceTrace.Log+="pattern-async;";return default;}}
+        public class BaseAsyncResource:IAsyncDisposable {public ValueTask DisposeAsync(){ResourceTrace.Log+="base-async;";return default;}}
+        public sealed class DerivedAsyncResource:BaseAsyncResource,IAsyncDisposable {ValueTask IAsyncDisposable.DisposeAsync(){ResourceTrace.Log+="derived-interface-async;";return default;}}
+        public class ExplicitBaseAsyncResource:IAsyncDisposable {ValueTask IAsyncDisposable.DisposeAsync(){ResourceTrace.Log+="explicit-base-async;";return default;}}
+        public sealed class SealedAsyncResource:IAsyncDisposable {public ValueTask DisposeAsync(){ResourceTrace.Log+="sealed-async;";return default;}}
+        public readonly struct StructAsyncResource:IAsyncDisposable {public ValueTask DisposeAsync(){ResourceTrace.Log+="struct-async;";return default;}}
+        public class BaseGenericAsyncResource<T>(T value):IAsyncDisposable {public T Value=>value;public ValueTask DisposeAsync(){ResourceTrace.Log+="base-generic-async;";return default;}}
         """;
 
     public static async Task<int> Run(CancellationToken cancellationToken)
@@ -59,6 +65,13 @@ internal static class ResourceChecks
             ("ResourceNullableAsyncInterface", "static async Task<int> M(IAsyncDisposable? resource,int value){await using(resource){return value;}}", "global::System.Threading.Tasks.Task<T2> M<T1, T2>(T1? resource, T2 value) where T1 : class, global::System.IAsyncDisposable"),
             ("ResourceAsyncPatternPayload", "static async Task<int> M(PatternResource<int> resource){await using var copy=resource;return copy.Value;}", "global::System.Threading.Tasks.Task<T1> M<T1>(global::PatternResource<T1> resource)"),
             ("ResourceAsyncSplit", "static async Task<int> M(SplitResource resource,int value){await using(resource){return value;}}", "global::System.Threading.Tasks.Task<T1> M<T1>(global::SplitResource resource, T1 value)"),
+            ("ResourceAsyncNonSealedBase", "static async Task<int> M(BaseAsyncResource resource,int value){await using(resource){return value;}}", "global::System.Threading.Tasks.Task<T1> M<T1>(global::BaseAsyncResource resource, T1 value)"),
+            ("ResourceAsyncNonSealedBaseDeclaration", "static async Task<int> M(BaseAsyncResource resource,int value){await using var copy=resource;return value;}", "global::System.Threading.Tasks.Task<T1> M<T1>(global::BaseAsyncResource resource, T1 value)"),
+            ("ResourceAsyncNonSealedBasePayload", "static async Task<int> M(BaseGenericAsyncResource<int> resource){await using var copy=resource;return copy.Value;}", "global::System.Threading.Tasks.Task<T1> M<T1>(global::BaseGenericAsyncResource<T1> resource)"),
+            ("ResourceAsyncNonSealedInterfaceStorage", "static async Task<int> M(BaseAsyncResource resource,int value){await using IAsyncDisposable copy=resource;return value;}", "global::System.Threading.Tasks.Task<T2> M<T1, T2>(T1 resource, T2 value) where T1 : global::System.IAsyncDisposable"),
+            ("ResourceAsyncNonSealedExplicit", "static async Task<int> M(ExplicitBaseAsyncResource resource,int value){await using(resource){return value;}}", "global::System.Threading.Tasks.Task<T2> M<T1, T2>(T1 resource, T2 value) where T1 : global::System.IAsyncDisposable"),
+            ("ResourceAsyncSealed", "static async Task<int> M(SealedAsyncResource resource,int value){await using(resource){return value;}}", "global::System.Threading.Tasks.Task<T2> M<T1, T2>(T1 resource, T2 value) where T1 : global::System.IAsyncDisposable"),
+            ("ResourceAsyncStruct", "static async Task<int> M(StructAsyncResource resource,int value){await using(resource){return value;}}", "global::System.Threading.Tasks.Task<T2> M<T1, T2>(T1 resource, T2 value) where T1 : global::System.IAsyncDisposable"),
             ("ResourceCustomDisposalAwaiter", "static async Task<int> M(CustomResource<int> resource){await using var copy=resource;return copy.Value;}", "global::System.Threading.Tasks.Task<T1> M<T1>(global::CustomResource<T1> resource)"),
             ("ResourceExtensionDisposalAwaiter", "static async Task<int> M(ExtensionResource<int> resource){await using var copy=resource;return copy.Value;}", "global::System.Threading.Tasks.Task<T1> M<T1>(global::ExtensionResource<T1> resource)"),
             ("ResourceSpecializedDisposalAwaiter", "static async Task<int> M(SpecializedResource<int> resource,int value){await using(resource){return value;}}", "global::System.Threading.Tasks.Task<T1> M<T1>(global::SpecializedResource<int> resource, T1 value)"),
@@ -113,6 +126,7 @@ internal static class ResourceChecks
                 public static async Task<int> Extension(ExtensionResource<int> resource){await using var copy=resource;return copy.Value;}
                 public static async Task<int> Pattern(PatternResource<int> resource){await using var copy=resource;return copy.Value;}
                 public static async Task<int> SplitAsync(SplitResource resource,int value){await using(resource){return value;}}
+                public static async Task<int> NonSealedBase(BaseAsyncResource resource,int value){await using(resource){return value;}}
             }
             public static class OriginalResourceRunner {
                 public static string Run(){
@@ -130,6 +144,7 @@ internal static class ResourceChecks
                     if(pending.IsCompleted||ResourceTrace.Log!="body;async-start;")return "bad";
                     ResourceTrace.Gate.SetResult(true);if(await pending!=23)return "bad";
                     if(await ResourceProbe.Pattern(new PatternResource<int>(29))!=29||await ResourceProbe.SplitAsync(new SplitResource(),31)!=31)return "bad";
+                    if(await ResourceProbe.NonSealedBase((BaseAsyncResource)new DerivedAsyncResource(),43)!=43)return "bad";
                     ResourceTrace.Gate=new();var custom=ResourceProbe.Custom(new CustomResource<int>(37));if(custom.IsCompleted)return "bad";
                     ResourceTrace.Gate.SetResult(true);if(await custom!=37)return "bad";
                     ResourceTrace.Gate=new();var extension=ResourceProbe.Extension(new ExtensionResource<int>(41));if(extension.IsCompleted)return "bad";
@@ -145,10 +160,10 @@ internal static class ResourceChecks
         var before = Load((await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!, cancellationToken);
         var originalTrace = before.GetType("OriginalResourceRunner")!.GetMethod("Run")!.Invoke(null, null);
         var originalAsync = await ((Task<string>)before.GetType("OriginalResourceRunner")!.GetMethod("RunAsync")!.Invoke(null, null)!).ConfigureAwait(false);
-        if (!Equals(originalTrace, "body;plain;body;body;sync;struct;interface-sync;") || originalAsync != "body;async-start;async-end;pattern-async;public-async;custom-start;custom-end;custom-end;")
+        if (!Equals(originalTrace, "body;plain;body;body;sync;struct;interface-sync;") || originalAsync != "body;async-start;async-end;pattern-async;public-async;base-async;custom-start;custom-end;custom-end;")
         { throw new InvalidOperationException("Original resource behavior failed: " + originalTrace + " / " + originalAsync); }
         var provider = new HmSignatureCodeFixProvider();
-        for (var round = 0; round < 11; round++)
+        for (var round = 0; round < 12; round++)
         {
             var compilation = (await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
             var root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
@@ -172,11 +187,12 @@ internal static class ResourceChecks
                     if(pending.IsCompleted||ResourceTrace.Log!="body;async-start;")return false;
                     ResourceTrace.Gate.SetResult(true);if(!ReferenceEquals(await pending,value))return false;
                     if(!ReferenceEquals(await ResourceProbe.Pattern(new PatternResource<Uri>(value)),value)||!ReferenceEquals(await ResourceProbe.SplitAsync(new SplitResource(),value),value))return false;
+                    if(!ReferenceEquals(await ResourceProbe.NonSealedBase((BaseAsyncResource)new DerivedAsyncResource(),value),value))return false;
                     ResourceTrace.Gate=new();var custom=ResourceProbe.Custom(new CustomResource<Uri>(value));if(custom.IsCompleted)return false;
                     ResourceTrace.Gate.SetResult(true);if(!ReferenceEquals(await custom,value))return false;
                     ResourceTrace.Gate=new();var extension=ResourceProbe.Extension(new ExtensionResource<Uri>(value));if(extension.IsCompleted)return false;
                     ResourceTrace.Gate.SetResult(true);if(!ReferenceEquals(await extension,value))return false;
-                    return ResourceTrace.Log=="body;async-start;async-end;pattern-async;public-async;custom-start;custom-end;custom-end;";
+                    return ResourceTrace.Log=="body;async-start;async-end;pattern-async;public-async;base-async;custom-start;custom-end;custom-end;";
                 }
             }
             """);
