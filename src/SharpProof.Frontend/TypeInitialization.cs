@@ -830,7 +830,8 @@ internal static class TypeInitialization
 
             var definition = type.OriginalDefinition;
             var owner = cache.ContainingType;
-            if (definition.GetMembers().OfType<IFieldSymbol>().Any(static field => !field.IsStatic &&
+            if (definition.GetMembers().Any(static member => member is IEventSymbol { IsStatic: false } ||
+                member is IFieldSymbol { IsStatic: false } field &&
                 (field is not { IsReadOnly: true, DeclaredAccessibility: Accessibility.Private, RefKind: RefKind.None } ||
                     field.AssociatedSymbol is IPropertySymbol { SetMethod: not null } ||
                     !CSharpOperationSemantics.HasIndependentFieldStorage(field))))
