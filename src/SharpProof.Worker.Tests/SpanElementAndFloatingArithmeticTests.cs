@@ -27,6 +27,12 @@ public sealed class SpanElementAndFloatingArithmeticTests
     [TestCase("[DoesNotThrow] public static int M(int n) { Contract.Requires(n >= 0 && n <= 64); Span<char> s = stackalloc char[n++]; return n; }")]
     [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n > 0); Span<byte> s = stackalloc byte[1 / n]; }")]
     [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n >= 0 && n <= 64); Span<decimal> s = stackalloc decimal[n]; }")]
+    [TestCase(
+        "public static int M(Span<Outer> s, int[] a) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var read = s[0].Sub.X; return a[0]; } public struct Inner { public int X; } public struct Outer { public Inner Sub; public int Y; }"
+    )]
+    [TestCase(
+        "public static int M(Span<Outer> s, int[] a) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var read = s[0].Sub.ReadOnlyRead(); return a[0]; } public struct Inner { public int X; public readonly int ReadOnlyRead() => X; } public struct Outer { public Inner Sub; }"
+    )]
     public async Task ArithmeticAndSpanReadsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -123,6 +129,12 @@ public sealed class SpanElementAndFloatingArithmeticTests
     )]
     [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n == -1); Span<char> s = stackalloc char[n++]; }")]
     [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n == int.MaxValue); Span<long> s = stackalloc long[n]; }")]
+    [TestCase(
+        "public static int M(Span<Outer> s, int[] a) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; s[0].Sub.Mutate(); return a[0]; } public struct Inner { public int X; public void Mutate() { X = 1; } } public struct Outer { public Inner Sub; }"
+    )]
+    [TestCase(
+        "public static int M(Span<Outer> s, int[] a) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; s[0].Sub.X = 1; var read = s[0].Sub.X; return a[0]; } public struct Inner { public int X; } public struct Outer { public Inner Sub; }"
+    )]
     [TestCase("[DoesNotThrow] public static void M(int n) { Contract.Requires(n == 0); Span<byte> s = stackalloc byte[1 / n]; }")]
     [TestCase("[DoesNotThrow] public static void M<T>(int n) where T : unmanaged { Contract.Requires(n == 2); Span<T> s = stackalloc T[n]; }")]
     [TestCase("public static int M(int n) { Contract.Requires(n >= 0 && n <= 64); Contract.Ensures(Contract.Result<int>() == n); int size = n; Span<byte> s = stackalloc byte[size++]; return size; }")]

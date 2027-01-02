@@ -54,31 +54,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return AllowOpaqueCalls && element is { Instance: not null, Arguments.Length: 1, Property: { IsIndexer: true, IsStatic: false, Parameters.Length: 1 } } &&
             element.Property.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
             CSharpOperationSemantics.IsValueDomain(element.Type) &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(element.Property.ContainingType, "System.Span`1", compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(element.Property.ContainingType, "System.ReadOnlySpan`1", compilation));
-    }
-
-    internal bool IsAdmittedSpanEnumeratorCurrent(IPropertyReferenceOperation element)
-    {
-        element = RepositoryParameterGuard.NotNull(element, nameof(element));
-        return AllowOpaqueCalls && IsSpanEnumeratorCurrent(element, _context.Compilation ?? element.SemanticModel?.Compilation);
+            CSharpOperationSemantics.IsFrameworkSpanType(element.Property.ContainingType, compilation);
     }
 
     // Structural match for the span enumerator element: System.Span`1.Enumerator
     // and System.ReadOnlySpan`1.Enumerator (System.Private.CoreLib) expose
     // exactly one property, Current, whose getter returns by ref / by
     // readonly ref; owner + ref-returning getter identify it without the name.
-    private static bool IsSpanEnumeratorCurrent(IPropertyReferenceOperation element, Compilation? compilation)
+    internal bool IsAdmittedSpanEnumeratorCurrent(IPropertyReferenceOperation element)
     {
-        return element is
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        var compilation = _context.Compilation ?? element.SemanticModel?.Compilation;
+        return AllowOpaqueCalls && element is
             {
                 Instance: not null, Arguments.IsEmpty: true,
                 Property: { IsIndexer: false, IsStatic: false, Parameters.IsEmpty: true, GetMethod: { } getter }
             } && (getter.ReturnsByRef || getter.ReturnsByRefReadonly) &&
             CSharpOperationSemantics.IsAdmittedReferenceReturnType(element.Type) &&
             element.Property.ContainingType is INamedTypeSymbol { Name: "Enumerator", Arity: 0, ContainingType: { } owner } &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(owner, "System.Span`1", compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(owner, "System.ReadOnlySpan`1", compilation));
+            CSharpOperationSemantics.IsFrameworkSpanType(owner, compilation);
     }
 
     private bool IsByRefPropertyValueUse(IOperation element, bool isReadOnlyRef)
@@ -106,9 +100,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 parent switch
                 {
                     IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None, IsFixedSizeBuffer: false } } field =>
-                        field.Instance == current && (isReadOnlyRef || field.Field.IsReadOnly ||
-                            field.Type is { IsReadOnly: true } or { IsReferenceType: true } ||
-                            CSharpOperationSemantics.IsScalar(field.Type)),
+                        field.Instance == current && IsByRefPropertyValueUse(field, isReadOnlyRef),
                     IPropertyReferenceOperation { Property: { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, GetMethod: { } getter } } property =>
                         property.Instance == current && (isReadOnlyRef || getter.IsReadOnly || getter.ContainingType.IsReadOnly),
                     IInvocationOperation { TargetMethod: { IsStatic: false, RefKind: RefKind.None } method } call =>
