@@ -134,8 +134,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !CSharpOperationSemantics.IsConcreteListStateMember(method, knownElement) && !_context.IsExactList(instance))
         { return null; }
         var offset = SliceBound(fromEnd?.Argument);
-        if (fromEnd != null && (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            offset is not { FromEnd: true } || fromEnd.LengthSymbol is not IPropertySymbol { GetMethod: { } length } ||
+        if (fromEnd != null && (offset is not { FromEnd: true } || fromEnd.LengthSymbol is not IPropertySymbol { GetMethod: { } length } ||
             !CSharpOperationSemantics.IsListStateMember(length) || operation == fromEnd && !IsElementValueUse(fromEnd) ||
             operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
                 !IsLanguageOperator(operation as IIncrementOrDecrementOperation, operation as ICompoundAssignmentOperation)))

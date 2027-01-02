@@ -279,4 +279,41 @@ internal sealed partial class NativeSpecifiedCallTests
                 + "{ items = incoming; return items.Count; }"
         );
     }
+
+    [TestCase(17, WorkerClaimOutcome.Proven)]
+    [TestCase(18, WorkerClaimOutcome.Refuted)]
+    public async Task FromEndListHelperReadsAndWritesShareCallerState(int expected, WorkerClaimOutcome outcome)
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.List<int> data",
+            "Contract.Requires(data != null && data.Count == 2 && data[1] == 10); Contract.Ensures(Contract.Result<int>() == " + expected + "); SetLast(data, 17); return Last(data);",
+            outcome,
+            members: "private static void SetLast(System.Collections.Generic.List<int> data, int value) => data[^1] = value; private static int Last(System.Collections.Generic.List<int> data) => data[^1];"
+        );
+    }
+
+    [TestCase("System.Collections.Generic.List<int>", WorkerClaimOutcome.Proven)]
+    [TestCase("System.Collections.Generic.IList<int>", WorkerClaimOutcome.Unknown)]
+    public async Task FromEndListInConstructorInitializerFollowsListAdmission(string type, WorkerClaimOutcome outcome)
+    {
+        await CheckInterfaceArrayContractAsync(
+            type + " data",
+            "Contract.Requires(data != null && data.Count == 1 && data[0] == 17); Contract.Ensures(Contract.Result<int>() == 17); return new Child(data).Value;",
+            outcome,
+            members: "private class Base { public int Value; public Base(int value) { Value = value; } } private sealed class Child : Base { public Child(" + type + " data) : base(data[^1]) { } }"
+        );
+    }
+
+    [TestCase("Box", "public int[] Values;", 4, WorkerClaimOutcome.Proven)]
+    [TestCase("Box", "public int[] Values;", 2, WorkerClaimOutcome.Refuted)]
+    [TestCase("VolatileBox", "public volatile int[] Values;", 4, WorkerClaimOutcome.Unknown)]
+    public async Task HelperArrayResizeProvesAndPreservesStorageBoundaries(string boxType, string field, int expected, WorkerClaimOutcome outcome)
+    {
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == " + expected + "); var box = new " + boxType + "(); box.Values = new[] { 1, 2 }; Grow(box); return box.Values.Length;",
+            outcome,
+            members: "private static void Grow(" + boxType + " box) => System.Array.Resize(ref box.Values, 4); private sealed class " + boxType + " { " + field + " }"
+        );
+    }
 }
