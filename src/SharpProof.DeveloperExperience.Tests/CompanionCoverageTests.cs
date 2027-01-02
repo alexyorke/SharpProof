@@ -15,6 +15,7 @@ using SharpProof.CodeFixes;
 namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CompanionCoverageTests
 {
     [TestCase("public struct Api { }")]

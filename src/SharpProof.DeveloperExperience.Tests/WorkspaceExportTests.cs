@@ -8,6 +8,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class WorkspaceExportTests
 {
     private const string Compose = """
