@@ -100,6 +100,21 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("int Target(System.Span<Item> s) => s[0].Value; public struct Item { public int Value; }")]
     [TestCase("int Target(System.Span<Item> s) => s[0].Get(); public struct Item { public int Value; public readonly int Get() => Value; }")]
     [TestCase("int Target(System.Span<Item> s) => s[0].Prop; public struct Item { public int Value; public readonly int Prop => Value; }")]
+    [TestCase(
+        "int Target(System.Span<Outer> s) => s[0].Sub.X; public struct Inner { public int X; } public struct Outer { public Inner Sub; public int Y; }"
+    )]
+    [TestCase(
+        "int Target(System.Span<Outer> s) => Use(s[0].Sub); private static int Use(Inner i) => i.X; public struct Inner { public int X; } public struct Outer { public Inner Sub; }"
+    )]
+    [TestCase(
+        "int Target(System.Span<Outer> s) => s[0].Sub.ReadOnlyRead(); public struct Inner { public int X; public readonly int ReadOnlyRead() => X; } public struct Outer { public Inner Sub; }"
+    )]
+    [TestCase(
+        "int Target(System.Span<Outer> s) => s[0].Sub.X switch { 0 => 1, _ => 2 }; public struct Inner { public int X; } public struct Outer { public Inner Sub; }"
+    )]
+    [TestCase(
+        "int Target(System.Span<Outer> s) { var t = (s[0].Sub.X, s[0].Y); return t.Item1 + t.Item2; } public struct Inner { public int X; } public struct Outer { public Inner Sub; public int Y; }"
+    )]
     public void SpanElementsAndFloatingOperatorsLower(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -162,6 +177,21 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("bool Target(double x) => x is double v;")]
     [TestCase("void Target(System.Span<int> s) { N(s[0]); } private static void N(in int x) { }")]
     [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]
+    [TestCase(
+        "void Target(System.Span<Outer> s) { s[0].Sub.Mutate(); } public struct Inner { public int X; public void Mutate() { X = 1; } } public struct Outer { public Inner Sub; }"
+    )]
+    [TestCase(
+        "int Target(System.Span<Outer> s) => s[0].Sub.Read(); public struct Inner { public int X; public int Read() => X; } public struct Outer { public Inner Sub; }"
+    )]
+    [TestCase(
+        "int Target(System.Span<Outer> s) { ref var r = ref s[0].Sub; return r.X; } public struct Inner { public int X; } public struct Outer { public Inner Sub; }"
+    )]
+    [TestCase(
+        "void Target(System.Span<Outer> s) { s[0].Sub.X += 1; } public struct Inner { public int X; } public struct Outer { public Inner Sub; }"
+    )]
+    [TestCase(
+        "void Target(System.Span<Outer> s) { Set(ref s[0].Sub.X); } private static void Set(ref int x) { x = 1; } public struct Inner { public int X; } public struct Outer { public Inner Sub; }"
+    )]
     [TestCase("ref int Target(System.Span<int> s) => ref s[0];")]
     [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s) => ref s[0];")]
     public void OtherUsesStayUnsupported(string member)

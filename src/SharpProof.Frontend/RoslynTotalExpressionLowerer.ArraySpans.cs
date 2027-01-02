@@ -18,13 +18,17 @@ internal static partial class CSharpOperationSemantics
             } conversion ||
             !(IsValueDomain(array) || IsAdmittedArray(array)))
         { return false; }
-        var isSpan = IsBoundFrameworkType(span, "System.Span`1", compilation);
-        var isReadOnlySpan = !isSpan && IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation);
-        if (!isSpan && !isReadOnlySpan)
+        if (!IsFrameworkSpanType(span, compilation))
         { return false; }
         return conversion.OperatorMethod is null ||
             conversion.OperatorMethod is { Name: "op_Implicit" } method &&
             SymbolEqualityComparer.Default.Equals(method.ContainingType, span);
+    }
+
+    internal static bool IsFrameworkSpanType(ITypeSymbol? type, Compilation? compilation)
+    {
+        return IsBoundFrameworkType(type, "System.Span`1", compilation) ||
+            IsBoundFrameworkType(type, "System.ReadOnlySpan`1", compilation);
     }
 
     internal static bool IsSpanToReadOnlySpan(IOperation value, Compilation? compilation)

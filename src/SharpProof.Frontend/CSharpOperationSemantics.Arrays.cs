@@ -232,20 +232,9 @@ internal static partial class CSharpOperationSemantics
         { return Fail(factory, FrontendAbstention.UnsupportedType); }
         if (info.Width == 64)
         { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
-        if (info.Width < 32)
-        { index = factory.Cast(factory.IntegerType, index); }
-        var length = factory.Length(receiver);
-        var limit = index.Type == length.Type ? length : factory.Cast(index.Type, length);
-        var outside = factory.Binary(IrBinaryOperator.GreaterThanOrEqual, index, limit);
-        if (factory.GetTypeInfo(index.Type).Signed)
-        {
-            outside = factory.Binary(IrBinaryOperator.OrElse,
-                factory.Binary(IrBinaryOperator.LessThan, index, factory.Integer(index.Type, 0L)), outside);
-        }
         var narrow = index.Type == factory.IntegerType ? index : factory.Cast(factory.IntegerType, index);
-        return new(factory.SequenceAccess(receiver, narrow),
-            [new(IrExceptionKind.NullReference, factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type))),
-             new(IrExceptionKind.IndexOutOfRange, outside)], FrontendSubsetClassification.Exact);
+        var guard = ElementGuard(factory, receiver, narrow, null);
+        return new(factory.SequenceAccess(receiver, narrow), guard.Throws, guard.Classification);
     }
 
     internal static bool IsFreshReceiver(SyntaxNode receiver, Compilation? compilation)
