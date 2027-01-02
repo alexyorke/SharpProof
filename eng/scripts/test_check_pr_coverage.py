@@ -85,6 +85,22 @@ class CheckPrCoverageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         self.assertIn("FAIL:", result.stderr)
 
+    def test_src_tests_only_passes_without_gained(self) -> None:
+        result = self.run_cli(
+            "| Declarations newly exact | 0 |\n",
+            "3\t1\tsrc/SharpProof.Tool.Tests/ProcessCoverageTests.cs\n1\t0\tsrc/SharpProof.DeveloperExperience.Tests/NUnitExportCoverageTests.cs\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("PASS: test-only exemption", result.stdout)
+
+    def test_prod_src_and_src_tests_still_fails_without_gained_or_exemption(self) -> None:
+        result = self.run_cli(
+            "| Declarations newly exact | 0 |\n",
+            "2\t0\tsrc/SharpProof.Tool/ToolProcess.cs\n5\t0\tsrc/SharpProof.Tool.Tests/ProcessCoverageTests.cs\n",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("FAIL:", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
