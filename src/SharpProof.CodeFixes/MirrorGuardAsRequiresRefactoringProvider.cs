@@ -90,37 +90,43 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             }
 
             var cleanArg = argument.Expression.WithoutTrivia();
-            var secondArg = TryGetSecondaryGuardOperand(call, model, cancellationToken);
+            if (method.ContainingType.Name == "ArgumentOutOfRangeException")
+            {
+                var comparedType = guarded.Parameter!.Type;
+                var isIntegral = IsIntegral(comparedType, method.ContainingAssembly);
+                var isExact = isIntegral || comparedType.SpecialType == SpecialType.System_Decimal;
+                var (kind, binary) = method.Name switch
+                {
+                    "ThrowIfNegative" when isIntegral => (SyntaxKind.GreaterThanOrEqualExpression, false),
+                    "ThrowIfNegativeOrZero" when isExact => (SyntaxKind.GreaterThanExpression, false),
+                    "ThrowIfZero" when isExact => (SyntaxKind.NotEqualsExpression, false),
+                    "ThrowIfLessThan" when isExact => (SyntaxKind.GreaterThanOrEqualExpression, true),
+                    "ThrowIfLessThanOrEqual" when isExact => (SyntaxKind.GreaterThanExpression, true),
+                    "ThrowIfGreaterThan" when isExact => (SyntaxKind.LessThanOrEqualExpression, true),
+                    "ThrowIfGreaterThanOrEqual" when isExact => (SyntaxKind.LessThanExpression, true),
+                    "ThrowIfEqual" when isExact || comparedType.SpecialType == SpecialType.System_Boolean => (SyntaxKind.NotEqualsExpression, true),
+                    "ThrowIfNotEqual" when isExact || comparedType.SpecialType == SpecialType.System_Boolean => (SyntaxKind.EqualsExpression, true),
+                    _ => (SyntaxKind.None, false)
+                };
+                if (kind == SyntaxKind.None)
+                { return null; }
+                ExpressionSyntax rhs = SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0));
+                if (binary)
+                {
+                    if (call.TargetMethod.Parameters.Length != 3 ||
+                        call.Arguments.FirstOrDefault(static item => item.Parameter?.Ordinal == 1) is not { Syntax: ArgumentSyntax second })
+                    { return null; }
+                    var operand = second.Expression.WithoutTrivia();
+                    rhs = operand is BinaryExpressionSyntax or ConditionalExpressionSyntax or IsPatternExpressionSyntax
+                        ? SyntaxFactory.ParenthesizedExpression(operand)
+                        : operand;
+                }
+                return SyntaxFactory.BinaryExpression(kind, cleanArg, rhs);
+            }
             return (method.ContainingType.Name, method.Name) switch
             {
-                ("ArgumentNullException", "ThrowIfNull") when parameter.Type.SpecialType != SpecialType.System_String &&
-                    model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp9 } =>
-                    SyntaxFactory.IsPatternExpression(cleanArg, SyntaxFactory.UnaryPattern(
-                        SyntaxFactory.ConstantPattern(SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)))),
                 ("ArgumentNullException", "ThrowIfNull") =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression,
-                        parameter.Type.SpecialType == SpecialType.System_String ? cleanArg :
-                            SyntaxFactory.CastExpression(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)), cleanArg),
-                        SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)),
-                ("ArgumentOutOfRangeException", "ThrowIfNegative") when IsIntegral(parameter.Type, method.ContainingAssembly) =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanOrEqualExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
-                ("ArgumentOutOfRangeException", "ThrowIfNegativeOrZero") when
-                    parameter.Type.SpecialType == SpecialType.System_Decimal || IsIntegral(parameter.Type, method.ContainingAssembly) =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
-                ("ArgumentOutOfRangeException", "ThrowIfZero") when IsIntegral(parameter.Type, method.ContainingAssembly) =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
-                ("ArgumentOutOfRangeException", "ThrowIfLessThan") when secondArg != null && IsIntegral(parameter.Type, method.ContainingAssembly) =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanOrEqualExpression, cleanArg, secondArg),
-                ("ArgumentOutOfRangeException", "ThrowIfLessThanOrEqual") when secondArg != null && IsIntegral(parameter.Type, method.ContainingAssembly) =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanExpression, cleanArg, secondArg),
-                ("ArgumentOutOfRangeException", "ThrowIfGreaterThan") when secondArg != null && IsIntegral(parameter.Type, method.ContainingAssembly) =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.LessThanOrEqualExpression, cleanArg, secondArg),
-                ("ArgumentOutOfRangeException", "ThrowIfGreaterThanOrEqual") when secondArg != null && IsIntegral(parameter.Type, method.ContainingAssembly) =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.LessThanExpression, cleanArg, secondArg),
-                ("ArgumentOutOfRangeException", "ThrowIfEqual") when secondArg != null && (IsIntegral(parameter.Type, method.ContainingAssembly) || parameter.Type.SpecialType == SpecialType.System_Boolean) =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression, cleanArg, secondArg),
-                ("ArgumentOutOfRangeException", "ThrowIfNotEqual") when secondArg != null && (IsIntegral(parameter.Type, method.ContainingAssembly) || parameter.Type.SpecialType == SpecialType.System_Boolean) =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.EqualsExpression, cleanArg, secondArg),
+                    ContractPrologueRefactoringProvider.CreateNonNullCondition(cleanArg, parameter.Type, model),
                 ("ArgumentException", "ThrowIfNullOrEmpty") when parameter.Type.SpecialType == SpecialType.System_String =>
                     SyntaxFactory.BinaryExpression(
                         SyntaxKind.LogicalAndExpression,
@@ -179,24 +185,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             return type.SpecialType == SpecialType.System_Decimal || IsIntegral(type, core) ||
                 type.Name == "Half" && SymbolEqualityComparer.Default.Equals(type, core.GetTypeByMetadataName("System.Half"));
         }
-    }
-
-    private static ExpressionSyntax? TryGetSecondaryGuardOperand(
-        IInvocationOperation call,
-        SemanticModel model,
-        CancellationToken cancellationToken)
-    {
-        if (call.TargetMethod.Parameters.Length != 3 ||
-            call.TargetMethod.Parameters[0].Type.SpecialType is SpecialType.System_Single or SpecialType.System_Double ||
-            call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 1) is not { Syntax: ArgumentSyntax argument } ||
-            (!model.GetConstantValue(argument.Expression, cancellationToken).HasValue &&
-             model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol))
-        { return null; }
-
-        var operand = argument.Expression.WithoutTrivia();
-        return operand is BinaryExpressionSyntax or ConditionalExpressionSyntax or IsPatternExpressionSyntax
-            ? SyntaxFactory.ParenthesizedExpression(operand)
-            : operand;
     }
 
     private static bool IsThrowOnly(StatementSyntax statement)

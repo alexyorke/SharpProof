@@ -169,12 +169,22 @@ public sealed class ContractAuthoringCodeFixTests
         "Contract.Requires(count > 0);"
     )]
     [TestCase("ArgumentOutOfRangeException.ThrowIfZero(count);", "Contract.Requires(count != 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfZero(cost);", "Contract.Requires(cost != 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfLessThan(count, 5);", "Contract.Requires(count >= 5);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfLessThan(cost, 0m);", "Contract.Requires(cost >= 0m);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfLessThan(cost, decimal.Zero);", "Contract.Requires(cost >= decimal.Zero);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfLessThan<long>(count, 16777217);", "Contract.Requires(count >= 16777217);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfLessThan(count, count + 1);", "Contract.Requires(count >= (count + 1));")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(count, 5);", "Contract.Requires(count > 5);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(cost, 0m);", "Contract.Requires(cost > 0m);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfGreaterThan(count, 10);", "Contract.Requires(count <= 10);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfGreaterThan(cost, 10m);", "Contract.Requires(cost <= 10m);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(count, 10);", "Contract.Requires(count < 10);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(cost, 10m);", "Contract.Requires(cost < 10m);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfEqual(count, 0);", "Contract.Requires(count != 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfEqual(cost, 0m);", "Contract.Requires(cost != 0m);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNotEqual(count, 1);", "Contract.Requires(count == 1);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNotEqual(cost, 1m);", "Contract.Requires(cost == 1m);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfEqual(flag, true);", "Contract.Requires(flag != true);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfEqual(flag, false || true);", "Contract.Requires(flag != (false || true));")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfLessThan(count, 1 | 2);", "Contract.Requires(count >= (1 | 2));")]
@@ -270,6 +280,16 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(amount);", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ratio);", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(cost);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative<decimal>(x);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfLessThan(amount, 0.0);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfEqual(amount, 0.0);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfLessThan(half, Half.Zero);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfEqual(half, Half.Zero);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfEqual<object>(x, 0);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfLessThan(x, a[0]);", 1)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfLessThan(x, g.Length);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfLessThan(x, Reset(a) ? 1 : 0);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfLessThan(x, (x = 1));", 0)]
     [TestCase("", "#if !DEBUG\nif (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("#if !DEBUG\nif (x > 50) throw new ArgumentException();", "if (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("if (Reset(a)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
@@ -306,7 +326,7 @@ public sealed class ContractAuthoringCodeFixTests
                     public static implicit operator bool(Gate g) { g.A[0] = 0; return false; }
                     public static bool operator !(Gate g) => false;
                 }
-                public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a, Gate g, ref int z, object item) {
+                public static int Run(int x, string name, double amount, float ratio, decimal cost, Half half, int[] a, Gate g, ref int z, object item) {
                     {{before}}
                     {{guard}}
                     return x;
