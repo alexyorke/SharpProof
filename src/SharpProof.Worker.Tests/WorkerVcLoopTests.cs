@@ -474,6 +474,51 @@ internal sealed class WorkerVcLoopTests
         Assert.That(posts[1].Model, Is.Not.Empty);
     }
 
+    [Test]
+    public async Task InvariantProtectedNonTerminatingLoopReportsNoModeledNormalReturn()
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            """
+            using SharpProof.Attributes;
+            public static class Subject { public static int Target(int x) {
+                Contract.Requires(x >= 0);
+                Contract.Ensures(false);
+                while (x >= 0) { if (x < int.MaxValue) x++; }
+                return x;
+            } }
+            """
+        );
+        using var worker = SharpProofWorker.Create(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var post = Postconditions(response).Single();
+
+        Assert.That(post.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(post.Vacuity, Is.EqualTo(WorkerVacuityKind.NoModeledNormalReturn));
+    }
+
+    [Test]
+    public async Task LongTerminatingLoopDoesNotReportNoModeledNormalReturnFromBoundedSearch()
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            """
+            using SharpProof.Attributes;
+            public static class Subject { public static int Target(int x) {
+                Contract.Requires(x >= 0);
+                Contract.Ensures(false);
+                int i = 0;
+                while (i < 1000) { i++; }
+                return i;
+            } }
+            """
+        );
+        using var worker = SharpProofWorker.Create(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var post = Postconditions(response).Single();
+
+        Assert.That(post.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(post.Vacuity, Is.Not.EqualTo(WorkerVacuityKind.NoModeledNormalReturn));
+    }
+
     private static ImmutableArray<WorkerClaimResult> Postconditions(WorkerVerifyResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
