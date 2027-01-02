@@ -511,23 +511,6 @@ public sealed class ResourceMemoryReplayTests
         builder.Assign(entry, factory.CreateOperation(), alias, factory.PureOpaque(field, receiver));
         builder.Return(entry, factory.CreateOperation(), factory.Variable(alias));
         var program = builder.Build();
-        if (stores == 0)
-        {
-            var replay = new ResourceMemoryReplay(program);
-            var options = new IrProgramReplayOptions(static _ => null) { CompletedInstructionObserver = replay.Observe };
-            var execution = new IrProgramInterpreter(factory).Execute(
-                program,
-                null,
-                10000,
-                options,
-                TestContext.CurrentContext.CancellationToken
-            );
-            Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
-            var incomplete = replay.Complete(execution, Layout, TestContext.CurrentContext.CancellationToken);
-            Assert.That(incomplete.Bounds, Is.Null);
-            Assert.That(incomplete.UnknownReason, Is.EqualTo("MemoryReplayIncomplete"));
-            return;
-        }
         var observed = Replay(program, Layout);
         var bytes = stores == 2 ? 56 : 24;
 
