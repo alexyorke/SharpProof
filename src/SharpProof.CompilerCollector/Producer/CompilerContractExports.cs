@@ -56,8 +56,7 @@ internal static class CompilerContractsExportProducer
                 else if (member is INamedTypeSymbol type && Visible(type))
                 { pending.Push(type); }
                 else if (member is IMethodSymbol method && !method.IsImplicitlyDeclared && !method.DeclaringSyntaxReferences.IsEmpty &&
-                    Visible(method) && (method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.PropertyGet or
-                        MethodKind.PropertySet || method is { MethodKind: MethodKind.UserDefinedOperator, Parameters.Length: 2 }))
+                    Visible(method))
                 { yield return method; }
             }
         }
