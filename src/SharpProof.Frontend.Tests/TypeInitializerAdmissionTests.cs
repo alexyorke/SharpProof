@@ -1001,9 +1001,9 @@ internal sealed class TypeInitializerAdmissionTests
 
     [TestCase("64", "0", "long", "", "System.Environment.MachineName", InitializationEffect.Effectful)]
     [TestCase("64", "0", "long", "", "string.Empty", InitializationEffect.FreshValues)]
-    [TestCase("72", "0", "long", "", "string.Empty", InitializationEffect.Effectful)]
-    [TestCase("64", "8", "long", "", "string.Empty", InitializationEffect.Effectful)]
-    [TestCase("64", "0", "int", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("72", "0", "long", "", "string.Empty", InitializationEffect.FreshValues)]
+    [TestCase("64", "8", "long", "", "string.Empty", InitializationEffect.FreshValues)]
+    [TestCase("64", "0", "int", "", "string.Empty", InitializationEffect.FreshValues)]
     [TestCase(
         "64",
         "0",
@@ -1042,6 +1042,42 @@ internal sealed class TypeInitializerAdmissionTests
             """;
 
         Assert.That(Classify(source, "Allocator`1"), Is.EqualTo(expected));
+    }
+
+    [TestCase(
+        "public unsafe struct Packet { public fixed byte Data[16]; public fixed long Stamp[2]; } "
+            + "public static class C { private static readonly System.Type Key = typeof(Packet); }",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit, Size = 72)] "
+            + "public unsafe struct Packet { [System.Runtime.InteropServices.FieldOffset(8)] public fixed int Data[8]; } "
+            + "public static class C { private static readonly System.Type Key = typeof(Packet); }",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "public unsafe struct Packet { public fixed byte Data[16]; } "
+            + "public static class C { private static readonly Packet[] Items = System.Array.Empty<Packet>(); }",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] "
+            + "public unsafe struct Packet { [System.Runtime.InteropServices.FieldOffset(0)] public fixed byte Data[16]; "
+            + "[System.Runtime.InteropServices.FieldOffset(0)] public int Other; } "
+            + "public static class C { private static readonly System.Type Key = typeof(Packet); }",
+        InitializationEffect.Effectful
+    )]
+    [TestCase(
+        "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] "
+            + "public struct Overlap { [System.Runtime.InteropServices.FieldOffset(0)] public int Number; "
+            + "[System.Runtime.InteropServices.FieldOffset(0)] public long Wide; } "
+            + "public unsafe struct Packet { public fixed Overlap Data[2]; } "
+            + "public static class C { private static readonly System.Type Key = typeof(Packet); }",
+        InitializationEffect.Effectful
+    )]
+    public void FixedBufferStructsAreLoadableWhenTheirElementsAre(string source, InitializationEffect expected)
+    {
+        Assert.That(Classify(source, "C"), Is.EqualTo(expected));
     }
 
     private const string Layouts = """
