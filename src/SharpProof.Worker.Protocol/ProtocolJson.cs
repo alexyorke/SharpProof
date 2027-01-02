@@ -243,27 +243,21 @@ internal static partial class WorkerProtocolJson
     }
 
     private static string SerializeBounded<T>(T value)
-    {
-        var json = JsonSerializer.Serialize(value, TypeInfo<T>());
-        if (Encoding.UTF8.GetByteCount(json) > MaximumJsonBytes)
-        {
-            throw new InvalidDataException(
-                $"The JSON document exceeds the {MaximumJsonBytes} byte limit.");
-        }
-
-        return json;
-    }
+    { return Encoding.UTF8.GetString(BoundedJsonBytes(value)); }
 
     private static string ComputeBoundedUtf8Hash<T>(T value)
+    { return ComputeSha256(BoundedJsonBytes(value).ToImmutableArray()); }
+
+    private static byte[] BoundedJsonBytes<T>(T value)
     {
-        var json = JsonSerializer.SerializeToUtf8Bytes(value, TypeInfo<T>()).ToImmutableArray();
+        var json = JsonSerializer.SerializeToUtf8Bytes(value, TypeInfo<T>());
         if (json.Length > MaximumJsonBytes)
         {
             throw new InvalidDataException(
                 $"The JSON document exceeds the {MaximumJsonBytes} byte limit.");
         }
 
-        return ComputeSha256(json);
+        return json;
     }
 
     public static WorkerProtocolValidationResult Validate(WorkerVerifyRequest? request)
@@ -460,14 +454,17 @@ internal static partial class WorkerProtocolJson
         if (expectedVersions != null)
         {
             errors.Check(
-                response.Summary?.Versions != null &&
-                VersionsEqual(response.Summary.Versions, expectedVersions),
+                response.Summary?.Versions is { } versions && versions.Equals(expectedVersions),
                 "response.versions_mismatch");
         }
         if (expectedRequest != null)
         {
-            errors.Check(response.Summary?.Budgets != null &&
-                BudgetsEqual(response.Summary.Budgets, expectedRequest.Budgets),
+            errors.Check(response.Summary?.Budgets is { } budgets &&
+                budgets.QueryRlimit == expectedRequest.Budgets.QueryRlimit &&
+                budgets.MethodRlimit == expectedRequest.Budgets.MethodRlimit &&
+                budgets.MethodWallTimeMilliseconds == expectedRequest.Budgets.MethodWallTimeMilliseconds &&
+                budgets.ProjectWallTimeMilliseconds == expectedRequest.Budgets.ProjectWallTimeMilliseconds &&
+                budgets.MaximumExpressionDepth == expectedRequest.Budgets.MaximumExpressionDepth,
                 "response.budgets_mismatch");
             ValidateCacheForRequest(
                 response,
@@ -514,28 +511,6 @@ internal static partial class WorkerProtocolJson
             _ => false
         };
         errors.Check(valid, "response.cache_request_mismatch");
-    }
-    private static bool VersionsEqual(
-        WorkerVersionSummary actual,
-        WorkerVersionSummary expected)
-    {
-        return actual.ProtocolVersion == expected.ProtocolVersion &&
-            actual.ManifestSchemaVersion == expected.ManifestSchemaVersion &&
-            actual.CacheSchemaVersion == expected.CacheSchemaVersion &&
-            actual.WorkerVersion == expected.WorkerVersion &&
-            actual.ApiSpecVersion == expected.ApiSpecVersion &&
-            actual.WorkerBinarySha256 == expected.WorkerBinarySha256 &&
-            actual.ApiSpecContentSha256 == expected.ApiSpecContentSha256;
-    }
-    private static bool BudgetsEqual(
-        WorkerBudgets actual,
-        WorkerBudgets expected)
-    {
-        return actual.QueryRlimit == expected.QueryRlimit &&
-            actual.MethodRlimit == expected.MethodRlimit &&
-            actual.MethodWallTimeMilliseconds == expected.MethodWallTimeMilliseconds &&
-            actual.ProjectWallTimeMilliseconds == expected.ProjectWallTimeMilliseconds &&
-            actual.MaximumExpressionDepth == expected.MaximumExpressionDepth;
     }
     private static void ValidateExpectedManifest(
         WorkerClaimManifest? actual,
@@ -613,7 +588,7 @@ internal static partial class WorkerProtocolJson
             s_ordinal);
         foreach (var callable in callables)
         {
-            errors.Check(HasValidLocation(callable.Location), prefix + ".callable_location")
+            errors.Check(HasValidLocationOrNone(callable.Location), prefix + ".callable_location")
                 .Rules(callable, WorkerProtocolMetadata.ManifestCallableRules, prefix + ".")
                 .Check(HasProducerAssumptionKinds(callable.Assumptions),
                     prefix + ".assumption_kind");
@@ -634,7 +609,7 @@ internal static partial class WorkerProtocolJson
                     !s_ordinal.Equals(peerId, claim.CallableId) &&
                     callableIds.Contains(peerId), prefix + ".claim_equivalence_peer")
                 .Rules(claim, WorkerProtocolMetadata.ManifestClaimRules, prefix + ".")
-                .Check(HasValidLocation(claim.Location), prefix + ".claim_location");
+                .Check(HasValidLocationOrNone(claim.Location), prefix + ".claim_location");
         }
         if (errors.Count == initialErrors)
         {
