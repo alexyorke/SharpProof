@@ -87,6 +87,27 @@ public sealed class EffectCompositionBoundaryTests
             Assert.That(initialization.Completeness, Is.EqualTo(EffectCompleteness.Incomplete));
             Assert.That(initialization.Throws.IncludesUnknown, Is.True);
             Assert.That(initialization.Capabilities.IsUnknown, Is.True);
+            Assert.That(initialization.Reads.IsUnknown, Is.True);
+            Assert.That(initialization.Writes.IsUnknown, Is.True);
+        }
+    }
+
+    [Test]
+    public void ObservablePurityRejectsUnknownReadsAndIncompleteSummaries()
+    {
+        var unknownReads = EffectSummaryOperations.Read(EffectRegionSet.Unknown);
+        var incomplete = EffectSummaryOperations.IncompleteAnalysis(EffectAnalysisIncompleteReason.BlockBudgetExceeded);
+        var pureParameterRead = EffectSummaryOperations.Join(
+            EffectSummaryOperations.Read(EffectRegionSet.Create(EffectRegionId.Parameter(0))),
+            EffectSummaryOperations.Write(EffectRegionSet.Create(EffectRegionId.Fresh(0)))
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(EffectContractMappings.IsObservablePure(unknownReads), Is.False);
+            Assert.That(EffectContractMappings.IsObservablePure(incomplete), Is.False);
+            Assert.That(EffectContractMappings.IsObservablePure(pureParameterRead), Is.True);
+            Assert.That(EffectContractMappings.IsObservablePure(EffectSummary.Empty), Is.True);
         }
     }
 
