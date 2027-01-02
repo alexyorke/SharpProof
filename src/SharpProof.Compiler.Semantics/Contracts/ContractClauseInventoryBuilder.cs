@@ -137,6 +137,11 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
                     break;
                 }
                 ScanContractTokens(body, ref hasClause, ref hasIntrinsic);
+                if (!hasClause &&
+                    body is BlockSyntax { Parent: ConstructorDeclarationSyntax { Initializer: { } initializer } })
+                {
+                    ScanContractTokens(initializer, ref hasClause, ref hasIntrinsic);
+                }
                 if (hasClause)
                 { break; }
             }
@@ -186,7 +191,17 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
             }
 
             resolvedBody ??= root;
-            foreach (var invocation in root.DescendantsAndSelf().OfType<IInvocationOperation>())
+            ScanInvocations(root, model, body);
+            if (body is BlockSyntax { Parent: ConstructorDeclarationSyntax { Initializer: { } initializer } } &&
+                model.GetOperation(initializer, cancellationToken) is { } initializerRoot)
+            {
+                ScanInvocations(initializerRoot, model, body);
+            }
+        }
+
+        void ScanInvocations(IOperation operationRoot, SemanticModel model, SyntaxNode body)
+        {
+            foreach (var invocation in operationRoot.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var targetMethod = invocation.TargetMethod;
