@@ -118,6 +118,80 @@ public sealed class NativeExceptionEffectTests
         }
     }
 
+    private static string DeepRequires() => string.Join(" && ", Enumerable.Repeat("x >= 0", 100));
+
+    private static async Task<PassiveCallableCheckResult> VerifySourceAsync(string source)
+    {
+        var json = CompilerManifestArtifactJson.SerializeProducerValidated(
+            CompilerTotalCallableArtifactTests.CreateArtifact(source),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        CompilerManifestArtifactJson.DeserializePrepared(
+            json,
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        return await NativeExceptionEffectVerifier.VerifyAsync(
+            preparations.Single(),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+    }
+
+    [Test]
+    public async Task DeepRequiresDoesNotThrowProvesDespiteExpressionDepth()
+    {
+        var source =
+            "using SharpProof.Attributes; public static class C { [DoesNotThrow] public static int Target(int x) { Contract.Requires("
+            + DeepRequires()
+            + "); return x; } }";
+
+        var result = await VerifySourceAsync(source);
+
+        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task DeepRequiresAllowedExceptionsProvesDespiteExpressionDepth()
+    {
+        var source =
+            "using SharpProof.Attributes; public static class C { [AllowedExceptions(typeof(System.DivideByZeroException))] public static int Target(int x) { Contract.Requires("
+            + DeepRequires()
+            + "); return x == 0 ? 0 : 10 / x; } }";
+
+        var result = await VerifySourceAsync(source);
+
+        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task DeepRequiresThrowingBodyStaysRefuted()
+    {
+        var source =
+            "using SharpProof.Attributes; public static class C { [DoesNotThrow] public static int Target(int x) { Contract.Requires("
+            + DeepRequires()
+            + "); return 10 / x; } }";
+
+        var result = await VerifySourceAsync(source);
+
+        Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
+        Assert.That(result.ExceptionWitness!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+    }
+
+    [Test]
+    public async Task DeepRequiresDisallowedKindStaysRefuted()
+    {
+        var source =
+            "using SharpProof.Attributes; public static class C { [AllowedExceptions(typeof(System.OverflowException))] public static int Target(int x) { Contract.Requires("
+            + DeepRequires()
+            + "); return 10 / x; } }";
+
+        var result = await VerifySourceAsync(source);
+
+        Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
+        Assert.That(result.ExceptionWitness!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+    }
+
     [TestCase("return 10 / x;", false)]
     [TestCase("return x == 0 ? 0 : 10 / x;", true)]
     [TestCase("try { return 10 / x; } catch (System.DivideByZeroException) { return 0; }", true)]
