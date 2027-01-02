@@ -226,9 +226,6 @@ public sealed class InterlockedAndUnsafeLoweringTests
             opaqueCalls: true
         );
 
-        var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression, token)!;
-        Assert.That(CSharpOperationSemantics.IsFrameworkUnsafe(invocation.TargetMethod.ContainingType, compilation), Is.False);
-        Assert.That(CSharpOperationSemantics.IsFrameworkRefProducer(invocation.TargetMethod, compilation), Is.False);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
 
         var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
@@ -294,6 +291,57 @@ public sealed class InterlockedAndUnsafeLoweringTests
         Assert.That(nestedContext.HasEscapedAddresses, Is.False);
     }
 
+    [TestCase("public static int Target(ExternalRefLib.Box box, int x) => box.Mutate(ref x);", false)]
+    [TestCase("public static int Target(ExternalRefLib.Box box, int i) => box.GetRef(i);", false)]
+    [TestCase("public static int Target(ExternalRefLib.Box box, int i) { box.GetRef(i) = 42; return i; }", false)]
+    [TestCase("public static int Target(ExternalRefLib.Box box, int i) => System.Threading.Interlocked.Increment(ref box.GetRef(i));", false)]
+    [TestCase("public static unsafe void Target(ExternalRefLib.Box box, int x) { _ = box.ExportPtr(ref x); }", true)]
+    [TestCase("public static int Target(ExternalRefLib.Box box, int x) { ref int r = ref box.Pick(ref x); return r; }", true)]
+    [TestCase("public static int Target(ExternalRefLib.Slot slot, int x) { slot.Bump(ref x); return slot.Value + x; }", false)]
+    [TestCase("public static int Target(ExternalRefLib.Slot slot) { slot.GetRef() = 7; return slot.Value; }", false)]
+    public void ExternalInstanceMetadataRefCallsLowerWithOpaqueAllEffectsAndEscapeTracking(string member, bool escapes)
+    {
+        var (lowered, context, symbol) = LowerAgainstExternalRefLib(member);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(context.HasEscapedAddresses, Is.EqualTo(escapes));
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Is.Not.Empty);
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(static item => item.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+        if (symbol.Parameters[0].Type.IsValueType)
+        {
+            var slotVar = context.Parameters[0].Current;
+            Assert.That(instructions.OfType<IrAssignInstruction>().Select(static assign => assign.Target), Does.Contain(slotVar));
+        }
+        if (escapes)
+        {
+            Assert.That(context.HasForgottenCell(symbol.Parameters[1]), Is.True);
+        }
+    }
+
+    [Test]
+    public void ExternalInstanceMetadataRefCallPreservesReceiverNullCheckOrder()
+    {
+        var (nullFirst, nullContext, _) = LowerAgainstExternalRefLib(
+            "public static int Target(int x) { ExternalRefLib.Box box = null; try { return box.Mutate(ref x, 1 / x); } catch (System.DivideByZeroException) { return 3; } catch (System.NullReferenceException) { return 1; } }"
+        );
+        Assert.That(nullFirst.IsExact, Is.True, nullFirst.Classification.Abstention.ToString());
+        var input = nullContext.Parameters.Single().Entry;
+        var zero = new IrInterpreter(nullContext.Factory).Evaluate(nullContext.Factory.Integer(0)).Value!;
+        var replay = new IrProgramInterpreter(nullContext.Factory).Execute(
+            nullFirst.Program,
+            System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.Add(input, zero)
+        );
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(3)));
+
+        var (sharpProofRejected, _, _) = LowerAgainstExternalRefLib(
+            "public static void Target(SharpProof.InternalBox box, int x) { box.Touch(ref x); }"
+        );
+        Assert.That(sharpProofRejected.IsExact, Is.False);
+    }
+
     [Test]
     public void SharpProofApiMetadataRefCallStaysRejected()
     {
@@ -318,12 +366,32 @@ public sealed class InterlockedAndUnsafeLoweringTests
                     public static ref int Pick(ref int a, ref int b) => ref a;
                     public static int Mutate(ref int x) => x;
                 }
+                public sealed unsafe class Box
+                {
+                    private int _value;
+                    public int Mutate(ref int x) => x;
+                    public int Mutate(ref int x, int y) => x + y;
+                    public ref int GetRef(int i) => ref _value;
+                    public ref int Pick(ref int x) => ref x;
+                    public int* ExportPtr(ref int x) => null;
+                }
+                public struct Slot
+                {
+                    private static int s_scratch;
+                    public int Value;
+                    public void Bump(ref int x) { Value += x; }
+                    public ref int GetRef() => ref s_scratch;
+                }
             }
             namespace SharpProof
             {
                 public static class InternalMarker
                 {
                     public static void Touch(ref int x) { }
+                }
+                public sealed class InternalBox
+                {
+                    public void Touch(ref int x) { }
                 }
             }
             """;

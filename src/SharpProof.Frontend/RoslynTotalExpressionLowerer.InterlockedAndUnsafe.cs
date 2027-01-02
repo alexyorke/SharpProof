@@ -65,8 +65,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         if (!AllowOpaqueCalls || ShadowCallSkeleton || InConstructionInitializer?.Invoke() == true)
         { return null; }
-        var compilation = _context.Compilation ?? invocation.SemanticModel?.Compilation;
-        return CanLowerFrameworkRefCall(invocation, compilation, RootBody?.Invoke() != false, nesting: 0)
+        return CanLowerFrameworkRefCall(invocation, RootBody?.Invoke() != false, nesting: 0)
             ? LowerFrameworkRefCall(invocation, block, depth, exposed ?? [], [], escapeAddresses)
             : null;
     }
@@ -84,16 +83,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return CSharpOperationSemantics.IsValueDomainOrDynamic(type);
     }
 
-    private bool CanLowerFrameworkRefCall(IInvocationOperation invocation, Compilation? compilation, bool isRoot, int nesting)
+    private bool CanLowerFrameworkRefCall(IInvocationOperation invocation, bool isRoot, int nesting)
     {
         if (nesting >= MaximumFrameworkRefNestingDepth)
         { return false; }
         var method = invocation.TargetMethod;
-        if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
-            method.IsVararg || !method.DeclaringSyntaxReferences.IsEmpty ||
+        if (method.MethodKind != MethodKind.Ordinary || method.IsVararg ||
+            !method.DeclaringSyntaxReferences.IsEmpty ||
+            method.IsStatic != (invocation.Instance == null) ||
             !method.ReturnsVoid && !IsAdmittedCallType(method.ReturnType) ||
             IsSharpProofApi(method.ContainingNamespace) ||
             MetadataCallee?.Invoke(method) != null)
+        { return false; }
+        if (invocation.Instance is { } instance &&
+            instance.Type is not { IsReferenceType: true } &&
+            !(instance.Type is { TypeKind: TypeKind.Struct } &&
+                CanLowerFrameworkRefArgument(instance, method.IsReadOnly ? RefKind.In : RefKind.Ref, isRoot, nesting + 1)))
         { return false; }
         foreach (var argument in invocation.Arguments)
         {
@@ -102,13 +107,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 !IsAdmittedCallType(parameter.Type))
             { return false; }
             if (parameter.RefKind != RefKind.None &&
-                !CanLowerFrameworkRefArgument(argument.Value, parameter.RefKind, compilation, isRoot, nesting))
+                !CanLowerFrameworkRefArgument(argument.Value, parameter.RefKind, isRoot, nesting))
             { return false; }
         }
         return true;
     }
 
-    private bool CanLowerFrameworkRefArgument(IOperation value, RefKind refKind, Compilation? compilation, bool isRoot, int nesting)
+    private bool CanLowerFrameworkRefArgument(IOperation value, RefKind refKind, bool isRoot, int nesting)
     {
         if (nesting >= MaximumFrameworkRefNestingDepth)
         { return false; }
@@ -125,13 +130,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (value is ILocalReferenceOperation { Local.HasConstantValue: false } or IParameterReferenceOperation)
         { return TryReferenceArgumentStorage(value, out _); }
         if (value is IFieldReferenceOperation fieldRef)
-        { return CanLowerFrameworkFieldRef(fieldRef, refKind, compilation, isRoot, nesting); }
+        { return CanLowerFrameworkFieldRef(fieldRef, refKind, isRoot, nesting); }
         if (value is IArrayElementReferenceOperation element)
         { return isRoot && CSharpOperationSemantics.IsFrameworkElementAccess(element); }
         if (value is IPropertyReferenceOperation property && IsAdmittedSpanElement(property))
         { return isRoot; }
         if (value is IInvocationOperation nested && ReturnsByRefOrReadonly(nested.TargetMethod))
-        { return CanLowerFrameworkRefCall(nested, compilation, isRoot, nesting + 1); }
+        { return CanLowerFrameworkRefCall(nested, isRoot, nesting + 1); }
         return refKind.IsReadOnlyParameter() && IsAdmittedCallType(value.Type);
     }
 
@@ -147,7 +152,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
-    private bool CanLowerFrameworkFieldRef(IFieldReferenceOperation fieldRef, RefKind refKind, Compilation? compilation,
+    private bool CanLowerFrameworkFieldRef(IFieldReferenceOperation fieldRef, RefKind refKind,
         bool isRoot, int nesting)
     {
         var field = fieldRef.Field;
@@ -181,7 +186,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (field.ContainingType.IsReferenceType)
         { return true; }
         return field.ContainingType.TypeKind == TypeKind.Struct &&
-            CanLowerFrameworkRefArgument(fieldRef.Instance, refKind, compilation, isRoot, nesting + 1);
+            CanLowerFrameworkRefArgument(fieldRef.Instance, refKind, isRoot, nesting + 1);
     }
 
     private static IOperation UnwrapFrameworkRefArgument(IOperation value)
@@ -212,36 +217,43 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
         escapeAddresses |= HasEscapingAddressSignature(method);
+        var callExposed = new List<IrVarId>();
+        var callSeen = new HashSet<IrVarId>();
+        IrTerm? receiver = null;
+        if (invocation.Instance is { } instance)
+        {
+            var loweredInstance = instance.Type!.IsReferenceType
+                ? (IsImplicitThis(instance) ? new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact)
+                    : LowerBodyValue(instance, block, depth + 1))
+                : LowerFrameworkRefArgument(instance, null, block, depth + 1, callExposed, callSeen, escapeAddresses);
+            if (!loweredInstance.Classification.IsExact)
+            { return Approximate(invocation, loweredInstance.Continuation, loweredInstance.Classification.Abstention); }
+            if (instance.Type.IsReferenceType && !IsImplicitThis(instance))
+            { receiver = Pin(instance, loweredInstance.Value, loweredInstance.Continuation); }
+            block = loweredInstance.Continuation;
+        }
         var arguments = invocation.Arguments;
         var values = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length);
         values.Count = arguments.Length;
         var ordered = OrderOpaqueArguments(arguments);
-        var callExposed = new List<IrVarId>();
-        var callSeen = new HashSet<IrVarId>();
         for (var step = 0; step < arguments.Length; step++)
         {
             var index = ordered == null ? step : ordered[step];
             var argument = arguments[index];
             var parameter = argument.Parameter!;
-            TotalBodyValue lowered;
-            if (parameter.RefKind == RefKind.None)
-            {
-                lowered = TryLowerReferenceArrayArgument(argument, block, depth + 1)
-                    ?? LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
-                if (!lowered.Classification.IsExact)
-                { return Approximate(invocation, lowered.Continuation, lowered.Classification.Abstention); }
-                values[index] = Pin(argument.Value, lowered.Value, lowered.Continuation);
-                block = lowered.Continuation;
-            }
-            else
-            {
-                lowered = LowerFrameworkRefArgument(argument.Value, parameter, block, depth + 1, callExposed, callSeen, escapeAddresses);
-                if (!lowered.Classification.IsExact)
-                { return Approximate(invocation, lowered.Continuation, lowered.Classification.Abstention); }
-                values[index] = lowered.Value;
-                block = lowered.Continuation;
-            }
+            var lowered = parameter.RefKind == RefKind.None
+                ? TryLowerReferenceArrayArgument(argument, block, depth + 1)
+                    ?? LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1)
+                : LowerFrameworkRefArgument(argument.Value, parameter, block, depth + 1, callExposed, callSeen, escapeAddresses);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(invocation, lowered.Continuation, lowered.Classification.Abstention); }
+            values[index] = parameter.RefKind == RefKind.None
+                ? Pin(argument.Value, lowered.Value, lowered.Continuation)
+                : lowered.Value;
+            block = lowered.Continuation;
         }
+        if (receiver != null)
+        { block = CheckReceiver(invocation, receiver, block); }
         for (var index = 0; index < callExposed.Count; index++)
         {
             var variable = callExposed[index];
@@ -252,13 +264,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
             exposedOutputs: ToExposedOutputs(callExposed));
     }
 
-    private TotalBodyValue LowerFrameworkRefArgument(IOperation rawValue, IParameterSymbol parameter, IrBlockId block, int depth,
+    private TotalBodyValue LowerFrameworkRefArgument(IOperation rawValue, IParameterSymbol? parameter, IrBlockId block, int depth,
         List<IrVarId> exposed, HashSet<IrVarId> seenLocals, bool escapeAddresses)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var value = UnwrapFrameworkRefArgument(rawValue);
-        escapeAddresses &= MayRetainReference(parameter);
-        var defaultTerm = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(parameter.Type));
+        escapeAddresses &= parameter == null || MayRetainReference(parameter);
+        var defaultTerm = parameter != null
+            ? CSharpOperationSemantics.DefaultValue(_factory, _context.Type(parameter.Type))
+            : _factory.Boolean(false);
+        var isOut = parameter?.RefKind == RefKind.Out;
         if (value is IFlowCaptureReferenceOperation capture)
         {
             if (_context.ResolvedCapturedStore(value) is { } resolved)
@@ -270,7 +285,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { exposed.Add(capturedStorage); }
                 if (escapeAddresses)
                 { _context.MarkEscapedAddress(capturedSymbol); }
-                return new(parameter.RefKind == RefKind.Out ? defaultTerm : _factory.Variable(capturedStorage),
+                return new(isOut ? defaultTerm : _factory.Variable(capturedStorage),
                     block, FrontendSubsetClassification.Exact);
             }
         }
@@ -287,7 +302,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     ? local.Local
                     : ((IParameterReferenceOperation)value).Parameter);
             }
-            return new(parameter.RefKind == RefKind.Out ? defaultTerm : _factory.Variable(storage),
+            return new(isOut ? defaultTerm : _factory.Variable(storage),
                 block, FrontendSubsetClassification.Exact);
         }
         if (value is IFieldReferenceOperation fieldRef)
@@ -320,7 +335,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (value is IArrayElementReferenceOperation element)
         {
-            var checkCompatibility = parameter.RefKind is RefKind.Ref or RefKind.Out;
+            var checkCompatibility = parameter == null || parameter.RefKind is RefKind.Ref or RefKind.Out;
             var address = CSharpOperationSemantics.IsModeledElementAccess(element)
                 ? ElementAccess(element, null, block, depth + 1, addressOnly: true, readOnlyAddress: !checkCompatibility)
                 : LowerWideFrameworkArrayElementAddress(element, block, depth + 1, checkCompatibility);
