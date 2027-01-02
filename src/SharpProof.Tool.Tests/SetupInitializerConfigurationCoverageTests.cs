@@ -175,14 +175,29 @@ public sealed class SetupInitializerConfigurationCoverageTests
     }
 
     [Test]
-    public async Task CentralVersionFileWithoutActivationDoesNotImplyPolicy()
+    public async Task CentralVersionFileWithoutActivationInitializesUnmanaged()
     {
         using var fixture = await ConfigurationFixture.CreateAsync();
         await fixture.WriteAsync(
             "Directory.Packages.props",
             "<Project><ItemGroup><PackageVersion Include=\"Company.Library\" Version=\"2.0.0\" /></ItemGroup></Project>"
         );
-        await AssertRejectedAsync<InvalidOperationException>(fixture, "Central package version activation is ambiguous");
+        _ = await fixture.InitializeAsync();
+        var updated = XDocument.Parse(await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken));
+
+        Assert.That(
+            updated
+                .Descendants("PackageReference")
+                .Where(static reference => (reference.Attribute("Include")?.Value ?? "") is "SharpProof" or "SharpProof.CodeFixes")
+                .All(static reference => reference.Attribute("Version") != null),
+            Is.True
+        );
+        var central = await File.ReadAllTextAsync(
+            Path.Combine(fixture.Root, "Directory.Packages.props"),
+            TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(central, Does.Not.Contain("SharpProof"));
+        Assert.That(central, Does.Not.Contain("ManagePackageVersionsCentrally"));
     }
 
     [Test]
