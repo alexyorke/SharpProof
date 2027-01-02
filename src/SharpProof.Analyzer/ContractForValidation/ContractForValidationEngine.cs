@@ -92,8 +92,10 @@ internal static class ContractForValidationEngine
     private static void ReportUnsupportedAttributes(ResolvedCompanion companion, ContractSelectionInventory selections,
         Action<Diagnostic> report)
     {
-        foreach (var member in companion.Companion.GetMembers().OfType<IMethodSymbol>())
+        foreach (var member in companion.Companion.GetMembers())
         {
+            if (member is not (IMethodSymbol or IPropertySymbol))
+            { continue; }
             foreach (var attribute in member.GetAttributes())
             {
                 if (attribute.AttributeClass is not { } type ||
