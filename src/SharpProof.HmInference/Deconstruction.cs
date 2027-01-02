@@ -138,6 +138,36 @@ public static partial class Inference
             HmType.Unify(expected, value);
         }
 
+        private HmType[] DeconstructMethodOutputs(IMethodSymbol selected, ITypeSymbol original, HmType value, int count)
+        {
+            if (selected is null)
+            { throw new ArgumentNullException(nameof(selected)); }
+            if (original is null)
+            { throw new ArgumentNullException(nameof(original)); }
+            if (value is null)
+            { throw new ArgumentNullException(nameof(value)); }
+            var definition = selected.OriginalDefinition;
+            var offset = selected.IsStatic ? 1 : 0;
+            if (definition.Parameters.Length != count + offset)
+            { throw new InferenceException("Custom Deconstruct arity mismatch."); }
+            var mapping = selected.IsStatic ? new Dictionary<ITypeParameterSymbol, HmType>(SymbolEqualityComparer.Default)
+                : PatternOwnerMapping(selected.ContainingType, value, original);
+            foreach (var parameter in definition.TypeParameters)
+            { mapping[parameter] = HmType.Variable(); }
+            if (selected.IsStatic)
+            { BindConvertedArgument(original, selected.Parameters[0].Type, value, CSharpTypes.Rigid(definition.Parameters[0].Type, mapping), allowUserDefined: false); }
+            var values = new HmType[count];
+            for (var i = 0; i < count; i++)
+            {
+                if (definition.Parameters[i + offset].RefKind != RefKind.Out)
+                { throw new InferenceException("Deconstruct outputs must be out parameters."); }
+                values[i] = CSharpTypes.Rigid(definition.Parameters[i + offset].Type, mapping);
+            }
+            foreach (var parameter in definition.TypeParameters)
+            { ImportConstraints(parameter, mapping[parameter], mapping, selected.TypeArguments[parameter.Ordinal]); }
+            return values;
+        }
+
         private (HmType[] Values, ITypeSymbol[] Types, DeconstructionInfo[] Steps) DeconstructionParts(HmType value, ITypeSymbol original, DeconstructionInfo info, int count)
         {
             if (value is null)
@@ -146,12 +176,13 @@ public static partial class Inference
             { throw new ArgumentNullException(nameof(original)); }
             if (count < 0)
             { throw new ArgumentOutOfRangeException(nameof(count)); }
-            var values = new HmType[count];
+            HmType[] values;
             var types = new ITypeSymbol[count];
             if (original is INamedTypeSymbol { IsTupleType: true } tuple)
             {
                 if (tuple.TupleElements.Length != count)
                 { throw new InferenceException("Tuple deconstruction arity mismatch."); }
+                values = new HmType[count];
                 for (var i = 0; i < count; i++)
                 { values[i] = HmType.Variable(); types[i] = tuple.TupleElements[i].Type; }
                 HmType.Unify(value, new("Tuple", values));
@@ -159,49 +190,10 @@ public static partial class Inference
             else
             {
                 var selected = info.Method ?? throw new InferenceException("Unresolved custom Deconstruct method.");
-                var definition = selected.OriginalDefinition;
-                var mapping = new Dictionary<ITypeParameterSymbol, HmType>(SymbolEqualityComparer.Default);
+                values = DeconstructMethodOutputs(selected, original, value, count);
                 var offset = selected.IsStatic ? 1 : 0;
-                if (definition.Parameters.Length != count + offset)
-                { throw new InferenceException("Custom Deconstruct arity mismatch."); }
-                if (!selected.IsStatic)
-                {
-                    var projected = ProjectDeconstructionReceiver(original, value, selected.ContainingType);
-                    if (projected is null)
-                    {
-                        HmType.Unify(value, CSharpTypes.Rigid(original));
-                        AddNamedArguments(selected.ContainingType, mapping);
-                    }
-                    else
-                    {
-                        if (!CSharpTypes.MapNamedArguments(selected.ContainingType, projected, mapping))
-                        { throw new InferenceException("Invalid deconstructor owner shape."); }
-                    }
-                }
-                foreach (var parameter in definition.TypeParameters)
-                { mapping.Add(parameter, HmType.Variable()); }
-                if (selected.IsStatic)
-                {
-                    var receiver = definition.Parameters[0].Type;
-                    var projected = receiver is INamedTypeSymbol named ? ProjectDeconstructionReceiver(original, value, named) : value;
-                    if (projected is null)
-                    {
-                        HmType.Unify(value, CSharpTypes.Rigid(original));
-                        for (var i = 0; i < definition.TypeParameters.Length; i++)
-                        { HmType.Unify(mapping[definition.TypeParameters[i]], CSharpTypes.Rigid(selected.TypeArguments[i])); }
-                    }
-                    else
-                    { UnifyDeconstructionReceiver(CSharpTypes.Rigid(receiver, mapping), projected); }
-                }
                 for (var i = 0; i < count; i++)
-                {
-                    if (definition.Parameters[i + offset].RefKind != RefKind.Out)
-                    { throw new InferenceException("Deconstruct outputs must be out parameters."); }
-                    values[i] = CSharpTypes.Rigid(definition.Parameters[i + offset].Type, mapping);
-                    types[i] = selected.Parameters[i + offset].Type;
-                }
-                foreach (var parameter in definition.TypeParameters)
-                { ImportConstraints(parameter, mapping[parameter], mapping, selected.TypeArguments[parameter.Ordinal]); }
+                { types[i] = selected.Parameters[i + offset].Type; }
             }
             var steps = info.Nested.IsDefaultOrEmpty ? new DeconstructionInfo[count] : info.Nested.ToArray();
             if (steps.Length != count)
