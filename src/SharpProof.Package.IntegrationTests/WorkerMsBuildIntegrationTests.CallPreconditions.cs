@@ -202,8 +202,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 StringComparison.Ordinal
             )
         );
-        _ = await project.BuildAsync(verify: null, []);
+        var changedLibrary = await project.BuildLibraryAsync();
 
+        Assert.That(changedLibrary.ExitCode, Is.Zero, changedLibrary.Output);
         Assert.That(await File.ReadAllTextAsync(exportPath, TestContext.CurrentContext.CancellationToken), Is.Not.EqualTo(original));
         await File.WriteAllTextAsync(exportPath, original, new System.Text.UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         var stale = await project.BuildAsync(verify: null, []);
@@ -217,7 +218,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
         }
 
         await project.WriteLibrarySourceAsync(ExportingLibrarySource);
-        _ = await project.BuildAsync(verify: null, []);
+        var restoredLibrary = await project.BuildLibraryAsync();
+
+        Assert.That(restoredLibrary.ExitCode, Is.Zero, restoredLibrary.Output);
         var current = await File.ReadAllTextAsync(exportPath, TestContext.CurrentContext.CancellationToken);
         var stamps = System.Text.RegularExpressions.Regex.Matches(current, "\"sha256\":\"[0-9a-f]{64}\"");
 
