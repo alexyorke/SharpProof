@@ -27,6 +27,14 @@ internal sealed class FieldSemanticsCoverageTests
         }
         public struct Boxed { public int F; }
         public struct StructHolder { public static int Plain; }
+        public class NoCctorHolder
+        {
+            public static int Plain;
+            [ThreadStatic] public static int PerThread;
+            public static volatile int Shared;
+            public static readonly int Fixed;
+            public int Instance;
+        }
         public struct WithPrimary(int x) { public int F = x; }
         public readonly struct ReadonlyPrimary(int x) { public int F { get; } = x; }
         public struct Declared { public int F; public Declared(int x) { F = x; } }
@@ -70,6 +78,23 @@ internal sealed class FieldSemanticsCoverageTests
         var field = compilation.GetTypeByMetadataName("Holder")!.GetMembers(name).OfType<IFieldSymbol>().Single();
 
         Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, compilation.Assembly), Is.EqualTo(expected));
+    }
+
+    [TestCase("Plain", true, true)]
+    [TestCase("PerThread", false, false)]
+    [TestCase("Shared", false, false)]
+    [TestCase("Fixed", true, false)]
+    [TestCase("Instance", true, true)]
+    public void SupportedFieldReadAndWriteRejectThreadStaticWithoutStaticConstructor(string name, bool readable, bool writable)
+    {
+        var (compilation, _) = Compile();
+        var field = compilation.GetTypeByMetadataName("NoCctorHolder")!.GetMembers(name).OfType<IFieldSymbol>().Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(CSharpOperationSemantics.IsSupportedFieldRead(field), Is.EqualTo(readable));
+            Assert.That(CSharpOperationSemantics.IsSupportedFieldWrite(field, compilation.Assembly), Is.EqualTo(writable));
+        }
     }
 
     [Test]

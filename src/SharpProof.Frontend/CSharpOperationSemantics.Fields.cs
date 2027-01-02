@@ -109,7 +109,7 @@ internal static partial class CSharpOperationSemantics
             (field.IsStatic ? HasClassOrStructOwner(field) : field.ContainingType.IsReferenceType) &&
             !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             IsSupportedFieldWriteType(field.Type) &&
-            (!field.IsStatic || HasNoStaticConstructors(field));
+            (!field.IsStatic || HasNoStaticConstructors(field) && !HasThreadStaticAttribute(field));
     }
 
     internal static bool IsAutoPropertyValueStore(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool readOnlyStore = false)
@@ -262,7 +262,7 @@ internal static partial class CSharpOperationSemantics
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         return HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
             (IsValueDomain(field.Type) || IsAdmittedArrayField(field) || field.IsStatic && IsAdmittedArray(field.Type)) &&
-            (field.IsStatic ? HasNoStaticConstructors(field)
+            (field.IsStatic ? HasNoStaticConstructors(field) && !HasThreadStaticAttribute(field)
                 : field.ContainingType.IsReferenceType || IsReadableStructStorage(field.ContainingType));
     }
 
