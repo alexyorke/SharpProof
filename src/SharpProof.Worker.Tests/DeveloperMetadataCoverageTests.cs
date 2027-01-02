@@ -67,7 +67,7 @@ internal sealed class DeveloperMetadataCoverageTests
                     Contract.Requires(originalValue >= 0);
                     Contract.Ensures(Contract.Result<int>() == Contract.Result<int>());
                     Contract.Ensures(Contract.Result<int>() == originalValue);
-                    decimal? unsupported = 1.5m; unsupported++;
+                    nint? unsupported = 1; unsupported++;
                     throw null!;
                 }
             }

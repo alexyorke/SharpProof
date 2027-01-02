@@ -283,7 +283,7 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(System.Collections.Generic.List<double> list) { list[0] += 1.0; }", true)]
     [TestCase("void Target(Other o, System.Action cb) { o[\"k\"] += cb; }", true)]
     [TestCase("void Target(System.Collections.Generic.List<System.Action> list, System.Action cb) { list[0] += cb; }", true)]
-    [TestCase("void Target(Other o) { o.MN += 1.0m; }", false)]
+    [TestCase("void Target(Other o) { o.MN += 1.0m; }", true)]
     [TestCase("void Target(Other o) { o.Dyn += 1; }", false)]
     [TestCase("void Target(Other o) { o.N += 1; }", true)]
     [TestCase("void Target(Other o) { Util.First(new Other[][] { new Other[1] }[0]).Explicit += 1; }", true)]
