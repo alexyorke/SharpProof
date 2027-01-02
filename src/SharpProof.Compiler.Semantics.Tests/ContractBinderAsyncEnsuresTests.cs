@@ -41,11 +41,11 @@ public sealed class ContractBinderAsyncEnsuresTests
 
         var result = new TotalContractBinder(compilation, factory).BindTotal(context);
 
-        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedExpression), result.Failure.ToString());
+        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.InvalidIntrinsicSignature), result.Failure.ToString());
     }
 
     [Test]
-    public void ResultIntEnsuresOnAsyncFailsClosed()
+    public void ResultIntEnsuresOnAsyncBindsUnwrapped()
     {
         var (compilation, target) = Create(
             "public static async Task<int> M(int x) { Contract.Ensures(Contract.Result<int>() > 0); await Task.Yield(); return x; }"
@@ -55,7 +55,15 @@ public sealed class ContractBinderAsyncEnsuresTests
 
         var result = new TotalContractBinder(compilation, factory).BindTotal(context);
 
-        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.InvalidIntrinsicSignature), result.Failure.ToString());
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.None), result.Failure.ToString());
+            Assert.That(
+                result.Clauses.Select(static clause => clause.Kind),
+                Is.EqualTo(new[] { BoundContractKind.Ensures })
+            );
+            Assert.That(new ContractBinder(compilation).Bind(target).IsSuccess, Is.True);
+        }
     }
 
     [Test]
