@@ -120,9 +120,6 @@ internal static class ContractForCompanionValidator
 
         var byTarget = ImmutableDictionaryCapture.Create(targetMatches, static pair => pair.Key, static pair => pair.Value.ToImmutable(), comparer);
         var byCandidate = ImmutableDictionaryCapture.Create(candidateMatches, static pair => pair.Key, static pair => pair.Value.ToImmutable(), comparer);
-        var targetSurfaceIsComplete = targets.All(target =>
-            byTarget[target] is { Length: 1 } matches &&
-            byCandidate[matches[0]].Length == 1);
         var diagnosed = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
 
         void Diagnose(
@@ -151,30 +148,9 @@ internal static class ContractForCompanionValidator
                 continue;
             }
 
-            if (matches.Length == 1)
-            {
-                continue;
-            }
-
-            var mismatches = candidates.Where(candidate =>
-                    string.Equals(
-                        candidate.Name,
-                        target.Name,
-                        StringComparison.Ordinal) &&
-                    byCandidate[candidate].IsDefaultOrEmpty)
-                .ToImmutableArray();
-            if (mismatches.IsDefaultOrEmpty)
+            if (matches.IsDefaultOrEmpty)
             {
                 Diagnose(ContractForDiagnosticDescriptors.MissingMember, target, [target.Name, companion.Companion.Name]);
-                continue;
-            }
-
-            foreach (var mismatch in mismatches)
-            {
-                if (diagnosed.Add(mismatch))
-                {
-                    Diagnose(ContractForDiagnosticDescriptors.SignatureMismatch, mismatch, [mismatch.Name]);
-                }
             }
         }
 
@@ -186,30 +162,23 @@ internal static class ContractForCompanionValidator
             {
                 Diagnose(ContractForDiagnosticDescriptors.AmbiguousMember, candidate, [candidate.Name]);
             }
-            else if (targetSurfaceIsComplete &&
-                     matches.IsDefaultOrEmpty &&
+            else if (matches.IsDefaultOrEmpty &&
+                     candidate.DeclaredAccessibility != Accessibility.Private &&
                      diagnosed.Add(candidate))
             {
                 Diagnose(ContractForDiagnosticDescriptors.SignatureMismatch, candidate, [candidate.Name]);
             }
-        }
-
-        foreach (var target in targets)
-        {
-            var matches = byTarget[target];
-            if (matches.Length != 1 || byCandidate[matches[0]].Length != 1)
+            else if (matches.Length == 1 && byTarget[matches[0]].Length == 1)
             {
-                continue;
+                ValidateBody(
+                    ContractClauseInventoryBuilder.NormalizeCallable(candidate),
+                    clauses,
+                    intrinsics,
+                    diagnostics,
+                    compilation,
+                    companion.AttributeLocation,
+                    cancellationToken);
             }
-
-            ValidateBody(
-                ContractClauseInventoryBuilder.NormalizeCallable(matches[0]),
-                clauses,
-                intrinsics,
-                diagnostics,
-                compilation,
-                companion.AttributeLocation,
-                cancellationToken);
         }
     }
 
