@@ -184,9 +184,6 @@ internal static partial class CSharpOperationSemantics
             named.DeclaringSyntaxReferences.IsEmpty || named.ContainingType is { IsGenericType: true } ||
             !HasIndependentOwnerLayout(named))
         { return false; }
-        if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>
-            reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null }))
-        { return false; }
         foreach (var member in named.GetMembers())
         {
             if (member is IFieldSymbol { IsStatic: false, IsConst: false } field &&
