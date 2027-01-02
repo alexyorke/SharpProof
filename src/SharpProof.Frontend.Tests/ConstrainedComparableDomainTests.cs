@@ -258,6 +258,44 @@ public sealed class ConstrainedComparableDomainTests
         );
     }
 
+    [TestCase("array-elem", "int[] a = [1]; return a[0].CompareTo(a[0] = 2);", 0)]
+    [TestCase("array-elem-var-index", "int i = 0; int[] a = [1, 5]; return a[i].CompareTo(a[0] = 2);", 0)]
+    public async Task ArrayElementComparableReceiverObservesLiveTargetStorage(string name, string body, int expected)
+    {
+        var (lowered, factory) = await LowerTargetAsync(body);
+
+        Assert.That(lowered.IsExact, Is.True, $"[{name}] Expected exact lowering: {string.Join(", ", lowered.Abstentions)}");
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowered.Program,
+            null,
+            4096,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(
+            replay.Status == IrProgramExecutionStatus.Returned && !replay.ConsumedApproximation && replay.ReturnValue?.IntegerNumericValue == expected,
+            Is.True,
+            $"[{name}] Status={replay.Status}, Approx={replay.ConsumedApproximation}, Actual={replay.ReturnValue?.IntegerNumericValue}, Expected={expected}"
+        );
+    }
+
+    [Test]
+    public void ArrayParameterComparableReceiverLowersExactly()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int[] a) => a[0].CompareTo(a[0] = 2);");
+
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+    }
+
+    [TestCase("array-reassigned", "int[] a = [1]; return a[0].CompareTo((a = [99])[0]);")]
+    [TestCase("index-incremented", "int i = 0; int[] a = [1, 5]; return a[i].CompareTo(a[i++] = 2);")]
+    [TestCase("captured-reassigned", "int[] a = [1]; System.Func<int> f = () => { a = [99]; return 0; }; return a[0].CompareTo(f());")]
+    public async Task ArrayElementComparableReceiverWithReassignedStorageAbstains(string name, string body)
+    {
+        var (lowered, _) = await LowerTargetAsync(body);
+
+        Assert.That(lowered.IsExact, Is.False, $"[{name}]");
+    }
+
     private static async Task<(FrontendProgramLoweringResult Lowered, IrFactory Factory)> LowerTargetAsync(string body)
     {
         var tree = CSharpSyntaxTree.ParseText(
