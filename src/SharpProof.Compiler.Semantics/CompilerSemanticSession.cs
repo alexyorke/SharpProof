@@ -181,8 +181,6 @@ internal sealed class CompilerSemanticSession
 
         var exactSourcePreconditions = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
         var hasNonNamedPrecondition = false;
-        HashSet<string>? candidateNames = null;
-        HashSet<SyntaxToken>? declarationTokens = null;
         var hasGlobalUsingAlias = HasGlobalUsingAlias();
 
         foreach (var tree in Compilation.SyntaxTrees)
@@ -192,39 +190,15 @@ internal sealed class CompilerSemanticSession
                     tree,
                     hasGlobalUsingAlias,
                     exactSourcePreconditions,
-                    ref hasNonNamedPrecondition,
-                    ref candidateNames,
-                    ref declarationTokens))
+                    ref hasNonNamedPrecondition))
             {
                 return new(mayReachAnyCallPrecondition: true, exactSourcePreconditions: null);
             }
         }
 
-        if (hasNonNamedPrecondition || HasMetadataClosedContractCandidate())
-        {
-            return new(mayReachAnyCallPrecondition: true, exactSourcePreconditions);
-        }
-
-        if (candidateNames == null)
-        {
-            return new(mayReachAnyCallPrecondition: false, exactSourcePreconditions);
-        }
-
-        foreach (var tree in Compilation.SyntaxTrees)
-        {
-            _cancellationToken.ThrowIfCancellationRequested();
-            foreach (var token in tree.GetRoot(_cancellationToken).DescendantTokens())
-            {
-                if (token.IsKind(SyntaxKind.IdentifierToken) &&
-                    candidateNames.Contains(token.ValueText) &&
-                    !declarationTokens!.Contains(token))
-                {
-                    return new(mayReachAnyCallPrecondition: true, exactSourcePreconditions);
-                }
-            }
-        }
-
-        return new(mayReachAnyCallPrecondition: false, exactSourcePreconditions);
+        return new(
+            hasNonNamedPrecondition || HasMetadataClosedContractCandidate() || exactSourcePreconditions.Count > 0,
+            exactSourcePreconditions);
     }
 
     private bool HasMetadataClosedContractCandidate()
@@ -273,9 +247,7 @@ internal sealed class CompilerSemanticSession
         SyntaxTree tree,
         bool hasGlobalUsingAlias,
         HashSet<IMethodSymbol> exactSourcePreconditions,
-        ref bool hasNonNamedPrecondition,
-        ref HashSet<string>? candidateNames,
-        ref HashSet<SyntaxToken>? declarationTokens)
+        ref bool hasNonNamedPrecondition)
     {
         var root = tree.GetRoot(_cancellationToken);
         var hasUsingAlias = hasGlobalUsingAlias;
@@ -323,10 +295,7 @@ internal sealed class CompilerSemanticSession
             if (identifier.IsKind(SyntaxKind.None))
             {
                 hasNonNamedPrecondition = true;
-                continue;
             }
-            (candidateNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(identifier.ValueText);
-            (declarationTokens ??= []).Add(identifier);
         }
         return true;
     }
@@ -472,7 +441,13 @@ internal sealed class CompilerSemanticSession
                 break;
             case IPropertyReferenceOperation { Property: var property }:
                 if (property.GetMethod is { } getter && RecordDirectTarget(getter, ref seen, ref callees) ||
-                    property.SetMethod is { } setter && RecordDirectTarget(setter, ref seen, ref callees))
+                    property.SetMethod is { } setter && RecordDirectTarget(setter, ref seen, ref callees) ||
+                    includeTypeInitializers && property.IsStatic &&
+                    CollectTypeInitializersReachability(property.ContainingType, ref seen, ref callees, cancellationToken))
+                { return true; }
+                break;
+            case IFieldReferenceOperation { Field: { IsStatic: true } staticField }:
+                if (includeTypeInitializers && CollectTypeInitializersReachability(staticField.ContainingType, ref seen, ref callees, cancellationToken))
                 { return true; }
                 break;
             default:
@@ -528,7 +503,7 @@ internal sealed class CompilerSemanticSession
             var hasDirect = false;
             foreach (var member in normalizedType.GetMembers())
             {
-                if (member.IsStatic || member is not (IFieldSymbol or IPropertySymbol))
+                if (member is not (IFieldSymbol or IPropertySymbol))
                 { continue; }
                 foreach (var reference in member.DeclaringSyntaxReferences)
                 {
@@ -547,6 +522,19 @@ internal sealed class CompilerSemanticSession
                 }
                 if (hasDirect)
                 { break; }
+            }
+            if (!hasDirect)
+            {
+                foreach (var constructor in normalizedType.StaticConstructors)
+                {
+                    if (constructor.IsImplicitlyDeclared) { continue; }
+                    foreach (var reference in constructor.DeclaringSyntaxReferences)
+                    {
+                        if (CollectDeclarationReachability(reference.GetSyntax(cancellationToken), ref typeSeen, ref typeCallees, cancellationToken, includeTypeInitializers: false))
+                        { hasDirect = true; break; }
+                    }
+                    if (hasDirect) { break; }
+                }
             }
             summary = hasDirect
                 ? new DirectCallReachability(hasDirectPrecondition: true, [])
