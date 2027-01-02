@@ -198,26 +198,30 @@ internal static partial class CSharpOperationSemantics
         if (id.StartsWith("M:System.Text.RegularExpressions.Regex.", StringComparison.Ordinal))
         { return IsBoundRegex(type, compilation) && IsConstantRegex(creation); }
         if (!IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), compilation) ||
+            creation.Arguments.Length != constructor.Parameters.Length ||
             !creation.Arguments.All(static argument => argument is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None }))
         { return false; }
+        var ordered = new IArgumentOperation?[creation.Arguments.Length];
+        foreach (var argument in creation.Arguments)
+        {
+            var ordinal = argument.Parameter!.Ordinal;
+            if (ordinal < 0 || ordinal >= ordered.Length || ordered[ordinal] != null)
+            { return false; }
+            ordered[ordinal] = argument;
+        }
         var stored = ImmutableArray.CreateBuilder<IOperation>();
         var counts = new List<int>();
         var numbers = new List<long>();
         var texts = new List<string>();
-        foreach (var argument in creation.Arguments)
+        foreach (var argument in ordered)
         {
-            var parameter = argument.Parameter!;
-            if (id == DateTimeOffsetConstructor)
+            var parameter = argument!.Parameter!;
+            if (id == DateTimeOffsetConstructor && parameter.Ordinal == 6)
             {
-                if (parameter.Ordinal != numbers.Count)
+                if (argument.Value is not IFieldReferenceOperation { Instance: null, Field: { Name: "Zero" } offset } ||
+                    !IsBoundFrameworkType(offset.ContainingType, "System.TimeSpan", compilation))
                 { return false; }
-                if (parameter.Ordinal == 6)
-                {
-                    if (argument.Value is not IFieldReferenceOperation { Instance: null, Field: { Name: "Zero" } offset } ||
-                        !IsBoundFrameworkType(offset.ContainingType, "System.TimeSpan", compilation))
-                    { return false; }
-                    continue;
-                }
+                continue;
             }
             if (parameter.Type.TypeKind == TypeKind.Delegate)
             {
@@ -299,10 +303,14 @@ internal static partial class CSharpOperationSemantics
         var essence = parts[0].Trim().Split('/');
         if (essence.Length != 2 || essence.Any(static part => !IsToken(part.Trim())))
         { return false; }
-        return parts.Skip(1).All(static part =>
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return parts.Skip(1).All(part =>
         {
             var separator = part.IndexOf('=');
-            return separator > 0 && IsToken(part.Substring(0, separator).Trim()) && part.Substring(separator + 1).Trim().Length > 0;
+            if (separator <= 0)
+            { return false; }
+            var key = part.Substring(0, separator).Trim();
+            return IsToken(key) && seen.Add(key) && IsToken(part.Substring(separator + 1).Trim());
         });
 
         static bool IsToken(string value)
