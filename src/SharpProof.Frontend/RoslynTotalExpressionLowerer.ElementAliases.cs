@@ -44,13 +44,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return bound.ToImmutable(); }
 
         var ownerCaptured = context.OwnerCapturedStorage(spend);
-        var hasUnknownCaptures = ownerCaptured.IsDefault;
-        var capturedSymbols = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        if (!ownerCaptured.IsDefault)
-        {
-            foreach (var captured in ownerCaptured)
-            { capturedSymbols.Add(captured); }
-        }
         var captureCounts = new Dictionary<CaptureId, int>();
         foreach (var block in graph.Blocks)
         {
@@ -103,19 +96,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 {
                     captureCounts[capture.Id] = captureCounts.TryGetValue(capture.Id, out var count) ? count + 1 : 1;
                 }
-                else if (node is IAnonymousFunctionOperation or ILocalFunctionOperation)
-                {
-                    foreach (var inner in node.Descendants())
-                    {
-                        spend();
-                        if (inner is ILocalReferenceOperation innerLocal &&
-                            SymbolEqualityComparer.Default.Equals(innerLocal.Local.ContainingSymbol, owner))
-                        { capturedSymbols.Add(innerLocal.Local); }
-                        else if (inner is IParameterReferenceOperation innerParam &&
-                            SymbolEqualityComparer.Default.Equals(innerParam.Parameter.ContainingSymbol, owner))
-                        { capturedSymbols.Add(innerParam.Parameter); }
-                    }
-                }
             }
         }
 
@@ -131,7 +111,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     target == use)
                 {
                     if (binding.Parent is not (null or IExpressionStatementOperation { Parent: null }) ||
-                        !IsSupportedRefTarget(source, use.Local, context, capturedSymbols, hasUnknownCaptures))
+                        !IsSupportedRefTarget(source, use.Local, context, ownerCaptured))
                     { refused.Add(use.Local); }
                     else
                     { assignment = new(block, use, source); }
@@ -243,7 +223,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private static bool IsSupportedRefTarget(IOperation value, ILocalSymbol local, TotalLoweringContext context,
-        HashSet<ISymbol> capturedSymbols, bool hasUnknownCaptures)
+        ImmutableArray<ISymbol> capturedSymbols)
     {
         var type = local.Type;
         if (!CSharpOperationSemantics.IsAdmittedReferenceReturnType(type) ||
@@ -269,13 +249,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     (method.ReturnsByRef || local.RefKind == RefKind.RefReadOnly);
 
             case ILocalReferenceOperation { Local: { IsConst: false, IsFixed: false, IsForEach: false, IsUsing: false } targetLocal }:
-                return !hasUnknownCaptures &&
+                return !capturedSymbols.IsDefault &&
                     SymbolEqualityComparer.Default.Equals(targetLocal.ContainingSymbol, context.Target) &&
-                    !capturedSymbols.Contains(targetLocal);
+                    !capturedSymbols.Contains(targetLocal, SymbolEqualityComparer.Default);
 
             case IParameterReferenceOperation { Parameter: { IsThis: false } targetParam }:
-                if (hasUnknownCaptures || !context.OwnsParameter(targetParam) ||
-                    capturedSymbols.Contains(targetParam))
+                if (capturedSymbols.IsDefault || !context.OwnsParameter(targetParam) ||
+                    capturedSymbols.Contains(targetParam, SymbolEqualityComparer.Default))
                 { return false; }
                 return targetParam.RefKind == RefKind.None || context.HasPrivateOutputSlot(targetParam) ||
                     (CSharpOperationSemantics.IsScalar(targetParam.Type) || targetParam.Type.IsReferenceType ||

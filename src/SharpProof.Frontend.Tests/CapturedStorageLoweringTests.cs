@@ -640,4 +640,33 @@ public sealed class CapturedStorageLoweringTests
                     .StartsWith("reference-alias:", StringComparison.Ordinal));
         Assert.That(forgotten, Is.True);
     }
+
+    [TestCase("int Target(int x) { System.Func<string> name = () => nameof(x); ref int r = ref x; r = 42; return x; }", 42)]
+    [TestCase("int Target(int x) { int local = x; System.Func<string> name = () => nameof(local); ref int r = ref local; r = 42; return local; }", 42)]
+    [TestCase("int Target(int x) { int local = x; string Name() => nameof(local); ref int r = ref local; r = 42; return local; }", 42)]
+    public void RefLocalAllowsStorageOnlyMentionedByNameOfInLambdaOrLocalFunction(string member, int expected)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var inputs = System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, subject.Value(entry, 7));
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(
+            lowered.Program, inputs, 1000,
+            new IrProgramReplayOptions(request => subject.Factory.CreateNullValue(subject.Factory.GetVariableInfo(request.Variable).Type)),
+            TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+        Assert.That(subject.Invoke([7]), Is.EqualTo(expected));
+    }
+
+    [TestCase("int Target(int x) { System.Func<int> read = () => x; ref int r = ref x; r = 42; return x + read(); }")]
+    [TestCase("int Target(int x) { int local = x; System.Func<int> read = () => local; ref int r = ref local; r = 42; return local + read(); }")]
+    [TestCase("int Target(int x) { int local = x; int Read() => local; ref int r = ref local; r = 42; return local + Read(); }")]
+    public void RefLocalRejectsStorageCapturedByLambdaOrLocalFunction(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.False);
+    }
 }
