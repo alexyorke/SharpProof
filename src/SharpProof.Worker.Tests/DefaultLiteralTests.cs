@@ -16,7 +16,6 @@ public sealed class DefaultLiteralTests
     [TestCase("System.Guid g", "return g == default;")]
     [TestCase("", "Pair p = default; return p.X == 0;")]
     [TestCase("", "Pair p = default; return p.X != 0;")]
-    [TestCase("", "Point p = default; return p.X == 0;")]
     public async Task ItsValueIsUnknown(string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -31,6 +30,7 @@ public sealed class DefaultLiteralTests
     [TestCase("", "System.Guid g = default; return true;")]
     [TestCase("", "System.DateTime d = default; var x = 1; return x == 1;")]
     [TestCase("int x", "Pair p = default; return x == x;")]
+    [TestCase("", "Point p = default; return p.X == 0;")]
     [TestCase("ref System.Guid g, int x", "g = default; return x == x;")]
     public async Task TheRestOfTheBodyIsStillProven(string parameters, string body)
     {
