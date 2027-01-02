@@ -19,6 +19,28 @@ public sealed partial class ResourceBoundsTests
         "0",
         "0"
     )]
+    [TestCase("int left=2,right=3; while(left>1||right>0) { if(left>1) left--; else right--; }", "4", "0", "0")]
+    [TestCase(
+        "int i=0,j=0; while(i<n||j<m) { if(i<n) { var a=new int[2]; i++; } else { var b=new int[3]; j++; } }",
+        "(max(0, n) + max(0, m))",
+        "(max(0, n) + max(0, m))",
+        "((max(0, n) * 2) + (max(0, m) * 3))"
+    )]
+    [TestCase("for(int i=0,j=0;i<n||j<m;) { if(i<n) i++; else j++; }", "(max(0, n) + max(0, m))", "0", "0")]
+    [TestCase(
+        "int i=0,right=3; while(i<n||right>0) { if(i<n) { var a=new int[2]; i++; } else { var b=new int[3]; right--; } }",
+        "(max(0, n) + 3)",
+        "(max(0, n) + 3)",
+        "((max(0, n) * 2) + 9)"
+    )]
+    [TestCase("checked { int i=1,j=0; while(i<n||j<5) { if(i<n) i*=2; else j+=2; } }", "(ceil_log(max(0, n), 2) + 3)", "0", "0")]
+    [TestCase("long i=0; int j=0; while(i<n||j<m) { if(i<n) i++; else j++; }", "(max(0, n) + max(0, m))", "0", "0")]
+    [TestCase(
+        "int i=0,j=0; while(i<n||j<m) { if(i<n) { var a=new int[i]; i++; } else { var b=new int[j]; j++; } }",
+        "(max(0, n) + max(0, m))",
+        "(max(0, n) + max(0, m))",
+        "((max(0, n) * max(0, n)) + (max(0, m) * max(0, m)))"
+    )]
     [TestCase("int left=2,right=3; while(left>0||right>0) { if(left>0) { left--; } else { right--; } }", "5", "0", "0")]
     [TestCase(
         "int left=5,right=4; while(left>0||right>0) { if(left>0) { var a=new int[2]; left-=2; } else { var b=new int[3]; right--; } }",
@@ -102,7 +124,18 @@ public sealed partial class ResourceBoundsTests
 
     [TestCase("int left=2; while(left>0||left>0) { if(left>0) left--; else left--; }", "UnsupportedPhaseGuard")]
     [TestCase("int right=2; while(n>0||right>0) { if(n>0) n--; else right--; }", "UnsupportedPhaseGuard")]
-    [TestCase("int left=2,right=3; while(left>1||right>0) { if(left>1) left--; else right--; }", "UnsupportedPhaseGuard")]
+    [TestCase("int left=2,right=3; while(left>1||right>0) { if(left>0) left--; else right--; }", "UnsupportedPhaseSelection")]
+    [TestCase("int i=0,j=0; while(i<n||j<m) { if(i<m) i++; else j++; }", "UnsupportedPhaseSelection")]
+    [TestCase("int i=0,j=0; while(i<n||j<m) { if(i<n) i+=2; else j++; }", "LoopCounterMayOverflow")]
+    [TestCase("int i=-1,j=0; while(i<n||j<m) { if(i<n) i++; else j++; }", "UnsupportedLoopStart")]
+    [TestCase("int i=0,j=100; while(i<n||j<5) { if(i<n) { var a=new int[j]; i++; } else { j++; } }", "UnsupportedAllocationSize")]
+    [TestCase("checked { int i=0,j=0; while(i<5||j<2) { if(i<5) { i+=2; } else { var a=new int[i]; j++; } } }", "UnsupportedAllocationSize")]
+    [TestCase("int i=0,j=0; while(i<n||j<m) { if(i<n) { j++; i++; } else { j++; } }", "UnstableInputOrCounter")]
+    [TestCase("int left=2,right=3; while(left>2||right>0) { if(left>2) left/=2; else right--; }", "UnprovedLoopProgress")]
+    [TestCase(
+        "for(int a=0;a<n;a++) { for(int b=0;b<n;b++) { int i=0,j=0; while(i<a||j<1) { if(i<b) i++; else j++; } } }",
+        "UnsupportedPhaseSelection"
+    )]
     [TestCase("int left=2,right=3; while(left>0||right>0) { if(left>0) left--; }", "UnsupportedPhaseSelection")]
     [TestCase("int left=2,right=3; while(left>0||right>0) { if(right>0) right--; else left--; }", "UnsupportedPhaseSelection")]
     [TestCase("int left=2,right=3; while(left>0||right>0) { int other=0; if(left>0) left--; else right--; }", "UnsupportedPhaseSelection")]
@@ -334,5 +367,45 @@ public sealed partial class ResourceBoundsTests
         }
 
         Assert.That(checkedExecutions, Is.EqualTo(100));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void IncreasingAndMixedPhasedBoundsMatchIndependentExecutions(bool mixed)
+    {
+        for (int leftLimit = -1; leftLimit <= 6; leftLimit++)
+        {
+            for (int rightLimit = -1; rightLimit <= 6; rightLimit++)
+            {
+                int left = 0,
+                    right = mixed ? Math.Max(0, rightLimit) : 0,
+                    entries = 0,
+                    arrays = 0,
+                    elements = 0;
+                while (left < leftLimit || (mixed ? right > 1 : right < rightLimit))
+                {
+                    Assert.That(++entries, Is.LessThan(100));
+                    arrays++;
+                    if (left < leftLimit)
+                    {
+                        elements += 2;
+                        left += 2;
+                    }
+                    else
+                    {
+                        elements += 3;
+                        right = mixed ? right - 1 : right + 1;
+                    }
+                }
+                var body = mixed
+                    ? $"int i=0,right={Math.Max(0, rightLimit)}; checked {{ while(i<{leftLimit}||right>1) {{ if(i<{leftLimit}) {{ var a=new int[2]; i+=2; }} else {{ var b=new int[3]; right--; }} }} }}"
+                    : $"int i=0,j=0; checked {{ while(i<{leftLimit}||j<{rightLimit}) {{ if(i<{leftLimit}) {{ var a=new int[2]; i+=2; }} else {{ var b=new int[3]; j++; }} }} }}";
+                var result = Analyze(body);
+                Assert.That(result.Proven, Is.True, result.UnknownReason);
+                Assert.That(result.Bounds!.LoopIterations.Constant, Is.EqualTo(new System.Numerics.BigInteger(entries)));
+                Assert.That(result.Bounds.Arrays.Constant, Is.EqualTo(new System.Numerics.BigInteger(arrays)));
+                Assert.That(result.Bounds.Elements.Constant, Is.EqualTo(new System.Numerics.BigInteger(elements)));
+            }
+        }
     }
 }
