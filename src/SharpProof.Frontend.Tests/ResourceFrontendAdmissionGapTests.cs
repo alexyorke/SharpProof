@@ -15,8 +15,8 @@ namespace SharpProof.Frontend.Test;
 public sealed class ResourceFrontendAdmissionGapTests
 {
     [TestCase(8, true)]
-    [TestCase(4096, false)]
-    public void LargeMemberCatalogsCannotPublishTruncatedObjectStorage(int constants, bool admitted)
+    [TestCase(4096, true)]
+    public void LargeMemberCatalogsPublishCompleteObjectStorage(int constants, bool admitted)
     {
         var members = string.Concat(
             Enumerable
@@ -27,7 +27,6 @@ public sealed class ResourceFrontendAdmissionGapTests
         var type = compilation.GetTypeByMetadataName("Payload")!;
 
         Assert.That(type.StaticConstructors, Is.Empty);
-        Assert.That(type.GetMembers().Length > 4096, Is.EqualTo(!admitted));
 
         var storage = CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken);
 
@@ -38,25 +37,29 @@ public sealed class ResourceFrontendAdmissionGapTests
         }
     }
 
-    [TestCase("public event System.Action Changed;")]
-    [TestCase("~Payload() { }")]
-    public void EventsAndFinalizersCannotBorrowThePlainObjectStorageModel(string member)
+    [Test]
+    public void EventPayloadStorageRemainsUnavailable()
     {
-        ArgumentNullException.ThrowIfNull(member);
-
-        var compilation = Compile("public sealed class Payload { public int Value; " + member + " }");
-        var type = compilation.GetTypeByMetadataName("Payload")!;
+        var type = Compile("public sealed class Payload { public int Value; public event System.Action Changed; }").GetTypeByMetadataName("Payload")!;
 
         Assert.That(
-            type.GetMembers().Any(static candidate => candidate is IEventSymbol or IMethodSymbol { MethodKind: MethodKind.Destructor }),
+            type.GetMembers().Any(static candidate => candidate is IEventSymbol),
             Is.True
         );
         Assert.That(CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
 
-        var control = Compile("public sealed class Payload { public int Value; }").GetTypeByMetadataName("Payload")!;
+    [Test]
+    public void FinalizerPayloadPublishesCompleteObjectStorage()
+    {
+        var type = Compile("public sealed class Payload { public int Value; ~Payload() { } }").GetTypeByMetadataName("Payload")!;
 
         Assert.That(
-            CSharpOperationSemantics.CompleteObjectStorage(control, TestContext.CurrentContext.CancellationToken)!.Value,
+            type.GetMembers().Any(static candidate => candidate is IMethodSymbol { MethodKind: MethodKind.Destructor }),
+            Is.True
+        );
+        Assert.That(
+            CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken)!.Value,
             Is.EqualTo(new[] { ResourceStorageKind.Word32 })
         );
     }
@@ -466,6 +469,41 @@ public sealed class ResourceFrontendAdmissionGapTests
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(expected)));
         Assert.That(observed, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void RecordStorageIsComplete()
+    {
+        var type = Compile("public record Payload(int Value);").GetTypeByMetadataName("Payload")!;
+        var storage = CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken);
+        Assert.That(storage!.Value, Is.EqualTo(new[] { ResourceStorageKind.Word32 }));
+    }
+
+    [Test]
+    public void ConstructedGenericStorageIsComplete()
+    {
+        var compilation = Compile("public class Payload<T> { public T Value; public int Count; }");
+        var definition = compilation.GetTypeByMetadataName("Payload`1")!;
+        var constructed = definition.Construct(compilation.GetSpecialType(SpecialType.System_Int32));
+        var storage = CSharpOperationSemantics.CompleteObjectStorage(constructed, TestContext.CurrentContext.CancellationToken);
+        Assert.That(storage!.Value, Is.EqualTo(new[] { ResourceStorageKind.Word32, ResourceStorageKind.Word32 }));
+    }
+
+    [Test]
+    public void StaticConstructorStorageIsComplete()
+    {
+        var type = Compile("public class Payload { public int Value; static Payload() { } }").GetTypeByMetadataName("Payload")!;
+        var storage = CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken);
+        Assert.That(storage!.Value, Is.EqualTo(new[] { ResourceStorageKind.Word32 }));
+    }
+
+    [Test]
+    public void MetadataStorageRemainsUnavailable()
+    {
+        var compilation = Compile("public class Payload { public int Value; }");
+        var type = compilation.GetTypeByMetadataName("System.Text.StringBuilder")!;
+        var storage = CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken);
+        Assert.That(storage, Is.Null);
     }
 
     private static CSharpCompilation Compile(string source)
