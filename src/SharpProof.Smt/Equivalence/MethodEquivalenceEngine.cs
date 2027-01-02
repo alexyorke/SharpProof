@@ -27,30 +27,27 @@ internal static class MethodEquivalenceEngine
         await using var session = new CallableSolverSession(factory, options);
         var kernel = new ProofKernel(session);
 
-        if (product.Left.HasPrecondition || product.Right.HasPrecondition)
+        var samePrecondition = factory.Binary(
+            IrBinaryOperator.Equal,
+            product.Left.Precondition,
+            product.Right.Precondition);
+        var preconditionQuery = new VerificationQuery(
+            factory,
+            [],
+            new Goal(factory, samePrecondition, ProofDiagnosticKind.Precondition, new SourceLocationId(0)),
+            product.SharedInputs);
+
+        var preOutcome = await kernel.VerifyAsync(preconditionQuery, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (preOutcome is UnknownOutcome preUnknown)
         {
-            var samePrecondition = factory.Binary(
-                IrBinaryOperator.Equal,
-                product.Left.Precondition,
-                product.Right.Precondition);
-            var preconditionQuery = new VerificationQuery(
-                factory,
-                [],
-                new Goal(factory, samePrecondition, ProofDiagnosticKind.Precondition, new SourceLocationId(0)),
-                product.SharedInputs);
+            return MethodEquivalenceResult.Unknown(preUnknown.Reason, session.ConsumedResourceCount);
+        }
 
-            var preOutcome = await kernel.VerifyAsync(preconditionQuery, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (preOutcome is UnknownOutcome preUnknown)
-            {
-                return MethodEquivalenceResult.Unknown(preUnknown.Reason, session.ConsumedResourceCount);
-            }
-
-            if (preOutcome is RefutedOutcome preRefuted)
-            {
-                return ValidatePreconditionMismatch(product, preRefuted.Model.Assignments, session.ConsumedResourceCount, cancellationToken);
-            }
+        if (preOutcome is RefutedOutcome preRefuted)
+        {
+            return ValidatePreconditionMismatch(product, preRefuted.Model.Assignments, session.ConsumedResourceCount, cancellationToken);
         }
 
         var assumptions = ImmutableArray.CreateBuilder<Assumption>(

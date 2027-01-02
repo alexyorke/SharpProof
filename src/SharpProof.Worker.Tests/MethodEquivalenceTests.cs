@@ -123,6 +123,149 @@ public sealed class MethodEquivalenceTests
     }
 
     [Test]
+    public async Task InstanceMethodsIgnoringReceiverAreProven()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public class Subject {
+                [EquivalentTo("instance-ignore")]
+                public int IncA(int x) => unchecked(x + 1);
+
+                [EquivalentTo("instance-ignore")]
+                public int IncB(int x) => unchecked(1 + x);
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [Test]
+    public async Task InstanceMethodDivergenceIgnoringReceiverIsRefuted()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public class Subject {
+                [EquivalentTo("instance-diverge")]
+                public int IncA(int x) => unchecked(x + 1);
+
+                [EquivalentTo("instance-diverge")]
+                public int IncB(int x) => unchecked(x + 2);
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(claim.Result.EquivalenceWitness, Is.Not.Null);
+    }
+
+    [Test]
+    public async Task UnusedObjectParameterIsProven()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Subject {
+                [EquivalentTo("object-ignore")]
+                public static int IncA(object o, int x) => unchecked(x + 1);
+
+                [EquivalentTo("object-ignore")]
+                public static int IncB(object o, int x) => unchecked(1 + x);
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [Test]
+    public async Task ObjectNullComparisonRefactoringIsProven()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Subject {
+                [EquivalentTo("object-null")]
+                public static int IsNullA(object o) => o == null ? 1 : 0;
+
+                [EquivalentTo("object-null")]
+                public static int IsNullB(object o) => o != null ? 0 : 1;
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [Test]
+    public async Task ObjectNullComparisonDivergenceIsRefuted()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Subject {
+                [EquivalentTo("object-null-diverge")]
+                public static int IsNullA(object o) => o == null ? 1 : 0;
+
+                [EquivalentTo("object-null-diverge")]
+                public static int AlwaysZero(object o) => 0;
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(claim.Result.EquivalenceWitness, Is.Not.Null);
+        Assert.That(claim.Result.EquivalenceWitness!.Counterexample, Does.Contain("o = null"));
+    }
+
+    [Test]
+    public async Task ObjectArrayLengthRefactoringIsProven()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Subject {
+                [EquivalentTo("object-array-length")]
+                public static int LenA(object[] a) => a.Length;
+
+                [EquivalentTo("object-array-length")]
+                public static int LenB(object[] a) => a.Length > 0 ? a.Length : 0;
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [Test]
+    public async Task DistinctReferenceParametersAreNotConflated()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Subject {
+                [EquivalentTo("ref-identity")]
+                public static int SameRef(object a, object b) => a == b ? 1 : 0;
+
+                [EquivalentTo("ref-identity")]
+                public static int AlwaysOne(object a, object b) => 1;
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [Test]
     public async Task OffByOneMismatchIsRefutedWithConcreteInputsAndOutputs()
     {
         const string source = """
