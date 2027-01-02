@@ -104,6 +104,44 @@ public sealed class ConformanceTests
         Assert.That(parameter.Maximum, Is.EqualTo(9L));
     }
 
+    [TestCase("""{"type":"integer","minimum":10,"maximum":5}""")]
+    [TestCase("""{"type":"integer","minimum":1.2,"maximum":1.8}""")]
+    [TestCase("""{"type":"integer","exclusiveMinimum":1,"exclusiveMaximum":2}""")]
+    [TestCase("""{"type":"integer","minimum":5,"exclusiveMinimum":true,"maximum":5}""")]
+    public async Task AnUnsatisfiableIntegerRangeSkipsOperationInsteadOfThrowing(string schema)
+    {
+        var document =
+            """{"openapi":"3.1.0","paths":{"/empty":{"get":{"parameters":[{"name":"x","in":"query","required":true,"schema":"""
+            + schema
+            + """}],"responses":{"200":{"description":"OK"}}}}}}""";
+        using var service = new FakeService((uri, body) => 200);
+        var result = await RunAsync(document, service);
+
+        Assert.That(result.Probes, Is.Zero);
+        Assert.That(result.Skipped, Has.Length.EqualTo(1));
+        Assert.That(result.Skipped[0], Does.Contain("unsatisfiable integer range"));
+        Assert.That(service.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task AValidSingleIntegerOperationIsStillProbedAlongsideAnUnsatisfiableOne()
+    {
+        const string document = """
+            {"openapi":"3.1.0","paths":{
+              "/empty":{"get":{"parameters":[{"name":"x","in":"query","required":true,"schema":{"type":"integer","exclusiveMinimum":1,"exclusiveMaximum":2}}],"responses":{"200":{"description":"OK"}}}},
+              "/valid":{"get":{"parameters":[{"name":"x","in":"query","required":true,"schema":{"type":"integer","minimum":1.5,"exclusiveMaximum":2.5}}],"responses":{"200":{"description":"OK"}}}}
+            }}
+            """;
+        using var service = new FakeService((uri, body) => QueryInt(uri, "x") == 2 ? 200 : 400);
+        var result = await RunAsync(document, service);
+
+        Assert.That(result.Skipped, Has.Length.EqualTo(1));
+        Assert.That(result.Skipped[0], Does.StartWith("GET /empty:").And.Contain("unsatisfiable integer range"));
+        Assert.That(result.Findings, Is.Empty);
+        Assert.That(result.Matched, Is.EqualTo(4));
+        Assert.That(result.Inconclusive, Is.Zero);
+    }
+
     [Test]
     public async Task AParameterWithAnEnumerationIsSkippedWithItsReason()
     {
