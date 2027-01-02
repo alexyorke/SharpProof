@@ -63,6 +63,16 @@ internal sealed partial class RoslynTotalProgramLowerer
             !IsUnprotectedRegion(first.EnclosingRegion))
         { return; }
 
+        // Pure entry-guard clauses (e.g. null or range checks that return an
+        // entry value or throw a core exception) cannot observe a static
+        // initializer. Advance past them to the single continuation block.
+        var skipped = new HashSet<BasicBlock>();
+        while (skipped.Add(first) && TrySkipPureEntryGuard(first, out var guardedNext))
+        {
+            SpendRegion();
+            first = guardedNext;
+        }
+
         HashSet<IOperation>? observations = null;
         var valuePrefix = false;
         for (var i = 0; i <= first.Operations.Length; i++)
@@ -270,6 +280,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         foreach (var block in graph.Blocks)
         {
             SpendRegion();
+            if (IsPureExitBlock(block))
+            { continue; }
             var eligible = prefix.Contains(block) || block == candidateArm;
             foreach (var root in block.Operations.Append(block.BranchValue))
             {
@@ -284,6 +296,34 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
         }
         return false;
+    }
+
+    private bool TrySkipPureEntryGuard(BasicBlock block, out BasicBlock continuation)
+    {
+        continuation = null!;
+        if (block.ConditionKind is not (ControlFlowConditionKind.WhenTrue or ControlFlowConditionKind.WhenFalse) ||
+            block.BranchValue is not { } condition || !IsEntryInput(condition) ||
+            block.ConditionalSuccessor is not { Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true, Destination: { } left } ||
+            block.FallThroughSuccessor is not { Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true, Destination: { } right } ||
+            !block.Operations.All(op => _context.IsSpecificationOperation(op) ||
+                op is IExpressionStatementOperation { Operation: var expr } && _context.IsSpecificationOperation(expr)))
+        { return false; }
+        BasicBlock? next = IsPureExitBlock(left) ? right : IsPureExitBlock(right) ? left : null;
+        if (next == null || next.Predecessors.Length != 1 || !IsUnprotectedRegion(next.EnclosingRegion))
+        { return false; }
+        continuation = next;
+        return true;
+    }
+
+    private static bool IsPureExitBlock(BasicBlock block)
+    {
+        if (!IsUnprotectedRegion(block.EnclosingRegion) || !block.Operations.IsEmpty ||
+            block.FallThroughSuccessor is not { FinallyRegions.IsEmpty: true } exit)
+        { return false; }
+        return exit.Semantics == ControlFlowBranchSemantics.Return &&
+                (block.BranchValue == null || IsEntryInput(block.BranchValue)) ||
+            exit.Semantics == ControlFlowBranchSemantics.Throw &&
+                IsPureCoreExceptionCreation(block.BranchValue);
     }
 
     private IMemberReferenceOperation? ConditionalArmCandidate(BasicBlock arm)

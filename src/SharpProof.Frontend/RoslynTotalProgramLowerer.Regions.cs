@@ -137,6 +137,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         _regionSource = graph.Blocks[0];
         var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
         continuation = InitializeVirtualArgumentCall(continuation) ?? continuation;
+        PlanFieldInitialization(graph, continuation);
         _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         _blocks[graph.Blocks[0]] = EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
         var localInitialization = _regionLocals.Count == 0 ? default : RegionLocalInitialization();
@@ -147,6 +148,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             var block = _blocks[source];
             if (!source.IsReachable && !_compilerElision.IsRestored(source))
             { Return(block, structural, ImpossibleResult(source), unreachable: true); continue; }
+            var initializedBefore = _expressions.InitializedAtEntry;
             for (var ordinal = 0; ordinal < source.Operations.Length; ordinal++)
             {
                 SpendRegion();
@@ -158,6 +160,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (localInitialization == (source, source.Operations.Length))
             { InitializeRegionLocals(block, structural); }
             RegionTerminator(source, block, structural);
+            // Only the candidate arm ran the deferred initializer; other arms and joins did not.
+            if (source == _conditionalArm)
+            { _expressions.InitializedAtEntry = initializedBefore; }
         }
         ResolveRegionRethrows();
         foreach (var filter in _regionFilterOrder)
