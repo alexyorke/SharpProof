@@ -101,17 +101,12 @@ internal static partial class AnalyzerFeaturePipeline
         EffectContractDiagnostics.ValidateArguments(method, session, context.ReportDiagnostic);
         ClosedContractDiagnostics.Validate(method, session, context.ReportDiagnostic);
         EquivalenceDiagnostics.ValidateMethodAttributes(method, session, context.ReportDiagnostic, context.CancellationToken);
-        var rejectedContractApi =
-            session.Attributes.GetRejectedSelectionFeatures(
-                method,
-                out var rejectedCallableFeatures) !=
-            ContractSelectionFeatures.None;
-        var rejectedCallableApi = rejectedCallableFeatures !=
-            ContractSelectionFeatures.None;
-        ReportRejectedContractApiOnce(
-            rejectedCallableApi, method, session, context.ReportDiagnostic, context.CancellationToken);
-        var selection = GetSelection(
-            method, session, context.ReportDiagnostic, context.CancellationToken);
+        if (!TryResolveAdmission(method, firstDeclaration, context.Compilation, session,
+                context.ReportDiagnostic, context.CancellationToken,
+                out var selection, out var rejectedContractApi, checkClauses: false))
+        {
+            return;
+        }
         var isConcreteSemicolonAccessor =
             IsConcreteSemicolonAccessor(method, context.CancellationToken);
         if (!selection.Any ||
@@ -119,8 +114,7 @@ internal static partial class AnalyzerFeaturePipeline
         {
             return;
         }
-
-        if (TryRecordSuppressed(method, selection, session))
+        if (TryRecordTerminalOutcome(method, selection, rejectedContractApi, session))
         {
             return;
         }
@@ -147,13 +141,6 @@ internal static partial class AnalyzerFeaturePipeline
         }
         else
         {
-            if (TryRecordRejectedContractAbstention(
-                    method,
-                    rejectedContractApi,
-                    session))
-            {
-                return;
-            }
             var contractSource = session.ResolveContractSource(method);
             if (contractSource.UsesCompanion &&
                 contractSource.Failure == ContractBindingFailure.None &&
@@ -243,20 +230,9 @@ internal static partial class AnalyzerFeaturePipeline
             session.RecordSemanticOutcome(method, AnalyzerSemanticOutcome.Abstained);
             return;
         }
-        var rejectedContractApi =
-            session.Attributes.GetRejectedSelectionFeatures(method) !=
-                ContractSelectionFeatures.None ||
-            session.GetContractClauses(method)
-                .HasRejectedContractApiUsage;
-        var selection = GetSelection(
-            method, session, context.ReportDiagnostic, context.CancellationToken);
-        if (!selection.Any &&
-            !rejectedContractApi &&
-            AnalyzerGeneratedCodePolicy.IsGenerated(
-                method,
-                declaration.SyntaxTree,
-                context.Compilation,
-                context.CancellationToken))
+        if (!TryResolveAdmission(method, declaration, context.Compilation, session,
+                context.ReportDiagnostic, context.CancellationToken,
+                out var selection, out var rejectedContractApi))
         {
             return;
         }
@@ -272,14 +248,7 @@ internal static partial class AnalyzerFeaturePipeline
             session,
             context.ReportDiagnostic,
             context.CancellationToken);
-        if (TryRecordRejectedContractAbstention(
-                method,
-                rejectedContractApi,
-                session))
-        {
-            return;
-        }
-        if (TryRecordSuppressed(method, selection, session))
+        if (TryRecordTerminalOutcome(method, selection, rejectedContractApi, session))
         {
             return;
         }
@@ -362,21 +331,9 @@ internal static partial class AnalyzerFeaturePipeline
         {
             return;
         }
-        var rejectedContractApi =
-            session.Attributes.GetRejectedSelectionFeatures(method) !=
-            ContractSelectionFeatures.None;
-        var selection = GetSelection(
-            method,
-            session,
-            context.ReportDiagnostic,
-            context.CancellationToken);
-        if (!selection.Any &&
-            !rejectedContractApi &&
-            AnalyzerGeneratedCodePolicy.IsGenerated(
-                method,
-                context.Node.SyntaxTree,
-                context.Compilation,
-                context.CancellationToken))
+        if (!TryResolveAdmission(method, context.Node, context.Compilation, session,
+                context.ReportDiagnostic, context.CancellationToken,
+                out var selection, out var rejectedContractApi))
         {
             return;
         }
@@ -401,14 +358,7 @@ internal static partial class AnalyzerFeaturePipeline
         {
             return;
         }
-        if (TryRecordRejectedContractAbstention(
-                method,
-                rejectedContractApi,
-                session))
-        {
-            return;
-        }
-        if (TryRecordSuppressed(method, selection, session))
+        if (TryRecordTerminalOutcome(method, selection, rejectedContractApi, session))
         {
             return;
         }
@@ -617,20 +567,39 @@ internal static partial class AnalyzerFeaturePipeline
             !intrinsicViolations.IsDefaultOrEmpty;
     }
 
-    private static bool TryRecordRejectedContractAbstention(
-        IMethodSymbol method,
-        bool rejectedContractApi,
-        AnalyzerSession session)
+    private static bool TryResolveAdmission(
+        IMethodSymbol method, SyntaxNode declaration, Compilation compilation, AnalyzerSession session,
+        Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken,
+        out MethodSelection selection, out bool rejectedContractApi, bool checkClauses = true)
     {
-        if (!rejectedContractApi)
+        rejectedContractApi = session.Attributes.GetRejectedSelectionFeatures(
+            method, out var rejectedCallableFeatures) != ContractSelectionFeatures.None ||
+            (checkClauses && session.GetContractClauses(method).HasRejectedContractApiUsage);
+        if (!checkClauses)
         {
-            return false;
+            ReportRejectedContractApiOnce(
+                rejectedCallableFeatures != ContractSelectionFeatures.None,
+                method, session, reportDiagnostic, cancellationToken);
         }
+        selection = GetSelection(method, session, reportDiagnostic, cancellationToken);
+        return selection.Any || rejectedContractApi ||
+            !AnalyzerGeneratedCodePolicy.IsGenerated(method, declaration.SyntaxTree, compilation, cancellationToken);
+    }
 
-        session.RecordSemanticOutcome(
-            method,
-            AnalyzerSemanticOutcome.Abstained);
-        return true;
+    private static bool TryRecordTerminalOutcome(
+        IMethodSymbol method, MethodSelection selection, bool rejectedContractApi, AnalyzerSession session)
+    {
+        if (rejectedContractApi)
+        {
+            session.RecordSemanticOutcome(method, AnalyzerSemanticOutcome.Abstained);
+            return true;
+        }
+        if (selection.IsSuppressed)
+        {
+            session.RecordSemanticOutcome(method, AnalyzerSemanticOutcome.Suppressed);
+            return true;
+        }
+        return false;
     }
 
     private static void ReportInvalidIntrinsics(
@@ -671,22 +640,6 @@ internal static partial class AnalyzerFeaturePipeline
         var suppressed = SharpProofControlAttributePolicy.ValidateAndShouldSuppress(
             method, session, reportDiagnostic, cancellationToken);
         return new(features, suppressed);
-    }
-
-    private static bool TryRecordSuppressed(
-        IMethodSymbol method,
-        MethodSelection selection,
-        AnalyzerSession session)
-    {
-        if (!selection.IsSuppressed)
-        {
-            return false;
-        }
-
-        session.RecordSemanticOutcome(
-            method,
-            AnalyzerSemanticOutcome.Suppressed);
-        return true;
     }
 
     private static void ReportSelectedAnalysisIncomplete(
