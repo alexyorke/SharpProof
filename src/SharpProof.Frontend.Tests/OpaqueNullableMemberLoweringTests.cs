@@ -72,8 +72,9 @@ public sealed class OpaqueNullableMemberLoweringTests
             .Where(static item => item.Origin == IrHavocOrigin.Approximation)
             .SelectMany(static item => item.Variables)
             .ToArray();
-        // Both before and after the mutating fallback, opaque parts are approximated independently.
-        Assert.That(havocs.Length, Is.GreaterThanOrEqualTo(4));
+        // Receiver parts are re-derived from the tracked receiver before and after the
+        // fallback; the remaining approximation is the mutating call itself.
+        Assert.That(havocs.Length, Is.GreaterThanOrEqualTo(1));
     }
 
     [TestCase("bool Target(double? value) => value.HasValue;")]

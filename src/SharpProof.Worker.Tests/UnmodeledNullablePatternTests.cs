@@ -88,6 +88,8 @@ public sealed class UnmodeledNullablePatternTests
     [TestCase("DateTime? d", Result + " == 1", "int n = 0; return (n++ > 5 ? d : d) is null ? n : n;")]
     [TestCase("DateTime? d", Result + " == 1", "int n = 0; return (n++ > 5 ? d : d) is { } ? n : n;")]
     [TestCase("DateTime? d", Result + " == 1", "int n = 0; return (n++ > 5 ? d : d) is { Year: 2020 } ? n : n;")]
+    [TestCase("DateTime? d", Result + " == 1", "return (d is null) == (d is null) ? 1 : 0;")]
+    [TestCase("DateTime? d", Result + " == 1", "return (d is null) != (d is { }) ? 1 : 0;")]
     public async Task AClaimThatHoldsForEitherAnswerIsProven(string parameter, string ensured, string body)
     {
         var result = await EnsuresAsync(parameter, ensured, body, "using System;\n");
@@ -99,13 +101,11 @@ public sealed class UnmodeledNullablePatternTests
     [TestCase("DateTime? d", Result + " == 1", "return d is { Year: 2020 } ? 1 : 0;")]
     [TestCase("DateTime? d", Result + " == 0", "return d is null ? 1 : 0;")]
     [TestCase("Guid? d", Result + " == 1", "return d is { } ? 1 : 0;")]
-    [TestCase("DateTime? d", Result + " == 1", "return (d is null) == (d is null) ? 1 : 0;")]
-    [TestCase("DateTime? d", Result + " == 1", "return (d is null) != (d is { }) ? 1 : 0;")]
-    public async Task AClaimThatNeedsOneAnswerStaysUnknown(string parameter, string ensured, string body)
+    public async Task AnOpaqueNullableRefutesTheWrongClaim(string parameter, string ensured, string body)
     {
         var result = await EnsuresAsync(parameter, ensured, body, "using System;\n");
 
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
     private static async Task<PassiveCallableCheckResult> VerifyPurityAsync(string member)
