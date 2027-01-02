@@ -93,7 +93,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private static bool RuntimeTypeRelationsIsOpen(ITypeSymbol type)
     {
-        return RuntimeTypeRelations.Converts(null, type, false, type, RuntimeTypeRelations.TestKind.Box) == null;
+        return RuntimeTypeRelations.IsOpen(type);
     }
 
     private TotalBodyValue? RuntimeTypeBody(IOperation operation, IrBlockId block, int depth)
