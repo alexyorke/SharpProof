@@ -29,6 +29,14 @@ public sealed class FunctionPointerEnumInvocationLoweringTests
     [TestCase("public static void Target(delegate*<void> callback) => callback();")]
     [TestCase("public static long Target(delegate*<int, long> callback) => callback(1);")]
     [TestCase("public static string Target(delegate*<string> callback) => callback();")]
+    [TestCase("public static void Target(delegate*<System.Span<int>, void> callback, System.Span<int> data) => callback(data);")]
+    [TestCase("public static int Target(delegate*<System.Span<int>, void> callback) { System.Span<int> s = stackalloc int[2]; s[0] = 42; callback(s); return s[0]; }")]
+    [TestCase("public static System.Span<int> Target(delegate*<System.Span<int>> callback) => callback();")]
+    [TestCase("public static void Target(delegate*<System.ReadOnlySpan<int>, void> callback, System.ReadOnlySpan<int> data) => callback(data);")]
+    [TestCase("public static void Target(delegate*<int[][], void> callback, int[][] data) => callback(data);")]
+    [TestCase("public static int[][] Target(delegate*<int[][]> callback) => callback();")]
+    [TestCase("public static double Target(delegate*<double, double> callback, double x) => callback(x);")]
+    [TestCase("public static int Target(delegate*<void*, int> callback, void* p) => callback(p);")]
     public async Task FunctionPointerInvocationReturningEnumLowersExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -43,9 +51,10 @@ public sealed class FunctionPointerEnumInvocationLoweringTests
         Assert.That(instructions.OfType<IrThrowInstruction>().Select(static item => item.ExceptionKind), Does.Contain(IrExceptionKind.Unknown));
     }
 
-    [TestCase("public static System.Span<int> Target(delegate*<System.Span<int>> callback) => callback();")]
     [TestCase("public static int Target(delegate*<ref int> callback) => callback();")]
     [TestCase("public static int Target(delegate*<ref readonly int> callback) => callback();")]
+    [TestCase("public static void Target(delegate*<ref System.Span<int>, void> callback, ref System.Span<int> data) => callback(ref data);")]
+    [TestCase("public static void Target(delegate*<in System.Span<int>, void> callback, System.Span<int> data) => callback(in data);")]
     public async Task FunctionPointerInvocationReturningByRefRemainsRejected(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
