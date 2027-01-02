@@ -9,8 +9,13 @@ public sealed class PropertyMutationTests
     private const string Types =
         "using SharpProof.Attributes;\n"
         + "public class Meter {\n"
-        + "  int v; int ups;\n"
+        + "  int v; int ups; double d; decimal dec; nint ni;\n"
         + "  public int Level { get { return v; } set { v = value; ups++; } }\n"
+        + "  public double DoubleLevel { get { return d; } set { d = value; ups++; } }\n"
+        + "  public decimal DecimalLevel { get { return dec; } set { dec = value; ups++; } }\n"
+        + "  public nint NativeLevel { get { return ni; } set { ni = value; ups++; } }\n"
+        + "  System.Action?[] handlers = new System.Action?[2];\n"
+        + "  public System.Action? this[int i] { get { return handlers[i]; } set { handlers[i] = value; ups++; } }\n"
         + "  public int Ups { get { return ups; } }\n"
         + "  public virtual int Open { get; set; }\n"
         + "}\n"
@@ -60,6 +65,10 @@ public sealed class PropertyMutationTests
     )]
     [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); m.Level++; }")]
     [TestCase("[DoesNotThrow] public void M(Meter m, int x) { Contract.Requires(m != null); m.Level += x; }")]
+    [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); m.DoubleLevel += 1.0; }")]
+    [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); m.DoubleLevel++; }")]
+    [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); m.NativeLevel++; }")]
+    [TestCase("public bool M(Meter m) { Contract.Requires(m != null && m.Ups == 0); Contract.Ensures(Contract.Result<bool>()); m[0] += (System.Action?)null; return m.Ups == 1; }")]
     public async Task AMutatedPropertyStoresWhatTheOperatorComputed(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -139,6 +148,13 @@ public sealed class PropertyMutationTests
     [TestCase("[DoesNotThrow] public void M(Meter m) { m.Open += 1; }")]
     [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); checked { m.Level++; } }")]
     [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); m.Open++; }")]
+    [TestCase("[DoesNotThrow] public void M(Meter m) { m.DoubleLevel += 1.0; }")]
+    [TestCase("public bool M(Meter m) { Contract.Requires(m != null); Contract.Ensures(Contract.Result<bool>()); var o = m.DoubleLevel; m.DoubleLevel += 1.0; return m.DoubleLevel == o; }")]
+    [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); m.DecimalLevel += 1.0m; }")]
+    [TestCase("[DoesNotThrow] public void M(Meter m, decimal y) { Contract.Requires(m != null); m.DecimalLevel /= y; }")]
+    [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); checked { m.NativeLevel++; } }")]
+    [TestCase("[DoesNotThrow] public void M(Meter m, System.Action cb) { Contract.Requires(m != null && cb != null); m[0] += cb; }")]
+    [TestCase("public bool M(Meter m) { Contract.Requires(m != null && m.Ups == 0); Contract.Ensures(Contract.Result<bool>()); m[0] += (System.Action?)null; return m.Ups == 2; }")]
     [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.Level += 1; return s.Level == 1; }")]
     public async Task AMutatedPropertyIsNotMoreThanItIs(string member)
     {

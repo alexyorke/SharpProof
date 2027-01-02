@@ -5,7 +5,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? PropertyMutation(IOperation operation, IOperation place, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var increment = operation as IIncrementOrDecrementOperation;
         var compound = operation as ICompoundAssignmentOperation;
         var captured = place as IFlowCaptureReferenceOperation;
         var access = captured == null ? place : _context.CapturedProperty(captured);
@@ -19,10 +18,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly);
         if (backing != null && !useBacking)
         { return null; }
-        var delegateUpdate = compound != null && IsDelegateUpdate(compound);
-        if (!HasPlainArguments(target.Arguments) || property.IsIndexer && delegateUpdate ||
-            IsLanguageOperator(increment, compound) && !AdmitStringAppend(operation) && !delegateUpdate &&
-                !CSharpOperationSemantics.IsScalar(property.Type))
+        if (!HasPlainArguments(target.Arguments))
         { return null; }
         var receiver = target.Instance;
         if (!TryPinPropertyReceiver(target, captured == null, ref block, out var held, out var pinFailure))
