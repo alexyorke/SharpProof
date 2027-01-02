@@ -61,8 +61,7 @@ internal static partial class AnonymousFunctionCreation
             if (variable == null || !references.Contains(variable))
             { continue; }
             var use = operation.Type is { } type && IsForgettableStruct(type) ? StructStorageUse(operation) : operation;
-            if ((use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
-                use.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }) &&
+            if (use.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } &&
                 (use != operation || !IsCallbackUse(use, root, groups) || !IsDirectRefHelperCall(use, compilation,
                     (cell, type) => references.Contains(cell) || CSharpOperationSemantics.IsScalar(type),
                     () => --remaining >= 0)))
