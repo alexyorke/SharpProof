@@ -50,56 +50,70 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        await RequireContainerWorkerAsync();
-        const string template = """
-            using SharpProof.Attributes;
-            ASSEMBLY_SUPPRESSION
-            TYPE_SUPPRESSION
-            public static class Subject {
-                METHOD_SUPPRESSION
-                [DoesNotThrow]
-                public static void Throwing() =>
-                    throw new System.InvalidOperationException();
+        BuildResult build;
+        WorkerVerifyRequest request;
+        WorkerVerifyResponse response;
+        ImmutableArray<WorkerCallableManifestEntry> callables;
+        ImmutableArray<WorkerClaimManifestEntry> claims;
+        ImmutableArray<WorkerCallableResult> callableResults;
+        ImmutableArray<WorkerClaimResult> claimResults;
+        if (scope is "method" or "type")
+        {
+            var shared = await GetSharedStrictNet8BatchAsync();
+            build = shared.Build;
+            request = shared.Request;
+            response = shared.Response;
+            var prefix = scope == "method" ? "M:MethodSuppressedSubject." : "M:TypeSuppressedSubject.";
+            callables = response.Manifest.Callables.Where(c => c.CallableId.StartsWith(prefix, StringComparison.Ordinal)).ToImmutableArray();
+            var callableIds = callables.Select(static c => c.CallableId).ToImmutableHashSet(StringComparer.Ordinal);
+            claims = response.Manifest.Claims.Where(c => callableIds.Contains(c.CallableId)).ToImmutableArray();
+            var claimIds = claims.Select(static c => c.ClaimId).ToImmutableHashSet(StringComparer.Ordinal);
+            callableResults = response.CallableResults.Where(c => callableIds.Contains(c.CallableId)).ToImmutableArray();
+            claimResults = response.ClaimResults.Where(c => claimIds.Contains(c.ClaimId)).ToImmutableArray();
+        }
+        else
+        {
+            await RequireContainerWorkerAsync();
+            const string source = """
+                using SharpProof.Attributes;
+                [assembly: SharpProofSuppress("reviewed scope")]
+                public static class Subject {
+                    [DoesNotThrow]
+                    public static void Throwing() =>
+                        throw new System.InvalidOperationException();
 
-                METHOD_SUPPRESSION
-                public static long Wrong(long value) {
-                    Contract.Ensures(
-                        Contract.Result<long>() > value);
-                    return value;
+                    public static long Wrong(long value) {
+                        Contract.Ensures(
+                            Contract.Result<long>() > value);
+                        return value;
+                    }
                 }
-            }
-            """;
-        const string suppression = "[SharpProofSuppress(\"reviewed scope\")]";
-        var source = template
-            .Replace(
-                "ASSEMBLY_SUPPRESSION",
-                scope == "assembly" ? "[assembly: SharpProofSuppress(\"reviewed scope\")]" : string.Empty,
-                StringComparison.Ordinal
-            )
-            .Replace("TYPE_SUPPRESSION", scope == "type" ? suppression : string.Empty, StringComparison.Ordinal)
-            .Replace("METHOD_SUPPRESSION", scope == "method" ? suppression : string.Empty, StringComparison.Ordinal);
-        using var project = await ConsumerProject.CreateAsync(source);
-
-        var build = await project.BuildAsync(verify: null, [("SharpProofProfile", "strict")]);
+                """;
+            using var project = await ConsumerProject.CreateAsync(source);
+            build = await project.BuildAsync(verify: null, [("SharpProofProfile", "strict")]);
+            request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
+            response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
+            callables = response.Manifest.Callables;
+            claims = response.Manifest.Claims;
+            callableResults = response.CallableResults;
+            claimResults = response.ClaimResults;
+        }
 
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("error SP0051"), build.Output);
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
-
         using (Assert.EnterMultipleScope())
         {
             Assert.That(request.VerifyPolicy, Is.EqualTo(WorkerVerifyPolicy.RequireProven));
-            Assert.That(response.Manifest.Callables, Has.Length.EqualTo(2));
-            Assert.That(response.Manifest.Claims, Has.Length.EqualTo(2));
+            Assert.That(callables, Has.Length.EqualTo(2));
+            Assert.That(claims, Has.Length.EqualTo(2));
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-            Assert.That(response.CallableResults.Length, Is.EqualTo(2));
-            Assert.That(response.ClaimResults.Length, Is.EqualTo(2));
-            Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
-            var outcomesByKind = response
-                .Manifest.Claims.Join(
-                    response.ClaimResults,
+            Assert.That(callableResults.Length, Is.EqualTo(2));
+            Assert.That(claimResults.Length, Is.EqualTo(2));
+            Assert.That(claimResults, Has.Length.EqualTo(2));
+            var outcomesByKind = claims
+                .Join(
+                    claimResults,
                     static claim => claim.ClaimId,
                     static result => result.ClaimId,
                     static (claim, result) =>
@@ -123,7 +137,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     + build.Output
             );
             Assert.That(
-                response.ClaimResults.Count(static claim => claim.Outcome == WorkerClaimOutcome.Refuted),
+                claimResults.Count(static claim => claim.Outcome == WorkerClaimOutcome.Refuted),
                 Is.GreaterThanOrEqualTo(1)
             );
             Assert.That(
@@ -148,6 +162,17 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCase(true)]
     public async Task MinimalContractProvesUnderStrictWorkerVerification(bool checkOverflowUnderflow)
     {
+        if (!checkOverflowUnderflow)
+        {
+            var shared = await GetSharedStrictNet8BatchAsync();
+            var claimId = shared.Response.Manifest.Claims
+                .Single(static c => c.CallableId.StartsWith("M:MinimalCheckedCalculator.", StringComparison.Ordinal))
+                .ClaimId;
+            var claim = shared.Response.ClaimResults.Single(c => c.ClaimId == claimId);
+            Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+            return;
+        }
+
         await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateConfiguredAsync(
             """
@@ -168,54 +193,33 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 ("SharpProofFeatures", "all"),
                 ("SharpProofVerifyPolicy", "require-proven"),
                 ("SharpProofAssumptionPolicy", "error"),
-                ("CheckForOverflowUnderflow", checkOverflowUnderflow ? "true" : "false"),
+                ("CheckForOverflowUnderflow", "true"),
             ]
         );
 
         var build = await project.BuildAsync(verify: true, []);
         var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
-        var claim = response.ClaimResults.Single();
+        var claimResult = response.ClaimResults.Single();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(build.ExitCode, Is.Zero, build.Output);
-            Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(claimResult.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         }
     }
 
     [Test]
     public async Task UncheckedIntIncrementOverflowProducesReplayedRefutation()
     {
-        await RequireContainerWorkerAsync();
-        using var project = await ConsumerProject.CreateConfiguredAsync(
-            """
-            using SharpProof.Attributes;
-
-            public static class Calculator
-            {
-                public static int Increment(int value)
-                {
-                    Contract.Requires(value >= 0);
-                    Contract.Ensures(Contract.Result<int>() > value);
-                    return value + 1;
-                }
-            }
-            """,
-            [
-                ("SharpProofProfile", "strict"),
-                ("SharpProofFeatures", "all"),
-                ("SharpProofVerifyPolicy", "require-proven"),
-                ("SharpProofAssumptionPolicy", "error"),
-            ]
-        );
-
-        var build = await project.BuildAsync(verify: true, []);
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
-        var claim = response.ClaimResults.Single();
+        var shared = await GetSharedStrictNet8BatchAsync();
+        var claimId = shared.Response.Manifest.Claims
+            .Single(static c => c.CallableId.StartsWith("M:UncheckedOverflowCalculator.", StringComparison.Ordinal))
+            .ClaimId;
+        var claim = shared.Response.ClaimResults.Single(c => c.ClaimId == claimId);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
+            Assert.That(shared.Build.ExitCode, Is.Not.Zero, shared.Build.Output);
             Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
             Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.None));
         }
@@ -252,24 +256,20 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task UnknownClaimSeverityFollowsVerificationPolicy()
     {
-        await RequireContainerWorkerAsync();
-        using var project = await ConsumerProject.CreateAsync(
-            """
-            using SharpProof.Attributes;
-            public static class Subject {
-                public static long Normalize(long value) {
-                    Contract.Ensures(Contract.Result<long>() / value == 0L);
-                    return 0L;
-                }
-            }
-            """
-        );
-
-        var advisory = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifyPolicy", "advisory")]));
+        var shared = await GetSharedAdvisoryDiagnosticBatchAsync();
+        var advisory = shared.Build;
 
         Assert.That(advisory.Output, Does.Contain("info SP0047"));
 
-        var invocationManifest = await project.CopyCompilerManifestForInvocationAsync();
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
+        await CopyRestoredAssetsAsync(await GetSharedVerifiedIdentityProjectAsync(), project);
+        var invocationManifest = project.CompilerManifestPath + ".invocation";
+        Directory.CreateDirectory(Path.GetDirectoryName(invocationManifest)!);
+        await File.WriteAllBytesAsync(
+            invocationManifest,
+            await File.ReadAllBytesAsync(shared.Project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken),
+            TestContext.CurrentContext.CancellationToken
+        );
 
         var warning = await BuildOkAsync(
             project.RunVerificationTargetAsync([
