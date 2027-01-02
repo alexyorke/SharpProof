@@ -13,18 +13,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue AppendString(ICompoundAssignmentOperation operation, IrTerm old, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (operation.Value is IInterpolatedStringOperation { ConstantValue.HasValue: false } interpolated &&
-            CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolated) is { IsDefault: false } &&
-            interpolated.Parts.Length > 4 && !LacksInterpolationHandler(interpolated))
+        var leaves = ImmutableArray.CreateBuilder<IOperation>();
+        var handled = CollectSplicedOperands(operation.Value, depth, leaves);
+        if (handled)
         {
-            var appended = LowerInterpolatedString(interpolated, block, depth + 1);
+            var appended = LowerBodyValue(operation.Value, block, depth + 1);
             return appended.Classification.IsExact
                 ? CaptureStringConcatenation(operation, [old, appended.Value], appended.Continuation)
                 : appended;
         }
-        var leaves = ImmutableArray.CreateBuilder<IOperation>();
-        var handled = CollectSplicedOperands(operation.Value, depth, leaves);
-        return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, false, handled, old);
+        return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, false, false, old);
     }
 
     private TotalBodyValue LowerStringStaticSpanCall(IInvocationOperation invocation, IArgumentOperation spanArgument,
