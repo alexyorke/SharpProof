@@ -8,6 +8,7 @@ using ConsumerProject = SharpProof.Package.Test.WorkerMsBuildIntegrationTests.Co
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CompilerCaptureFreshnessControlTests
 {
     private const string PureSource =
