@@ -114,6 +114,84 @@ public sealed class SetupInitializerCoverageTests
         Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 
+    [TestCase("baseoutputpath", "custom-output/")]
+    [TestCase("baseintermediateoutputpath", "custom-obj/")]
+    [TestCase("sharpproofprojectoutputkey", "custom-key")]
+    public async Task ExistingOutputPathsWithDifferentCaseArePreservedInsteadOfSilentlyRedirected(string propertyName, string value)
+    {
+        ArgumentNullException.ThrowIfNull(propertyName);
+        ArgumentNullException.ThrowIfNull(value);
+
+        using var fixture = await CoverageFixture.CreateAsync();
+        await fixture.WriteAsync(
+            "Directory.Build.props",
+            $"<Project><PropertyGroup><{propertyName}>{value}</{propertyName}></PropertyGroup></Project>"
+        );
+        var before = await fixture.SnapshotAsync();
+
+        await Assert.ThatAsync(
+            async () => _ = await fixture.InitializeAsync("container", Image),
+            Throws.TypeOf<InvalidOperationException>()
+        );
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
+    }
+
+    [Test]
+    public async Task NestedGuardedOutputPathDoesNotSatisfyContainerIsolation()
+    {
+        using var fixture = await CoverageFixture.CreateAsync();
+        await fixture.WriteAsync(
+            "Directory.Build.props",
+            """
+            <Project>
+              <Choose>
+                <When Condition="'false' == 'true'">
+                  <PropertyGroup Condition="'$(SHARPPROOF_CONTAINER)' == '1'">
+                    <BaseOutputPath>$(MSBuildThisFileDirectory).sharpproof-bin/$(SharpProofProjectOutputKey)/</BaseOutputPath>
+                  </PropertyGroup>
+                </When>
+              </Choose>
+            </Project>
+            """
+        );
+        var before = await fixture.SnapshotAsync();
+
+        await Assert.ThatAsync(
+            async () => _ = await fixture.InitializeAsync("container", Image),
+            Throws.TypeOf<InvalidOperationException>()
+        );
+        Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
+    }
+
+    [Test]
+    public async Task MatchingTopLevelGuardedOutputPathsRemainAccepted()
+    {
+        using var fixture = await CoverageFixture.CreateAsync();
+        await fixture.WriteAsync(
+            "Directory.Build.props",
+            """
+            <Project>
+              <PropertyGroup Condition="'$(SHARPPROOF_CONTAINER)' == '1'">
+                <SharpProofProjectOutputKey>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)'))/$(MSBuildProjectName)</SharpProofProjectOutputKey>
+                <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory).sharpproof-obj/$(SharpProofProjectOutputKey)/</BaseIntermediateOutputPath>
+                <BaseOutputPath>$(MSBuildThisFileDirectory).sharpproof-bin/$(SharpProofProjectOutputKey)/</BaseOutputPath>
+              </PropertyGroup>
+            </Project>
+            """ + "\n"
+        );
+        var before = await File.ReadAllTextAsync(Path.Combine(fixture.Root, "Directory.Build.props"), TestContext.CurrentContext.CancellationToken);
+
+        var result = await fixture.InitializeAsync("container", Image);
+        var after = await File.ReadAllTextAsync(Path.Combine(fixture.Root, "Directory.Build.props"), TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Files.Single(static file =>
+        {
+            ArgumentNullException.ThrowIfNull(file);
+            return Path.GetFileName(file.Path) == "Directory.Build.props";
+        }).Changed, Is.False);
+        Assert.That(after, Is.EqualTo(before));
+    }
+
     [Test]
     public async Task ProjectEncodingAndCrLfConventionsSurviveApplyAndReapply()
     {

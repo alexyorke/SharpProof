@@ -116,8 +116,13 @@ internal static class SetupInitializerContainer
     private static void Isolation(XElement root, string name, string value)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var matches = root.Descendants(name).ToArray();
+        var matches = root.Descendants().Where(element =>
+        {
+            ArgumentNullException.ThrowIfNull(element);
+            return element.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase);
+        }).ToArray();
         if (matches.Length > 1 || matches.Length == 1 && (matches[0].Value != value ||
+            matches[0].Parent?.Name != "PropertyGroup" || matches[0].Parent?.Parent != root ||
             (string?)matches[0].Parent?.Attribute("Condition") != Guard || matches[0].Attribute("Condition") != null))
         { throw new InvalidOperationException("Existing build output paths conflict with guarded container isolation."); }
         if (matches.Length == 1)
