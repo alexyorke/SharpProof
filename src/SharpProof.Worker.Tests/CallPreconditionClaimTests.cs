@@ -1140,15 +1140,15 @@ public sealed class CallPreconditionClaimTests
     [TestCase("public static void Caller(out int a, out int b) { a = F(-1); b = 0; }", TestName = "MultipleOutParameters")]
     [TestCase("public static void Caller(out string text) { text = F(-1).ToString(); }", TestName = "NonScalarOutParameter")]
     [TestCase("public static void Caller(ref int value) { value = F(value); }", TestName = "RefParameter")]
-    public void ContractFreeCallerOutsideSingleScalarOutSubsetRemainsUnchecked(string caller)
+    public void ContractFreeCallerWithByRefParametersIsChecked(string caller)
     {
         ArgumentNullException.ThrowIfNull(caller);
         var (_, artifact) = Census(Subject(caller));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
-            Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+            Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.One.EqualTo(WorkerClaimKind.CallPrecondition));
         }
     }
 
@@ -1798,5 +1798,30 @@ public sealed class CallPreconditionClaimTests
             WorkerProtocolJson.Validate(changed, response.InputHash, response.Manifest).Errors.Select(static error => error.Code),
             Has.Member("response.vacuity")
         );
+    }
+
+    [TestCase("public static int Caller(ref int value) => F(value);", "Refuted", TestName = "RefParameterUnchecked")]
+    [TestCase("public static int Caller(ref int value) => value > 0 ? F(value) : 0;", "Proven", TestName = "RefParameterGuarded")]
+    [TestCase("public static int Caller(in int value) => F(value);", "Refuted", TestName = "InParameterUnchecked")]
+    [TestCase("public static int Caller(in int value) => value > 0 ? F(value) : 0;", "Proven", TestName = "InParameterGuarded")]
+    [TestCase(
+        "public static void Caller(int value, out int first, out int second) { first = F(value); second = value; }",
+        "Refuted",
+        TestName = "MultipleOutParametersUnchecked"
+    )]
+    [TestCase(
+        "public static void Caller(int value, out int first, out int second) { first = value > 0 ? F(value) : 0; second = value; }",
+        "Proven",
+        TestName = "MultipleOutParametersGuarded"
+    )]
+    public async Task ByRefCallersAreDiscoveredAndChecked(string caller, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(expected);
+
+        var response = await VerifyAsync(Subject(caller));
+        var (_, result) = SingleCallClaim(response, "Subject.Caller");
+
+        Assert.That(result.Outcome.ToString(), Is.EqualTo(expected));
     }
 }

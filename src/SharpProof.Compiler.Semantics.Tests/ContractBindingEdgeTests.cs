@@ -33,8 +33,7 @@ public sealed class ContractBindingEdgeTests
             .Single();
         var method = compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
 
-        Assert.That(CallableSubset.IsSupported(method, declaration, allowAsync: true), Is.True);
-        Assert.That(CallableSubset.IsSupported(method, declaration), Is.False);
+        Assert.That(CallableSubset.IsSupported(method, declaration), Is.True);
     }
 
     [Test]

@@ -210,10 +210,9 @@ internal sealed partial class ClaimManifestBuilder
     private bool IsCallRoot(IMethodSymbol method)
     {
         return method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.ExplicitInterfaceImplementation &&
-            CreateSeed(method).Declaration is MethodDeclarationSyntax or ConstructorDeclarationSyntax &&
-            CreateSeed(method).Declaration is BaseMethodDeclarationSyntax { } declaration &&
+            CreateSeed(method).Declaration is (MethodDeclarationSyntax or ConstructorDeclarationSyntax) and BaseMethodDeclarationSyntax { } declaration &&
             (declaration.Body != null || declaration.ExpressionBody != null) &&
-            CallableSubset.IsSupported(method, declaration, allowOutParameter: true, allowAsync: true, allowRefLikeInputs: true) &&
+            CallableSubset.IsSupported(method, declaration) &&
             !ContractForSymbolMatcher.IsCompanionType(_contractSources.Companions, method.ContainingType);
     }
 
