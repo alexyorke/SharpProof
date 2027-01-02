@@ -512,6 +512,8 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     [TestCase("root")]
     [TestCase("missing-later-body")]
     [TestCase("later-hash")]
+    [TestCase("non-canonical-code-padding")]
+    [TestCase("non-canonical-code-whitespace")]
     [TestCase("previous-version")]
     public void DetachedCodecRejectsMalformedFaultBodyEvidenceWithoutPublishingAPartialProjection(string mutation)
     {
@@ -545,6 +547,12 @@ internal sealed class NativeTaskEmittedFaultSiteTests
             case "later-hash":
                 value["bodies"]![1]!["sha256"] = new string('a', 64);
                 break;
+            case "non-canonical-code-padding":
+                value["bodies"]![0]!["code"] = NonCanonicalBase64(value["bodies"]![0]!["code"]!.GetValue<string>());
+                break;
+            case "non-canonical-code-whitespace":
+                value["bodies"]![0]!["code"] = " " + value["bodies"]![0]!["code"]!.GetValue<string>();
+                break;
             case "previous-version":
                 json["version"] = CompilerForkJoinProjectionCodec.Version - 1;
                 break;
@@ -564,6 +572,29 @@ internal sealed class NativeTaskEmittedFaultSiteTests
         };
 
         Assert.Throws<InvalidDataException>(decode);
+    }
+
+    private static string NonCanonicalBase64(string canonical)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        var mutated = canonical;
+        if (canonical.EndsWith("==", StringComparison.Ordinal))
+        {
+            var index = alphabet.IndexOf(canonical[^3], StringComparison.Ordinal);
+            mutated = canonical[..^3] + alphabet[index ^ 1] + "==";
+        }
+        else if (canonical.EndsWith('='))
+        {
+            var index = alphabet.IndexOf(canonical[^2], StringComparison.Ordinal);
+            mutated = canonical[..^2] + alphabet[index ^ 1] + "=";
+        }
+        else
+        {
+            mutated = canonical + "\n";
+        }
+        Assert.That(mutated, Is.Not.EqualTo(canonical));
+        Assert.That(Convert.FromBase64String(mutated), Is.EqualTo(Convert.FromBase64String(canonical)));
+        return mutated;
     }
 
     [Test]
