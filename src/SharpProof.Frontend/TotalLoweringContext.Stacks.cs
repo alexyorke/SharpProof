@@ -15,23 +15,21 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsQueueStateMember(IMethodSymbol method, ITypeSymbol? knownElement = null)
         => IsLinearCollectionStateMember(method, isQueue: true, knownElement);
 
-    private static bool IsLinearCollectionStateMember(IMethodSymbol method, bool isQueue, ITypeSymbol? knownElement)
+    internal static bool IsLinearCollectionStateMember(IMethodSymbol method, bool isQueue, ITypeSymbol? knownElement)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        var isType = isQueue ? IsFrameworkFifoQueueType(method.ContainingType) : IsFrameworkLifoStackType(method.ContainingType);
-        if (!IsFrameworkCollectionMember(method) || method.IsStatic || method.IsVirtual || !isType ||
-            method.ContainingType is not { TypeArguments.Length: 1 } type)
-        { return false; }
-        var element = type.TypeArguments[0];
         var isCount = method.MethodKind == MethodKind.PropertyGet &&
             method.AssociatedSymbol is IPropertySymbol { Name: "Count", Parameters.IsEmpty: true, Type.SpecialType: SpecialType.System_Int32 };
         var isCtor = method.MethodKind == MethodKind.Constructor;
-        var isMember = isCount || isCtor && IsParameterlessOrIntCapacityConstructor(method) ||
-            method.Name == (isQueue ? "Enqueue" : "Push") && method.ReturnsVoid && method.Parameters.Length == 1 &&
-                method.Parameters[0].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, element) ||
-            method.Name == (isQueue ? "Dequeue" : "Pop") && method.Parameters.IsEmpty &&
-                SymbolEqualityComparer.Default.Equals(method.ReturnType, element);
-        return isMember && (isCtor || isCount || IsAdmittedReferenceReturnType(knownElement ?? element));
+        return IsFrameworkCollectionMember(method) && !method.IsStatic && !method.IsVirtual &&
+            (isQueue ? IsFrameworkFifoQueueType(method.ContainingType) : IsFrameworkLifoStackType(method.ContainingType)) &&
+            method.ContainingType is { TypeArguments.Length: 1 } type &&
+            (isCount || isCtor && IsParameterlessOrIntCapacityConstructor(method) ||
+                method.ReturnsVoid && method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, type.TypeArguments[0]) ||
+                method.Parameters.IsEmpty && SymbolEqualityComparer.Default.Equals(method.ReturnType, type.TypeArguments[0]) ||
+                method.ReturnsVoid && method.Parameters.IsEmpty && method.Name == "Clear") &&
+            (isCtor || isCount || IsAdmittedReferenceReturnType(knownElement ?? type.TypeArguments[0]));
     }
 }
 

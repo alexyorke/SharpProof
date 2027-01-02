@@ -44,7 +44,7 @@ public sealed class QueueStateDomainBoundaryTests
     [TestCase("data.Count", 255)]
     [TestCase("data.Enqueue(key + 0)", 254)]
     [TestCase("new System.Collections.Generic.Queue<int>(key + 0)", 254)]
-    [TestCase("data.Peek()", 0)]
+    [TestCase("data.Peek()", 255)]
     public async Task QueueRejectedBodyNeverEmitsLogicalStores(string expression, int depth)
     {
         ArgumentNullException.ThrowIfNull(expression);

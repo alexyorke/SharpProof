@@ -35,6 +35,18 @@ internal sealed partial class NativeSpecifiedCallTests
         "var data = new System.Collections.Generic.Stack<int>(); data.Push(17); return Copy<int>(data, 23) * 100 + data.Pop();",
         2317
     )]
+    [TestCase(
+        "var data = new System.Collections.Generic.Stack<int>(); data.Push(17); data.Push(23); return data.Peek() * 100 + data.Pop() + data.Pop() + data.Count;",
+        2340
+    )]
+    [TestCase(
+        "var data = new System.Collections.Generic.Stack<int>(); data.Push(17); data.Peek(); data.Clear(); data.Push(31); return data.Pop() + data.Count;",
+        31
+    )]
+    [TestCase(
+        "var data = new System.Collections.Generic.Stack<int>(); var alias = data; alias.Push(17); alias.Push(23); alias.Clear(); return data.Count;",
+        0
+    )]
     public async Task StackStateModelsLifoAndAliases(string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -151,6 +163,47 @@ internal sealed partial class NativeSpecifiedCallTests
         await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Stack<int>(); data.Push(17); Mutator.Change(data); return data.Pop();",
+            WorkerClaimOutcome.Unknown,
+            members: "static class Mutator { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)] public static extern void Change(object value); }"
+        );
+    }
+
+    [Test]
+    public async Task StackPeekReadsWithoutConsuming()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.Stack<int>(); data.Push(17); data.Push(23); data.Peek(); return data.Count - 2;",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == -1); var data = new System.Collections.Generic.Stack<int>(); data.Push(17); data.Push(23); data.Peek(); return data.Count - 2;",
+            WorkerClaimOutcome.Unknown
+        );
+    }
+
+    [Test]
+    public async Task StackClearDiscardsPreviousContents()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.Stack<int> data",
+            "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() == 17); data.Clear(); data.Push(17); return data.Pop();",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Stack<int>(); data.Push(17); data.Clear(); data.Push(23); return data.Pop();",
+            WorkerClaimOutcome.Unknown
+        );
+    }
+
+    [Test]
+    public async Task UnknownWriterInvalidatesStackPeek()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Stack<int>(); data.Push(17); Mutator.Change(data); return data.Peek();",
             WorkerClaimOutcome.Unknown,
             members: "static class Mutator { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)] public static extern void Change(object value); }"
         );

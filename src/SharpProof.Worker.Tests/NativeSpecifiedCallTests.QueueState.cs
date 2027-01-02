@@ -57,6 +57,14 @@ internal sealed partial class NativeSpecifiedCallTests
         "var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); return data.Count * 100 + RoundTrip(data, 23);",
         117
     )]
+    [TestCase(
+        "var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); data.Enqueue(23); return data.Peek() * 100 + data.Dequeue() + data.Dequeue() + data.Count;",
+        1740
+    )]
+    [TestCase(
+        "var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); data.Enqueue(23); data.Clear(); data.Enqueue(29); return data.Dequeue() + data.Count;",
+        29
+    )]
     public async Task QueueSharedStatePreservesFifoAndAliases(string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -131,6 +139,46 @@ internal sealed partial class NativeSpecifiedCallTests
         await CheckInterfaceArrayContractAsync(
             "System.Action<System.Collections.Generic.Queue<int>> mutate",
             "Contract.Requires(mutate != null); Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); mutate(data); return data.Dequeue();",
+            WorkerClaimOutcome.Unknown
+        );
+    }
+
+    [Test]
+    public async Task QueuePeekReadsWithoutConsuming()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); data.Enqueue(23); data.Peek(); return data.Count - 2;",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == -1); var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); data.Enqueue(23); data.Peek(); return data.Count - 2;",
+            WorkerClaimOutcome.Unknown
+        );
+    }
+
+    [Test]
+    public async Task QueueClearDiscardsPreviousContents()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.Queue<int> data",
+            "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() == 17); data.Clear(); data.Enqueue(17); return data.Dequeue();",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); data.Clear(); data.Enqueue(23); return data.Dequeue();",
+            WorkerClaimOutcome.Unknown
+        );
+    }
+
+    [Test]
+    public async Task QueueUnknownWritersInvalidatePeek()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Action<System.Collections.Generic.Queue<int>> mutate",
+            "Contract.Requires(mutate != null); Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); mutate(data); return data.Peek();",
             WorkerClaimOutcome.Unknown
         );
     }
