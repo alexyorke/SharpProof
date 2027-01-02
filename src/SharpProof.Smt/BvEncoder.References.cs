@@ -220,7 +220,9 @@ internal sealed partial class BvEncoder
         { return Encode(text, meter); }
         var value = owner.Own(context.MkConst("concatObject" + concat.Id.Value.ToString(CultureInfo.InvariantCulture), ReferenceSort));
         AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
-        AddReferenceFact(owner.Own(context.MkEq(EncodeLength(value, meter), EncodeLength(Encode(concat, meter), meter))));
+        var content = Encode(concat, meter);
+        AddReferenceFact(owner.Own(context.MkEq(EncodeLength(value, meter), EncodeLength(content, meter))));
+        RegisterTextAlias(value, content, meter);
         var leftEmpty = owner.Own(context.MkEq(EncodeLength(Encode(concat.Left, meter), meter), owner.Own(context.MkBV(0, 32))));
         var rightEmpty = owner.Own(context.MkEq(EncodeLength(Encode(concat.Right, meter), meter), owner.Own(context.MkBV(0, 32))));
         var empty = EncodeStringLiteral((IrStringTerm)factory.String(""), meter);
