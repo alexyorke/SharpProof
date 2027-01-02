@@ -1472,8 +1472,8 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.CallsBasePropUnsafe(); }", false)]
     [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.CallsMethodGroupSafe(); }", true)]
     [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.CallsMethodGroupUnsafe(); }", false)]
-    [TestCase("int Target(int[] arr, BeforeInitClass c, CompoundOpStruct s) { int n = arr[0]; return n + c.UsesCompoundOperator(s); }", false)]
-    [TestCase("int Target(int[] arr, BeforeInitClass c, CompoundOpStruct s) { int n = arr[0]; return n + c.UsesIncrementOperator(s); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, CompoundOpStruct s) { int n = arr[0]; return n + c.UsesCompoundOperator(s); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, CompoundOpStruct s) { int n = arr[0]; return n + c.UsesIncrementOperator(s); }", true)]
     [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.UsesCoalesceSafe(); }", true)]
     [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.UsesCoalesceUnsafe(); }", false)]
     [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.UsesRefPropWrite(); }", true)]
@@ -2080,5 +2080,123 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session).Lower(subject.Graph);
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    private const string OperatorDeclarations = """
+        public readonly struct SafeOpValue
+        {
+            private static readonly int s_token = Side.Touch();
+            public readonly int Value;
+            public SafeOpValue(int value) { Value = value; }
+            public static SafeOpValue operator +(SafeOpValue left, SafeOpValue right) => new(left.Value + right.Value);
+            public static SafeOpValue operator -(SafeOpValue operand) => new(-operand.Value);
+            public static implicit operator int(SafeOpValue value) => value.Value;
+        }
+
+        public readonly struct StaticReadOpValue
+        {
+            private static readonly int s_token = Side.Touch();
+            public readonly int Value;
+            public StaticReadOpValue(int value) { Value = value; }
+            public static StaticReadOpValue operator +(StaticReadOpValue left, StaticReadOpValue right) => new(left.Value + right.Value + s_token);
+            public static StaticReadOpValue operator -(StaticReadOpValue operand) => new(-operand.Value + s_token);
+            public static implicit operator int(StaticReadOpValue value) => value.Value + s_token;
+        }
+
+        public readonly struct ExplicitCctorOpValue
+        {
+            static ExplicitCctorOpValue() { Side.Touch(); }
+            public readonly int Value;
+            public ExplicitCctorOpValue(int value) { Value = value; }
+            public static ExplicitCctorOpValue operator +(ExplicitCctorOpValue left, ExplicitCctorOpValue right) => new(left.Value + right.Value);
+            public static ExplicitCctorOpValue operator -(ExplicitCctorOpValue operand) => new(-operand.Value);
+            public static implicit operator int(ExplicitCctorOpValue value) => value.Value;
+        }
+
+        public static class OpCaller
+        {
+            private static readonly int s_token = Side.Touch();
+            public static int AddSafe(SafeOpValue a, SafeOpValue b) => (a + b).Value;
+            public static int NegateSafe(SafeOpValue a) => (-a).Value;
+            public static int ConvertSafe(SafeOpValue a) => a;
+            public static int AddStaticRead(StaticReadOpValue a, StaticReadOpValue b) => (a + b).Value;
+            public static int NegateStaticRead(StaticReadOpValue a) => (-a).Value;
+            public static int ConvertStaticRead(StaticReadOpValue a) => a;
+            public static int AddExplicit(ExplicitCctorOpValue a, ExplicitCctorOpValue b) => (a + b).Value;
+            public static int NegateExplicit(ExplicitCctorOpValue a) => (-a).Value;
+            public static int ConvertExplicit(ExplicitCctorOpValue a) => a;
+        }
+        """;
+
+    [TestCase("int Target(int[] a, bool f, SafeOpValue x, SafeOpValue y) => a[0] + (f ? OpCaller.AddSafe(x, y) : 0);", true)]
+    [TestCase("int Target(int[] a, bool f, SafeOpValue x) => a[0] + (f ? OpCaller.NegateSafe(x) : 0);", true)]
+    [TestCase("int Target(int[] a, bool f, SafeOpValue x) => a[0] + (f ? OpCaller.ConvertSafe(x) : 0);", true)]
+    [TestCase("int Target(int[] a, bool f, StaticReadOpValue x, StaticReadOpValue y) => a[0] + (f ? OpCaller.AddStaticRead(x, y) : 0);", false)]
+    [TestCase("int Target(int[] a, bool f, StaticReadOpValue x) => a[0] + (f ? OpCaller.NegateStaticRead(x) : 0);", false)]
+    [TestCase("int Target(int[] a, bool f, StaticReadOpValue x) => a[0] + (f ? OpCaller.ConvertStaticRead(x) : 0);", false)]
+    [TestCase("int Target(int[] a, bool f, ExplicitCctorOpValue x, ExplicitCctorOpValue y) => a[0] + (f ? OpCaller.AddExplicit(x, y) : 0);", false)]
+    [TestCase("int Target(int[] a, bool f, ExplicitCctorOpValue x) => a[0] + (f ? OpCaller.NegateExplicit(x) : 0);", false)]
+    [TestCase("int Target(int[] a, bool f, ExplicitCctorOpValue x) => a[0] + (f ? OpCaller.ConvertExplicit(x) : 0);", false)]
+    public void BeforeFieldInitStaticCallsWithOperatorsAndConversionsFollowStaticAccessRules(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var subject = LoweringOnlySubject.Create(member, SharedDeclarations + "\n" + OperatorDeclarations, admitsUnknownCalls: true);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true,
+            refusesExpansion: true,
+            unknownInitializerCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session).Lower(subject.Graph);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (lowered.IsExact)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        }
+    }
+
+    [TestCase("int Target(int[] a, SafeOpValue x, SafeOpValue y) => a[0] + (x + y).Value;", true)]
+    [TestCase("int Target(int[] a, SafeOpValue x) => a[0] + (-x).Value;", true)]
+    [TestCase("int Target(int[] a, SafeOpValue x) => a[0] + (int)x;", true)]
+    [TestCase("int Target(int[] a, StaticReadOpValue x, StaticReadOpValue y) => a[0] + (x + y).Value;", false)]
+    [TestCase("int Target(int[] a, StaticReadOpValue x) => a[0] + (-x).Value;", false)]
+    [TestCase("int Target(int[] a, StaticReadOpValue x) => a[0] + (int)x;", false)]
+    public void DirectBeforeFieldInitOperatorCallsFollowStaticAccessRules(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var subject = LoweringOnlySubject.Create(member, SharedDeclarations + "\n" + OperatorDeclarations, admitsUnknownCalls: true);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true,
+            unknownInitializerCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session).Lower(subject.Graph);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (lowered.IsExact)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        }
     }
 }

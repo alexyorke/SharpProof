@@ -2515,7 +2515,7 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("", true)]
-    [TestCase("static int n = System.Environment.TickCount;", false)]
+    [TestCase("static int n = System.Environment.TickCount;", true)]
     [TestCase("static Address() { System.Console.WriteLine(); }", true)]
     public void StructConversionToClassRequiresAnAdmittedInitializer(string initializer, bool admitted)
     {
@@ -2532,8 +2532,9 @@ public sealed class TypedSourceCallLoweringTests
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
             var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
-            if (initializer.Length == 0)
+            if (initializer.Length == 0 || !initializer.Contains("static Address()", StringComparison.Ordinal))
             {
+                Assert.That(lowered.HasUncheckedStaticInitializer, Is.EqualTo(initializer.Length != 0));
                 Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
                 Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
                 Assert.That(instructions.OfType<IrAssignInstruction>().Any(static assignment => assignment.Value is IrNullTerm), Is.True);
@@ -2761,7 +2762,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("B<int> Target(A<int> x) => x;", "", true)]
     [TestCase("B<T> Target<T>(A<T> x) => x;", "", true)]
-    [TestCase("B<int> Target(A<int> x) => x;", "static int n = System.Environment.TickCount;", false)]
+    [TestCase("B<int> Target(A<int> x) => x;", "static int n = System.Environment.TickCount;", true)]
     [TestCase("B<int> Target(A<int> x) => x;", "static B() { System.Console.WriteLine(); }", true)]
     public void SourceClassConversionPreservesAllocationAndInitializerEffects(string member, string initializer, bool admitted)
     {
@@ -2779,8 +2780,9 @@ public sealed class TypedSourceCallLoweringTests
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
             var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
-            if (initializer.Length == 0)
+            if (initializer.Length == 0 || !initializer.Contains("static B()", StringComparison.Ordinal))
             {
+                Assert.That(lowered.HasUncheckedStaticInitializer, Is.EqualTo(initializer.Length != 0));
                 Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
                 Assert.That(instructions.OfType<IrAllocationInstruction>(), Has.Exactly(1).Items);
             }
