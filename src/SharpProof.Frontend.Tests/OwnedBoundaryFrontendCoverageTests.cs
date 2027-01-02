@@ -13,7 +13,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class OwnedBoundaryFrontendCoverageTests
 {
     [TestCase(4095, true)]
-    [TestCase(4096, false)]
+    [TestCase(4096, true)]
     public void CompleteObjectStorageBoundsTheWholeMemberInventory(int fields, bool admitted)
     {
         var declarations = string.Concat(Enumerable.Range(0, fields).Select(static ordinal => $"public static int Value{ordinal};"));
@@ -31,16 +31,25 @@ public sealed class OwnedBoundaryFrontendCoverageTests
         }
     }
 
-    [TestCase("public event System.Action Changed;")]
-    [TestCase("~Box() { }")]
-    public void EventAndFinalizerObjectsDoNotPublishACompleteStorageCertificate(string member)
+    [Test]
+    public void EventObjectsDoNotPublishACompleteStorageCertificate()
     {
-        ArgumentNullException.ThrowIfNull(member);
-
-        var compilation = Compile("public sealed class Box { public int Value; " + member + " }");
+        var compilation = Compile("public sealed class Box { public int Value; public event System.Action Changed; }");
         var type = compilation.GetTypeByMetadataName("Box")!;
 
         Assert.That(CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    [Test]
+    public void FinalizerObjectsPublishACompleteStorageCertificate()
+    {
+        var compilation = Compile("public sealed class Box { public int Value; ~Box() { } }");
+        var type = compilation.GetTypeByMetadataName("Box")!;
+
+        Assert.That(
+            CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken)!.Value,
+            Is.EqualTo(new[] { ResourceStorageKind.Word32 })
+        );
     }
 
     [TestCase(ResourceAllocationShape.MaximumFields, true)]

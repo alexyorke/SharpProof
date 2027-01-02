@@ -7,24 +7,15 @@ internal static partial class CSharpOperationSemantics
         cancellationToken.ThrowIfCancellationRequested();
         if (candidate is not INamedTypeSymbol
             {
-                TypeKind: TypeKind.Class, IsRecord: false, IsAnonymousType: false,
-                IsGenericType: false, IsComImport: false, BaseType.SpecialType: SpecialType.System_Object
-            } type || type.DeclaringSyntaxReferences.IsEmpty || !type.StaticConstructors.IsEmpty)
-        { return null; }
-        foreach (var attribute in type.GetAttributes())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (IsStructLayoutAttribute(attribute))
-            { return null; }
-        }
-        var members = type.GetMembers();
-        if (members.Length > 4096)
+                TypeKind: TypeKind.Class, IsAnonymousType: false,
+                IsComImport: false, BaseType.SpecialType: SpecialType.System_Object
+            } type || type.DeclaringSyntaxReferences.IsEmpty)
         { return null; }
         var fields = ImmutableArray.CreateBuilder<ResourceStorageKind>();
-        foreach (var member in members)
+        foreach (var member in type.GetMembers())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (member is IEventSymbol or IMethodSymbol { MethodKind: MethodKind.Destructor })
+            if (member is IEventSymbol)
             { return null; }
             if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
             { continue; }

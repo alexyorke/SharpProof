@@ -710,4 +710,123 @@ internal sealed partial class NativeResourceContractTests
             Is.False
         );
     }
+
+    [TestCase(
+        "public sealed class Payload { public int Value; }",
+        "var p = new Payload(); return p.Value;",
+        "plain"
+    )]
+    [TestCase(
+        "public record Payload(int Value);",
+        "var p = new Payload(3); return p.Value;",
+        "record"
+    )]
+    [TestCase(
+        "public class Payload<T> { public T Value; }",
+        "var p = new Payload<int>(); p.Value = 3; return p.Value;",
+        "generic"
+    )]
+    [TestCase(
+        "public sealed class Payload { public int Value; static Payload() { } }",
+        "var p = new Payload(); return p.Value;",
+        "static-ctor"
+    )]
+    [TestCase(
+        "public sealed class Payload { public int Value; ~Payload() { } }",
+        "var p = new Payload(); return p.Value;",
+        "destructor"
+    )]
+    [TestCase(
+        "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] "
+            + "public sealed class Payload { public byte B; public long L; }",
+        "var p = new Payload(); p.L = 3; return p.B + (int)p.L;",
+        "structlayout"
+    )]
+    public async Task ObjectStorageLifetimesProveThroughPreciseModel(string payload, string body, string label)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(label);
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.PeakAuxiliaryBytes,47)] public static int Target() { "
+            + body
+            + " } } "
+            + payload;
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(
+            result.Outcome,
+            Is.EqualTo(WorkerClaimOutcome.Proven),
+            label + ": " + (result.ResourceBound?.UnknownReason ?? target.ResourceUnknownReason)
+        );
+    }
+
+    [Test]
+    public async Task MetadataObjectAllocationRemainsUnknownThroughPreciseModel()
+    {
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.PeakAuxiliaryBytes,47)] public static int Target() { var b = new System.Text.StringBuilder(); return b.Length; } }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
+
+    [Test]
+    public async Task EventObjectAllocationRemainsUnknown()
+    {
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.PeakAuxiliaryBytes,47)] public static int Target() { var p = new Payload(); return p.Value; } } "
+            + "public sealed class Payload { public int Value; public event System.Action Changed; }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
+
+    [Test]
+    public async Task GenericObjectWithUnmappedFieldStorageRemainsUnknown()
+    {
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.PeakAuxiliaryBytes,47)] public static int Target() { var p = new Payload<int>(); p.Value = 3; return p.Value; } } "
+            + "public class Payload<T> { public T Value; public float Ratio; }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
 }
