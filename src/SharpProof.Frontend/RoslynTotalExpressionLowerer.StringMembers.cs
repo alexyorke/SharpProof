@@ -34,26 +34,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         for (var step = 0; step < invocation.Arguments.Length; step++)
         {
             var argument = invocation.Arguments[ordered == null ? step : ordered[step]];
-            if (argument == spanArgument)
+            foreach (var operand in argument == spanArgument ? elements.Elements : ImmutableArray.Create(argument.Value))
             {
-                foreach (var element in elements.Elements)
-                {
-                    var lowered = element is IConversionOperation boxing &&
-                            CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
-                        ? LowerOpaqueBoxing(element, boxing, block, depth)
-                        : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(element), block, depth + 1);
-                    if (!lowered.Classification.IsExact)
-                    { return Approximate(invocation, lowered.Continuation, lowered.Classification.Abstention); }
-                    block = lowered.Continuation;
-                    values.Add(Pin(element, lowered.Value, block));
-                }
-                continue;
+                var lowered = operand is IConversionOperation boxing &&
+                        CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
+                    ? LowerOpaqueBoxing(operand, boxing, block, depth)
+                    : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(operand), block, depth + 1);
+                if (!lowered.Classification.IsExact)
+                { return Approximate(invocation, lowered.Continuation, lowered.Classification.Abstention); }
+                block = lowered.Continuation;
+                values.Add(Pin(operand, lowered.Value, block));
             }
-            var loweredArgument = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
-            if (!loweredArgument.Classification.IsExact)
-            { return Approximate(invocation, loweredArgument.Continuation, loweredArgument.Classification.Abstention); }
-            block = loweredArgument.Continuation;
-            values.Add(Pin(argument.Value, loweredArgument.Value, block));
         }
         return EmitOpaqueCall(invocation, invocation.TargetMethod, values.MoveToImmutable(), block, null, IrOpaqueCallEffects.All);
     }
