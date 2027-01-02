@@ -16,8 +16,16 @@ public sealed class FinalCompilationProbeTests
     private const string NetStandardTargetFramework = "netstandard2.0";
     private const string NetTargetFramework = "net8.0";
 
+    private static readonly TempDirectory s_suppressedBatchRoot = TempDirectory.CreateOwned(
+        "SharpProof.FinalProbe",
+        "suppressed-batch-",
+        "Refusing to remove an unexpected suppressed probe batch directory."
+    );
+    private static readonly Lazy<Task<SuppressedBatchResult>> s_suppressedBatch = new(RunSuppressedBatchAsync);
+
     internal static void DisposeSharedPackageCache()
     {
+        s_suppressedBatchRoot.Dispose();
         ProbeWorkspace.DisposeSharedPackageCache();
     }
 
@@ -275,18 +283,67 @@ public sealed class FinalCompilationProbeTests
     [TestCase(ProbeSuppression.MissingControl)]
     public async Task SuppressedCompilationDoesNotWriteAnArtifact(ProbeSuppression suppression)
     {
-        using var workspace = ProbeWorkspace.Create();
-        await workspace.WriteConsumerAsync(
-            targetFrameworks: NetTargetFramework,
-            enableProbe: suppression != ProbeSuppression.MissingControl,
-            profile: suppression == ProbeSuppression.ProfileOff ? "off" : "advisory",
-            designTimeBuild: suppression == ProbeSuppression.DesignTimeBuild
+        var batch = await s_suppressedBatch.Value.WaitAsync(TestContext.CurrentContext.CancellationToken);
+        var artifactDirectory = batch.ArtifactDirectories[suppression];
+
+        Assert.That(batch.ExitCode, Is.Zero, batch.Output);
+        Assert.That(
+            Directory.Exists(artifactDirectory)
+                ? Directory.GetFiles(artifactDirectory, "*.json", SearchOption.AllDirectories)
+                : [],
+            Is.Empty
+        );
+    }
+
+    private sealed record SuppressedBatchResult(
+        int ExitCode,
+        string Output,
+        ImmutableDictionary<ProbeSuppression, string> ArtifactDirectories
+    );
+
+    private static async Task<SuppressedBatchResult> RunSuppressedBatchAsync()
+    {
+        var batchDir = s_suppressedBatchRoot.FullName;
+        var projectItems = new StringBuilder();
+        var artifactDirectories = ImmutableDictionary.CreateBuilder<ProbeSuppression, string>();
+        var suppressions = ImmutableArray.Create(
+            ProbeSuppression.DesignTimeBuild,
+            ProbeSuppression.ProfileOff,
+            ProbeSuppression.MissingControl
         );
 
-        var build = await workspace.BuildAsync();
+        foreach (var suppression in suppressions)
+        {
+            var caseDir = Directory.CreateDirectory(Path.Combine(batchDir, suppression.ToString())).FullName;
+            File.Copy(Path.Combine(TestRepository.FindRoot(), "global.json"), Path.Combine(caseDir, "global.json"), overwrite: true);
+            await ProbeWorkspace.WriteConsumerToDirectoryAsync(
+                caseDir,
+                targetFrameworks: NetTargetFramework,
+                enableProbe: suppression != ProbeSuppression.MissingControl,
+                profile: suppression == ProbeSuppression.ProfileOff ? "off" : "advisory",
+                designTimeBuild: suppression == ProbeSuppression.DesignTimeBuild
+            );
+            var projectPath = Path.Combine(caseDir, "Consumer.csproj");
+            projectItems.AppendLine($"    <BatchProject Include=\"{PackageTestXml.EscapeOrThrow(projectPath, "Failed to escape project path.")}\" />");
+            artifactDirectories[suppression] = Path.Combine(caseDir, "probe");
+        }
 
-        Assert.That(build.ExitCode, Is.Zero, build.Output);
-        Assert.That(workspace.GetArtifactPaths(), Is.Empty);
+        var traversalPath = Path.Combine(batchDir, "SuppressedBatch.proj");
+        var traversalXml = $"""
+            <Project>
+              <ItemGroup>
+            {projectItems}  </ItemGroup>
+              <Target Name="RestoreAndBuild">
+                <MSBuild Projects="@(BatchProject)" Targets="Restore" BuildInParallel="true" StopOnFirstFailure="false" />
+                <MSBuild Projects="@(BatchProject)" Targets="Build" Properties="Configuration=Release" BuildInParallel="true" StopOnFirstFailure="false" />
+              </Target>
+            </Project>
+            """;
+        await File.WriteAllTextAsync(traversalPath, traversalXml, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+
+        var startInfo = ProcessRunner.CreateStartInfo(batchDir, "dotnet", ["msbuild", traversalPath, "-m", "-t:RestoreAndBuild", "--nologo", "-v:minimal"]);
+        var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
+        return new SuppressedBatchResult(result.ExitCode, result.CombinedOutput, artifactDirectories.ToImmutable());
     }
 
     private static void AssertPackedBuildOutcome(ProcessResult result)
@@ -522,8 +579,22 @@ public sealed class FinalCompilationProbeTests
             "package-cache-",
             "Refusing to remove an unexpected shared package cache."
         );
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<RestoreTemplate>>> s_restoreTemplates = new(
+            StringComparer.Ordinal
+        );
         private readonly TempDirectory _temporary;
         private readonly string _root;
+        private string? _packedPackageVersion;
+
+        private sealed record RestoreTemplate(
+            TempDirectory Directory,
+            string Root,
+            string NuGetConfig,
+            ImmutableArray<(string RelativePath, string Content, bool IsText)> ObjFiles
+        ) : IDisposable
+        {
+            public void Dispose() => Directory.Dispose();
+        }
 
         private ProbeWorkspace(TempDirectory temporary)
         {
@@ -571,20 +642,30 @@ public sealed class FinalCompilationProbeTests
 
         internal static void DisposeSharedPackageCache()
         {
+            foreach (var entry in s_restoreTemplates.Values)
+            {
+                if (entry.IsValueCreated && entry.Value.IsCompletedSuccessfully)
+                {
+                    entry.Value.Result.Dispose();
+                }
+            }
+            s_restoreTemplates.Clear();
             s_sharedPackageCache.Dispose();
         }
 
-        internal async Task WriteConsumerAsync(
+        internal static async Task WriteConsumerToDirectoryAsync(
+            string root,
             string targetFrameworks,
             bool enableProbe,
             string profile = "advisory",
             bool designTimeBuild = false
         )
         {
+            ArgumentNullException.ThrowIfNull(root);
             ArgumentNullException.ThrowIfNull(profile);
             ArgumentNullException.ThrowIfNull(targetFrameworks);
             await WriteUtf8Async(
-                SubjectPath,
+                Path.Combine(root, "Subject.cs"),
                 """
                 namespace ProbeConsumer;
                 public static class Subject {
@@ -592,13 +673,24 @@ public sealed class FinalCompilationProbeTests
                 }
                 """
             );
-            await WriteUtf8Async(Path.Combine(_root, CompilerProbeContract.AdditionalFileName), "probe-input\n");
-            await WriteUtf8Async(ProjectPath, CreateProjectXml(targetFrameworks, enableProbe, profile, designTimeBuild));
+            await WriteUtf8Async(Path.Combine(root, CompilerProbeContract.AdditionalFileName), "probe-input\n");
+            await WriteUtf8Async(Path.Combine(root, "Consumer.csproj"), CreateProjectXml(targetFrameworks, enableProbe, profile, designTimeBuild));
+        }
+
+        internal Task WriteConsumerAsync(
+            string targetFrameworks,
+            bool enableProbe,
+            string profile = "advisory",
+            bool designTimeBuild = false
+        )
+        {
+            return WriteConsumerToDirectoryAsync(_root, targetFrameworks, enableProbe, profile, designTimeBuild);
         }
 
         internal async Task WritePackedConsumerAsync(string packageVersion)
         {
             ArgumentNullException.ThrowIfNull(packageVersion);
+            _packedPackageVersion = packageVersion;
             await WriteUtf8Async(
                 SubjectPath,
                 """
@@ -666,16 +758,106 @@ public sealed class FinalCompilationProbeTests
         {
             ArgumentNullException.ThrowIfNull(packageSource);
             var nugetConfig = await IsolatedPackageFeedConfiguration.WriteAsync(_root, packageSource);
-            return await RunDotNetAsync([
-                "restore",
-                ProjectPath,
-                "--nologo",
-                "--configfile",
-                nugetConfig,
-                "--packages",
-                PackageCache,
-                "-p:NuGetAudit=false",
-            ]);
+            if (_packedPackageVersion is null)
+            {
+                return await RunDotNetAsync([
+                    "restore",
+                    ProjectPath,
+                    "--nologo",
+                    "--configfile",
+                    nugetConfig,
+                    "--packages",
+                    PackageCache,
+                    "-p:NuGetAudit=false",
+                ]);
+            }
+
+            var templateKey = $"{Path.GetFullPath(packageSource)}|{_packedPackageVersion}";
+            var template = await s_restoreTemplates
+                .GetOrAdd(templateKey, _ => new Lazy<Task<RestoreTemplate>>(() => CreateRestoreTemplateAsync(packageSource, _packedPackageVersion)))
+                .Value.WaitAsync(TestContext.CurrentContext.CancellationToken);
+
+            var templateRoot = template.Root;
+            var templateRootJson = JsonEncodedText.Encode(templateRoot).Value;
+            var targetRootJson = JsonEncodedText.Encode(_root).Value;
+            var templateRootForward = templateRoot.Replace('\\', '/');
+            var targetRootForward = _root.Replace('\\', '/');
+
+            foreach (var (relativePath, content, isText) in template.ObjFiles)
+            {
+                var destination = Path.Combine(_root, relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                if (isText)
+                {
+                    var rewritten = content
+                        .Replace(templateRootJson, targetRootJson, StringComparison.Ordinal)
+                        .Replace(templateRootForward, targetRootForward, StringComparison.Ordinal)
+                        .Replace(templateRoot, _root, StringComparison.Ordinal);
+                    await WriteUtf8Async(destination, rewritten);
+                }
+                else
+                {
+                    File.Copy(Path.Combine(templateRoot, relativePath), destination, overwrite: true);
+                }
+            }
+
+            return new ProcessResult(0, string.Empty);
+        }
+
+        private static async Task<RestoreTemplate> CreateRestoreTemplateAsync(string packageSource, string packageVersion)
+        {
+            var directory = TempDirectory.CreateOwned(
+                "SharpProof.FinalProbe",
+                "restore-template-",
+                "Refusing to remove an unexpected final-probe restore template."
+            );
+            try
+            {
+                var root = directory.FullName;
+                File.Copy(Path.Combine(TestRepository.FindRoot(), "global.json"), Path.Combine(root, "global.json"));
+                var projectPath = Path.Combine(root, "Consumer.csproj");
+                await WriteUtf8Async(projectPath, CreatePackedProjectXml(root, packageVersion));
+                await WriteUtf8Async(Path.Combine(root, "Subject.cs"), "public static class Subject { public static int Identity(int value) => value; }\n");
+                await WriteUtf8Async(Path.Combine(root, CompilerProbeContract.AdditionalFileName), "template\n");
+                var nugetConfig = await IsolatedPackageFeedConfiguration.WriteAsync(root, packageSource);
+                var startInfo = ProcessRunner.CreateStartInfo(
+                    root,
+                    "dotnet",
+                    [
+                        "restore",
+                        projectPath,
+                        "--nologo",
+                        "--configfile",
+                        nugetConfig,
+                        "--packages",
+                        s_sharedPackageCache.FullName,
+                        "-p:NuGetAudit=false",
+                    ]
+                );
+                var restore = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
+                if (restore.ExitCode != 0)
+                {
+                    throw new InvalidOperationException("Failed to create packed consumer restore template:\n" + restore.CombinedOutput);
+                }
+
+                var objDirectory = Path.Combine(root, "obj");
+                var files = ImmutableArray.CreateBuilder<(string RelativePath, string Content, bool IsText)>();
+                foreach (var file in Directory.GetFiles(objDirectory, "*", SearchOption.AllDirectories))
+                {
+                    var relativePath = Path.GetRelativePath(root, file);
+                    var extension = Path.GetExtension(file);
+                    var isText = extension is ".json" or ".props" or ".targets" or ".cache" or ".txt";
+                    var content = isText ? await File.ReadAllTextAsync(file, TestContext.CurrentContext.CancellationToken) : string.Empty;
+                    files.Add((relativePath, content, isText));
+                }
+
+                return new RestoreTemplate(directory, root, nugetConfig, files.ToImmutable());
+            }
+            catch
+            {
+                directory.Dispose();
+                throw;
+            }
         }
 
         private async Task<ProcessResult> RunDotNetAsync(IEnumerable<string> arguments)
@@ -745,7 +927,9 @@ public sealed class FinalCompilationProbeTests
                 """;
         }
 
-        private string CreatePackedProjectXml(string packageVersion)
+        private string CreatePackedProjectXml(string packageVersion) => CreatePackedProjectXml(_root, packageVersion);
+
+        private static string CreatePackedProjectXml(string root, string packageVersion)
         {
             ArgumentNullException.ThrowIfNull(packageVersion);
             var analyzerPath = Escape(ProductBuildOutputs.CompilerProbeAssemblyPath());
@@ -753,6 +937,9 @@ public sealed class FinalCompilationProbeTests
             var outputProperty = Escape(CompilerProbeContract.OutputPathPropertyName);
             var globalProperty = Escape(CompilerProbeContract.GlobalValuePropertyName);
             var metadataName = Escape(CompilerProbeContract.AdditionalFileMetadataName);
+            var verifyResultPath = Path.Combine(root, "published", "result.json");
+            var invocationCompilerManifestPath = Path.Combine(root, "invocation", "compiler-manifest.json");
+            var packedProbeArtifactPath = Path.Combine(root, "probe", NetTargetFramework, "final-compilation.json");
             return $"""
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup>
@@ -763,16 +950,16 @@ public sealed class FinalCompilationProbeTests
                     <Nullable>enable</Nullable>
                     <SharpProofProfile>advisory</SharpProofProfile>
                     <SharpProofVerify>true</SharpProofVerify>
-                    <SharpProofVerifyRequestFile>{Escape(Path.Combine(_root, "published", "request.json"))}</SharpProofVerifyRequestFile>
-                    <SharpProofVerifyResultFile>{Escape(VerifyResultPath)}</SharpProofVerifyResultFile>
+                    <SharpProofVerifyRequestFile>{Escape(Path.Combine(root, "published", "request.json"))}</SharpProofVerifyRequestFile>
+                    <SharpProofVerifyResultFile>{Escape(verifyResultPath)}</SharpProofVerifyResultFile>
                     <SharpProofCompilerManifestFile>{Escape(
-                    Path.Combine(_root, "published", "compiler-manifest.json")
+                    Path.Combine(root, "published", "compiler-manifest.json")
                 )}</SharpProofCompilerManifestFile>
-                    <_SharpProofCompilerManifestPath>{Escape(InvocationCompilerManifestPath)}</_SharpProofCompilerManifestPath>
-                    <SharpProofVerifyCacheDirectory>{Escape(Path.Combine(_root, "published", "cache"))}</SharpProofVerifyCacheDirectory>
+                    <_SharpProofCompilerManifestPath>{Escape(invocationCompilerManifestPath)}</_SharpProofCompilerManifestPath>
+                    <SharpProofVerifyCacheDirectory>{Escape(Path.Combine(root, "published", "cache"))}</SharpProofVerifyCacheDirectory>
                     <_SharpProofCompilationTargetFramework>$(TargetFramework)</_SharpProofCompilationTargetFramework>
                     <_SharpProofProjectDirectory>$(MSBuildProjectDirectory)</_SharpProofProjectDirectory>
-                    <{outputProperty}>{Escape(PackedProbeArtifactPath)}</{outputProperty}>
+                    <{outputProperty}>{Escape(packedProbeArtifactPath)}</{outputProperty}>
                     <{globalProperty}>$(TargetFramework)</{globalProperty}>
                     <WarningsAsErrors>AD0001;CS8032;CS8785</WarningsAsErrors>
                   </PropertyGroup>
