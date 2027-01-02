@@ -119,13 +119,13 @@ public sealed class DictionaryDomainBoundaryTests
     }
 
     [TestCase("var alias = data;", true)]
-    [TestCase("publish(data);", false)]
-    [TestCase("var alias = data; publish(alias);", false)]
-    [TestCase("var (alias, _) = (data, 0); publish(alias);", false)]
-    [TestCase("System.Collections.Generic.Dictionary<int, int> alias = null; alias ??= data; publish(alias);", false)]
-    [TestCase("var holder = new object[1]; holder[0] ??= data;", false)]
-    [TestCase("var first = data; var second = first; publish(second);", false)]
-    [TestCase("var alias = choose ? data : new System.Collections.Generic.Dictionary<int, int>(); publish(alias);", false)]
+    [TestCase("publish(data);", true)]
+    [TestCase("var alias = data; publish(alias);", true)]
+    [TestCase("var (alias, _) = (data, 0); publish(alias);", true)]
+    [TestCase("System.Collections.Generic.Dictionary<int, int> alias = null; alias ??= data; publish(alias);", true)]
+    [TestCase("var holder = new object[1]; holder[0] ??= data;", true)]
+    [TestCase("var first = data; var second = first; publish(second);", true)]
+    [TestCase("var alias = choose ? data : new System.Collections.Generic.Dictionary<int, int>(); publish(alias);", true)]
     public async Task EscapeProvenanceIncludesAllAliasesAndCapturedJoins(string body, bool expected)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -147,12 +147,12 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("var value = data[17]; System.Action callback = () => publish(value);", true)]
     [TestCase("publish(new object[] { data[17] });", true)]
     [TestCase("var alias = data; publish(alias[17]);", true)]
-    [TestCase("publish(data);", false)]
-    [TestCase("data[17] = data;", false)]
-    [TestCase("var alias = data; data[17] = alias;", false)]
+    [TestCase("publish(data);", true)]
+    [TestCase("data[17] = data;", true)]
+    [TestCase("var alias = data; data[17] = alias;", true)]
     [TestCase("System.Action callback = () => publish(data[17]);", false)]
     [TestCase("var alias = data; System.Action callback = () => publish(alias[17]);", false)]
-    [TestCase("var holder = new object[] { data }; publish(holder);", false)]
+    [TestCase("var holder = new object[] { data }; publish(holder);", true)]
     public async Task ReferenceValuePublicationDoesNotPublishOwnerButCapturesStillDo(string body, bool expected)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -408,6 +408,68 @@ public sealed class DictionaryDomainBoundaryTests
                 Is.EqualTo(new System.Numerics.BigInteger(int.MaxValue))
             );
         }
+    }
+
+    [TestCase("list", "new System.Collections.Generic.List<int>()", true)]
+    [TestCase("list", "incoming", false)]
+    [TestCase("dict", "new System.Collections.Generic.Dictionary<int, int>()", true)]
+    [TestCase("dict", "incoming", false)]
+    [TestCase("set", "new System.Collections.Generic.HashSet<int>()", true)]
+    [TestCase("set", "incoming", false)]
+    public async Task NullableCoalescingAssignmentUsesUnifiedOriginRule(string kind, string fallback, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(fallback);
+
+        var (interfaceType, creation) = kind switch
+        {
+            "list" => ("System.Collections.Generic.IList<int>", "new System.Collections.Generic.List<int>()"),
+            "dict" => ("System.Collections.Generic.IDictionary<int, int>", "new System.Collections.Generic.Dictionary<int, int>()"),
+            "set" => ("System.Collections.Generic.ICollection<int>", "new System.Collections.Generic.HashSet<int>()"),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        var (model, syntax, graph, context) = await PrepareAsync(
+            "bool choose, " + interfaceType + " incoming",
+            interfaceType + " data = choose ? " + creation + " : null; data ??= " + fallback + "; return data.Count;"
+        );
+        context.TrackFreshLists(graph);
+        context.TrackDefaultDictionaries(graph);
+        context.TrackDefaultHashSets(graph);
+        var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
+            model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
+        var tracked = kind switch
+        {
+            "list" => context.IsExactList(property.Instance!),
+            "dict" => context.IsDefaultDictionaryOrigin(property.Instance!) && context.IsDefaultDictionary(property.Instance!),
+            _ => context.IsDefaultHashSetOrigin(property.Instance!),
+        };
+
+        Assert.That(tracked, Is.EqualTo(expected));
+    }
+
+    [TestCase("publish(data); data[17] = 23; return data[17];", true, false)]
+    [TestCase("var alias = (data = new System.Collections.Generic.Dictionary<int, int>()); return alias.ContainsKey(17) ? 1 : 0;", true, false)]
+    [TestCase("data = new System.Collections.Generic.Dictionary<int, int>(comparer); data[17] = 23; return data[17];", false, false)]
+    public void UnifiedDefaultMapOriginOmitsComparerBranchOnlyWhenProven(string body, bool expectsModeled, bool expectsUnknownBranch)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Action<System.Collections.Generic.Dictionary<int, int>> publish, System.Collections.Generic.IEqualityComparer<int> comparer) "
+                + "{ var data = new System.Collections.Generic.Dictionary<int, int>(); " + body + " }"
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(
+            lowered.Program.Blocks.SelectMany(block => block.Instructions)
+                .Any(instruction => IrOpaqueCallSite.DictionaryInitializationPrimitive(subject.Factory, instruction.Operation) == "System_Int32"),
+            Is.EqualTo(expectsModeled)
+        );
+        Assert.That(
+            lowered.Program.Blocks.Any(block => block.Name is { } name && subject.Factory.GetString(name) == "dictionary:unknown-comparer"),
+            Is.EqualTo(expectsUnknownBranch)
+        );
     }
 
     private static async Task<(
