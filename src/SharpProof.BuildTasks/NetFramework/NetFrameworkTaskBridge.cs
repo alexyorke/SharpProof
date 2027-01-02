@@ -143,7 +143,7 @@ internal static class NetFrameworkTaskHost
             {
                 if (line.StartsWith("SUCCEEDED=", StringComparison.Ordinal))
                 {
-                    succeeded = string.Equals(line.Substring(10), "true", StringComparison.OrdinalIgnoreCase);
+                    succeeded &= string.Equals(line.Substring(10), "true", StringComparison.OrdinalIgnoreCase);
                 }
                 else if (line.StartsWith("OUT:", StringComparison.Ordinal))
                 {
@@ -236,7 +236,38 @@ internal static class NetFrameworkTaskHost
 
     private static string Quote(string value)
     {
-        return "\"" + value.Replace("\"", "\\\"") + "\"";
+        var builder = new StringBuilder(value.Length + 2);
+        builder.Append('"');
+        var backslashes = 0;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            if (ch == '\\')
+            {
+                backslashes++;
+            }
+            else if (ch == '"')
+            {
+                builder.Append('\\', (backslashes * 2) + 1);
+                builder.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    builder.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+                builder.Append(ch);
+            }
+        }
+        if (backslashes > 0)
+        {
+            builder.Append('\\', backslashes * 2);
+        }
+        builder.Append('"');
+        return builder.ToString();
     }
 
     private static string Escape(string value)
