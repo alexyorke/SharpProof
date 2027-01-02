@@ -16,6 +16,34 @@ public sealed class CompilerCaptureFreshnessControlTests
     private const string ImpureSource =
         "using SharpProof.Attributes; public static class Subject { public static int State; [EnforcePure] public static int Target() { State++; return State; } }";
 
+    private static readonly Lazy<Task<ConsumerProject>> s_sharedSidecarConsumer = new(CreateBuiltSidecarConsumerAsync);
+    private static readonly SemaphoreSlim s_sidecarLock = new(1, 1);
+
+    private static async Task<ConsumerProject> CreateBuiltSidecarConsumerAsync()
+    {
+        var consumer = await ConsumerProject.CreateAsync(PureSource);
+        try
+        {
+            var first = await consumer.BuildWithAnalyzersAsync([]);
+            Assert.That(first.ExitCode, Is.Zero, first.Output);
+            return consumer;
+        }
+        catch
+        {
+            consumer.Dispose();
+            throw;
+        }
+    }
+
+    [OneTimeTearDown]
+    public void DisposeSharedConsumer()
+    {
+        if (s_sharedSidecarConsumer.IsValueCreated && s_sharedSidecarConsumer.Value.IsCompletedSuccessfully)
+        {
+            s_sharedSidecarConsumer.Value.Result.Dispose();
+        }
+    }
+
     [TestCase(null, false)]
     [TestCase("invalid", false)]
     [TestCase("0123456789abcdef0123456789abcdef", true)]
@@ -164,18 +192,22 @@ public sealed class CompilerCaptureFreshnessControlTests
         ArgumentNullException.ThrowIfNull(fileName);
         ArgumentNullException.ThrowIfNull(property);
 
-        using var consumer = await ConsumerProject.CreateAsync(PureSource);
-        var first = await consumer.BuildWithAnalyzersAsync([]);
+        var consumer = await s_sharedSidecarConsumer.Value.WaitAsync(TestContext.CurrentContext.CancellationToken);
+        await s_sidecarLock.WaitAsync(TestContext.CurrentContext.CancellationToken);
+        try
+        {
+            var sidecar = Path.Combine(Path.GetDirectoryName(consumer.ResultPath)!, fileName);
+            var original = (await File.ReadAllBytesAsync(sidecar, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+            var rejected = await consumer.BuildWithAnalyzersAsync([(property, sidecar)]);
 
-        Assert.That(first.ExitCode, Is.Zero, first.Output);
-
-        var sidecar = Path.Combine(Path.GetDirectoryName(consumer.ResultPath)!, fileName);
-        var original = (await File.ReadAllBytesAsync(sidecar, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
-        var rejected = await consumer.BuildWithAnalyzersAsync([(property, sidecar)]);
-
-        Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
-        Assert.That(rejected.Output, Does.Contain("compiler-owned outputs"));
-        Assert.That(await File.ReadAllBytesAsync(sidecar, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
+            Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
+            Assert.That(rejected.Output, Does.Contain("compiler-owned outputs"));
+            Assert.That(await File.ReadAllBytesAsync(sidecar, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
+        }
+        finally
+        {
+            s_sidecarLock.Release();
+        }
     }
 
     [Test]

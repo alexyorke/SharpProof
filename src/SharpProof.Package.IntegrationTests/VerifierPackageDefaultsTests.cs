@@ -16,6 +16,14 @@ public sealed class VerifierPackageDefaultsTests
         "Refusing to remove an unexpected verifier-defaults package cache."
     );
 
+    private static readonly TempDirectory s_batchRoot = TempDirectory.CreateOwned(
+        "SharpProof.Verifier.Defaults.Test",
+        "batch-",
+        "Refusing to remove an unexpected verifier-defaults batch directory."
+    );
+
+    private static BatchResult? s_defaultsBatch;
+
     private const string Source = """
         using SharpProof.Attributes;
         public static class Subject {
@@ -26,10 +34,89 @@ public sealed class VerifierPackageDefaultsTests
         }
         """;
 
+    private const string ProbeTargets = """
+        <Project>
+          <Target Name="_SharpProofTestCaptureDefaults"
+                  BeforeTargets="_CheckForInvalidConfigurationAndPlatform;PrepareForBuild"
+                  Condition="'$(MSBuildProjectFile)' == '$(_SharpProofTestProbeProject)'">
+            <ItemGroup>
+              <_SharpProofTestExplicitPkgRef Include="@(PackageReference)" Condition="'%(PackageReference.IsImplicitlyDefined)' != 'true'" />
+              <_SharpProofTestProbeLine Include="SharpProofProfile=$(SharpProofProfile)" />
+              <_SharpProofTestProbeLine Include="SharpProofVerify=$(SharpProofVerify)" />
+              <_SharpProofTestProbeLine Include="SharpProofVerifyPolicy=$(SharpProofVerifyPolicy)" />
+              <_SharpProofTestProbeLine Include="SharpProofAssumptionPolicy=$(SharpProofAssumptionPolicy)" />
+              <_SharpProofTestProbeLine Include="_SharpProofVerifierPackagePresent=$(_SharpProofVerifierPackagePresent)" />
+              <_SharpProofTestProbeLine Include="@(_SharpProofTestExplicitPkgRef->'PackageReference=%(Identity)')" />
+            </ItemGroup>
+            <WriteLinesToFile File="$(_SharpProofTestProbeOutput)" Lines="@(_SharpProofTestProbeLine)" Overwrite="true" Encoding="UTF-8" />
+          </Target>
+        </Project>
+        """;
+
+    private static readonly ImmutableArray<(string PackageId, string Framework)> s_strictCases =
+    [
+        ("SharpProof", "net461"),
+        ("SharpProof", "net462"),
+        ("SharpProof", "net472"),
+        ("SharpProof", "net48"),
+        ("SharpProof", "net481"),
+        ("SharpProof", "netstandard2.0"),
+        ("SharpProof", "netcoreapp2.0"),
+        ("SharpProof", "netcoreapp3.1"),
+        ("SharpProof", "net5.0"),
+        ("SharpProof", "net6.0"),
+        ("SharpProof", "net7.0"),
+        ("SharpProof", "net9.0"),
+        ("SharpProof", "net8.0"),
+        ("SharpProof", "net10.0"),
+        ("SharpProof.Verifier", "net8.0"),
+        ("SharpProof.Verifier", "net10.0"),
+    ];
+
+    private static readonly ImmutableArray<(string PackageId, string Profile)> s_explicitProfileCases =
+    [
+        ("SharpProof", "advisory"),
+        ("SharpProof", "off"),
+        ("SharpProof.Verifier", "advisory"),
+        ("SharpProof.Verifier", "off"),
+    ];
+
+    private static readonly ImmutableArray<(string PackageId, string Framework)> s_refutedCases =
+    [
+        ("SharpProof", "net461"),
+        ("SharpProof", "net472"),
+        ("SharpProof", "net481"),
+        ("SharpProof", "netstandard2.0"),
+        ("SharpProof", "netcoreapp2.0"),
+        ("SharpProof", "net10.0"),
+        ("SharpProof.Verifier", "net10.0"),
+    ];
+
+    private static readonly ImmutableArray<string> s_explicitPolicyPackages = ["SharpProof", "SharpProof.Verifier"];
+
+    [OneTimeSetUp]
+    public async Task BuildDefaultsBatchAsync()
+    {
+        s_defaultsBatch = await RunAllDefaultsBatchAsync();
+    }
+
     [OneTimeTearDown]
     public void RemovePackageCache()
     {
+        s_batchRoot.Dispose();
         s_packageCache.Dispose();
+    }
+
+    private static BatchResult RequireBatch() =>
+        s_defaultsBatch ?? throw new InvalidOperationException("The verifier-defaults batch has not been initialized.");
+
+    private static string GetProjectErrorLines(BatchResult batch, string directory)
+    {
+        var projectPath = Path.Combine(directory, "Consumer.csproj");
+        return string.Join(
+            '\n',
+            batch.Output.Split('\n').Where(line => line.Contains(": error ", StringComparison.Ordinal) && line.Contains(projectPath, StringComparison.OrdinalIgnoreCase))
+        );
     }
 
     [TestCase("SharpProof", "net461", TestName = "StrictDefaultSharpProofNet461")]
@@ -53,14 +140,17 @@ public sealed class VerifierPackageDefaultsTests
         ArgumentNullException.ThrowIfNull(packageId);
         ArgumentNullException.ThrowIfNull(framework);
 
-        using var directory = new TempDirectory("sharpproof-verifier-defaults-");
-        await WriteConsumerAsync(directory.FullName, framework, profile: null, Source, packageId);
-        var (build, snapshot) = await BuildWithDefaultsProbeAsync(directory.FullName, "Consumer.csproj");
+        var batch = RequireBatch();
+        var caseKey = StrictCaseKey(packageId, framework);
+        var directory = batch.ProjectDirectories[caseKey];
+        var status = await ReadBuildStatusAsync(directory);
+        var snapshot = await ReadDefaultsSnapshotAsync(directory, batch.Output);
 
-        Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
+        Assert.That(status, Is.EqualTo("succeeded"), batch.Output);
+        Assert.That(GetProjectErrorLines(batch, directory), Is.Empty, batch.Output);
         AssertSnapshotProperties(snapshot, "strict", verify: true, packageId);
 
-        var resultPath = Path.Combine(directory.FullName, "obj", "Release", framework, "SharpProof", "result.json");
+        var resultPath = Path.Combine(directory, "obj", "Release", framework, "SharpProof", "result.json");
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken));
 
         Assert.That(result.RootElement.GetProperty("runStatus").GetString(), Is.EqualTo("Complete"));
@@ -78,13 +168,16 @@ public sealed class VerifierPackageDefaultsTests
         ArgumentNullException.ThrowIfNull(packageId);
         ArgumentNullException.ThrowIfNull(profile);
 
-        using var directory = new TempDirectory("sharpproof-verifier-profile-");
-        await WriteConsumerAsync(directory.FullName, "net10.0", profile, Source, packageId);
-        var (build, snapshot) = await BuildWithDefaultsProbeAsync(directory.FullName, "Consumer.csproj");
+        var batch = RequireBatch();
+        var caseKey = ExplicitProfileCaseKey(packageId, profile);
+        var directory = batch.ProjectDirectories[caseKey];
+        var status = await ReadBuildStatusAsync(directory);
+        var snapshot = await ReadDefaultsSnapshotAsync(directory, batch.Output);
 
-        Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
+        Assert.That(status, Is.EqualTo("succeeded"), batch.Output);
+        Assert.That(GetProjectErrorLines(batch, directory), Is.Empty, batch.Output);
         AssertSnapshotProperties(snapshot, profile, verify: false, packageId);
-        Assert.That(File.Exists(Path.Combine(directory.FullName, "obj", "Release", "net10.0", "SharpProof", "result.json")), Is.False);
+        Assert.That(File.Exists(Path.Combine(directory, "obj", "Release", "net10.0", "SharpProof", "result.json")), Is.False);
     }
 
     [TestCase("SharpProof", "net461", TestName = "RefutedDefaultSharpProofNet461")]
@@ -99,28 +192,20 @@ public sealed class VerifierPackageDefaultsTests
         ArgumentNullException.ThrowIfNull(packageId);
         ArgumentNullException.ThrowIfNull(framework);
 
-        using var directory = new TempDirectory("sharpproof-verifier-refuted-");
-        await WriteConsumerAsync(
-            directory.FullName,
-            framework,
-            profile: null,
-            Source.Replace("return value;", "return 0;", StringComparison.Ordinal),
-            packageId
-        );
-        var build = await RunDotNetAsync(
-            directory.FullName,
-            ["build", "Consumer.csproj", "-c", "Release", "-p:RestorePackagesPath=" + s_packageCache.FullName, "--nologo"]
-        );
+        var batch = RequireBatch();
+        var caseKey = RefutedCaseKey(packageId, framework);
+        var directory = batch.ProjectDirectories[caseKey];
 
-        Assert.That(build.ExitCode, Is.Not.Zero, build.CombinedOutput);
+        Assert.That(batch.ExitCode, Is.Not.Zero, batch.Output);
+        Assert.That(GetProjectErrorLines(batch, directory), Does.Contain("SP0051"), batch.Output);
         Assert.That(
-            File.Exists(Path.Combine(directory.FullName, "obj", "Release", framework, "SharpProof", "result.json")),
+            File.Exists(Path.Combine(directory, "obj", "Release", framework, "SharpProof", "result.json")),
             Is.True,
-            build.CombinedOutput
+            batch.Output
         );
 
         using var result = JsonDocument.Parse(
-            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "obj", "Release", framework, "SharpProof", "result.json"), TestContext.CurrentContext.CancellationToken)
+            await File.ReadAllTextAsync(Path.Combine(directory, "obj", "Release", framework, "SharpProof", "result.json"), TestContext.CurrentContext.CancellationToken)
         );
 
         Assert.That(result.RootElement.GetProperty("claimResults")[0].GetProperty("outcome").GetString(), Is.EqualTo("Refuted"));
@@ -132,28 +217,25 @@ public sealed class VerifierPackageDefaultsTests
     {
         ArgumentNullException.ThrowIfNull(packageId);
 
-        using var directory = new TempDirectory("sharpproof-verifier-explicit-");
-        await WriteConsumerAsync(directory.FullName, "net10.0", profile: null, Source, packageId);
-        var path = Path.Combine(directory.FullName, "Consumer.csproj");
-        var project = XDocument.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken));
-        project
-            .Root!.Element("PropertyGroup")!
-            .Add(
-                new XElement("SharpProofVerify", "false"),
-                new XElement("SharpProofVerifyPolicy", "advisory"),
-                new XElement("SharpProofAssumptionPolicy", "allow")
-            );
-        await File.WriteAllTextAsync(path, project.ToString(), new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
-        var (build, snapshot) = await BuildWithDefaultsProbeAsync(directory.FullName, "Consumer.csproj");
+        var batch = RequireBatch();
+        var caseKey = ExplicitPolicyCaseKey(packageId);
+        var directory = batch.ProjectDirectories[caseKey];
+        var status = await ReadBuildStatusAsync(directory);
+        var snapshot = await ReadDefaultsSnapshotAsync(directory, batch.Output);
 
         Assert.That(snapshot.Properties["SharpProofProfile"], Is.EqualTo("strict"));
         Assert.That(snapshot.Properties["SharpProofVerify"], Is.EqualTo("false"));
         Assert.That(snapshot.Properties["SharpProofVerifyPolicy"], Is.EqualTo("advisory"));
         Assert.That(snapshot.Properties["SharpProofAssumptionPolicy"], Is.EqualTo("allow"));
 
-        Assert.That(build.ExitCode, Is.Not.Zero, build.CombinedOutput);
-        Assert.That(build.CombinedOutput, Does.Contain("SharpProofProfile=strict requires SharpProofVerify=true"));
-        Assert.That(File.Exists(Path.Combine(directory.FullName, "obj", "Release", "net10.0", "SharpProof", "result.json")), Is.False);
+        Assert.That(batch.ExitCode, Is.Not.Zero, batch.Output);
+        Assert.That(status, Is.EqualTo("failed"), batch.Output);
+        Assert.That(
+            GetProjectErrorLines(batch, directory),
+            Does.Contain("SharpProofProfile=strict requires SharpProofVerify=true"),
+            batch.Output
+        );
+        Assert.That(File.Exists(Path.Combine(directory, "obj", "Release", "net10.0", "SharpProof", "result.json")), Is.False);
     }
 
     [Test]
@@ -307,54 +389,176 @@ public sealed class VerifierPackageDefaultsTests
         await File.WriteAllTextAsync(Path.Combine(root, "Subject.cs"), source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
     }
 
-    private sealed record BuildDefaultsSnapshot(
-        ImmutableDictionary<string, string> Properties,
-        ImmutableArray<string> PackageReferences
+    private sealed record BatchResult(
+        int ExitCode,
+        string Output,
+        ImmutableDictionary<string, string> ProjectDirectories
     );
 
-    private static async Task<(ProcessRunnerResult Build, BuildDefaultsSnapshot Snapshot)> BuildWithDefaultsProbeAsync(
-        string root,
-        string projectFile
+    private static string StrictCaseKey(string packageId, string framework) => $"strict-{packageId}-{framework}";
+    private static string ExplicitProfileCaseKey(string packageId, string profile) => $"profile-{packageId}-{profile}";
+    private static string RefutedCaseKey(string packageId, string framework) => $"refuted-{packageId}-{framework}";
+    private static string ExplicitPolicyCaseKey(string packageId) => $"policy-{packageId}";
+
+    private static async Task<BatchResult> RunAllDefaultsBatchAsync()
+    {
+        var batchDir = Directory.CreateDirectory(Path.Combine(s_batchRoot.FullName, "all")).FullName;
+        var projectDirs = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
+        var refutedSource = Source.Replace("return value;", "return 0;", StringComparison.Ordinal);
+
+        foreach (var (packageId, framework) in s_strictCases)
+        {
+            var key = StrictCaseKey(packageId, framework);
+            var dir = Directory.CreateDirectory(Path.Combine(batchDir, key)).FullName;
+            await WriteConsumerAsync(dir, framework, profile: null, Source, packageId);
+            await WriteProbeTargetsAsync(dir);
+            projectDirs[key] = dir;
+        }
+
+        foreach (var (packageId, profile) in s_explicitProfileCases)
+        {
+            var key = ExplicitProfileCaseKey(packageId, profile);
+            var dir = Directory.CreateDirectory(Path.Combine(batchDir, key)).FullName;
+            await WriteConsumerAsync(dir, "net10.0", profile, Source, packageId);
+            await WriteProbeTargetsAsync(dir);
+            projectDirs[key] = dir;
+        }
+
+        foreach (var (packageId, framework) in s_refutedCases)
+        {
+            var key = RefutedCaseKey(packageId, framework);
+            var dir = Directory.CreateDirectory(Path.Combine(batchDir, key)).FullName;
+            await WriteConsumerAsync(dir, framework, profile: null, refutedSource, packageId);
+            await WriteProbeTargetsAsync(dir);
+            projectDirs[key] = dir;
+        }
+
+        foreach (var packageId in s_explicitPolicyPackages)
+        {
+            var key = ExplicitPolicyCaseKey(packageId);
+            var dir = Directory.CreateDirectory(Path.Combine(batchDir, key)).FullName;
+            await WriteConsumerAsync(dir, "net10.0", profile: null, Source, packageId);
+            var path = Path.Combine(dir, "Consumer.csproj");
+            var project = XDocument.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken));
+            project
+                .Root!.Element("PropertyGroup")!
+                .Add(
+                    new XElement("SharpProofVerify", "false"),
+                    new XElement("SharpProofVerifyPolicy", "advisory"),
+                    new XElement("SharpProofAssumptionPolicy", "allow")
+                );
+            await File.WriteAllTextAsync(path, project.ToString(), new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+            await WriteProbeTargetsAsync(dir);
+            projectDirs[key] = dir;
+        }
+
+        return await ExecuteBatchTraversalAsync(batchDir, projectDirs.ToImmutable());
+    }
+
+    private static async Task<BatchResult> ExecuteBatchTraversalAsync(
+        string batchDir,
+        ImmutableDictionary<string, string> projectDirs
     )
     {
-        ArgumentNullException.ThrowIfNull(root);
-        ArgumentNullException.ThrowIfNull(projectFile);
-        var probeTargetsPath = Path.Combine(root, "defaults-probe.targets");
-        var probeOutputPath = Path.Combine(root, "defaults-probe.txt");
-        const string ProbeTargets = """
+        var consumerItems = new StringBuilder();
+        var runnerItems = new StringBuilder();
+
+        foreach (var (_, dir) in projectDirs.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+        {
+            var consumerPath = Path.Combine(dir, "Consumer.csproj");
+            var runnerPath = Path.Combine(dir, "run.proj");
+            var probeTargetsPath = Path.Combine(dir, "defaults-probe.targets");
+            var probeOutputPath = Path.Combine(dir, "defaults-probe.txt");
+            var statusPath = Path.Combine(dir, "build-status.txt");
+
+            var runnerXml = new XElement(
+                "Project",
+                new XElement(
+                    "Target",
+                    new XAttribute("Name", "RunCase"),
+                    new XElement(
+                        "MSBuild",
+                        new XAttribute("Projects", consumerPath),
+                        new XAttribute("Targets", "Build"),
+                        new XAttribute(
+                            "Properties",
+                            string.Join(
+                                ';',
+                                "Configuration=Release",
+                                "RestorePackagesPath=" + s_packageCache.FullName,
+                                "CustomAfterMicrosoftCommonTargets=" + probeTargetsPath,
+                                "_SharpProofTestProbeOutput=" + probeOutputPath,
+                                "_SharpProofTestProbeProject=Consumer.csproj"
+                            )
+                        )
+                    ),
+                    new XElement(
+                        "WriteLinesToFile",
+                        new XAttribute("File", statusPath),
+                        new XAttribute("Lines", "succeeded"),
+                        new XAttribute("Overwrite", "true")
+                    ),
+                    new XElement("OnError", new XAttribute("ExecuteTargets", "WriteFailed"))
+                ),
+                new XElement(
+                    "Target",
+                    new XAttribute("Name", "WriteFailed"),
+                    new XElement(
+                        "WriteLinesToFile",
+                        new XAttribute("File", statusPath),
+                        new XAttribute("Lines", "failed"),
+                        new XAttribute("Overwrite", "true")
+                    )
+                )
+            );
+            await File.WriteAllTextAsync(runnerPath, runnerXml.ToString(), new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+
+            consumerItems.AppendLine($"    <BatchConsumer Include=\"{PackageTestXml.EscapeOrThrow(consumerPath, "Failed to escape consumer path.")}\" />");
+            runnerItems.AppendLine($"    <BatchRunner Include=\"{PackageTestXml.EscapeOrThrow(runnerPath, "Failed to escape runner path.")}\" />");
+        }
+
+        var traversalPath = Path.Combine(batchDir, "Batch.proj");
+        var escapedCache = PackageTestXml.EscapeOrThrow(s_packageCache.FullName, "Failed to escape package cache path.");
+        var traversalXml = $"""
             <Project>
-              <Target Name="_SharpProofTestCaptureDefaults"
-                      BeforeTargets="_CheckForInvalidConfigurationAndPlatform;PrepareForBuild"
-                      Condition="'$(MSBuildProjectFile)' == '$(_SharpProofTestProbeProject)'">
-                <ItemGroup>
-                  <_SharpProofTestExplicitPkgRef Include="@(PackageReference)" Condition="'%(PackageReference.IsImplicitlyDefined)' != 'true'" />
-                  <_SharpProofTestProbeLine Include="SharpProofProfile=$(SharpProofProfile)" />
-                  <_SharpProofTestProbeLine Include="SharpProofVerify=$(SharpProofVerify)" />
-                  <_SharpProofTestProbeLine Include="SharpProofVerifyPolicy=$(SharpProofVerifyPolicy)" />
-                  <_SharpProofTestProbeLine Include="SharpProofAssumptionPolicy=$(SharpProofAssumptionPolicy)" />
-                  <_SharpProofTestProbeLine Include="_SharpProofVerifierPackagePresent=$(_SharpProofVerifierPackagePresent)" />
-                  <_SharpProofTestProbeLine Include="@(_SharpProofTestExplicitPkgRef->'PackageReference=%(Identity)')" />
-                </ItemGroup>
-                <WriteLinesToFile File="$(_SharpProofTestProbeOutput)" Lines="@(_SharpProofTestProbeLine)" Overwrite="true" Encoding="UTF-8" />
+              <ItemGroup>
+            {consumerItems}{runnerItems}  </ItemGroup>
+              <Target Name="RestoreAndBuild">
+                <MSBuild Projects="@(BatchConsumer)" Targets="Restore" Properties="RestorePackagesPath={escapedCache}" BuildInParallel="true" StopOnFirstFailure="false" />
+                <MSBuild Projects="@(BatchRunner)" Targets="RunCase" BuildInParallel="true" StopOnFirstFailure="false" />
               </Target>
             </Project>
             """;
-        await File.WriteAllTextAsync(probeTargetsPath, ProbeTargets, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
-        var build = await RunDotNetAsync(
-            root,
-            [
-                "build",
-                projectFile,
-                "-c",
-                "Release",
-                "-p:RestorePackagesPath=" + s_packageCache.FullName,
-                "-p:CustomAfterMicrosoftCommonTargets=" + probeTargetsPath,
-                "-p:_SharpProofTestProbeOutput=" + probeOutputPath,
-                "-p:_SharpProofTestProbeProject=" + projectFile,
-                "--nologo",
-            ]
+        await File.WriteAllTextAsync(traversalPath, traversalXml, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+
+        var result = await RunDotNetAsync(
+            batchDir,
+            ["msbuild", traversalPath, "-m", "-t:RestoreAndBuild", "--nologo", "-v:minimal"]
         );
-        Assert.That(File.Exists(probeOutputPath), Is.True, "Defaults probe output was not written.\n" + build.CombinedOutput);
+        return new BatchResult(result.ExitCode, result.CombinedOutput, projectDirs);
+    }
+
+    private static Task WriteProbeTargetsAsync(string root)
+    {
+        return File.WriteAllTextAsync(
+            Path.Combine(root, "defaults-probe.targets"),
+            ProbeTargets,
+            new UTF8Encoding(false),
+            TestContext.CurrentContext.CancellationToken
+        );
+    }
+
+    private static async Task<string> ReadBuildStatusAsync(string directory)
+    {
+        var statusPath = Path.Combine(directory, "build-status.txt");
+        Assert.That(File.Exists(statusPath), Is.True, "Build status marker was not written for " + directory);
+        return (await File.ReadAllTextAsync(statusPath, TestContext.CurrentContext.CancellationToken)).Trim();
+    }
+
+    private static async Task<BuildDefaultsSnapshot> ReadDefaultsSnapshotAsync(string root, string output)
+    {
+        var probeOutputPath = Path.Combine(root, "defaults-probe.txt");
+        Assert.That(File.Exists(probeOutputPath), Is.True, "Defaults probe output was not written.\n" + output);
         var properties = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
         var packageReferences = ImmutableArray.CreateBuilder<string>();
         foreach (var line in await File.ReadAllLinesAsync(probeOutputPath, TestContext.CurrentContext.CancellationToken))
@@ -375,7 +579,39 @@ public sealed class VerifierPackageDefaultsTests
                 properties[key] = value;
             }
         }
-        return (build, new BuildDefaultsSnapshot(properties.ToImmutable(), packageReferences.ToImmutable()));
+        return new BuildDefaultsSnapshot(properties.ToImmutable(), packageReferences.ToImmutable());
+    }
+
+    private sealed record BuildDefaultsSnapshot(
+        ImmutableDictionary<string, string> Properties,
+        ImmutableArray<string> PackageReferences
+    );
+
+    private static async Task<(ProcessRunnerResult Build, BuildDefaultsSnapshot Snapshot)> BuildWithDefaultsProbeAsync(
+        string root,
+        string projectFile
+    )
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(projectFile);
+        var probeTargetsPath = Path.Combine(root, "defaults-probe.targets");
+        var probeOutputPath = Path.Combine(root, "defaults-probe.txt");
+        await WriteProbeTargetsAsync(root);
+        var build = await RunDotNetAsync(
+            root,
+            [
+                "build",
+                projectFile,
+                "-c",
+                "Release",
+                "-p:RestorePackagesPath=" + s_packageCache.FullName,
+                "-p:CustomAfterMicrosoftCommonTargets=" + probeTargetsPath,
+                "-p:_SharpProofTestProbeOutput=" + probeOutputPath,
+                "-p:_SharpProofTestProbeProject=" + projectFile,
+                "--nologo",
+            ]
+        );
+        return (build, await ReadDefaultsSnapshotAsync(root, build.CombinedOutput));
     }
 
     private static void AssertSnapshotProperties(BuildDefaultsSnapshot snapshot, string profile, bool verify, string packageId)
@@ -439,13 +675,7 @@ public sealed class VerifierPackageDefaultsTests
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        var effectiveArguments = ImmutableArray.CreateBuilder<string>();
-        effectiveArguments.AddRange(arguments);
-        if (arguments.FirstOrDefault() == "build")
-        {
-            effectiveArguments.Add("-p:ReportAnalyzer=true");
-        }
-        var startInfo = ProcessRunner.CreateStartInfo(root, "dotnet", effectiveArguments.ToImmutable());
+        var startInfo = ProcessRunner.CreateStartInfo(root, "dotnet", arguments);
         return ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
     }
 }
