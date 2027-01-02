@@ -198,6 +198,65 @@ public sealed class CompilerIdentityBridgeOperationTests
         );
     }
 
+    [Test]
+    public async Task NullStringConstantDoesNotCollideWithLiteralSentinelString()
+    {
+        const string source = """
+            public static class Constants
+            {
+                public const string? NullValue = null;
+                public const string? OtherNullValue = null;
+                public const string Sentinel = "<null>";
+                public const string OtherSentinel = "<null>";
+                public const string TagLiteral = "N";
+                public static void M()
+                {
+                    _ = NullValue;
+                    _ = OtherNullValue;
+                    _ = Sentinel;
+                    _ = OtherSentinel;
+                    _ = TagLiteral;
+                }
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var compilation = CSharpCompilation.Create(
+            "ConstantIdentityCollision",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.That(
+            compilation
+                .GetDiagnostics(TestContext.CurrentContext.CancellationToken)
+                .Where(static d => d.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
+        var model = compilation.GetSemanticModel(tree);
+        var operations = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<AssignmentExpressionSyntax>()
+            .Select(assignment => model.GetOperation(assignment.Right, TestContext.CurrentContext.CancellationToken)!)
+            .ToArray();
+        var factory = new IrFactory();
+
+        var nullIdentity = CompilerIdentityBridge.InternOperation(factory, operations[0], null, isPure: true);
+        var otherNullIdentity = CompilerIdentityBridge.InternOperation(factory, operations[1], null, isPure: true);
+        var sentinelIdentity = CompilerIdentityBridge.InternOperation(factory, operations[2], null, isPure: true);
+        var otherSentinelIdentity = CompilerIdentityBridge.InternOperation(factory, operations[3], null, isPure: true);
+        var tagIdentity = CompilerIdentityBridge.InternOperation(factory, operations[4], null, isPure: true);
+
+        Assert.That(operations[0].Kind, Is.EqualTo(operations[2].Kind));
+        Assert.That(operations[0].ConstantValue.HasValue, Is.True);
+        Assert.That(operations[0].ConstantValue.Value, Is.Null);
+        Assert.That(operations[2].ConstantValue.Value, Is.EqualTo("<null>"));
+        Assert.That(nullIdentity, Is.EqualTo(otherNullIdentity));
+        Assert.That(sentinelIdentity, Is.EqualTo(otherSentinelIdentity));
+        Assert.That(nullIdentity, Is.Not.EqualTo(sentinelIdentity));
+        Assert.That(nullIdentity, Is.Not.EqualTo(tagIdentity));
+        Assert.That(sentinelIdentity, Is.Not.EqualTo(tagIdentity));
+    }
+
     private static async Task<(IrFactory Factory, IOperation[] Operations)> SubjectAsync()
     {
         var statements = string.Join(
