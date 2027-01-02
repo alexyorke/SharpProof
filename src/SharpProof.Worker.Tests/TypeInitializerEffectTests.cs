@@ -6,6 +6,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 internal sealed class TypeInitializerEffectTests
 {
     private const string Body = "public static int Target(int x) { return x; }";
