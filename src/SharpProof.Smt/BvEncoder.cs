@@ -143,8 +143,10 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         {
             if (binary.Content is { } content)
             { return Encode(content, meter); }
-            var left = Encode(binary.Left, meter);
-            var right = Encode(binary.Right, meter);
+            var stringIdentity = binary.Operator is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual &&
+                factory.GetTypeInfo(binary.Left.Type).Kind == IrTypeKind.String;
+            var left = EncodeStringOperand(binary.Left, stringIdentity, meter);
+            var right = EncodeStringOperand(binary.Right, stringIdentity, meter);
             switch (binary.Operator)
             {
                 case IrBinaryOperator.StringConcat:
@@ -216,6 +218,39 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
             }
         }
         throw new UnsupportedIrEncodingException();
+    }
+
+    private Expr EncodeStringOperand(IrTerm term, bool preserveIdentity, SmtQueryResourceMeter meter)
+    {
+        return preserveIdentity && UsesEvaluatedStringIdentity(term, meter)
+            ? EncodeStringObject(term, meter)
+            : Encode(term, meter);
+    }
+
+    private static bool UsesEvaluatedStringIdentity(IrTerm root, SmtQueryResourceMeter meter)
+    {
+        if (root is IrBinaryTerm { Allocation: not 0 })
+        { return true; }
+        if (root is not IrConditionalTerm)
+        { return false; }
+        var seen = new HashSet<IrId>();
+        var pending = new Stack<IrTerm>();
+        pending.Push(root);
+        while (pending.Count != 0)
+        {
+            meter.Consume();
+            var current = pending.Pop();
+            if (!seen.Add(current.Id))
+            { continue; }
+            if (current is IrBinaryTerm { Allocation: not 0 })
+            { return true; }
+            if (current is IrConditionalTerm choice)
+            {
+                pending.Push(choice.WhenTrue);
+                pending.Push(choice.WhenFalse);
+            }
+        }
+        return false;
     }
 
     private Expr EncodeCast(IrCastTerm cast, SmtQueryResourceMeter meter)
