@@ -5,6 +5,7 @@ using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 namespace SharpProof.Smt.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class TotalBitVectorOracleTests
 {
     [TestCase(8, false)]

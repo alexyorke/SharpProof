@@ -11,6 +11,7 @@ using SharpProof.Analyzer;
 namespace SharpProof.CodeFixes.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class ResultTypeCodeFixTests
 {
     [Test]

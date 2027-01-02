@@ -12,8 +12,11 @@ using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 namespace SharpProof.Smt.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CompilerOwnedCompletedFieldModelTests
 {
+    private static readonly MetadataReference CoreLibReference = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+
     [TestCase("bool", 0, false)]
     [TestCase("sbyte", 8, true)]
     [TestCase("byte", 8, false)]
@@ -115,7 +118,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         var compilation = CSharpCompilation.Create(
             "CompilerOwnedCompletedField",
             [tree],
-            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+            [CoreLibReference],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
         CompilationAssert.NoErrors(compilation);

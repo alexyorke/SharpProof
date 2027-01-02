@@ -12,6 +12,7 @@ using SharpProof.Analyzer;
 namespace SharpProof.CodeFixes.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class ContractAuthoringCodeFixTests
 {
     [Test]
@@ -969,13 +970,6 @@ public sealed class ContractAuthoringCodeFixTests
         LanguageVersion languageVersion = LanguageVersion.CSharp13
     )
     {
-        var trustedAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Select(static path => MetadataReference.CreateFromFile(path))
-            .Cast<MetadataReference>()
-            .ToList();
-        trustedAssemblies.Add(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location));
-
         var project = workspace.AddProject(
             ProjectInfo.Create(
                 ProjectId.CreateNewId(),
@@ -985,7 +979,7 @@ public sealed class ContractAuthoringCodeFixTests
                 LanguageNames.CSharp,
                 compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
                 parseOptions: CSharpParseOptions.Default.WithLanguageVersion(languageVersion),
-                metadataReferences: trustedAssemblies
+                metadataReferences: TestMetadataReferences.WithSharpProof
             )
         );
         return workspace.AddDocument(project.Id, "Sample.cs", SourceText.From(source));
