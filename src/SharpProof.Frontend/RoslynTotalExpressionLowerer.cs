@@ -1523,43 +1523,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             assigned != null && !CSharpOperationSemantics.IsValueDomainOrDynamic(assigned.Type) &&
                 !CSharpOperationSemantics.IsAdmittedArray(assigned.Type))
         { return null; }
-        var hasOutParameter = false;
-        foreach (var parameter in method.Parameters)
-        {
-            if (parameter.RefKind == RefKind.None)
-            { continue; }
-            var isOut = parameter.RefKind == RefKind.Out;
-            if (isOut)
-            { hasOutParameter = true; }
-            var refOrIn = parameter.RefKind is RefKind.Ref or RefKind.In;
-            var admittedRef = isOut ||
-                refOrIn && !validatedReferences.IsDefault ||
-                parameter.RefKind.IsReadOnlyParameter() && arguments.Any(argument =>
-                    argument.Parameter?.Ordinal == parameter.Ordinal && argument.ArgumentKind == ArgumentKind.DefaultValue) ||
-                refOrIn && CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type) &&
-                    parameter.Type.DeclaringSyntaxReferences.IsEmpty &&
-                    arguments.Any(argument => argument.Parameter?.Ordinal == parameter.Ordinal &&
-                        argument.Value is IFlowCaptureReferenceOperation) ||
-                parameter.RefKind == RefKind.RefReadOnlyParameter && !validatedReferences.IsDefault &&
-                    ContainsOrdinal(validatedReferences, parameter.Ordinal);
-            if (!admittedRef || !CSharpOperationSemantics.IsValueDomain(parameter.Type))
-            { return null; }
-        }
-        if (!SupportsOpaqueArguments(method, arguments) || MayMutateStructPlace(method, instance))
+        if (!AdmitOpaqueParameters(method, arguments, validatedReferences, out var outputs) ||
+            MayMutateStructPlace(method, instance))
         { return null; }
-        var outputs = validatedReferences.IsDefault ? ImmutableArray<(int Ordinal, IrVarId? Local)>.Empty : validatedReferences;
-        if (validatedReferences.IsDefault && hasOutParameter)
-        {
-            // The compiler owns a handler passed by reference. Only user-visible
-            // outputs require address validation and invalidation by this call.
-            var outputsToCheck = arguments.RemoveAll(static argument =>
-                argument.Parameter is { RefKind: RefKind.Ref } parameter &&
-                argument.Value is IFlowCaptureReferenceOperation { Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax } &&
-                CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type));
-            if (OutArgumentStorage?.Invoke(outputsToCheck) is not { } storage)
-            { return null; }
-            outputs = storage;
-        }
         IrTerm? receiver = null;
         var structSelfCall = instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             !_context.Target.IsStatic && _context.Target.ContainingType.TypeKind == TypeKind.Struct;
@@ -1572,53 +1538,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             block = lowered.Continuation;
         }
         var preconditions = unknownCall || !outputs.IsEmpty ? null : MetadataCallee?.Invoke(method);
-        var values = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (assigned != null ? 1 : 0));
-        values.Count = arguments.Length + (assigned != null ? 1 : 0);
-        var ordered = OrderOpaqueArguments(arguments);
-        for (var step = 0; step < arguments.Length; step++)
-        {
-            var index = ordered == null ? step : ordered[step];
-            var argument = arguments[index];
-            if (argument.Parameter!.RefKind == RefKind.Out)
-            {
-                if (!validatedReferences.IsDefault && HeapArgumentAddress(argument.Value, block, depth + 1) is { } address)
-                {
-                    if (!address.Classification.IsExact)
-                    { return address; }
-                    block = address.Continuation;
-                }
-                values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
-                continue;
-            }
-            if (IsRefOrReadOnlyParameter(argument.Parameter.RefKind) &&
-                FindOutputLocal(outputs, argument.Parameter.Ordinal) is { } variable)
-            {
-                values[index] = _factory.Variable(variable);
-                continue;
-            }
-            var lowered = LowerOpaqueArgument(method, argument, preconditions, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            values[index] = preconditions == null && validatedReferences.IsDefault
-                ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
-            block = lowered.Continuation;
-        }
-        if (assigned != null)
-        {
-            var lowered = LowerBodyValue(assigned, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            values[values.Count - 1] = preconditions == null ? lowered.Value : Pin(assigned, lowered.Value, lowered.Continuation);
-            block = lowered.Continuation;
-        }
+        if (LowerOpaqueArguments(operation, method, arguments, preconditions, outputs, !validatedReferences.IsDefault,
+                ref block, depth, out var loweredValues, assigned) is { } argumentFailure)
+        { return argumentFailure; }
         MarkRetainedReferences(method, arguments, referenceResult: allowReferenceReturn && method.ReturnsByRef);
         if (receiver != null && _context.SpecializeSourceType(instance!.Type) is { } receiverType &&
             (receiverType.IsReferenceType || validatedReferences.IsDefault && receiverType is ITypeParameterSymbol { IsValueType: false }))
         { block = CheckReceiver(operation, receiver, block); }
-        var loweredValues = values.MoveToImmutable();
-        if (preconditions != null &&
-            ByParameter(method, arguments, loweredValues, assigned != null) is { } byParameter)
-        { MetadataPreconditions!(operation, preconditions, byParameter, block); }
         if (!validatedReferences.IsDefault)
         {
             return EmitOpaqueCall(operation, method, loweredValues, block, null, IrOpaqueCallEffects.All,
@@ -1630,6 +1556,104 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (unknownCall || boxesObjectReceiver ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
         ForgetOutputs(operation, call.Continuation, outputs);
         return call;
+    }
+
+    private bool AdmitOpaqueParameters(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments,
+        ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences,
+        out ImmutableArray<(int Ordinal, IrVarId? Local)> outputs, IArgumentOperation? handlerCondition = null)
+    {
+        outputs = default;
+        var hasOutParameter = false;
+        foreach (var parameter in method.Parameters)
+        {
+            if (parameter.RefKind == RefKind.None)
+            { continue; }
+            var isOut = parameter.RefKind == RefKind.Out;
+            hasOutParameter |= isOut;
+            var refOrIn = parameter.RefKind is RefKind.Ref or RefKind.In;
+            var admittedRef = isOut ||
+                refOrIn && !validatedReferences.IsDefault ||
+                parameter.RefKind.IsReadOnlyParameter() && arguments.Any(argument =>
+                    argument.Parameter?.Ordinal == parameter.Ordinal && argument.ArgumentKind == ArgumentKind.DefaultValue) ||
+                refOrIn && CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type) &&
+                    parameter.Type.DeclaringSyntaxReferences.IsEmpty &&
+                    arguments.Any(argument => argument.Parameter?.Ordinal == parameter.Ordinal &&
+                        argument.Value is IFlowCaptureReferenceOperation) ||
+                parameter.RefKind == RefKind.RefReadOnlyParameter && !validatedReferences.IsDefault &&
+                    ContainsOrdinal(validatedReferences, parameter.Ordinal);
+            if (!admittedRef || !CSharpOperationSemantics.IsValueDomain(parameter.Type))
+            { return false; }
+        }
+        if (!SupportsOpaqueArguments(method, arguments))
+        { return false; }
+        outputs = validatedReferences.IsDefault ? ImmutableArray<(int Ordinal, IrVarId? Local)>.Empty : validatedReferences;
+        if (validatedReferences.IsDefault && hasOutParameter)
+        {
+            // The compiler owns a handler passed by reference or its trailing out bool.
+            var outputsToCheck = arguments.RemoveAll(argument =>
+                argument == handlerCondition ||
+                argument.Parameter is { RefKind: RefKind.Ref } parameter &&
+                argument.Value is IFlowCaptureReferenceOperation { Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax } &&
+                CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type));
+            if (outputsToCheck.Any(static argument => argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out))
+            {
+                if (OutArgumentStorage?.Invoke(outputsToCheck) is not { } storage)
+                { return false; }
+                outputs = storage;
+            }
+        }
+        return true;
+    }
+
+    private TotalBodyValue? LowerOpaqueArguments(IOperation operation, IMethodSymbol method,
+        ImmutableArray<IArgumentOperation> arguments, TotalLoweringContext? preconditions,
+        ImmutableArray<(int Ordinal, IrVarId? Local)> outputs, bool hasValidatedReferences,
+        ref IrBlockId block, int depth, out ImmutableArray<IrTerm> loweredValues,
+        IOperation? assigned = null, IArgumentOperation? handlerCondition = null)
+    {
+        var values = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (assigned != null ? 1 : 0));
+        values.Count = arguments.Length + (assigned != null ? 1 : 0);
+        var ordered = OrderOpaqueArguments(arguments);
+        for (var step = 0; step < arguments.Length; step++)
+        {
+            var index = ordered == null ? step : ordered[step];
+            var argument = arguments[index];
+            if (argument == handlerCondition)
+            { values[index] = _factory.Boolean(false); continue; }
+            if (argument.Parameter!.RefKind == RefKind.Out)
+            {
+                if (hasValidatedReferences && HeapArgumentAddress(argument.Value, block, depth + 1) is { } address)
+                {
+                    if (!address.Classification.IsExact)
+                    { loweredValues = default; return address; }
+                    block = address.Continuation;
+                }
+                values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
+                continue;
+            }
+            if (IsRefOrReadOnlyParameter(argument.Parameter.RefKind) &&
+                FindOutputLocal(outputs, argument.Parameter.Ordinal) is { } variable)
+            { values[index] = _factory.Variable(variable); continue; }
+            var lowered = LowerOpaqueArgument(method, argument, preconditions, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { loweredValues = default; return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+            values[index] = preconditions == null && !hasValidatedReferences
+                ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
+            block = lowered.Continuation;
+        }
+        if (assigned != null)
+        {
+            var lowered = LowerBodyValue(assigned, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { loweredValues = default; return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+            values[values.Count - 1] = preconditions == null ? lowered.Value : Pin(assigned, lowered.Value, lowered.Continuation);
+            block = lowered.Continuation;
+        }
+        loweredValues = values.MoveToImmutable();
+        if (preconditions != null &&
+            ByParameter(method, arguments, loweredValues, assigned != null) is { } byParameter)
+        { MetadataPreconditions!(operation, preconditions, byParameter, block); }
+        return null;
     }
 
     private bool IsSynthesizedRecordCall(IMethodSymbol method)
@@ -2230,8 +2254,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !opaqueResult && (!type.IsReferenceType || !CSharpOperationSemantics.IsValueDomain(type) ||
                 _factory.GetTypeInfo(_context.Type(type)).Kind != IrTypeKind.Reference) ||
             IsSharpProofApi(constructor.ContainingNamespace) ||
-            constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None && parameter.Ordinal != condition?.Parameter?.Ordinal &&
-                (references.IsDefaultOrEmpty || !allowSource && IsWritableRefParameter(parameter.RefKind))))
+            !AdmitOpaqueParameters(constructor, creation.Arguments, references, out var outputs, condition))
         { return null; }
         var deferAllocation = !allowSource && constructor.IsImplicitlyDeclared && !constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty;
         // The opaque constructor includes an explicit static constructor at
@@ -2242,53 +2265,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !calls.HasNoTypeInitialization(constructor.ContainingType) &&
             (creation != LeadingInitialization || calls.TryTakeLeadingInitializer(constructor.ContainingType) == null))
         { return null; }
-        if (!SupportsOpaqueArguments(constructor, creation.Arguments))
-        { return null; }
-        var preconditions = allowSource || !references.IsDefaultOrEmpty ? null : MetadataCallee?.Invoke(constructor);
-        var values = ImmutableArray.CreateBuilder<IrTerm>(creation.Arguments.Length);
-        values.Count = creation.Arguments.Length;
-        var ordered = OrderOpaqueArguments(creation.Arguments);
-        for (var step = 0; step < creation.Arguments.Length; step++)
-        {
-            var index = ordered == null ? step : ordered[step];
-            var argument = creation.Arguments[index];
-            if (argument == condition)
-            {
-                values[index] = _factory.Boolean(false);
-                continue;
-            }
-            if (argument.Parameter!.RefKind == RefKind.Out)
-            {
-                // A heap out operand still evaluates its receiver and indices.
-                if (!references.IsDefaultOrEmpty &&
-                    argument.Value is IFieldReferenceOperation or IArrayElementReferenceOperation or IPropertyReferenceOperation)
-                {
-                    var effect = LowerBodyValue(argument.Value, block, depth + 1);
-                    if (!effect.Classification.IsExact)
-                    { return Approximate(creation, effect.Continuation, effect.Classification.Abstention); }
-                    block = effect.Continuation;
-                }
-                values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
-                continue;
-            }
-            if (!references.IsDefaultOrEmpty &&
-                IsRefOrReadOnlyParameter(argument.Parameter.RefKind) &&
-                FindOutputLocal(references, argument.Parameter.Ordinal) is { } variable)
-            {
-                values[index] = _factory.Variable(variable);
-                continue;
-            }
-            var lowered = LowerOpaqueArgument(constructor, argument, preconditions, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
-            values[index] = preconditions == null && references.IsDefaultOrEmpty
-                ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
-            block = lowered.Continuation;
-        }
-        if (preconditions != null &&
-            ByParameter(constructor, creation.Arguments, values.ToImmutable(), assigned: false) is { } byParameter)
-        { MetadataPreconditions!(creation, preconditions, byParameter, block); }
-        var valueSnapshot = values.ToImmutable();
+        var preconditions = allowSource || !outputs.IsEmpty ? null : MetadataCallee?.Invoke(constructor);
+        if (LowerOpaqueArguments(creation, constructor, creation.Arguments, preconditions, outputs, !references.IsDefaultOrEmpty,
+                ref block, depth, out var valueSnapshot, handlerCondition: condition) is { } argumentFailure)
+        { return argumentFailure; }
         var created = deferAllocation || opaqueResult
             ? new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
             : AllocateValue(creation, block);
@@ -2297,8 +2277,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         _builder!.CallSnapshot(created.Continuation, _context.OpaqueCallSite(creation, effects, display), null, member, null, valueSnapshot);
         // A constructor can mutate a reference before throwing. The exceptional
         // successor must see those writes as well as the normal successor.
-        if (!references.IsDefaultOrEmpty)
-        { ForgetOutputs(creation, created.Continuation, references); }
+        if (!outputs.IsDefaultOrEmpty)
+        { ForgetOutputs(creation, created.Continuation, outputs); }
         ImmutableArray<TotalThrow> faults = [];
         if ((effects & IrOpaqueCallEffects.Throws) != 0)
         {
