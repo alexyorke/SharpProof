@@ -629,11 +629,11 @@ internal sealed class NativePurityEffectTests
         Assert.That(result.Reason, Is.EqualTo(initialization ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.UnsupportedContract));
     }
 
-    [TestCase("lock (gate) { x++; }")]
-    [TestCase("System.Threading.Monitor.Enter(gate);")]
-    [TestCase("System.Threading.Monitor.Exit(gate);")]
-    [TestCase("while (x > 0) { lock (gate) { x--; } }")]
-    public async Task SynchronizationAttemptsRefutePurityWithoutInventingCompletion(string body)
+    [TestCase("lock (gate) { x++; }", true)]
+    [TestCase("System.Threading.Monitor.Enter(gate);", true)]
+    [TestCase("System.Threading.Monitor.Exit(gate);", true)]
+    [TestCase("while (x > 0) { lock (gate) { x--; } }", false)]
+    public async Task SynchronizationAttemptsRefutePurityWithoutInventingCompletion(string body, bool expectExceptionRefuted)
     {
         ArgumentNullException.ThrowIfNull(body);
 
@@ -681,7 +681,7 @@ internal sealed class NativePurityEffectTests
 
         Assert.That(
             (await solver.VerifyExceptionsAsync([], cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
-            Is.Null
+            expectExceptionRefuted ? Is.TypeOf<RefutedOutcome>() : Is.Null
         );
         Assert.That(
             (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,

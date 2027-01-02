@@ -367,7 +367,7 @@ public sealed class BulkCoreApiTests
         {
             AssertOutcomeWithDiagnostic(write, "SP0052", "WritesStaticState");
             AssertOutcomeWithDiagnostic(allocationContract, "SP0052", "Allocates");
-            AssertOutcomeWithoutDiagnostic(synchronizationClaim);
+            AssertOutcomeWithDiagnostic(synchronizationClaim, "SP0052", "Allocates");
             AssertOutcomeWithoutDiagnostic(staticRead);
             AssertOutcomeWithoutDiagnostic(localWrite);
             AssertOutcomeWithDiagnostic(argumentWrite, "SP0052", "WritesArgumentState");
