@@ -442,4 +442,72 @@ public sealed class ConversionAndUserOperatorLoweringTests
             Assert.That(lowered.CallPreconditions, Is.Empty);
         }
     }
+
+    [TestCase("public static int? Target(Outer.Token? value) => value;", "public static readonly Token Zero = new(0);", "", true)]
+    [TestCase("public static Outer.Token Target(Outer.Token a, Outer.Token b) => a && b;", "public static readonly Token Zero = new(0);", "", true)]
+    [TestCase("public static int? Target(Outer.Token? value) => value;", "public static readonly Token Zero = Init(); static Token Init() { System.Console.WriteLine(\"bad\"); return default; }", "", false)]
+    [TestCase("public static int? Target(Outer.Token? value) => value;", "public static readonly Token Zero = new(0);", "SharpProof.Attributes.Contract.Requires(true); ", false)]
+    public async Task NestedTypeOpaqueUserOperatorsHonorOwnInitializerAndPreconditionGates(
+        string targetMember,
+        string tokenInitializer,
+        string conversionBodyPrefix,
+        bool expectedExact)
+    {
+        var source = $$"""
+            public static class Outer
+            {
+                static Outer() { System.Console.WriteLine("outer"); }
+                public readonly struct Token
+                {
+                    {{tokenInitializer}}
+                    public readonly int Value;
+                    public Token(int value) { Value = value; }
+                    public static implicit operator int(in Token value) { {{conversionBodyPrefix}}return value.Value; }
+                    public static bool operator true(Token value) => value.Value != 0;
+                    public static bool operator false(Token value) => value.Value == 0;
+                    public static Token operator &(Token a, Token b) => a;
+                }
+            }
+            public static class Consumer
+            {
+                {{targetMember}}
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "NestedOp.cs", cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "NestedUserOperators",
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var root = await tree.GetRootAsync(token);
+        var targetSyntax = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Target");
+        var targetSymbol = model.GetDeclaredSymbol(targetSyntax, token)!;
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, targetSymbol) { Compilation = compilation };
+        var graph = ControlFlowGraph.Create(targetSyntax, model, token)!;
+
+        bool Prepare(TotalLoweringContext candidate)
+        {
+            var binding = new TotalContractBinder(compilation, factory).BindTotal(candidate);
+            if (!binding.IsSuccess)
+            { return false; }
+            candidate.SourceCallPreconditions =
+            [
+                .. binding.Clauses
+                    .Where(static clause => clause.Kind == BoundContractKind.Requires)
+                    .Select(static clause => new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation)),
+            ];
+            return candidate.Target.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(token) is BaseMethodDeclarationSyntax body
+                && RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(body, model, token)!, candidate, static _ => true, null, token, opaqueCalls: true).IsExact;
+        }
+
+        var session = new TotalSourceCallSession(compilation, Prepare, null, token, opaqueCalls: true);
+        var lowered = new RoslynTotalProgramLowerer(context, token, session).Lower(graph);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(expectedExact), lowered.Classification.Abstention.ToString());
+    }
 }
