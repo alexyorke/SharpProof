@@ -1,4 +1,8 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -151,6 +155,119 @@ public sealed class UnknownCollectionExpressionTests
         );
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase(
+        "public static int M(int x, int[] arr) { Contract.Requires(x < int.MaxValue); Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; ExternalBag<int> b = [..arr, y++]; return y; }"
+    )]
+    [TestCase(
+        "public static int M(int x, int[] arr) { Contract.Requires(x < int.MaxValue); Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; ExternalStructBag<int> b = [..arr, y++]; return y; }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < int.MaxValue); Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; ExternalBag<int> s = []; ExternalBag<int> b = [..s, y++]; return y; }"
+    )]
+    public async Task ExternalMetadataCollectionSpreadPreservesProvenIndependentClaims(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultWithExternalCollectionsAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow] public static int M(int[] arr) { ExternalBag<int> b = [..arr]; return 0; }")]
+    [TestCase("[EnforcePure] public static int M(int[] arr) { ExternalBag<int> b = [..arr]; return 0; }")]
+    [TestCase("[ZeroAllocations] public static int M(int[] arr) { ExternalBag<int> b = [..arr]; return 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(int[] arr) { ExternalStructBag<int> b = [..arr]; return 0; }")]
+    [TestCase("[EnforcePure] public static int M(int[] arr) { ExternalStructBag<int> b = [..arr]; return 0; }")]
+    [TestCase("[ZeroAllocations] public static int M(int[] arr) { ExternalStructBag<int> b = [..arr]; return 0; }")]
+    [TestCase(
+        "public static int M(int[] arr) { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; ExternalBag<int> b = [..arr]; return Globals.Count - before; }"
+    )]
+    [TestCase(
+        "public static int M(Box[] arr) { Contract.Ensures(Contract.Result<int>() == 1); var box = new Box(); box.F = 1; ExternalBag<Box> b = [..arr, box]; return box.F; }"
+    )]
+    [TestCase(
+        "public static int M(int n, int[] arr) { Contract.Requires(arr == null && n < int.MaxValue); Contract.Ensures(Contract.Result<int>() == n + 1); var y = n; try { ExternalBag<int> b = [..arr, y++]; } catch (System.Exception) { } return y; }"
+    )]
+    public async Task ExternalMetadataCollectionSpreadDoesNotProveEffectfulOrOrderViolatingClaims(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultWithExternalCollectionsAsync(member);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultWithExternalCollectionsAsync(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var external = CSharpCompilation.Create(
+            "ExternalCollections",
+            [
+                CSharpSyntaxTree.ParseText(
+                    """
+                    using System.Collections;
+                    using System.Collections.Generic;
+                    public sealed class ExternalBag<T> : IEnumerable<T>
+                    {
+                        public ExternalBag() { }
+                        public void Add(T item) { }
+                        public IEnumerator<T> GetEnumerator() => null!;
+                        IEnumerator IEnumerable.GetEnumerator() => null!;
+                    }
+                    public struct ExternalStructBag<T> : IEnumerable<T>
+                    {
+                        public void Add(T item) { }
+                        public IEnumerator<T> GetEnumerator() => null!;
+                        IEnumerator IEnumerable.GetEnumerator() => null!;
+                    }
+                    """,
+                    cancellationToken: token
+                ),
+            ],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        using var externalDir = new TempDirectory("sharpproof-ext-collections-");
+        var externalPath = Path.Combine(externalDir.FullName, "ExternalCollections.dll");
+        CompilationAssert.EmitSucceeded(external.Emit(externalPath, cancellationToken: token));
+        var compilation = CSharpCompilation.Create(
+            "TotalArtifact",
+            [
+                CSharpSyntaxTree.ParseText(
+                    Types + "public static class C { " + member + " }\n",
+                    new CSharpParseOptions(
+                        LanguageVersion.CSharp12,
+                        preprocessorSymbols: [SharpProof.Attributes.Contract.ConditionalSymbol]
+                    ),
+                    "Subject.cs",
+                    cancellationToken: token
+                ),
+            ],
+            TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(externalPath)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            token
+        );
+        using var project = await ShadowTestProject.CreateAsync(artifact);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, token);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)

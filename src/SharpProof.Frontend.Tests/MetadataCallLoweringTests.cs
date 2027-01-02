@@ -153,7 +153,7 @@ public sealed class MetadataCallLoweringTests
         "void Target(int n) { scoped External.Cursor cursor = default; cursor.Move(ref n); }",
         true
     )]
-    [TestCase("public static ref int Same(ref int n) => ref n;", "void Target(int n) => External.Same(ref n) = 1;", false)]
+    [TestCase("public static ref int Same(ref int n) => ref n;", "void Target(int n) => External.Same(ref n) = 1;", true)]
     [TestCase(
         "public static void Assign(out string text) => text = null;",
         "void Target(string[] items) => External.Assign(out items[0]);",
@@ -162,7 +162,7 @@ public sealed class MetadataCallLoweringTests
     [TestCase(
         "public static ref int Expose(scoped ref int n) { n++; return ref field; } private static int field;",
         "int Target(ref int n) => External.Expose(ref n);",
-        false
+        true
     )]
     public void MetadataFallbackDependsOnSignatureAndStorage(string member, string target, bool admitted)
     {
@@ -188,8 +188,9 @@ public sealed class MetadataCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-            Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+            Assert.That(calls, Is.Not.Empty);
+            Assert.That(calls.Select(call => IrOpaqueCallSite.Effects(context.Factory, call.Operation)), Is.All.EqualTo(IrOpaqueCallEffects.All));
         }
     }
 

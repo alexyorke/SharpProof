@@ -969,8 +969,8 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
-    [TestCase("int Target(int n) { H(ref n); return n; } static void H<T>(ref T x) { x = default; }")]
-    [TestCase("int Target() { H<int>(out var n); return n; } static void H<T>(out T x) { x = default; }")]
+    [TestCase("int Target(int n) { H(ref n); return n; } static void H<T>(ref T x) { x = default; var a = __makeref(x); }")]
+    [TestCase("int Target() { H<int>(out var n); return n; } static void H<T>(out T x) { x = default; var a = __makeref(x); }")]
     [TestCase("int Target(int x) { return System.Threading.Interlocked.Increment(ref x); }")]
     [TestCase("int Target(int x) { System.Threading.Volatile.Write(ref x, 1); return x; }")]
     [TestCase("string Target(string s) { return System.Threading.Interlocked.Exchange(ref s, \"a\"); }")]
@@ -998,6 +998,8 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("int Target(int x) { H(ref x); return x; } static void H(ref int n) { n++; }")]
+    [TestCase("int Target(int x) { H(ref x); return x; } static void H<T>(ref T n) { n = default; }")]
+    [TestCase("int Target() { H<int>(out var x); return x; } static void H<T>(out T n) { n = default; }")]
     [TestCase("int Target(System.Guid g) { H(ref g); return 1; } static void H(ref System.Guid x) { x = default; }")]
     public void APreciseWritebackWinsBeforeTheUnknownReferenceRetry(string member)
     {
@@ -2035,7 +2037,7 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("int Target(int x) { try { H(ref x, out _); } catch { return x; } return 0; }")]
-    [TestCase("int Target(int x) { try { G(ref x); } catch { return x; } return 0; } static void G<T>(ref T n) { n = default; }")]
+    [TestCase("int Target(int x) { try { G(ref x); } catch { return x; } return 0; } static void G<T>(ref T n) { n = default; var a = __makeref(n); }")]
     [TestCase("int Target(I s, int n) { try { s.Read(ref n, out _); } finally { n++; } return n; }")]
     [TestCase("int Target(I s) { try { s.Fill(out var n); return n; } catch { return 0; } }")]
     public void ProtectedOutputsAreOnlyAdmittedOnTheVerifierRetry(string member)
@@ -2908,11 +2910,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.Interlocked.Increment(ref Plain.count);", true)]
     [TestCase("System.Threading.Interlocked.Increment(ref Initialized.count);", false)]
     [TestCase("System.Threading.Interlocked.Increment(ref perThread);", false)]
-    [TestCase("System.Threading.Volatile.Write(ref flag, 1);", false)]
+    [TestCase("System.Threading.Volatile.Write(ref flag, 1);", true)]
     [TestCase("System.Threading.Interlocked.Increment(ref Holder.count);", false)]
     [TestCase("System.Threading.Interlocked.Increment(ref values[0]);", true)]
     [TestCase("System.Threading.Interlocked.Exchange(ref n, n);", true)]
-    [TestCase("System.Threading.Volatile.Write(ref v, 1);", false)]
+    [TestCase("System.Threading.Volatile.Write(ref v, 1);", true)]
     [TestCase("System.Threading.Interlocked.MemoryBarrier();", true)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref cached);", true)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, () => new object());", true)]
@@ -3200,11 +3202,11 @@ public sealed class TypedSourceCallLoweringTests
         "bool Target(string s) { var b = new Box(); return int.TryParse(s, out b.Value); } public class Box { public int Value; }",
         true
     )]
-    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public class Box { public volatile int Value; }", false)]
+    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public class Box { public volatile int Value; }", true)]
     [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public struct Box { public int Value; }", true)]
     [TestCase("bool Target(string s, int[] data, int i) => int.TryParse(s, out data[__refvalue(__makeref(i), int)]);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] a) => int.TryParse(s, out a[0]);", true)]
-    [TestCase("bool Target(string s, int[,] a) => int.TryParse(s, out a[0, 0]);", false)]
+    [TestCase("bool Target(string s, int[,] a) => int.TryParse(s, out a[0, 0]);", true)]
     [TestCase(
         "bool Target(System.ReadOnlySpan<char> s, System.IFormatProvider provider, out int i) => int.TryParse(s, System.Globalization.NumberStyles.Integer, provider, out i);",
         true
@@ -4470,7 +4472,7 @@ public sealed class TypedSourceCallLoweringTests
         using var subject = TypedProgramSubject.Create(
             "int Target(I a, string key) { a.Read<int>(key, out var value); return value; }",
             "public interface I { } public static class E { "
-                + "extension(I item) { public void Read<T>(string key, out T value) { value = default; } } }",
+                + "extension(I item) { public void Read<T>(string key, out T value) { value = default; var a = __makeref(value); } } }",
             languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
         );
         var lowered = LowerClaim(subject);

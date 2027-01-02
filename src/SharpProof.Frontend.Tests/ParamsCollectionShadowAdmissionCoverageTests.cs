@@ -14,16 +14,20 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ParamsCollectionShadowAdmissionCoverageTests
 {
-    [TestCase("s.Split('/', '\\\\')", 2)]
-    [TestCase("s.Split()", 0)]
-    [TestCase("s.Split('-', ':', '.')", 3)]
-    [TestCase("s.Split(a, b)", 2)]
-    [TestCase("s.Split(a, a = b)", 2)]
-    public async Task StringSplitWithExpandedSeparatorsLowersAgainstNet10(string expression, int count)
+    [TestCase("s.Split('/', '\\\\')", 2, ArgumentKind.ParamCollection)]
+    [TestCase("s.Split()", 0, ArgumentKind.ParamCollection)]
+    [TestCase("s.Split('-', ':', '.')", 3, ArgumentKind.ParamCollection)]
+    [TestCase("s.Split(a, b)", 2, ArgumentKind.ParamCollection)]
+    [TestCase("s.Split(a, a = b)", 2, ArgumentKind.ParamCollection)]
+    [TestCase("s.Split([a, b])", 2, ArgumentKind.Explicit)]
+    [TestCase("s.Split([])", 0, ArgumentKind.Explicit)]
+    [TestCase("s.Split(separator: [a, b])", 2, ArgumentKind.Explicit)]
+    [TestCase("s.Split((System.ReadOnlySpan<char>)[a, b])", 2, ArgumentKind.Explicit)]
+    public async Task StringSplitWithExpandedSeparatorsLowersAgainstNet10(string expression, int count, ArgumentKind expectedKind)
     {
         var (invocation, compilation, lowered, factory) = await LowerSplitAsync(expression);
 
-        Assert.That(invocation.Arguments.Single().ArgumentKind, Is.EqualTo(ArgumentKind.ParamCollection));
+        Assert.That(invocation.Arguments.Single().ArgumentKind, Is.EqualTo(expectedKind));
         Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation)?.Elements.Length, Is.EqualTo(count));
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
 
@@ -58,6 +62,9 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
 
     [TestCase("s.Split(new System.ReadOnlySpan<char>(new[] { a, b }))")]
     [TestCase("s.Split(new[] { a, b })")]
+    [TestCase("s.Split((char[])[a, b])")]
+    [TestCase("s.Split((System.ReadOnlySpan<char>)(char[])[a, b])")]
+    [TestCase("s.Split([.. new[] { a }, b])")]
     [TestCase("s.Split(a)")]
     public async Task StringSplitKeepsOtherOverloadsOutsideTheExpandedSpanRule(string expression)
     {

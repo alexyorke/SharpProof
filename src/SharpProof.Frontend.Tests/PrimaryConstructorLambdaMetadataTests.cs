@@ -91,6 +91,47 @@ public sealed class PrimaryConstructorLambdaMetadataTests
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
+    [TestCase(false, false, false, true)]
+    [TestCase(true, false, false, false)]
+    [TestCase(false, true, false, false)]
+    [TestCase(false, false, true, false)]
+    public async Task PrimaryLocalFunctionGroupRequiresReviewedDelegateConstruction(
+        bool initializer,
+        bool managedConstructor,
+        bool managedInvoke,
+        bool admitted
+    )
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(
+            "public class C(int value) { public ExternalDelegate Target() { void Read() => System.GC.KeepAlive(value); return Read; } }",
+            cancellationToken: token
+        );
+        var reference = MetadataReference.CreateFromImage(
+            CreateImage(initializer, managedConstructor, badSignature: false, generic: false, managedInvoke: managedInvoke)
+        );
+        var compilation = CSharpCompilation.Create(
+            "subject",
+            [tree],
+            TestMetadataReferences.Platform.Add(reference),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.That(compilation.GetDiagnostics(token).Where(static item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        var method = (await tree.GetRootAsync(token))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(static item => item.Identifier.ValueText == "Target");
+        var model = compilation.GetSemanticModel(tree);
+        var owner = model.GetDeclaredSymbol(method, token)!;
+        var creation = model.GetOperation(method, token)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+
+        Assert.That(
+            AnonymousFunctionCreation.LocalFunctionGroupCaptures(creation, owner, compilation, static () => { }, token) != null,
+            Is.EqualTo(admitted)
+        );
+    }
+
     private static ImmutableArray<byte> CreateImage(
         bool initializer,
         bool managedConstructor,

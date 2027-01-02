@@ -218,16 +218,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         if (construct.MethodKind != MethodKind.Constructor)
         { return construct.IsStatic && construct.Parameters.Length == 1 ? UnknownCollectionShape.Builder : null; }
-        if (named.TypeKind == TypeKind.Struct)
-        {
-            if (IsEmptyBrackets(collection) && TakesNoWrittenArgument(construct))
-            { return construct.IsImplicitlyDeclared ? UnknownCollectionShape.DefaultStruct : UnknownCollectionShape.Struct; }
-            return TakesNoWrittenArgument(construct) && HasMetadataAddCollection(named, collection)
-                ? UnknownCollectionShape.Struct : null;
-        }
-        return named.TypeKind == TypeKind.Class && TakesNoWrittenArgument(construct) &&
-            (IsEmptyBrackets(collection) || !collection.Elements.IsEmpty && HasMetadataAddCollection(named, collection))
-            ? UnknownCollectionShape.Class : null;
+        if (named.TypeKind is not (TypeKind.Class or TypeKind.Struct) || !TakesNoWrittenArgument(construct) ||
+            !IsEmptyBrackets(collection) && !HasMetadataAddCollection(named, collection))
+        { return null; }
+        return named.TypeKind == TypeKind.Class ? UnknownCollectionShape.Class
+            : IsEmptyBrackets(collection) && construct.IsImplicitlyDeclared ? UnknownCollectionShape.DefaultStruct
+            : UnknownCollectionShape.Struct;
     }
 
     private UnknownCollectionShape? SourceCollectionShape(ICollectionExpressionOperation collection, INamedTypeSymbol type)

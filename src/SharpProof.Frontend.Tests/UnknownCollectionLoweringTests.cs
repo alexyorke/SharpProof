@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -250,6 +252,105 @@ public sealed class UnknownCollectionLoweringTests
             lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(),
             Is.EqualTo(1)
         );
+    }
+
+    [TestCase("ExternalBag<int> x = [.. new int[2], a++]; return a;", true)]
+    [TestCase("ExternalStructBag<int> x = [.. new int[2], a++]; return a;", true)]
+    [TestCase("ExternalBag<int> s = []; ExternalBag<int> x = [.. s]; return a;", true)]
+    [TestCase("System.Collections.Generic.List<int[]> x = [[a, 1]]; return x.Count;", true)]
+    [TestCase("System.Collections.Generic.List<System.Action> x = [() => { }]; return x.Count;", true)]
+    [TestCase("ExternalBag<int> x = [.. new Bag()]; return a;", false)]
+    public void ExternalMetadataCollectionsMatchTheSpreadRule(string body, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int a) { " + body + " }",
+            Types,
+            references: CreateExternalBagReferences()
+        );
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.EqualTo(expected), lowering.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ExternalMetadataCollectionWithModeledAddRemainsRefused()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int a) { ExternalIntBag x = [.. new int[1], a]; return a; }",
+            references: CreateExternalBagReferences()
+        );
+        Assert.That(Lower(subject).IsExact, Is.True);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            static _ => null,
+            opaqueCalls: true,
+            prepareMetadataCallee: static callee =>
+            {
+                if (callee.Target.Name != "Add" || callee.Target.ContainingType.Name != "ExternalIntBag")
+                { return false; }
+                callee.SourceCallPreconditions =
+                [
+                    new TotalSourcePrecondition(
+                        callee.Factory.Boolean(true),
+                        callee.Factory.Boolean(true),
+                        callee.Factory.CreateOperation("clause", new IrSourceSpan("meta.cs", 1, 1, 1, 2))
+                    ),
+                ];
+                return true;
+            }
+        );
+
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
+    private static System.Collections.Immutable.ImmutableArray<MetadataReference> CreateExternalBagReferences()
+    {
+        var external = CSharpCompilation.Create(
+            "ExternalCollections",
+            [
+                CSharpSyntaxTree.ParseText(
+                    """
+                    using System.Collections;
+                    using System.Collections.Generic;
+                    public sealed class ExternalBag<T> : IEnumerable<T>
+                    {
+                        public ExternalBag() { }
+                        public void Add(T item) { }
+                        public IEnumerator<T> GetEnumerator() => null!;
+                        IEnumerator IEnumerable.GetEnumerator() => null!;
+                    }
+                    public sealed class ExternalIntBag : IEnumerable<int>
+                    {
+                        public ExternalIntBag() { }
+                        public void Add(int item) { }
+                        public IEnumerator<int> GetEnumerator() => null!;
+                        IEnumerator IEnumerable.GetEnumerator() => null!;
+                    }
+                    public struct ExternalStructBag<T> : IEnumerable<T>
+                    {
+                        public void Add(T item) { }
+                        public IEnumerator<T> GetEnumerator() => null!;
+                        IEnumerator IEnumerable.GetEnumerator() => null!;
+                    }
+                    """
+                ),
+            ],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        using var image = new MemoryStream();
+        CompilationAssert.EmitSucceeded(external.Emit(image));
+        return TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(image.ToArray()));
     }
 
     private static FrontendProgramLoweringResult Lower(

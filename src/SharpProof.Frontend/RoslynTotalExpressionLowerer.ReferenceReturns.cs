@@ -50,10 +50,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return LowerFieldReferenceAddress(field, block, readOnly, depth);
             case IArrayElementReferenceOperation element:
                 if (CSharpOperationSemantics.IsModeledElementAccess(element) ||
+                    IsAdmittedArrayIndexAccess(element) ||
                     _context.ProjectsReferenceAddress && IsWideVectorAccess(element))
                 { return ElementAccess(element, null, block, depth, addressOnly: true, readOnlyAddress: readOnly); }
-                if (LowerArrayIndexAddress(element, block, readOnly, depth) is { } indexed)
-                { return indexed; }
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case IInlineArrayAccessOperation inlineAccess:
                 return LowerInlineArrayAddress(inlineAccess, block, readOnly, depth);
@@ -128,48 +127,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 FrontendSubsetClassification.Exact);
         }
         return LowerReferenceAddress(field.Instance, block, readOnly, depth + 1);
-    }
-
-    private TotalBodyValue? LowerArrayIndexAddress(IArrayElementReferenceOperation access, IrBlockId block, bool readOnly, int depth)
-    {
-        var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
-        if (!AllowOpaqueCalls || access.Indices.Length != 1 ||
-            access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } arrayType ||
-            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(arrayType.ElementType) ||
-            !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation))
-        { return null; }
-        var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
-        if (!receiver.Classification.IsExact)
-        { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
-        receiver = Pin(access.ArrayReference, receiver);
-        block = receiver.Continuation;
-        IrTerm? index = null;
-        IrTerm? outside = null;
-        var argument = access.Indices[0];
-        if (SliceBound(argument) is { } bound)
-        {
-            var lowered = LowerBodyValue(bound.Value, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
-            block = lowered.Continuation;
-            if (bound.FromEnd)
-            { outside = Outside(lowered.Value, _factory.Integer(1), _factory.Length(receiver.Value)); }
-            else
-            { index = lowered.Value; }
-        }
-        else
-        {
-            var lowered = LowerBodyValue(argument, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
-            block = lowered.Continuation;
-            outside = Unknown(access, block);
-        }
-        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
-        block = ApplyRule(access, guard, block).Continuation;
-        if (!readOnly)
-        { block = GuardArrayCompatibility(access, arrayType.ElementType, block); }
-        return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue LowerInlineArrayAddress(IInlineArrayAccessOperation access, IrBlockId block, bool readOnly, int depth)
