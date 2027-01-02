@@ -776,7 +776,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };",
-        "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public readonly struct Value { public static implicit operator bool(in Value v) => false; } public static bool M(Value? x) => x == null || !x.Value;",

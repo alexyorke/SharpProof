@@ -354,6 +354,9 @@ public sealed class NullableValueLoweringTests
     }
 
     [TestCase("bool Target(System.DateTimeOffset? d) => d is { Year: > 1 };")]
+    [TestCase("bool Target(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };")]
+    [TestCase("bool Target(System.DateTimeOffset? d) => d is null or { Year: > 1 };")]
+    [TestCase("bool Target(System.DateTimeOffset? d) => d is not (System.DateTimeOffset x and { Year: > 1 });")]
     [TestCase("bool Target(System.DateTime? d) => d is not { Month: 1, Day: 1 };")]
     [TestCase("int Target(System.DateTime? d) => d is { Year: 2020 } value ? value.Day : 0;")]
     [TestCase("bool Target(Cell? c) => c is { Visible: true } value && value.Visible; public struct Cell { public bool Visible; }")]
@@ -369,6 +372,27 @@ public sealed class NullableValueLoweringTests
             lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrBranchInstruction>().Count(),
             Is.GreaterThanOrEqualTo(2)
         );
+    }
+
+    [TestCase("bool Target(bool present, int year) { Cell? c = present ? new Cell { Year = year } : null; return c is Cell x and { Year: > 1 }; } public struct Cell { public int Year; }")]
+    [TestCase("bool Target(bool present, int year) { Cell? c = present ? new Cell { Year = year } : null; return c is Cell x and { Year: > 1 } && x.Year > 1; } public struct Cell { public int Year; }")]
+    [TestCase("bool Target(bool present, int year) { Cell? c = present ? new Cell { Year = year } : null; return c is null or { Year: > 1 }; } public struct Cell { public int Year; }")]
+    [TestCase("bool Target(bool present, int year) { Cell? c = present ? new Cell { Year = year } : null; return c is not (Cell x and { Year: > 1 }); } public struct Cell { public int Year; }")]
+    public void NullableComposedRecursivePatternsReplayLikeTheRuntime(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        foreach (var present in new[] { false, true })
+        {
+            foreach (var year in new[] { 0, 1, 2025 })
+            {
+                AssertAgrees(subject, lowered, member, [present, year]);
+            }
+        }
     }
 
     [TestCase("int? Target(H h) => h.N++; public sealed class H { public int? N; }")]
