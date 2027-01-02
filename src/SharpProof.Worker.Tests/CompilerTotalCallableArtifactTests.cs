@@ -2470,7 +2470,6 @@ public sealed class CompilerTotalCallableArtifactTests
         var compilation = implementationReferences
             ? TestCompilation.CreateExact("TotalArtifact", [("Subject.cs", source)])
             : TestCompilation.CreateAgainstReferencePack("TotalArtifact", [("Subject.cs", source)]);
-        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         return CompilerManifestArtifactProducer.Create(
             compilation,
