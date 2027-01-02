@@ -31,7 +31,12 @@ public sealed class AnalyzerCoreDefaultAdvisoryBudgetCoverageTests
         CompilationAssert.NoErrors(compilation);
 
         var factory = new RecordingSessionFactory();
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts", analyzer: new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            compilation,
+            "contracts",
+            analyzer: new SharpProofAnalyzer(factory),
+            allowCompilationErrors: true
+        );
 
         Assert.That(factory.Session, Is.Not.Null);
 

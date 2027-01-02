@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.Loader;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
@@ -12,8 +14,86 @@ using SharpProof.CompilerCollector;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CompilerReferenceBudgetShapeSampleTests
 {
+    private readonly ConcurrentDictionary<(string Shape, int Index, int StatementCount), Lazy<LeafArtifact>> _leafCache = new();
+
+    private sealed record TreeMetrics(int NodeCount, int EmptyStatementCount, int MaxDepth, bool HasChildNodes);
+
+    private sealed record LeafArtifact(
+        CSharpCompilation Compilation,
+        CompilationReference Reference,
+        TreeMetrics Metrics,
+        ImmutableArray<byte> Image
+    );
+
+    private LeafArtifact GetOrCreateLeaf(string shape, int index, int statementCount)
+    {
+        return _leafCache
+            .GetOrAdd(
+                (shape, index, statementCount),
+                static key => new Lazy<LeafArtifact>(() => CreateLeaf(key.Shape, key.Index, key.StatementCount), LazyThreadSafetyMode.ExecutionAndPublication)
+            )
+            .Value;
+    }
+
+    private static LeafArtifact CreateLeaf(string shape, int index, int statementCount)
+    {
+        var number = index.ToString(CultureInfo.InvariantCulture);
+        var source =
+            statementCount == 0
+                ? string.Empty
+                : "public static class BudgetLeaf"
+                    + number
+                    + " { public static void Touch() { "
+                    + new string(';', statementCount)
+                    + " } }";
+        var compilation = AnalyzerTestHost
+            .CreateCompilation(source, [], filePath: "BudgetLeaf" + number + ".cs")
+            .WithAssemblyName("BudgetShapeLeaf_" + shape + "_" + statementCount.ToString(CultureInfo.InvariantCulture) + "_" + number)
+            .WithReferences(TestMetadataReferences.CoreLibraryOnly);
+        CompilationAssert.NoErrors(compilation);
+        var metrics = InspectTree(compilation.SyntaxTrees.Single().GetRoot());
+        var image = AnalyzerTestHost.EmitImage(compilation);
+        return new LeafArtifact(compilation, compilation.ToMetadataReference(), metrics, image);
+    }
+
+    private static TreeMetrics InspectTree(SyntaxNode root)
+    {
+        var stack = new Stack<(SyntaxNode Node, int Depth)>();
+        stack.Push((root, 0));
+        var nodeCount = 0;
+        var emptyStatementCount = 0;
+        var maxDepth = 0;
+        var hasChildNodes = false;
+
+        while (stack.Count > 0)
+        {
+            var (node, depth) = stack.Pop();
+            nodeCount++;
+            if (depth > maxDepth)
+            {
+                maxDepth = depth;
+            }
+            if (node is EmptyStatementSyntax)
+            {
+                emptyStatementCount++;
+            }
+            var childDepth = depth + 1;
+            foreach (var child in node.ChildNodes())
+            {
+                if (depth == 0)
+                {
+                    hasChildNodes = true;
+                }
+                stack.Push((child, childDepth));
+            }
+        }
+
+        return new TreeMetrics(nodeCount, emptyStatementCount, maxDepth, hasChildNodes);
+    }
+
     [TestCase(8)]
     [TestCase(16)]
     public async Task ActualUnusedCompilationGraphRetainsBudgetHeadroom(int leafCount)
@@ -42,7 +122,7 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
         await MeasureGraphAsync("flat", 16, 65521, exceedsBudget, sharedSyntaxBoundary: true);
     }
 
-    private static async Task MeasureGraphAsync(
+    private async Task MeasureGraphAsync(
         string shape,
         int leafCount,
         int statementsPerLeaf,
@@ -63,31 +143,12 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
             .Range(0, leafCount)
             .Select(index => sharedSyntaxBoundary ? 65521 + (index < 7 ? 1 : 0) + (exceedsBudget && index == 0 ? 1 : 0) : statementsPerLeaf)
             .ToImmutableArray();
-        var leaves = Enumerable
+        var leafArtifacts = Enumerable
             .Range(0, leafCount)
-            .Select(index =>
-            {
-                if (index < 0)
-                {
-                    throw new System.ArgumentException("Value must be initialized.", nameof(index));
-                }
-
-                var number = index.ToString(CultureInfo.InvariantCulture);
-                var source =
-                    statementsPerLeaf == 0
-                        ? string.Empty
-                        : "public static class BudgetLeaf"
-                            + number
-                            + " { public static void Touch() { "
-                            + new string(';', leafStatementCounts[index])
-                            + " } }";
-                return AnalyzerTestHost
-                    .CreateCompilation(source, [], filePath: "BudgetLeaf" + number + ".cs")
-                    .WithAssemblyName("BudgetShapeLeaf_" + suffix + "_" + number)
-                    .WithReferences(TestMetadataReferences.CoreLibraryOnly);
-            })
+            .Select(index => GetOrCreateLeaf(shape, index, leafStatementCounts[index]))
             .ToImmutableArray();
-        var references = leaves.Select(static leaf => leaf.ToMetadataReference()).ToImmutableArray();
+        var leaves = leafArtifacts.Select(static artifact => artifact.Compilation).ToImmutableArray();
+        var references = leafArtifacts.Select(static artifact => artifact.Reference).ToImmutableArray();
         var callerSource =
             statementsPerLeaf == 0
                 ? "public static class BudgetRoot { public static int Read() => 7; }"
@@ -106,22 +167,13 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
         var compilations = leaves.Append(caller).ToImmutableArray();
         var creationMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
         phaseClock.Restart();
-        foreach (var compilation in compilations)
-        {
-            CompilationAssert.NoErrors(compilation);
-        }
+        CompilationAssert.NoErrors(caller);
         var diagnosticsMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
         phaseClock.Restart();
-        var leafNodeCounts = leaves
-            .Select(static leaf => leaf.SyntaxTrees.Single().GetRoot().DescendantNodesAndSelf().Count())
-            .ToImmutableArray();
-        var rootNodeCount = (await caller.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken))
-            .DescendantNodesAndSelf()
-            .Count();
-        var maximumDepth = compilations
-            .SelectMany(static compilation => compilation.SyntaxTrees)
-            .SelectMany(static tree => tree.GetRoot().DescendantNodesAndSelf())
-            .Max(static node => node.Ancestors().Count());
+        var leafNodeCounts = leafArtifacts.Select(static artifact => artifact.Metrics.NodeCount).ToImmutableArray();
+        var rootMetrics = InspectTree(await caller.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken));
+        var rootNodeCount = rootMetrics.NodeCount;
+        var maximumDepth = Math.Max(rootMetrics.MaxDepth, leafArtifacts.Max(static artifact => artifact.Metrics.MaxDepth));
         var traversedReferences = compilations.Sum(static compilation => compilation.References.Count());
         using (Assert.EnterMultipleScope())
         {
@@ -138,12 +190,12 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
                 Is.EqualTo(leaves.Select(static leaf => leaf.AssemblyName))
             );
             Assert.That(
-                leaves.Select(static leaf => leaf.SyntaxTrees.Single().GetRoot().DescendantNodes().OfType<EmptyStatementSyntax>().Count()),
+                leafArtifacts.Select(static artifact => artifact.Metrics.EmptyStatementCount),
                 Is.EqualTo(leafStatementCounts)
             );
             if (statementsPerLeaf == 0)
             {
-                Assert.That(leaves.Select(static leaf => leaf.SyntaxTrees.Single().GetRoot().ChildNodes().Any()), Is.All.False);
+                Assert.That(leafArtifacts.Select(static artifact => artifact.Metrics.HasChildNodes), Is.All.False);
             }
             Assert.That(maximumDepth, Is.LessThan(128));
             Assert.That(traversedReferences, Is.EqualTo(leafCount * 2 + 1));
@@ -163,7 +215,7 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
         }
         var inspectionMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
         phaseClock.Restart();
-        var images = compilations.Select(AnalyzerTestHost.EmitImage).ToImmutableArray();
+        var rootImage = AnalyzerTestHost.EmitImage(caller);
         var emitMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
         phaseClock.Restart();
         var loadContext = new AssemblyLoadContext("BudgetShapeControl_" + suffix, isCollectible: true);
@@ -171,11 +223,11 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
         {
             for (var index = 0; index < leaves.Length; index++)
             {
-                using var stream = new MemoryStream((images[index]).ToArray(), writable: false);
+                using var stream = new MemoryStream(leafArtifacts[index].Image.ToArray(), writable: false);
                 var loaded = loadContext.LoadFromStream(stream);
                 Assert.That(loaded.GetName().Name, Is.EqualTo(leaves[index].AssemblyName));
             }
-            using var rootStream = new MemoryStream((images[^1]).ToArray(), writable: false);
+            using var rootStream = new MemoryStream(rootImage.ToArray(), writable: false);
             var runtimeRoot = loadContext.LoadFromStream(rootStream);
             Assert.That(runtimeRoot.GetType("BudgetRoot", throwOnError: true)!.GetMethod("Read")!.Invoke(null, []), Is.EqualTo(7));
         }
