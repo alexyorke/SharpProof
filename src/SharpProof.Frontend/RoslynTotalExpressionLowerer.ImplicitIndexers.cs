@@ -11,10 +11,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            access.Type is not { } resultType || access.Instance.Type is not { } instanceType ||
+            access.Instance.Type is not { } instanceType ||
             instanceType.SpecialType == SpecialType.System_String ||
-            !CSharpOperationSemantics.IsValueDomain(resultType) ||
-            !CSharpOperationSemantics.IsValueDomain(instanceType) ||
+            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(access.Type) ||
+            !CSharpOperationSemantics.IsValueDomain(instanceType) && !CSharpOperationSemantics.IsAdmittedArray(instanceType) ||
             access.LengthSymbol is not IPropertySymbol { IsStatic: false, Parameters.IsEmpty: true, GetMethod: { } lengthGetter } ||
             IsSharpProofApi(lengthGetter.ContainingNamespace) ||
             MayMutateStructPlace(lengthGetter, access.Instance))
@@ -44,7 +44,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(site, block, abstention); }
 
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
-        var spanOrMemory = IsFrameworkSpanOrMemory(instanceType, compilation);
+        var spanOrMemory = CSharpOperationSemantics.IsBoundFrameworkType(instanceType, "System.Span`1", compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(instanceType, "System.ReadOnlySpan`1", compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(instanceType, "System.Memory`1", compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(instanceType, "System.ReadOnlyMemory`1", compilation);
         if (!spanOrMemory)
         {
             if (instanceType.IsReferenceType)
@@ -135,29 +138,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         int depth, out FrontendAbstention abstention)
     {
         abstention = FrontendAbstention.None;
-        if (argument is IRangeOperation range)
+        var ends = argument is IRangeOperation range
+            ? new IOperation?[] { range.LeftOperand, range.RightOperand }
+            : new IOperation?[] { argument };
+        foreach (var end in ends)
         {
-            return LowerImplicitIndexerEnd(range.LeftOperand, destination, ref block, depth, out abstention) &&
-                LowerImplicitIndexerEnd(range.RightOperand, destination, ref block, depth, out abstention);
+            if (end == null)
+            { continue; }
+            var source = SliceBound(end) is { } bound ? bound.Value : end;
+            var lowered = LowerBodyValue(source, block, depth + 1);
+            block = lowered.Continuation;
+            if (!lowered.Classification.IsExact)
+            {
+                abstention = lowered.Classification.Abstention;
+                return false;
+            }
+            destination.Add(Pin(source, lowered.Value, block));
         }
-        return LowerImplicitIndexerEnd(argument, destination, ref block, depth, out abstention);
-    }
-
-    private bool LowerImplicitIndexerEnd(IOperation? end, ImmutableArray<IrTerm>.Builder destination, ref IrBlockId block,
-        int depth, out FrontendAbstention abstention)
-    {
-        abstention = FrontendAbstention.None;
-        if (end == null)
-        { return true; }
-        var source = SliceBound(end) is { } bound ? bound.Value : end;
-        var lowered = LowerBodyValue(source, block, depth + 1);
-        block = lowered.Continuation;
-        if (!lowered.Classification.IsExact)
-        {
-            abstention = lowered.Classification.Abstention;
-            return false;
-        }
-        destination.Add(Pin(source, lowered.Value, block));
         return true;
     }
 
@@ -166,13 +163,5 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return IsSzArrayIndexShape(access) &&
             access.Indices[0].Type is { } type &&
             CSharpOperationSemantics.TryGetScalarInteger(type.SpecialType, out var index) && index.BitWidth > 32;
-    }
-
-    private static bool IsFrameworkSpanOrMemory(ITypeSymbol type, Compilation? compilation)
-    {
-        return CSharpOperationSemantics.IsBoundFrameworkType(type, "System.Span`1", compilation) ||
-            CSharpOperationSemantics.IsBoundFrameworkType(type, "System.ReadOnlySpan`1", compilation) ||
-            CSharpOperationSemantics.IsBoundFrameworkType(type, "System.Memory`1", compilation) ||
-            CSharpOperationSemantics.IsBoundFrameworkType(type, "System.ReadOnlyMemory`1", compilation);
     }
 }
