@@ -347,6 +347,30 @@ public sealed class ConformanceTests
     }
 
     [Test]
+    public void InlineValuesShortOutputAliasAndRepeatableHeadersWorkThroughSharedParser()
+    {
+        var options = ConformanceOptions.Parse(["conformance", "--document=openapi.json", "--base-url=http://localhost:5000", "--header=Authorization: Basic dXNlcjpwYXNz==", "--header=X-Trace: 1", "--timeout=5", "-o", "report.json", "--allow-writes"]);
+        Assert.That(options.Document, Is.EqualTo("openapi.json"));
+        Assert.That(options.BaseUrl, Is.EqualTo(new Uri("http://localhost:5000")));
+        Assert.That(options.Headers, Is.EqualTo(new[] { new KeyValuePair<string, string>("Authorization", "Basic dXNlcjpwYXNz=="), new KeyValuePair<string, string>("X-Trace", "1") }));
+        Assert.That(options.Timeout, Is.EqualTo(TimeSpan.FromSeconds(5)));
+        Assert.That(options.OutputPath, Is.EqualTo("report.json"));
+        Assert.That(options.AllowWrites, Is.True);
+        var typo = Rejects<ArgumentException>(static () => ConformanceOptions.Parse(["conformance", "--documnt", "openapi.json", "--base-url", "http://localhost"]));
+        Assert.That(typo.Message, Does.Contain("Unknown option --documnt").And.Contain("Did you mean --document?"));
+    }
+
+    [TestCase("--document=openapi.json|--base-url=http://localhost|--output|a.json|-o|b.json", "Duplicate option --output")]
+    [TestCase("--document=openapi.json|--base-url=http://localhost|--allow-writes=true", "does not take a value")]
+    [TestCase("--document=openapi.json|--base-url=http://localhost|--allow-remote=false", "does not take a value")]
+    [TestCase("--document=|--base-url=http://localhost", "Missing value for --document")]
+    public void SharedParserRejectsAmbiguousConformanceFlags(string command, string diagnostic)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        Assert.That(Rejects<ArgumentException>(() => ConformanceOptions.Parse(["conformance", .. command.Split('|')])).Message, Does.Contain(diagnostic));
+    }
+
+    [Test]
     public void ANonOpenApi3DocumentIsRejected()
     {
         Rejects<InvalidDataException>(static () => OpenApiProbeModel.Read("{\"swagger\":\"2.0\"}"));
