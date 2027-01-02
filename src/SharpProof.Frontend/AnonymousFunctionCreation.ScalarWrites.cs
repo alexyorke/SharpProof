@@ -25,12 +25,12 @@ internal static partial class AnonymousFunctionCreation
     // Scalar cells are tracked in place. Forgettable cells must be forgotten
     // at callback boundaries, and Unread cells must stay unread after exposure.
     private static LambdaCaptureWriteVerdict ClassifyLambdaCaptureWrite(IOperation use, ISymbol variable,
-        IOperation body, Compilation compilation, HashSet<ISymbol> captured)
+        IOperation body, Compilation compilation, HashSet<ISymbol> captured, HashSet<int>? groups = null)
     {
         var type = StorageType(variable);
         var structCell = IsForgettableCellStruct(type);
         var target = structCell ? StructStorageUse(use) : use;
-        if (!IsCallbackUse(target, body))
+        if (!IsCallbackUse(target, body, groups))
         { return LambdaCaptureWriteVerdict.Unread; }
         // A constrained interface call can mutate a value-type instantiation
         // in place. Track the actual closure cell across callback boundaries.
