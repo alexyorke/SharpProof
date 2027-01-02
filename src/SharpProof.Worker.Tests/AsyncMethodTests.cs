@@ -263,6 +263,10 @@ public sealed class AsyncMethodTests
 
     [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) => await value.Read();")]
     [TestCase("[DoesNotThrow] public static async Task<dynamic> M(dynamic value) => await value.Read();")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) => await value;")]
+    [TestCase("[DoesNotThrow] public static async Task<dynamic> M(dynamic value) => await value;")]
+    [TestCase("[EnforcePure] public static async Task<object> M(object value) => await (dynamic)value;")]
+    [TestCase("[DoesNotThrow] public static async Task<object> M(object value) => await (dynamic)value;")]
     public async Task ValueReturningDynamicAwaitKeepsUnknownEffects(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -270,6 +274,39 @@ public sealed class AsyncMethodTests
         var result = await ResultAsync(member, requireTotal: true);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("await (dynamic)input; return Pos(seed);", true)]
+    [TestCase("await (dynamic)input; seed = 0; return Pos(seed);", false)]
+    [TestCase("await (dynamic)PassThrough(input, 0); return 1;", false)]
+    public async Task DynamicValueAwaitPreservesPreconditionSoundness(string body, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var project = await ShadowTestProject.CreateAsync(
+            Types
+                + $$"""
+                public static class C
+                {
+                    private static int Pos(int n) { Contract.Requires(n > 0); return n; }
+                    private static object PassThrough(object value, int n) { Contract.Requires(n > 0); return value; }
+                    public static async Task<int> M(object input)
+                    {
+                        int seed = 1;
+                        {{body}}
+                    }
+                }
+                """
+        );
+        var callable = project.Snapshot.Callables.Single(item => item.Entry.CallableId.Contains("C.M", StringComparison.Ordinal));
+        Assert.That(callable.Total, Is.Not.Null);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var entry = response.Manifest.Claims.Single(item =>
+            item.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            item.Kind == WorkerClaimKind.CallPrecondition);
+        var claim = response.ClaimResults.Single(item => item.ClaimId == entry.ClaimId);
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
     }
 
     [TestCase("return Pos(x);", false)]
