@@ -23,6 +23,7 @@ public sealed class InstanceCallAfterDiscardObservationTests
             public static int ReadStatic() => First;
             public int Read() => First;
             public int ReadMore(int x) => First + x;
+            public int Maybe(bool flag) => flag ? First : 0;
         }
 
         public class Other
@@ -31,6 +32,8 @@ public sealed class InstanceCallAfterDiscardObservationTests
             public int Read() => First;
             public int ReadMore(int x) => First + x;
         }
+
+        public sealed class Box { public int Value; public Reader Reader = null!; }
         """;
 
     [TestCase("int Target(Reader a, int[] data) { _ = data[0]; _ = Reader.First; return a.ReadMore(1); }")]
@@ -40,6 +43,8 @@ public sealed class InstanceCallAfterDiscardObservationTests
     [TestCase("int Target(Other b, int[] data) { _ = data[0]; _ = Other.First; return b.ReadMore(1); }")]
     [TestCase("int Target(Reader a, int[] data) { _ = data[0]; _ = a.ReadMore(2); return a.ReadMore(1); }")]
     [TestCase("int Target(Reader a, int[] data) { _ = data[0]; _ = data[1]; _ = Reader.First; return a.ReadMore(1); }")]
+    [TestCase("int Target(Reader a, int[] data) { _ = data[0]; return a.ReadMore(1); }")]
+    [TestCase("int Target(Reader a, Box b) { _ = b.Value; return a.ReadMore(1); }")]
     public void InstanceCallAfterDiscardObservationsRetainsInitializerEffects(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -56,8 +61,9 @@ public sealed class InstanceCallAfterDiscardObservationTests
             Is.True);
     }
 
-    [TestCase("int Target(Reader a, int[] data) { _ = data[0]; return a.ReadMore(1); }")]
-    public void InstanceCallWithoutEstablishingObservationAfterDiscardRemainsRejected(string member)
+    [TestCase("int Target(Reader a, bool flag, int[] data) { _ = data[0]; return a.Maybe(flag); }")]
+    [TestCase("int Target(Box b, int[] data) { _ = data[0]; return b.Reader.ReadMore(1); }")]
+    public void InstanceCallWithoutDeferredEstablishingEligibilityRemainsRejected(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
