@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
@@ -194,6 +196,16 @@ public sealed class RegexPatternSubsetTests
     [TestCase("[\\w\\s-]{2,64}?")]
     [TestCase("\\u00e9\\x41\\.\\(\\)")]
     [TestCase("(?=a)(?!b)(?<=c)(?<!d)(?>e)")]
+    [TestCase("^\\p{L}[\\p{L}\\p{Nd}_\\-\\.]*$")]
+    [TestCase("(?i)^[a-z]+$")]
+    [TestCase("(?i-m:^a.c$)")]
+    [TestCase("(?<word>\\w+)\\k<word>")]
+    [TestCase("[a-z-[aeiou]]+")]
+    [TestCase("[]a-]+")]
+    [TestCase("(?'quoted'[0-9]+)")]
+    [TestCase("a{")]
+    [TestCase("^*")]
+    [TestCase("\\'quoted\\'")]
     public void CommonPatternsAreAccepted(string pattern)
     {
         Assert.That(RegexPatternSubset.Accepts(pattern), Is.True);
@@ -203,33 +215,55 @@ public sealed class RegexPatternSubsetTests
     [TestCase(")")]
     [TestCase("a**")]
     [TestCase("*a")]
-    [TestCase("^*")]
     [TestCase("a{3,1}")]
-    [TestCase("a{")]
     [TestCase("[z-a]")]
     [TestCase("[]")]
-    [TestCase("[a-z-[aeiou]]")]
     [TestCase("\\")]
     [TestCase("\\q")]
     [TestCase("\\1")]
     [TestCase("\\<a>")]
-    [TestCase("\\'a'")]
-    [TestCase("\\p{L}")]
-    [TestCase("(?i)a")]
-    [TestCase("(?#note)")]
+    [TestCase("\\p{Foo}")]
+    [TestCase("\\k<undefined>")]
     public void OtherPatternsAreRefused(string pattern)
     {
         Assert.That(RegexPatternSubset.Accepts(pattern), Is.False);
     }
 
     [Test]
-    public void DeepNestingAndLongPatternsAreRefused()
+    public void LongPatternsAreRefused()
     {
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(RegexPatternSubset.Accepts(new string('(', 40) + new string(')', 40)), Is.False);
+            // Depth alone is bounded by the length cap: the runtime
+            // constructor accepts the deepest pattern the cap allows.
+            Assert.That(RegexPatternSubset.Accepts(new string('(', 40) + new string(')', 40)), Is.True);
             Assert.That(RegexPatternSubset.Accepts(new string('a', 1001)), Is.False);
         }
+    }
+
+    [TestCase(@"^\p{L}[\p{L}\p{Nd}_\-\.]*$", true)]
+    [TestCase(@"(?i)^[a-z]+$", true)]
+    [TestCase(@"(?<word>\w+)\k<word>", true)]
+    [TestCase(@"[a-z-[aeiou]]+", true)]
+    [TestCase(@"\p{Foo}+", false)]
+    [TestCase(@"\k<undefined>", false)]
+    public void StaticRegexFieldsClassifyByPatternAdmissibility(string pattern, bool freshValues)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var source = "public static class C { private static readonly System.Text.RegularExpressions.Regex Pattern = new(@\""
+            + pattern.Replace("\"", "\"\"") + "\"); }";
+        var compilation = CSharpCompilation.Create(
+            "RegexSubsetClassification",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+
+        Assert.That(
+            TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, token),
+            Is.EqualTo(freshValues ? InitializationEffect.FreshValues : InitializationEffect.Effectful)
+        );
     }
 
     private static void Construct(string pattern, RegexOptions options)
