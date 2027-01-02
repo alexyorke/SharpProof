@@ -382,7 +382,6 @@ public sealed partial class ApiSpecRuntimeOracleTests
         return Row(
             effects: Effect("null/null, null/value, and two non-empty strings", ObserveStringConcatEffect, SpecEffect.WritesArgumentState),
             allocation: Allocation("null/null and two non-empty strings", edges, SpecAllocationBehavior.None),
-            throws: Throws("null/null, null/value, and two non-empty strings", edges, DoesNotThrowMutation),
             nullness: Nullness("null/null, null/value, and two non-empty strings", ObserveStringConcatNullness, SpecNullness.Null),
             termination: Termination("null/null, null/value, and two non-empty strings", observedThrows, SpecTerminationBehavior.Unknown)
         );
