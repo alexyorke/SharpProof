@@ -14,12 +14,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             constructor.DeclaringSyntaxReferences.Length != 1 || constructor.DeclaringSyntaxReferences[0].GetSyntax() is not TypeDeclarationSyntax ||
             _context.Target.ContainingType is not { } owner ||
             !SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, owner.OriginalDefinition) ||
-            !(CSharpOperationSemantics.IsReferenceDomain(parameter.Type) || CSharpOperationSemantics.IsScalar(parameter.Type) ||
-                CSharpOperationSemantics.IsFloatingPoint(parameter.Type) ||
-                CSharpOperationSemantics.IsAdmittedArray(parameter.Type) ||
-                parameter.Type.TypeKind == TypeKind.Dynamic ||
-                parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
-                parameter.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }))
+            parameter.Type is { IsRefLikeType: true } or ITypeParameterSymbol { AllowsRefLikeType: true } ||
+            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(parameter.Type))
         { return null; }
         var value = _context.Temporary(_context.Type(parameter.Type));
         _builder!.Havoc(block, _context.StateReadSite(read), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
