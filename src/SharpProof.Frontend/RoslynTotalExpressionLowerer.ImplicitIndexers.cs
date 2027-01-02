@@ -6,7 +6,8 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalBodyValue? ImplicitIndexerRead(IImplicitIndexerReferenceOperation access, IrBlockId block, int depth)
+    private TotalBodyValue? ImplicitIndexerAccess(IImplicitIndexerReferenceOperation access, IrBlockId block, int depth,
+        ISimpleAssignmentOperation? store = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
@@ -19,26 +20,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
             MayMutateStructPlace(lengthGetter, access.Instance))
         { return null; }
 
-        var indexerMethod = access.IndexerSymbol switch
+        var indexerMethod = (store, access.IndexerSymbol) switch
         {
-            IMethodSymbol { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 2 } sliceMethod => sliceMethod,
-            IPropertySymbol { IsStatic: false, Parameters.Length: 1, GetMethod: { } indexerGetter }
+            (null, IMethodSymbol { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 2 } sliceMethod) => sliceMethod,
+            (null, IPropertySymbol { IsStatic: false, Parameters.Length: 1, GetMethod: { } indexerGetter })
                 when !(indexerGetter.ReturnsByRef || indexerGetter.ReturnsByRefReadonly) || IsElementValueUse(access) => indexerGetter,
+            (not null, IPropertySymbol { IsIndexer: true, IsStatic: false, Parameters.Length: 1, SetMethod: { } indexerSetter }) => indexerSetter,
             _ => null
         };
         if (indexerMethod == null || IsSharpProofApi(indexerMethod.ContainingNamespace) ||
             MayMutateStructPlace(indexerMethod, access.Instance))
         { return null; }
 
+        var site = store ?? (IOperation)access;
         var receiver = LowerBodyValue(access.Instance, block, depth + 1);
         if (!receiver.Classification.IsExact)
-        { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
+        { return Approximate(site, receiver.Continuation, receiver.Classification.Abstention); }
         receiver = Pin(access.Instance, receiver);
         block = receiver.Continuation;
 
         var argValues = ImmutableArray.CreateBuilder<IrTerm>();
         if (!LowerImplicitIndexerArgument(access.Argument, argValues, ref block, depth, out var abstention))
-        { return Approximate(access, block, abstention); }
+        { return Approximate(site, block, abstention); }
 
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
         var spanOrMemory = IsFrameworkSpanOrMemory(instanceType, compilation);
@@ -46,47 +49,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             if (instanceType.IsReferenceType)
             { block = CheckReceiver(access, receiver.Value, block); }
-            block = EmitOpaqueCall(access, lengthGetter, [receiver.Value], block, null, IrOpaqueCallEffects.All).Continuation;
+            var lengthEffects = CSharpOperationSemantics.IsBoundFrameworkType(instanceType, "System.Text.StringBuilder", compilation)
+                ? IrOpaqueCallEffects.Reads
+                : IrOpaqueCallEffects.All;
+            block = EmitOpaqueCall(access, lengthGetter, [receiver.Value], block, null, lengthEffects).Continuation;
         }
-        var callArgs = ImmutableArray.CreateBuilder<IrTerm>(argValues.Count + 1);
+        var callArgs = ImmutableArray.CreateBuilder<IrTerm>(argValues.Count + (store == null ? 1 : 2));
         callArgs.Add(receiver.Value);
         callArgs.AddRange(argValues);
-        var effects = spanOrMemory ? IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws : IrOpaqueCallEffects.All;
-        return EmitOpaqueCall(access, indexerMethod, callArgs.MoveToImmutable(), block, null, effects);
-    }
-
-    private TotalBodyValue? StringBuilderFromEndStore(ISimpleAssignmentOperation store, IImplicitIndexerReferenceOperation target,
-        IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            target is not
-            {
-                Type.SpecialType: SpecialType.System_Char,
-                Argument: IUnaryOperation
-                {
-                    OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
-                    Operand.ConstantValue: { HasValue: true, Value: int offset }
-                },
-                // LengthSymbol is the named role for the receiver length
-                // (metadata name Length on System.Text.StringBuilder in
-                // System.Private.CoreLib); the StringBuilder gate below pins it.
-                LengthSymbol: IPropertySymbol { GetMethod: { } length },
-                IndexerSymbol: IPropertySymbol { IsIndexer: true, SetMethod: { } setter }
-            } || offset < 0 || !CSharpOperationSemantics.IsBoundFrameworkType(target.Instance.Type, "System.Text.StringBuilder",
-                _context.Compilation ?? target.SemanticModel?.Compilation))
-        { return null; }
-        var receiver = LowerBodyValue(target.Instance, block, depth + 1);
-        if (!receiver.Classification.IsExact)
-        { return Approximate(store, receiver.Continuation, receiver.Classification.Abstention); }
-        receiver = Pin(target.Instance, receiver);
-        block = CheckReceiver(target, receiver.Value, receiver.Continuation);
-        var count = EmitOpaqueCall(target, length, [receiver.Value], block, null, IrOpaqueCallEffects.Reads);
-        var index = Pin(target.Argument, _factory.Binary(IrBinaryOperator.Subtract, count.Value, _factory.Integer(offset)), count.Continuation);
-        var value = LowerBodyValue(store.Value, count.Continuation, depth + 1);
-        if (!value.Classification.IsExact)
-        { return Approximate(store, value.Continuation, value.Classification.Abstention); }
-        return EmitOpaqueCall(store, setter, [receiver.Value, index, value.Value], value.Continuation, value.Value, IrOpaqueCallEffects.All);
+        IrTerm? assigned = null;
+        if (store != null)
+        {
+            var value = LowerBodyValue(store.Value, block, depth + 1);
+            if (!value.Classification.IsExact)
+            { return Approximate(store, value.Continuation, value.Classification.Abstention); }
+            callArgs.Add(assigned = value.Value);
+            block = value.Continuation;
+        }
+        var effects = store == null && spanOrMemory ? IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws : IrOpaqueCallEffects.All;
+        return EmitOpaqueCall(site, indexerMethod, callArgs.MoveToImmutable(), block, assigned, effects);
     }
 
     internal bool CanMutateElement(IArrayElementReferenceOperation access, CoreKind use)
