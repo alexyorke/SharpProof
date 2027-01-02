@@ -255,6 +255,8 @@ internal sealed class CompilerTaskCarrierCollector
         if (!body.ExceptionRegions.IsEmpty || code is null || code.Length > 4096)
         { return (null, "TaskCallbackForwarderBodyUnsupported"); }
         int? target = null;
+        var instructions = new List<CompilerIlToken>();
+        var offsetToIndex = new Dictionary<int, int>();
         var cursor = 0;
         while (cursor < code.Length)
         {
@@ -267,6 +269,8 @@ internal sealed class CompilerTaskCarrierCollector
             }
             catch (Exception exception) when (exception is BadImageFormatException or OverflowException)
             { return (null, "TaskCallbackForwarderBodyUnsupported"); }
+            offsetToIndex[instruction.Offset] = instructions.Count;
+            instructions.Add(instruction);
             switch (instruction.RawCode)
             {
                 case "Call":
@@ -276,7 +280,9 @@ internal sealed class CompilerTaskCarrierCollector
                     target = called;
                     break;
                 case "Ret":
-                    return cursor == code.Length && target is not null ? (target, null) : (null, "TaskCallbackForwarderBodyUnsupported");
+                    if (cursor != code.Length || target is null)
+                    { return (null, "TaskCallbackForwarderBodyUnsupported"); }
+                    break;
                 case "Br":
                 case "Br_s":
                     if (instruction.TargetByteOffset <= instruction.Offset || instruction.TargetByteOffset >= code.Length)
@@ -313,6 +319,28 @@ internal sealed class CompilerTaskCarrierCollector
                 default:
                     return (null, "TaskCallbackForwarderBodyUnsupported");
             }
+        }
+        foreach (var instruction in instructions)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (instruction.RawCode is "Br" or "Br_s" && !offsetToIndex.ContainsKey(instruction.TargetByteOffset))
+            { return (null, "TaskCallbackForwarderBodyUnsupported"); }
+        }
+        var calledOnPath = false;
+        for (var index = 0; index < instructions.Count;)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var instruction = instructions[index];
+            if (instruction.RawCode is "Br" or "Br_s")
+            {
+                index = offsetToIndex[instruction.TargetByteOffset];
+                continue;
+            }
+            if (instruction.RawCode == "Call")
+            { calledOnPath = true; }
+            else if (instruction.RawCode == "Ret")
+            { return calledOnPath && target is not null ? (target, null) : (null, "TaskCallbackForwarderBodyUnsupported"); }
+            index++;
         }
         return (null, "TaskCallbackForwarderBodyUnsupported");
     }
