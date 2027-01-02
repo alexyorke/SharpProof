@@ -186,18 +186,7 @@ internal sealed class ContractBinder
             return ContractBindingResult.Fail(ContractBindingFailure.ContractApiUnavailable);
         }
 
-        if (target.MethodKind is not (
-                MethodKind.Ordinary or
-                MethodKind.Constructor or
-                MethodKind.StaticConstructor or
-                MethodKind.PropertyGet or
-                MethodKind.PropertySet or
-                MethodKind.EventAdd or
-                MethodKind.EventRemove or
-                MethodKind.LocalFunction or
-                MethodKind.ExplicitInterfaceImplementation or
-                MethodKind.UserDefinedOperator or
-                MethodKind.Conversion))
+        if (!IsSupportedTargetKind(target.MethodKind))
         {
             return ContractBindingResult.Fail(ContractBindingFailure.UnsupportedTarget);
         }
@@ -251,6 +240,14 @@ internal sealed class ContractBinder
 
         return ContractBindingResult.Success(new BoundMethodContracts(
             target, source, clauses.ToImmutable(), usesCompanion));
+    }
+
+    internal static bool IsSupportedTargetKind(MethodKind kind)
+    {
+        return kind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.StaticConstructor or
+            MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove or
+            MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation or
+            MethodKind.UserDefinedOperator or MethodKind.Conversion;
     }
 
     internal static bool HasRequiresPlacementErrors(
