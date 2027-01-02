@@ -122,6 +122,15 @@ internal static class IndirectStorageChecks
                 public static int DirectFieldGuardNull(IndirectBox<int> box,int fill){box.Value=Conditional(fill,null);return box.Value;}
                 public static int DirectFieldGuardUnknown(IndirectBox<int> box,int fill){box.Value=Guarded(fill);return box.Value;}
                 public static int DirectFieldGuardModified(IndirectBox<int> box,int fill){fill=default;box.Value=Guarded(fill);return box.Value;}
+                public static (int,int) TupleDirect(IndirectBox<(int,int)> box,int fill,int sibling){ref var alias=ref box.Slot;alias=(Maybe(fill),sibling);return box.Value;}
+                public static IndirectOuter<int>.Inner<string> NestedDirect(IndirectBox<IndirectOuter<int>.Inner<string>> box,int fill,string other){ref var alias=ref box.Slot;alias=Pair(Maybe(fill),other);return box.Value;}
+                public static int LocalDirect(IndirectBox<int> box,int fill){var copy=Maybe(fill);ref var alias=ref box.Slot;alias=copy;return box.Value;}
+                public static int LocalOverwrittenDirect(IndirectBox<int> box,int fill){var copy=fill;copy=Maybe(fill);ref var alias=ref box.Slot;alias=copy;return box.Value;}
+                public static IndirectOuter<int>.Inner<string> NestedBareControl(IndirectBox<IndirectOuter<int>.Inner<string>> box,int fill,string other){ref var alias=ref box.Slot;alias=Pair(fill,other);return box.Value;}
+                public static int LocalBareControl(IndirectBox<int> box,int fill){var copy=fill;ref var alias=ref box.Slot;alias=copy;return box.Value;}
+                public static int LocalBareAfterOverwrite(IndirectBox<int> box,int fill){var copy=Maybe(fill);copy=fill;ref var alias=ref box.Slot;alias=copy;return box.Value;}
+                public static string NullCheckedParamControl(IndirectBox<string> box,string? fill,string fallback){if(fill is null)return fallback;ref var alias=ref box.Slot;alias=fill;return box.Value;}
+                public static string SuppressedParamControl(IndirectBox<string> box,string? fill){ref var alias=ref box.Slot;alias=fill!;return box.Value;}
             }
             public static class OriginalIndirectRunner{
                 public static async Task<bool> Run(CancellationToken token){
@@ -204,6 +213,20 @@ internal static class IndirectStorageChecks
                     var directNull=new IndirectBox<int>(7,11);if(IndirectProbe.DirectFieldGuardNull(directNull,9)!=0||directNull.Value!=0)return false;
                     var directUnknown=new IndirectBox<int>(7,11);if(IndirectProbe.DirectFieldGuardUnknown(directUnknown,9)!=9||directUnknown.Value!=9)return false;
                     var directModified=new IndirectBox<int>(7,11);if(IndirectProbe.DirectFieldGuardModified(directModified,9)!=0||directModified.Value!=0)return false;
+                    var tupleDirect=new IndirectBox<(int,int)>((7,11),(13,17));if(IndirectProbe.TupleDirect(tupleDirect,9,19)!=(0,19)||tupleDirect.Value!=(0,19)||tupleDirect.Other!=(13,17)||tupleDirect.Gets!=1)return false;
+                    var nestedDirectOld=new IndirectOuter<int>.Inner<string>(7,"old");var nestedDirectOther=new IndirectOuter<int>.Inner<string>(11,"other");var nestedDirectBox=new IndirectBox<IndirectOuter<int>.Inner<string>>(nestedDirectOld,nestedDirectOther);
+                    var nestedDirectResult=IndirectProbe.NestedDirect(nestedDirectBox,9,"new");
+                    if(nestedDirectResult is null||nestedDirectResult.Value!=0||nestedDirectResult.Other!="new"||!ReferenceEquals(nestedDirectBox.Value,nestedDirectResult)||nestedDirectBox.Gets!=1)return false;
+                    var localDirect=new IndirectBox<int>(7,11);if(IndirectProbe.LocalDirect(localDirect,9)!=0||localDirect.Value!=0||localDirect.Gets!=1)return false;
+                    var localOverwritten=new IndirectBox<int>(7,11);if(IndirectProbe.LocalOverwrittenDirect(localOverwritten,9)!=0||localOverwritten.Value!=0||localOverwritten.Gets!=1)return false;
+                    var nestedBareBox=new IndirectBox<IndirectOuter<int>.Inner<string>>(nestedDirectOld,nestedDirectOther);
+                    var nestedBareResult=IndirectProbe.NestedBareControl(nestedBareBox,9,"new");
+                    if(nestedBareResult is null||nestedBareResult.Value!=9||nestedBareResult.Other!="new")return false;
+                    var localBare=new IndirectBox<int>(7,11);if(IndirectProbe.LocalBareControl(localBare,9)!=9||localBare.Value!=9)return false;
+                    var localBareAfter=new IndirectBox<int>(7,11);if(IndirectProbe.LocalBareAfterOverwrite(localBareAfter,9)!=9||localBareAfter.Value!=9)return false;
+                    var nullChecked=new IndirectBox<string>("old","other");if(IndirectProbe.NullCheckedParamControl(nullChecked,null,"fb")!="fb"||nullChecked.Value!="old")return false;
+                    var nullCheckedSet=new IndirectBox<string>("old","other");if(IndirectProbe.NullCheckedParamControl(nullCheckedSet,"new","fb")!="new"||nullCheckedSet.Value!="new")return false;
+                    var suppressedParam=new IndirectBox<string>("old","other");if(IndirectProbe.SuppressedParamControl(suppressedParam,"new")!="new"||suppressedParam.Value!="new")return false;
                     var nullableGuarded=new IndirectBox<int>(7,11);if(IndirectProbe.NullableGuardedStore(nullableGuarded,9)!=0||nullableGuarded.Value!=0)return false;
                     var guarded=new IndirectBox<int>(7,11);if(IndirectProbe.GuardedStore(guarded,9)!=9||guarded.Value!=9)return false;
                     var conditionalConstant=new IndirectBox<int>(7,11);if(IndirectProbe.ConditionalConstant(conditionalConstant,9)!=9||conditionalConstant.Value!=9)return false;
@@ -330,6 +353,21 @@ internal static class IndirectStorageChecks
                     var directNull=new IndirectBox<object?>(value,other);if(IndirectProbe.DirectFieldGuardNull(directNull,value)!=null||directNull.Value!=null)return false;
                     var directUnknown=new IndirectBox<object?>(value,other);if(!ReferenceEquals(IndirectProbe.DirectFieldGuardUnknown(directUnknown,value),value)||!ReferenceEquals(directUnknown.Value,value))return false;
                     var directModified=new IndirectBox<object?>(value,other);if(IndirectProbe.DirectFieldGuardModified(directModified,value)!=null||directModified.Value!=null)return false;
+                    var tupleDirect=new IndirectBox<(object?,Uri)>((value,oldSibling),(other,oldSibling));var tupleDirectResult=IndirectProbe.TupleDirect(tupleDirect,value,tupleTag);
+                    if(tupleDirectResult.Item1!=null||!ReferenceEquals(tupleDirectResult.Item2,tupleTag)||tupleDirect.Value.Item1!=null||!ReferenceEquals(tupleDirect.Value.Item2,tupleTag)||tupleDirect.Gets!=1)return false;
+                    var nestedDirectOld=new IndirectOuter<object?>.Inner<Uri>(value,oldSibling);var nestedDirectOther=new IndirectOuter<object?>.Inner<Uri>(other,tupleTag);var nestedDirectBox=new IndirectBox<IndirectOuter<object?>.Inner<Uri>>(nestedDirectOld,nestedDirectOther);
+                    var nestedDirectResult=IndirectProbe.NestedDirect(nestedDirectBox,value,tupleTag);
+                    if(nestedDirectResult is null||nestedDirectResult.Value!=null||!ReferenceEquals(nestedDirectResult.Other,tupleTag)||nestedDirectBox.Gets!=1)return false;
+                    var localDirect=new IndirectBox<object?>(value,other);if(IndirectProbe.LocalDirect(localDirect,value)!=null||localDirect.Value!=null||localDirect.Gets!=1)return false;
+                    var localOverwritten=new IndirectBox<object?>(value,other);if(IndirectProbe.LocalOverwrittenDirect(localOverwritten,value)!=null||localOverwritten.Value!=null||localOverwritten.Gets!=1)return false;
+                    var nestedBareOld=new IndirectOuter<object>.Inner<Uri>(value,oldSibling);var nestedBareOther=new IndirectOuter<object>.Inner<Uri>(other,tupleTag);var nestedBareBox=new IndirectBox<IndirectOuter<object>.Inner<Uri>>(nestedBareOld,nestedBareOther);
+                    var nestedBareResult=IndirectProbe.NestedBareControl(nestedBareBox,value,tupleTag);
+                    if(nestedBareResult is null||!ReferenceEquals(nestedBareResult.Value,value)||!ReferenceEquals(nestedBareResult.Other,tupleTag))return false;
+                    var localBare=new IndirectBox<object>(value,other);if(!ReferenceEquals(IndirectProbe.LocalBareControl(localBare,value),value)||!ReferenceEquals(localBare.Value,value))return false;
+                    var localBareAfter=new IndirectBox<object>(value,other);if(!ReferenceEquals(IndirectProbe.LocalBareAfterOverwrite(localBareAfter,value),value)||!ReferenceEquals(localBareAfter.Value,value))return false;
+                    var nullChecked=new IndirectBox<object>(value,other);if(!ReferenceEquals(IndirectProbe.NullCheckedParamControl(nullChecked,null,other),other)||!ReferenceEquals(nullChecked.Value,value))return false;
+                    var nullCheckedSet=new IndirectBox<object>(value,other);if(!ReferenceEquals(IndirectProbe.NullCheckedParamControl(nullCheckedSet,other,value),other)||!ReferenceEquals(nullCheckedSet.Value,other))return false;
+                    var suppressedParam=new IndirectBox<object>(value,other);if(!ReferenceEquals(IndirectProbe.SuppressedParamControl(suppressedParam,other),other)||!ReferenceEquals(suppressedParam.Value,other))return false;
                     var nullableGuarded=new IndirectBox<object?>(value,other);if(IndirectProbe.NullableGuardedStore(nullableGuarded,value)!=null||nullableGuarded.Value!=null)return false;
                     var guarded=new IndirectBox<object>(value,other);if(!ReferenceEquals(IndirectProbe.GuardedStore(guarded,value),value)||!ReferenceEquals(guarded.Value,value))return false;
                     var optionalStore=new IndirectBox<object?>(value,other);if(IndirectProbe.OptionalStore(optionalStore,value)!=null||optionalStore.Value!=null)return false;
@@ -432,6 +470,15 @@ internal static class IndirectStorageChecks
             ["DirectFieldGuardNull"] = "T1? DirectFieldGuardNull<T1>(global::IndirectBox<T1?> box, T1 fill)",
             ["DirectFieldGuardUnknown"] = "T1? DirectFieldGuardUnknown<T1>(global::IndirectBox<T1?> box, T1 fill)",
             ["DirectFieldGuardModified"] = "T1? DirectFieldGuardModified<T1>(global::IndirectBox<T1?> box, T1? fill)",
+            ["TupleDirect"] = "(T1?, T2) TupleDirect<T1, T2>(global::IndirectBox<(T1?, T2)> box, T1 fill, T2 sibling)",
+            ["NestedDirect"] = "global::IndirectOuter<T1?>.Inner<T2> NestedDirect<T1, T2>(global::IndirectBox<global::IndirectOuter<T1?>.Inner<T2>> box, T1 fill, T2 other)",
+            ["LocalDirect"] = "T1? LocalDirect<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["LocalOverwrittenDirect"] = "T1? LocalOverwrittenDirect<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["NestedBareControl"] = "global::IndirectOuter<T1>.Inner<T2> NestedBareControl<T1, T2>(global::IndirectBox<global::IndirectOuter<T1>.Inner<T2>> box, T1 fill, T2 other)",
+            ["LocalBareControl"] = "T1 LocalBareControl<T1>(global::IndirectBox<T1> box, T1 fill)",
+            ["LocalBareAfterOverwrite"] = "T1 LocalBareAfterOverwrite<T1>(global::IndirectBox<T1> box, T1 fill)",
+            ["NullCheckedParamControl"] = "T1 NullCheckedParamControl<T1>(global::IndirectBox<T1> box, T1? fill, T1 fallback) where T1 : class",
+            ["SuppressedParamControl"] = "T1 SuppressedParamControl<T1>(global::IndirectBox<T1> box, T1? fill) where T1 : class",
             ["OptionalStore"] = "T1? OptionalStore<T1>(global::IndirectBox<T1?> box, T1 fill)",
             ["Copy"] = "T1? Copy<T1>(global::IndirectBox<T1?> box, T1 fill)",
             ["Sibling"] = "T2 Sibling<T1, T2>(global::IndirectPair<T1?, T2> box, T1 fill)",
