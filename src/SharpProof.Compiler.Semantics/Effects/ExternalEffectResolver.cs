@@ -76,7 +76,7 @@ internal sealed class ExternalEffectResolver
         {
             return s_missing;
         }
-        return _contractCache.GetOrAdd(method, ResolveContractUncached);
+        return _contractCache.GetOrAdd(method.ReducedFrom ?? method, ResolveContractUncached);
     }
 
     private EffectContractResolution ResolveContractUncached(IMethodSymbol method)
