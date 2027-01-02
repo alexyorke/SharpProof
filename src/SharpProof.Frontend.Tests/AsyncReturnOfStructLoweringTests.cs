@@ -4,12 +4,12 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A generic fieldless struct task-like return (async Completion<T>) has the
-// same builder-mediated completion as the admitted class Work<T> and the
-// arity-0 fieldless struct Completion: the builder's SetResult publishes the
-// value and the completion havoc covers it, so the token needs no instance
-// data. Stateful tokens and builders that do not start the state machine
-// directly remain refused.
+// A generic struct task-like return (async Completion<T>) has the same
+// builder-mediated completion as the admitted class Work<T> and the arity-0
+// struct Completion: the builder's SetResult publishes the value and the
+// completion havoc covers it, with IrOpaqueCallEffects.All on start, result,
+// and fault. Builders that do not start the state machine directly remain
+// refused.
 [TestFixture]
 public sealed class AsyncReturnOfStructLoweringTests
 {
@@ -79,8 +79,42 @@ public sealed class AsyncReturnOfStructLoweringTests
 
     [TestCase("public T Result; public bool IsCompleted", "public bool IsCompleted")]
     [TestCase("public T Result { get; set; } public bool IsCompleted", "public bool IsCompleted")]
+    public void StatefulGenericStructTokensLowerExactlyWithOpaqueBuilderEffects(string replacement, string original)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+        ArgumentNullException.ThrowIfNull(original);
+
+        using var subject = TypedProgramSubject.Create(
+            "async Completion<int> Target(int x) => x + 1;",
+            Source.Replace(original, replacement, StringComparison.Ordinal),
+            admitsAsync: true,
+            admitsUnknownCalls: true);
+
+        var method = subject.Context.Target;
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true), Is.True);
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
+        Assert.That(subject.Context.HasScalarSignature, Is.True);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)
+                .StartsWith("opaque-call:async-builder-", StringComparison.Ordinal)).ToArray();
+        Assert.That(calls.Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)),
+            Is.SupersetOf(new[] { "opaque-call:async-builder-start", "opaque-call:async-builder-result", "opaque-call:async-builder-fault" }));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        if (subject.Context.Result is { } result)
+        {
+            var completions = lowering.Program.Blocks.Where(static block => block.Terminator is IrReturnInstruction { Value: not null });
+            Assert.That(completions.Any(block =>
+                block.Instructions.OfType<IrAssignInstruction>().Any(assignment => assignment.Target == result &&
+                    assignment.Value is IrVariableTerm published &&
+                    block.Instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Variables.Contains(published.Variable)))), Is.True);
+        }
+    }
+
     [TestCase("{ }", "=> machine.MoveNext();")]
-    public void StatefulTokensAndIndirectBuildersRemainRefused(string replacement, string original)
+    [TestCase("{ machine.MoveNext(); machine.MoveNext(); }", "=> machine.MoveNext();")]
+    public void IndirectBuildersRemainRefusedForStructTaskLikeReturns(string replacement, string original)
     {
         ArgumentNullException.ThrowIfNull(replacement);
         ArgumentNullException.ThrowIfNull(original);
