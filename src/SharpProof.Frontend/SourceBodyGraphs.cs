@@ -29,12 +29,8 @@ internal static class SourceBodyGraphs
             if (member is IPropertySymbol { PartialDefinitionPart: not null } or
                 IEventSymbol { PartialDefinitionPart: not null })
             { continue; }
-            ISymbol? partialImplementation = member switch
-            {
-                IPropertySymbol { PartialImplementationPart: { } propertyImplementation } => propertyImplementation,
-                IEventSymbol { PartialImplementationPart: { } eventImplementation } => eventImplementation,
-                _ => null
-            };
+            ISymbol? partialImplementation = member is IPropertySymbol property ? property.PartialImplementationPart :
+                member is IEventSymbol @event ? @event.PartialImplementationPart : null;
             var foundForMember = false;
             if (!Collect(member, ref foundForMember) ||
                 partialImplementation != null && !Collect(partialImplementation, ref foundForMember))
@@ -64,9 +60,8 @@ internal static class SourceBodyGraphs
 
     internal static bool IsBodyDeclaration(SyntaxNode? declaration)
     {
-        return declaration is MethodDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax or
-            AccessorDeclarationSyntax or ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax or IndexerDeclarationSyntax } or
-            ConstructorDeclarationSyntax or LocalFunctionStatementSyntax;
+        return declaration is BaseMethodDeclarationSyntax and not DestructorDeclarationSyntax or AccessorDeclarationSyntax or
+            ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax or IndexerDeclarationSyntax } or LocalFunctionStatementSyntax;
     }
 
     internal static bool HasEventAccessorBody(SyntaxNode? declaration)
@@ -498,14 +493,9 @@ internal static class SourceBodyGraphs
                     if (method.ContainingSymbol is not IMethodSymbol || Captures(nested, method, cancellationToken, out _, visited))
                     { return true; }
                     continue;
-                case ILocalReferenceOperation local:
-                    if (NeedsFrame(local.Local))
-                    { return true; }
-                    break;
-                case IParameterReferenceOperation parameter:
-                    if (NeedsFrame(parameter.Parameter))
-                    { return true; }
-                    break;
+                case ILocalReferenceOperation local when NeedsFrame(local.Local):
+                case IParameterReferenceOperation parameter when NeedsFrame(parameter.Parameter):
+                    return true;
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
                     if (inputs == null)
                     { return true; }
@@ -724,7 +714,7 @@ internal static class SourceBodyGraphs
     private static bool IsSharedWritableLocalType(ITypeSymbol type)
     {
         return CSharpOperationSemantics.IsIeeeFloatingPoint(type) ||
-            type.SpecialType == SpecialType.System_Decimal ||
+            type.SpecialType is SpecialType.System_Decimal or SpecialType.System_IntPtr or SpecialType.System_UIntPtr ||
             CSharpOperationSemantics.IsReferenceDomain(type);
     }
 
