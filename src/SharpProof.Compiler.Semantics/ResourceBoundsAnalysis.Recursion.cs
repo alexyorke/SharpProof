@@ -45,22 +45,13 @@ internal sealed partial class ResourceBoundsAnalysis
         if (Size(rank) is not { } size ||
             step?.Value is not IBinaryOperation { OperatorMethod: null, LeftOperand: IParameterReferenceOperation current } progress ||
             !SymbolEqualityComparer.Default.Equals(current.Parameter, rank.Parameter) ||
-            IntegerConstant(progress.RightOperand) is not { } amount || amount <= 0 ||
-            amount > CounterIntegerMaximum(rank.Parameter.Type.SpecialType) ||
-            !SymbolEqualityComparer.Default.Equals(progress.Type, rank.Parameter.Type))
-        { return Unknown("UnprovedRecursiveProgress"); }
-        var activations = progress.OperatorKind switch
-        {
-            BinaryOperatorKind.Subtract => DivideCeiling(size, amount),
-            BinaryOperatorKind.Divide when amount > 1 => GeometricCount(size, amount, descending: true),
-            _ => null
-        };
-        if (activations is null)
+            IntegerConstant(progress.RightOperand) is not { } amount ||
+            !SymbolEqualityComparer.Default.Equals(progress.Type, rank.Parameter.Type) ||
+            !TryBuildLoopRank(false, size, Bound.Zero, null, 0, rank.Parameter.Type.SpecialType,
+                progress.OperatorKind, amount, progress.IsChecked, out var rankProof, out var activations, out _, out _))
         { return Unknown("UnprovedRecursiveProgress"); }
         if (BudgetExhausted(depth))
         { return Unknown("AnalysisBudgetExceeded"); }
-        var rankProof = new ResourceLoopRank(LoopRankKind(progress.OperatorKind), size.Expression, ResourceExpression.Zero,
-            amount, CounterIntegerWidth(rank.Parameter.Type.SpecialType), progress.IsChecked);
         var prefix = Sequence(block.Operations.Skip(1).Take(block.Operations.Length - 2), depth + 1);
         if (tail.Instance is { } receiver)
         { prefix = prefix.Add(Visit(receiver, depth + 1)); }
