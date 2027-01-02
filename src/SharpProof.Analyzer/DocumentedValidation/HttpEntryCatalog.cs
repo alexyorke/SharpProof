@@ -54,7 +54,9 @@ internal static class HttpEntryCatalog
             {
                 switch (node)
                 {
-                    case InvocationExpressionSyntax invocation when MinimalApiVerb(InvokedName(invocation)) is { } verb:
+                    case InvocationExpressionSyntax invocation when InvokedName(invocation) is { } name &&
+                        name.StartsWith("Map", StringComparison.Ordinal) &&
+                        OpenApiDocumentReader.HttpVerb(name.Substring(3)) is { } verb:
                         if (MinimalApiRegistration(model, invocation, verb, cancellationToken) is { } registration)
                         {
                             Add(routes, registration.Handler, registration.Route);
@@ -573,19 +575,6 @@ internal static class HttpEntryCatalog
         return string.Join("/", new[] { prefix.Trim('/'), pattern.Trim('/') }.Where(static part => part.Length > 0));
     }
 
-    private static string? MinimalApiVerb(string? name)
-    {
-        return name switch
-        {
-            "MapGet" => "GET",
-            "MapPost" => "POST",
-            "MapPut" => "PUT",
-            "MapDelete" => "DELETE",
-            "MapPatch" => "PATCH",
-            _ => null
-        };
-    }
-
     private static ImmutableArray<HttpEntryRoute> ControllerRoutes(IMethodSymbol method)
     {
         var attributes = method.GetAttributes();
@@ -873,15 +862,13 @@ internal static class HttpEntryCatalog
             var arguments = invocation.ArgumentList.Arguments;
             switch (method.Name)
             {
-                case "Get" or "Post" or "Put" or "Delete" or "Patch" or "Options" or "Head":
+                case var name when OpenApiDocumentReader.HttpVerb(name) is { } verb:
                     foreach (var argument in arguments)
                     {
-                        if (model.GetConstantValue(argument.Expression, cancellationToken).Value is string routePattern)
+                        if (model.GetConstantValue(argument.Expression, cancellationToken).Value is string routePattern &&
+                            VersionedRoute(prefix.Value, routePattern, endpointVersion, versioning) is { } fullRoute)
                         {
-                            if (VersionedRoute(prefix.Value, routePattern, endpointVersion, versioning) is { } fullRoute)
-                            {
-                                routes.Add(new HttpEntryRoute(method.Name.ToUpperInvariant(), NormalizeRoute(fullRoute)));
-                            }
+                            routes.Add(new HttpEntryRoute(verb, NormalizeRoute(fullRoute)));
                         }
                     }
 
@@ -1173,19 +1160,11 @@ internal static class HttpEntryCatalog
             NamespaceNames.Of(type.ContainingNamespace).StartsWith("FastEndpoints", StringComparison.Ordinal);
     }
 
-    private static string? ControllerVerb(INamedTypeSymbol? attributeClass)
-    {
-        var verb = attributeClass?.Name switch
-        {
-            "HttpGetAttribute" => "GET",
-            "HttpPostAttribute" => "POST",
-            "HttpPutAttribute" => "PUT",
-            "HttpDeleteAttribute" => "DELETE",
-            "HttpPatchAttribute" => "PATCH",
-            _ => null
-        };
-        return verb is not null && IsControllerNamespace(NamespaceNames.Of(attributeClass!.ContainingNamespace))
-            ? verb
+    private static string? ControllerVerb(INamedTypeSymbol? attributeClass) =>
+        attributeClass is { Name: { Length: >= 16 } name } &&
+        name.StartsWith("Http", StringComparison.Ordinal) &&
+        name.EndsWith("Attribute", StringComparison.Ordinal) &&
+        IsControllerNamespace(NamespaceNames.Of(attributeClass.ContainingNamespace))
+            ? OpenApiDocumentReader.HttpVerb(name.Substring(4, name.Length - 13))
             : null;
-    }
 }
