@@ -35,7 +35,7 @@ public sealed class ClosedContractAttributeBindingBoundaryTests
 
         Assert.That(
             ClosedContractAttributeValidator
-                .Validate(attribute, parameter.Type, parameter.RefKind, api.Selections, includeUnsigned64: true)
+                .Validate(attribute, parameter.Type, parameter.RefKind, api.Selections)
                 .IsValid,
             Is.True
         );

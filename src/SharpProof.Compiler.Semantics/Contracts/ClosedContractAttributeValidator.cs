@@ -86,8 +86,7 @@ internal static class ClosedContractAttributeValidator
         AttributeData attribute,
         ITypeSymbol type,
         RefKind refKind,
-        ContractSelectionInventory symbols,
-        bool includeUnsigned64 = false)
+        ContractSelectionInventory symbols)
     {
         ArgumentNullGuard.NotNull(attribute, nameof(attribute));
         ArgumentNullGuard.NotNull(type, nameof(type));
@@ -109,20 +108,19 @@ internal static class ClosedContractAttributeValidator
         {
             ClosedContractAttributeKind.NonNull when !CanBeNull(type) =>
                 Invalid(classification, "expected a nullable or reference-capable value"),
-            ClosedContractAttributeKind.Positive when !IsSupportedInteger(type, includeUnsigned64) =>
+            ClosedContractAttributeKind.Positive when !CSharpOperationSemantics.TryGetScalarInteger(type.SpecialType, out _) =>
                 Invalid(classification, "expected a supported integral value"),
             ClosedContractAttributeKind.InRange =>
-                ValidateRange(attribute, type, includeUnsigned64),
+                ValidateRange(attribute, type),
             _ => new ClosedContractAttributeValidation(classification)
         };
     }
 
     private static ClosedContractAttributeValidation ValidateRange(
         AttributeData attribute,
-        ITypeSymbol type,
-        bool includeUnsigned64)
+        ITypeSymbol type)
     {
-        if (!IsSupportedInteger(type, includeUnsigned64) ||
+        if (!CSharpOperationSemantics.TryGetScalarInteger(type.SpecialType, out _) ||
             attribute.ConstructorArguments.Length != 2 ||
             attribute.ConstructorArguments[0].Value is not long minimum ||
             attribute.ConstructorArguments[1].Value is not long maximum ||
@@ -144,12 +142,6 @@ internal static class ClosedContractAttributeValidator
         string reason)
     {
         return new ClosedContractAttributeValidation(classification, reason);
-    }
-
-    private static bool IsSupportedInteger(ITypeSymbol type, bool includeUnsigned64)
-    {
-        return CSharpOperationSemantics.IsSupportedInteger(type.SpecialType) ||
-            includeUnsigned64 && type.SpecialType == SpecialType.System_UInt64;
     }
 
     private static bool CanBeNull(ITypeSymbol type)
