@@ -2,7 +2,6 @@ namespace SharpProof.Frontend;
 
 internal enum CollectionOriginKind
 {
-    DefaultMap,
     DefaultMapOrigin,
     ExactSequence,
     DefaultSetOrigin

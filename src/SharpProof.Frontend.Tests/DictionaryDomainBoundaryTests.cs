@@ -138,7 +138,7 @@ public sealed class DictionaryDomainBoundaryTests
         var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
             model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
 
-        Assert.That(context.IsDefaultDictionary(property.Instance!), Is.EqualTo(expected));
+        Assert.That(context.IsDefaultDictionaryOrigin(property.Instance!), Is.EqualTo(expected));
     }
 
     [TestCase("publish(data[17]);", true)]
@@ -165,7 +165,7 @@ public sealed class DictionaryDomainBoundaryTests
         var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
             model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
 
-        Assert.That(context.IsDefaultDictionary(property.Instance!), Is.EqualTo(expected));
+        Assert.That(context.IsDefaultDictionaryOrigin(property.Instance!), Is.EqualTo(expected));
     }
 
     [TestCase("int", "T", "", true, true)]
@@ -255,7 +255,7 @@ public sealed class DictionaryDomainBoundaryTests
         var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
             model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
 
-        Assert.That(context.IsDefaultDictionary(property.Instance!), Is.EqualTo(trackedDefaultComparer));
+        Assert.That(context.IsDefaultDictionaryOrigin(property.Instance!), Is.EqualTo(trackedDefaultComparer));
     }
 
     [TestCase("((System.Collections.Generic.HashSet<int>)data).Count")]
@@ -440,7 +440,50 @@ public sealed class DictionaryDomainBoundaryTests
         var tracked = kind switch
         {
             "list" => context.IsExactList(property.Instance!),
-            "dict" => context.IsDefaultDictionaryOrigin(property.Instance!) && context.IsDefaultDictionary(property.Instance!),
+            "dict" => context.IsDefaultDictionaryOrigin(property.Instance!),
+            _ => context.IsDefaultHashSetOrigin(property.Instance!),
+        };
+
+        Assert.That(tracked, Is.EqualTo(expected));
+    }
+
+    [TestCase("list", "choose ? new System.Collections.Generic.List<int>() : new System.Collections.Generic.List<int>()", true)]
+    [TestCase("list", "choose ? new System.Collections.Generic.List<int>() : incoming", false)]
+    [TestCase("list", "(choose ? new System.Collections.Generic.List<int>() : null) ?? new System.Collections.Generic.List<int>()", true)]
+    [TestCase("list", "(choose ? new System.Collections.Generic.List<int>() : null) ?? incoming", false)]
+    [TestCase("dict", "choose ? new System.Collections.Generic.Dictionary<int, int>() : new System.Collections.Generic.Dictionary<int, int>()", true)]
+    [TestCase("dict", "choose ? new System.Collections.Generic.Dictionary<int, int>() : incoming", false)]
+    [TestCase("dict", "(choose ? new System.Collections.Generic.Dictionary<int, int>() : null) ?? new System.Collections.Generic.Dictionary<int, int>()", true)]
+    [TestCase("dict", "(choose ? new System.Collections.Generic.Dictionary<int, int>() : null) ?? incoming", false)]
+    [TestCase("set", "choose ? new System.Collections.Generic.HashSet<int>() : new System.Collections.Generic.HashSet<int>()", true)]
+    [TestCase("set", "choose ? new System.Collections.Generic.HashSet<int>() : incoming", false)]
+    [TestCase("set", "(choose ? new System.Collections.Generic.HashSet<int>() : null) ?? new System.Collections.Generic.HashSet<int>()", true)]
+    [TestCase("set", "(choose ? new System.Collections.Generic.HashSet<int>() : null) ?? incoming", false)]
+    public async Task AssignedConditionalAndCoalesceExpressionsUseUnifiedOriginRule(string kind, string expression, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(expression);
+
+        var interfaceType = kind switch
+        {
+            "list" => "System.Collections.Generic.IList<int>",
+            "dict" => "System.Collections.Generic.IDictionary<int, int>",
+            "set" => "System.Collections.Generic.ICollection<int>",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        var (model, syntax, graph, context) = await PrepareAsync(
+            "bool choose, " + interfaceType + " incoming",
+            interfaceType + " data; data = " + expression + "; return data.Count;"
+        );
+        context.TrackFreshLists(graph);
+        context.TrackDefaultDictionaries(graph);
+        context.TrackDefaultHashSets(graph);
+        var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)
+            model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
+        var tracked = kind switch
+        {
+            "list" => context.IsExactList(property.Instance!),
+            "dict" => context.IsDefaultDictionaryOrigin(property.Instance!),
             _ => context.IsDefaultHashSetOrigin(property.Instance!),
         };
 

@@ -347,4 +347,41 @@ internal sealed partial class NativeSpecifiedCallTests
             WorkerClaimOutcome.Refuted
         );
     }
+
+    [Test]
+    public async Task AssignedConditionalAndCoalesceOriginsVerifyOnlyWhenAllBranchesAreFresh()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "bool choose",
+            "Contract.Ensures(Contract.Result<int>() == 23); "
+                + "System.Collections.Generic.IDictionary<int, int> data = null; "
+                + "data = choose ? new System.Collections.Generic.Dictionary<int, int>() : new System.Collections.Generic.Dictionary<int, int>(); "
+                + "data[17] = 23; return data[17];",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool choose, System.Collections.Generic.IDictionary<int, int> incoming",
+            "Contract.Ensures(Contract.Result<int>() == 23); "
+                + "System.Collections.Generic.IDictionary<int, int> data = null; "
+                + "data = choose ? new System.Collections.Generic.Dictionary<int, int>() : incoming; "
+                + "data[17] = 23; return data[17];",
+            WorkerClaimOutcome.Unknown
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool choose",
+            "Contract.Ensures(Contract.Result<int>() == 17); "
+                + "System.Collections.Generic.IList<int> data = null; "
+                + "data = (choose ? new System.Collections.Generic.List<int>() : null) ?? new System.Collections.Generic.List<int>(); "
+                + "data.Add(17); return data[0];",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool choose, System.Collections.Generic.IList<int> incoming",
+            "Contract.Ensures(Contract.Result<int>() == 17); "
+                + "System.Collections.Generic.IList<int> data = null; "
+                + "data = (choose ? new System.Collections.Generic.List<int>() : null) ?? incoming; "
+                + "data.Add(17); return data[0];",
+            WorkerClaimOutcome.Unknown
+        );
+    }
 }

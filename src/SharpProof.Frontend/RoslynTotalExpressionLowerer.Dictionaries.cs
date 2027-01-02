@@ -103,7 +103,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var count = DictionaryField("count", _factory.IntegerType);
         if (method.Parameters.IsEmpty)
         { return new(_factory.PureOpaque(count, owner), block, FrontendSubsetClassification.Exact); }
-        if (_context.IsDefaultDictionary(instance))
+        if (_context.IsDefaultDictionaryOrigin(instance))
         { return DefaultDictionaryState(operation, method, owner, values, block); }
 
         var site = _context.Site(operation);
