@@ -267,6 +267,100 @@ internal sealed class ExternalEffectBoundaryTests
         Assert.Throws<ArgumentException>(new Action(() => ResolveFacets(facets)));
     }
 
+    [Test]
+    public void ReducedExtensionMethodPreservesParameterEffectRegionsAndRejectsReceiverEffects()
+    {
+        var compilation = TestCompilation.Create(
+            "ReducedExtensionEffects",
+            """
+            using SharpProof.Attributes;
+            public static class Ext
+            {
+                [SharpProofTrusted("reviewed boundary")]
+                [EffectContract(SharpProofEffect.WritesArgumentState, Complete = true, PreconditionFree = true)]
+                public static void MutateOne(this int[] target) { }
+
+                [SharpProofTrusted("reviewed boundary")]
+                [EffectContract(SharpProofEffect.ReadsArgumentState | SharpProofEffect.WritesArgumentState, Complete = true, PreconditionFree = true)]
+                public static void MutateTwo(this int[] target, int[] other) { }
+
+                [SharpProofTrusted("reviewed boundary")]
+                [EffectContract(SharpProofEffect.WritesArgumentState, Complete = true, PreconditionFree = true)]
+                public static void MutateGeneric<T>(this T[] target, T[] other) { }
+
+                [SharpProofTrusted("reviewed boundary")]
+                [EffectContract(SharpProofEffect.ReadsReceiverState, Complete = true, PreconditionFree = true)]
+                public static void BadReadReceiver(this int[] target) { }
+
+                [SharpProofTrusted("reviewed boundary")]
+                [EffectContract(SharpProofEffect.WritesReceiverState, Complete = true, PreconditionFree = true)]
+                public static void BadWriteReceiver(this int[] target) { }
+            }
+            public static class Caller
+            {
+                public static void Run(int[] a, int[] b)
+                {
+                    a.MutateOne();
+                    a.MutateTwo(b);
+                    a.MutateGeneric(b);
+                    a.BadReadReceiver();
+                    a.BadWriteReceiver();
+                }
+            }
+            """
+        );
+        var model = compilation.GetSemanticModel(compilation.SyntaxTrees.Single());
+        var invocations = compilation.SyntaxTrees.Single().GetRoot()
+            .DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .ToArray();
+        var one = (IMethodSymbol)model.GetSymbolInfo(invocations[0]).Symbol!;
+        var two = (IMethodSymbol)model.GetSymbolInfo(invocations[1]).Symbol!;
+        var generic = (IMethodSymbol)model.GetSymbolInfo(invocations[2]).Symbol!;
+        var badRead = (IMethodSymbol)model.GetSymbolInfo(invocations[3]).Symbol!;
+        var badWrite = (IMethodSymbol)model.GetSymbolInfo(invocations[4]).Symbol!;
+        Assert.That(one.ReducedFrom, Is.Not.Null);
+        Assert.That(two.ReducedFrom, Is.Not.Null);
+        Assert.That(generic.ReducedFrom, Is.Not.Null);
+        Assert.That(badRead.ReducedFrom, Is.Not.Null);
+        Assert.That(badWrite.ReducedFrom, Is.Not.Null);
+
+        var emptySpecs = new ResolvedApiSpecTable(ImmutableDictionary<ISymbol, ResolvedApiSpec>.Empty, []);
+        var resolver = new ExternalEffectResolver(compilation, emptySpecs);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(resolver.ResolveContract(one).Kind, Is.EqualTo(EffectContractResolutionKind.Valid));
+            Assert.That(resolver.ResolveContract(one), Is.EqualTo(resolver.ResolveContract(one.ReducedFrom!)));
+            Assert.That(
+                resolver.Resolve(one).Writes.Regions,
+                Is.EquivalentTo(ImmutableArray.Create(EffectRegionId.Parameter(0)))
+            );
+
+            Assert.That(resolver.ResolveContract(two).Kind, Is.EqualTo(EffectContractResolutionKind.Valid));
+            Assert.That(resolver.ResolveContract(two), Is.EqualTo(resolver.ResolveContract(two.ReducedFrom!)));
+            Assert.That(
+                resolver.Resolve(two).Reads.Regions,
+                Is.EquivalentTo(ImmutableArray.Create(EffectRegionId.Parameter(0), EffectRegionId.Parameter(1)))
+            );
+            Assert.That(
+                resolver.Resolve(two).Writes.Regions,
+                Is.EquivalentTo(ImmutableArray.Create(EffectRegionId.Parameter(0), EffectRegionId.Parameter(1)))
+            );
+
+            Assert.That(resolver.ResolveContract(generic).Kind, Is.EqualTo(EffectContractResolutionKind.Valid));
+            Assert.That(
+                resolver.Resolve(generic).Writes.Regions,
+                Is.EquivalentTo(ImmutableArray.Create(EffectRegionId.Parameter(0), EffectRegionId.Parameter(1)))
+            );
+
+            Assert.That(resolver.ResolveContract(badRead).Kind, Is.EqualTo(EffectContractResolutionKind.Invalid));
+            Assert.That(resolver.ResolveContract(badRead), Is.EqualTo(resolver.ResolveContract(badRead.ReducedFrom!)));
+            Assert.That(resolver.ResolveContract(badWrite).Kind, Is.EqualTo(EffectContractResolutionKind.Invalid));
+            Assert.That(resolver.ResolveContract(badWrite), Is.EqualTo(resolver.ResolveContract(badWrite.ReducedFrom!)));
+        }
+    }
+
     private static EffectSummary ResolveFacets(ApiSpecFacets facets)
     {
         ArgumentNullException.ThrowIfNull(facets);
