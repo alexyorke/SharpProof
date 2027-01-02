@@ -12,6 +12,9 @@ public sealed class TypeParameterConversionLoweringTests
     [TestCase("object", false)]
     [TestCase("string", true)]
     [TestCase("Widget", true)]
+    [TestCase("int[]", true)]
+    [TestCase("string[]", true)]
+    [TestCase("int[][]", true)]
     public void BoundReferenceCastsLowerWithoutOpaqueCalls(string type, bool mayThrow)
     {
         using var subject = TypedProgramSubject.Create(
@@ -27,6 +30,81 @@ public sealed class TypeParameterConversionLoweringTests
         Assert.That(
             instructions.OfType<IrThrowInstruction>().Any(static instruction => instruction.ExceptionKind == IrExceptionKind.InvalidCast),
             Is.EqualTo(mayThrow)
+        );
+    }
+
+    [TestCase("int[]")]
+    [TestCase("string[]")]
+    [TestCase("int[][]")]
+    public void BoundArrayTryCastsLowerWithoutOpaqueCallsOrInvalidCast(string type)
+    {
+        using var subject = TypedProgramSubject.Create(
+            type + " Target(object value) => As<" + type + ">(value); "
+                + "static T As<T>(object value) where T : class => value as T;"
+        );
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var terms = instructions.SelectMany(static instruction => IrInstructionFacts.ReadTerms(instruction)).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+            Assert.That(instructions.OfType<IrThrowInstruction>(), Is.Empty);
+            Assert.That(terms.Any(term => IrTraversal.Any(term, static node => node is IrTypeTestTerm)), Is.True);
+        }
+    }
+
+    [Test]
+    public void BoundOpenArrayTypeParameterCastUsesUnknownTestAndRetainsInvalidCast()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "T[] Target<T>(object value) => Cast<T[]>(value); "
+                + "static U Cast<U>(object value) where U : class => (U)value;"
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: false);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var terms = instructions.SelectMany(static instruction => IrInstructionFacts.ReadTerms(instruction)).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(terms.Any(term => IrTraversal.Any(term, static node => node is IrTypeTestTerm)), Is.False);
+            Assert.That(
+                instructions.OfType<IrThrowInstruction>().Any(static instruction => instruction.ExceptionKind == IrExceptionKind.InvalidCast),
+                Is.True
+            );
+        }
+    }
+
+    [Test]
+    public void BoundArrayCastFromMismatchedArrayRetainsInvalidCastThrow()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int[] Target(string[] value) => Cast<int[]>(value); "
+                + "static T Cast<T>(object value) where T : class => (T)value;"
+        );
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(
+            instructions.OfType<IrThrowInstruction>().Any(static instruction => instruction.ExceptionKind == IrExceptionKind.InvalidCast),
+            Is.True
+        );
+    }
+
+    [Test]
+    public void BoundArrayCastFromPlainObjectRetainsInvalidCastThrow()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int[] Target() => Cast<int[]>(new object()); "
+                + "static T Cast<T>(object value) where T : class => (T)value;"
+        );
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(
+            instructions.OfType<IrThrowInstruction>().Any(static instruction => instruction.ExceptionKind == IrExceptionKind.InvalidCast),
+            Is.True
         );
     }
 
