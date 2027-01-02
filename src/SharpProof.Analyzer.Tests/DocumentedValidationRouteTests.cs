@@ -398,6 +398,16 @@ public sealed class DocumentedValidationRouteTests
             public sealed class HttpDeleteAttribute : System.Attribute { public HttpDeleteAttribute(string template) { } }
             [System.AttributeUsage(System.AttributeTargets.Method)]
             public sealed class HttpPatchAttribute : System.Attribute { public HttpPatchAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpHeadAttribute : System.Attribute { public HttpHeadAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpOptionsAttribute : System.Attribute { public HttpOptionsAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpTraceAttribute : System.Attribute { public HttpTraceAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpAttribute : System.Attribute { public HttpAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpMethodAttribute : System.Attribute { public HttpMethodAttribute(string template) { } }
             [System.AttributeUsage(System.AttributeTargets.Class)]
             public sealed class ApiControllerAttribute : System.Attribute { }
         }
@@ -676,6 +686,75 @@ public sealed class DocumentedValidationRouteTests
             "/api/items/{id}",
             "PATCH /api/Items/{id}"
         );
+    }
+
+    [TestCase("HttpHead", "head", "HEAD")]
+    [TestCase("HttpOptions", "options", "OPTIONS")]
+    [TestCase("HttpTrace", "trace", "TRACE")]
+    public async Task ControllerOpenApiVerbsAreEntries(string attribute, string openApiVerb, string expectedVerb)
+    {
+        await AssertControllerAsync(
+            "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
+            $"[Microsoft.AspNetCore.Mvc.{attribute}(\"{{id}}\")]",
+            openApiVerb,
+            "/api/items/{id}",
+            $"{expectedVerb} /api/Items/{{id}}"
+        );
+    }
+
+    [Test]
+    public async Task ControllerHeadMatchingOpenApiIsClean()
+    {
+        var source =
+            ControllerStubs
+            + """
+
+                [Microsoft.AspNetCore.Mvc.Route("api/[controller]")]
+                public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                    /// <param name="id">Item number.</param>
+                    [Microsoft.AspNetCore.Mvc.HttpHead("{id}")]
+                    public object Act(int id) {
+                        if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                        return id;
+                    }
+                }
+                """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            source,
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", OpenApi("head", "/api/items/{id}", 90))
+        );
+
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [TestCase("MyApp.HttpHead")]
+    [TestCase("Microsoft.AspNetCore.Mvc.Http")]
+    [TestCase("Microsoft.AspNetCore.Mvc.HttpMethod")]
+    public async Task NonMvcOrNonVerbHttpAttributesAreNotCollected(string attribute)
+    {
+        var source =
+            ControllerStubs
+            + $$"""
+
+                namespace MyApp {
+                    [System.AttributeUsage(System.AttributeTargets.Method)]
+                    public sealed class HttpHeadAttribute : System.Attribute { public HttpHeadAttribute(string template) { } }
+                }
+                [Microsoft.AspNetCore.Mvc.Route("api/[controller]")]
+                public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                    /// <param name="id">Item number.</param>
+                    [{{attribute}}("{id}")]
+                    public object Act(int id) {
+                        if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                        return id;
+                    }
+                }
+                """;
+        var diagnostics = await AnalyzeAsync(source, "head", "/api/items/{id}");
+
+        AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     private const string BodyTypes = """
