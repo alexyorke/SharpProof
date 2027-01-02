@@ -871,4 +871,29 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         public IlObservation Constructor { get; init; } = Constructor ?? throw new System.ArgumentNullException(nameof(Constructor));
         public IlObservation Target { get; init; } = Target ?? throw new System.ArgumentNullException(nameof(Target));
     }
+
+    [TestCase("public readonly struct RoPt { public readonly int X; } public sealed class Box(RoPt point) { [EnforcePure] public int M() => point.X; }", true)]
+    [TestCase("public readonly struct RoPt { public readonly int X; } public readonly struct Box(RoPt point) { [EnforcePure] public int M() => point.X; }", true)]
+    [TestCase("public sealed class Box(System.Guid id) { [EnforcePure] public System.Guid M() => id; }", true)]
+    [TestCase("public struct Pt { public int X; } public readonly struct Box(Pt point) { [EnforcePure] public int M() => point.X; }", true)]
+    [TestCase("public struct Pt { public int X; } public sealed class Box(Pt point) { [EnforcePure] public void M() { point.X = 0; } }", false)]
+    [TestCase("public struct Pt { public int X; } public sealed class Box(Pt point) { [EnforcePure] public void M() { point.X++; } }", false)]
+    [TestCase("public struct Pt { public int X; public void Inc() { X++; } } public sealed class Box(Pt point) { [EnforcePure] public void M() { point.Inc(); } }", false)]
+    [TestCase("public struct Pt { public int X; } public sealed class Box(Pt point) { [EnforcePure] public void M() { point = default; } }", false)]
+    [TestCase("public readonly struct RoPt { public readonly int X; } public sealed class Box(RoPt point) { public int M() { Contract.Ensures(Contract.Result<int>() == 0); return point.X; } }", false)]
+    [TestCase("public sealed class Dep { public int Value; } public readonly struct Wrap { public readonly Dep Dep; } public sealed class Box(Wrap wrap) { [EnforcePure] public void M() { wrap.Dep.Value = 1; } }", false)]
+    public async Task StructPrimaryConstructorParameterSoundness(string source, bool expectProven)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes;\n" + source + "\n");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.Manifest.Claims.Single(static item =>
+            item.CallableId.Contains("Box.M", StringComparison.Ordinal)
+            && item.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
+        var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(expectProven), $"{result.Outcome}: {result.Reason}");
+    }
 }
