@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace SharpProof.CodeFixes;
 
@@ -104,37 +105,78 @@ public sealed class MoveContractClauseToPrologueCodeFixProvider : CodeFixProvide
 
         foreach (var item in skipped)
         {
-            if (item is not (LocalDeclarationStatementSyntax or ExpressionStatementSyntax or EmptyStatementSyntax))
+            if (item is EmptyStatementSyntax)
+            {
+                continue;
+            }
+
+            if (item is not (LocalDeclarationStatementSyntax { AwaitKeyword.RawKind: 0, UsingKeyword.RawKind: 0 } or ExpressionStatementSyntax))
             {
                 return false;
             }
 
-            foreach (var node in item.DescendantNodesAndSelf())
+            var operation = model.GetOperation(item, cancellationToken);
+            if (operation == null || !operation.DescendantsAndSelf().All(IsSafeOperation))
             {
-                switch (node)
-                {
-                    case ThrowExpressionSyntax:
-                    case AwaitExpressionSyntax:
-                    case InvocationExpressionSyntax:
-                    case ObjectCreationExpressionSyntax:
-                    case ImplicitObjectCreationExpressionSyntax:
-                        return false;
-                    case AssignmentExpressionSyntax assignment
-                        when model.GetSymbolInfo(assignment.Left, cancellationToken).Symbol is not ILocalSymbol { IsRef: false }:
-                        return false;
-                    case PrefixUnaryExpressionSyntax prefix
-                        when prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression &&
-                             model.GetSymbolInfo(prefix.Operand, cancellationToken).Symbol is not ILocalSymbol { IsRef: false }:
-                        return false;
-                    case PostfixUnaryExpressionSyntax postfix
-                        when postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression &&
-                             model.GetSymbolInfo(postfix.Operand, cancellationToken).Symbol is not ILocalSymbol { IsRef: false }:
-                        return false;
-                }
+                return false;
             }
         }
 
         return true;
+    }
+
+    private static bool IsSafeOperation(IOperation operation)
+    {
+        return operation switch
+        {
+            IExpressionStatementOperation => true,
+            IVariableDeclarationGroupOperation => true,
+            IVariableDeclarationOperation => true,
+            IVariableDeclaratorOperation => true,
+            IVariableInitializerOperation => true,
+            ILiteralOperation => true,
+            IDefaultValueOperation => true,
+            INameOfOperation => true,
+            ITypeOfOperation => true,
+            ISizeOfOperation => true,
+            IFieldReferenceOperation field => field.ConstantValue.HasValue,
+            ILocalReferenceOperation local => !local.Local.IsRef,
+            IParameterReferenceOperation => true,
+            IParenthesizedOperation => true,
+            IConditionalOperation => true,
+            ICoalesceOperation => true,
+            ITupleOperation => true,
+            ISimpleAssignmentOperation assignment =>
+                !assignment.IsRef &&
+                assignment.Target is ILocalReferenceOperation { Local.IsRef: false },
+            ICompoundAssignmentOperation compound =>
+                compound.Target is ILocalReferenceOperation { Local.IsRef: false } &&
+                !compound.IsChecked &&
+                compound.OperatorMethod == null &&
+                compound.OperatorKind is not (BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder or BinaryOperatorKind.None) &&
+                compound.Type?.SpecialType is not (SpecialType.System_String or SpecialType.System_Decimal),
+            IIncrementOrDecrementOperation incDec =>
+                incDec.Target is ILocalReferenceOperation { Local.IsRef: false } &&
+                !incDec.IsChecked &&
+                incDec.OperatorMethod == null &&
+                incDec.Type?.SpecialType != SpecialType.System_Decimal,
+            IBinaryOperation binary =>
+                !binary.IsChecked &&
+                binary.OperatorMethod == null &&
+                binary.OperatorKind is not (BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder or BinaryOperatorKind.None) &&
+                binary.Type?.SpecialType is not (SpecialType.System_String or SpecialType.System_Decimal),
+            IUnaryOperation unary =>
+                !unary.IsChecked &&
+                unary.OperatorMethod == null &&
+                unary.OperatorKind is UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation &&
+                unary.Type?.SpecialType != SpecialType.System_Decimal,
+            IConversionOperation conversion =>
+                conversion.IsImplicit &&
+                !conversion.IsChecked &&
+                !conversion.IsTryCast &&
+                conversion.OperatorMethod == null,
+            _ => false,
+        };
     }
 
     internal static bool IsContractClauseStatement(StatementSyntax statement, SemanticModel model, CancellationToken cancellationToken)
