@@ -324,9 +324,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 when (nullCheck.IsLifted || nullCheck.OperatorMethod == null && AllowOpaqueCalls) &&
                     (IsNullLiteral(nullCheck.LeftOperand) || IsNullLiteral(nullCheck.RightOperand)):
                 var nullOperand = IsNullLiteral(nullCheck.LeftOperand) ? nullCheck.RightOperand : nullCheck.LeftOperand;
-                return WithParts(nullCheck, nullOperand, block, depth, (parts, current) =>
-                    Capture(nullCheck, new(nullCheck.OperatorKind == BinaryOperatorKind.Equals ? Not(parts.HasValue) : parts.HasValue,
-                        current, FrontendSubsetClassification.Exact)));
+                if (CSharpOperationSemantics.ModeledNullableUnderlying(nullOperand.Type) != null)
+                {
+                    return WithParts(nullCheck, nullOperand, block, depth, (parts, current) =>
+                        Capture(nullCheck, new(nullCheck.OperatorKind == BinaryOperatorKind.Equals ? Not(parts.HasValue) : parts.HasValue,
+                            current, FrontendSubsetClassification.Exact)));
+                }
+                if (!AllowOpaqueCalls || CompilerIdentityBridge.GetNullableUnderlyingType(nullOperand.Type) == null)
+                { return null; }
+                var nullLowered = LowerBodyValue(nullOperand, block, depth + 1);
+                if (!nullLowered.Classification.IsExact)
+                { return Approximate(nullCheck, nullLowered.Continuation, nullLowered.Classification.Abstention); }
+                var hasValue = _context.Temporary(_factory.BooleanType);
+                _builder.Havoc(nullLowered.Continuation, _context.Site(nullCheck), IrHavocKind.Variables, IrHavocOrigin.Approximation, hasValue);
+                return Capture(nullCheck, new(nullCheck.OperatorKind == BinaryOperatorKind.Equals ? Not(_factory.Variable(hasValue)) : _factory.Variable(hasValue),
+                    nullLowered.Continuation, FrontendSubsetClassification.Exact));
             case IBinaryOperation { IsLifted: true, OperatorMethod: null } binary:
                 return LiftedBinary(binary, block, depth);
             case IUnaryOperation { IsLifted: true, OperatorMethod: null } unary:
