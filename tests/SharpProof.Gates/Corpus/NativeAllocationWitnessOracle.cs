@@ -22,6 +22,7 @@ internal sealed record AllocationOracleObservation(string RuntimeOracle, string 
 internal sealed class NativeAllocationWitnessOracle(CSharpCompilation compilation) : IDisposable
 {
     private readonly CSharpCompilation _compilation = compilation ?? throw new ArgumentNullException(nameof(compilation));
+    private readonly object _assemblyLock = new();
     private ImmutableDictionary<OptimizationLevel, (AssemblyLoadContext Context, Assembly Assembly)> _assemblies = ImmutableDictionary<OptimizationLevel, (AssemblyLoadContext Context, Assembly Assembly)>.Empty;
     private readonly ImmutableArray<(AssemblyLoadContext Context, Assembly Assembly)>.Builder _assemblyOrder = ImmutableArray.CreateBuilder<(AssemblyLoadContext Context, Assembly Assembly)>();
 
@@ -98,23 +99,28 @@ internal sealed class NativeAllocationWitnessOracle(CSharpCompilation compilatio
         var optimization = outcome == WorkerClaimOutcome.Proven ? _compilation.Options.OptimizationLevel : OptimizationLevel.Debug;
         if (_assemblies.TryGetValue(optimization, out var existing))
         { return existing.Assembly; }
-        var source = optimization == _compilation.Options.OptimizationLevel ? _compilation :
-            _compilation.WithOptions(_compilation.Options.WithOptimizationLevel(optimization));
-        using var image = NativeSourceEmission.EmitImage(
-            source, "The allocation oracle source did not compile: ", cancellationToken);
-        var context = new AssemblyLoadContext("SharpProof.NativeAllocationOracle." + Guid.NewGuid().ToString("N"), isCollectible: true);
-        try
+        lock (_assemblyLock)
         {
-            var assembly = context.LoadFromStream(image);
-            var assemblies = _assemblies.AddUnique(optimization, (context, assembly));
-            _assemblyOrder.Add((context, assembly));
-            _assemblies = assemblies;
-            return assembly;
-        }
-        catch
-        {
-            context.Unload();
-            throw;
+            if (_assemblies.TryGetValue(optimization, out existing))
+            { return existing.Assembly; }
+            var source = optimization == _compilation.Options.OptimizationLevel ? _compilation :
+                _compilation.WithOptions(_compilation.Options.WithOptimizationLevel(optimization));
+            using var image = NativeSourceEmission.EmitImage(
+                source, "The allocation oracle source did not compile: ", cancellationToken);
+            var context = new AssemblyLoadContext("SharpProof.NativeAllocationOracle." + Guid.NewGuid().ToString("N"), isCollectible: true);
+            try
+            {
+                var assembly = context.LoadFromStream(image);
+                var assemblies = _assemblies.AddUnique(optimization, (context, assembly));
+                _assemblyOrder.Add((context, assembly));
+                _assemblies = assemblies;
+                return assembly;
+            }
+            catch
+            {
+                context.Unload();
+                throw;
+            }
         }
     }
 

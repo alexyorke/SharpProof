@@ -15,6 +15,7 @@ namespace SharpProof.Gates.Corpus;
 internal static class OpenSourceCorpusRunner
 {
     private const string AnnotationKind = "SharpProofOssCorpusMethod";
+    private const int NativeVerificationChunkSize = 100;
 
     internal static Task<ImmutableArray<CorpusObservation>> ObserveAsync(
         OpenSourceCorpusDocument document,
@@ -159,18 +160,16 @@ internal static class OpenSourceCorpusRunner
             static _ => ImmutableArray.CreateBuilder<string>(),
             StringComparer.Ordinal);
         var factory = new RecordingSessionFactory(targetMap);
-        var diagnostics = await AnalyzerGateHost.AnalyzeAsync(
+        var analyzerTask = AnalyzerGateHost.AnalyzeAsync(
                 compilation,
                 new SharpProofAnalyzer(factory),
                 "effects",
-                cancellationToken)
-            .ConfigureAwait(false);
+                cancellationToken);
+        var nativeTask = VerifyNativeInChunksAsync(document, loaded, compilation, targetMap, cancellationToken);
+        await Task.WhenAll(analyzerTask, nativeTask).ConfigureAwait(false);
+        var diagnostics = analyzerTask.Result;
         var outcomes = factory.GetOutcomes();
-        var nativeRows = (await NativeCorpusVerifier.VerifyAsync(compilation, cancellationToken).ConfigureAwait(false))
-            .SelectMany(verdict => FindCallableTargets(verdict.Method, targetMap)
-                .Select(target => target is null ? throw new System.ArgumentNullException(nameof(target)) : ((target.Method.Id, verdict.Outcome))));
-        var nativeOutcomes = ImmutableDictionaryCapture.Create(nativeRows,
-            static item => item.Id, static item => item.Outcome, StringComparer.Ordinal);
+        var nativeOutcomes = nativeTask.Result;
         var observations = ImmutableArray.CreateBuilder<CorpusObservation>(
             document.Methods.Length);
         var diagnosticAssignments = ImmutableArray.CreateBuilder<int>(diagnostics.Length);
@@ -234,6 +233,43 @@ internal static class OpenSourceCorpusRunner
             diagnostics,
             diagnosticAssignments.ToImmutable());
         return observations.ToImmutable();
+    }
+
+    private static async Task<ImmutableDictionary<string, SharpProof.Worker.Protocol.WorkerClaimOutcome>> VerifyNativeInChunksAsync(
+        OpenSourceCorpusDocument document,
+        OpenSourceCorpusDocument loaded,
+        CSharpCompilation fullCompilation,
+        ImmutableDictionary<TargetKey, TargetInfo> fullTargetMap,
+        CancellationToken cancellationToken)
+    {
+        if (document.Methods.Length <= NativeVerificationChunkSize)
+        {
+            var rows = (await NativeCorpusVerifier.VerifyAsync(fullCompilation, cancellationToken).ConfigureAwait(false))
+                .SelectMany(verdict => FindCallableTargets(verdict.Method, fullTargetMap)
+                    .Select(target => (target.Method.Id, verdict.Outcome)));
+            return ImmutableDictionaryCapture.Create(rows, static item => item.Id, static item => item.Outcome, StringComparer.Ordinal);
+        }
+
+        var chunks = document.Methods.Chunk(NativeVerificationChunkSize)
+            .Select(chunk => document with { Methods = [.. chunk] })
+            .ToImmutableArray();
+        var perChunk = new ImmutableArray<(string Id, SharpProof.Worker.Protocol.WorkerClaimOutcome Outcome)>[chunks.Length];
+        await Parallel.ForAsync(
+            0,
+            chunks.Length,
+            new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = cancellationToken },
+            async (index, ct) =>
+            {
+                var chunkPrepared = Prepare(chunks[index], "global::SharpProof.Attributes.EnforcePure", ct, loaded: loaded);
+                var verdicts = await NativeCorpusVerifier.VerifyAsync(chunkPrepared.Compilation, ct).ConfigureAwait(false);
+                perChunk[index] = [.. verdicts.SelectMany(verdict => FindCallableTargets(verdict.Method, chunkPrepared.Targets)
+                    .Select(target => (target.Method.Id, verdict.Outcome)))];
+            }).ConfigureAwait(false);
+        return ImmutableDictionaryCapture.Create(
+            perChunk.SelectMany(static rows => rows),
+            static item => item.Id,
+            static item => item.Outcome,
+            StringComparer.Ordinal);
     }
 
     internal static void RequireCompleteDiagnosticAssignment(
