@@ -62,6 +62,62 @@ internal sealed class CommandPresentationRoutingTests
         }
     }
 
+    [TestCase("JSON")]
+    [TestCase(" json ")]
+    [TestCase("MARKDOWN")]
+    public async Task CaseVariantFormatsProduceTheSamePresentation(string format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                ["explain", "--format", format, "--result", fixture.ResultPath],
+                output,
+                error,
+                UnexpectedDiscoveryAsync,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.Zero,
+            error.ToString()
+        );
+        Assert.That(error.ToString(), Is.Empty);
+        if (string.Equals(format.Trim(), "json", StringComparison.OrdinalIgnoreCase))
+        {
+            using var document = JsonDocument.Parse(output.ToString());
+            Assert.That(document.RootElement.GetProperty("schema").GetString(), Is.EqualTo("SharpProof.CommandPresentation"));
+            Assert.That(document.RootElement.GetProperty("command").GetString(), Is.EqualTo("explain"));
+        }
+        else
+        {
+            Assert.That(output.ToString(), Does.Contain("#"));
+        }
+    }
+
+    [Test]
+    public async Task UnknownFormatStillFailsBeforeRunningTheCommand()
+    {
+        using var fixture = await StoredEvidenceFixture.CreateAsync();
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                ["explain", "--format", "bogus", "--result", fixture.ResultPath],
+                output,
+                error,
+                UnexpectedDiscoveryAsync,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(2)
+        );
+        Assert.That(output.ToString(), Does.Not.Contain("SharpProof.CommandPresentation"));
+        Assert.That(error.ToString(), Is.Not.Empty);
+    }
+
     [TestCase("json", false, 0)]
     [TestCase("json", true, 1)]
     [TestCase("markdown", false, 0)]

@@ -13,8 +13,12 @@ internal sealed class CommandPresentationFormattingTests
 {
     [TestCase(null, CommandOutputFormat.Text)]
     [TestCase("text", CommandOutputFormat.Text)]
+    [TestCase("Text", CommandOutputFormat.Text)]
     [TestCase("json", CommandOutputFormat.Json)]
+    [TestCase("JSON", CommandOutputFormat.Json)]
+    [TestCase(" Json ", CommandOutputFormat.Json)]
     [TestCase("markdown", CommandOutputFormat.Markdown)]
+    [TestCase("MARKDOWN", CommandOutputFormat.Markdown)]
     public void FormatSelectionIsExplicitAndDefaultsToLegacyText(string? value, CommandOutputFormat expected)
     {
         Assert.That(CommandPresentationFormatter.ParseFormat(value), Is.EqualTo(expected));
@@ -22,7 +26,6 @@ internal sealed class CommandPresentationFormattingTests
 
     [TestCase("")]
     [TestCase(" ")]
-    [TestCase("JSON")]
     [TestCase("xml")]
     public void UnsupportedFormatsAreArgumentErrors(string value)
     {
