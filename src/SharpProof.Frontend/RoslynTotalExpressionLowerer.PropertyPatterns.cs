@@ -26,11 +26,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             member is IFieldReferenceOperation { Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.PatternInput } };
     }
 
-    private static bool MayMutatePatternInput(IPatternOperation pattern)
+    private bool MayMutatePatternInput(IPatternOperation pattern)
     {
         pattern = RepositoryParameterGuard.NotNull(pattern, nameof(pattern));
-        return pattern.DescendantsAndSelf().Any(static part => part is IPropertyReferenceOperation property &&
-            !CSharpOperationSemantics.IsLength(property) || part is IRecursivePatternOperation { DeconstructSymbol: not null });
+        return pattern.DescendantsAndSelf().Any(part => part is IPropertyReferenceOperation property &&
+            !IsStablePatternRead(property) && BodyGetterField(property) == null ||
+            part is IRecursivePatternOperation { DeconstructSymbol: not null });
     }
 
     private bool MayReuseMemberRead(IPatternOperation pattern, IRecursivePatternOperation recursive)
@@ -78,14 +79,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         return recursive.PropertySubpatterns.Any(part => part.Member is IMemberReferenceOperation member &&
             (reads.Contains(member.Member.Name) || symbols.Contains(member.Member)) &&
-            (member is IPropertyReferenceOperation property ? !IsStablePatternRead(property) : canMutate));
+            (member is IPropertyReferenceOperation property
+                ? !IsStablePatternRead(property) && (BodyGetterField(property) == null || canMutate)
+                : canMutate));
     }
 
     private bool IsStablePatternRead(IPropertyReferenceOperation property)
     {
         // The compiler can share a getter between switch arms. Reading a
-        // component of a TimeOnly value again has no observable side effects.
+        // component of a TimeOnly value or a readonly field-backed getter
+        // again has no observable side effects.
         return CSharpOperationSemantics.IsLength(property) ||
+            BodyGetterField(property) is { IsReadOnly: true } ||
             property.Property is { IsStatic: false, Name: "Hour" or "Minute" or "Second" or "Millisecond" or "Ticks" } &&
             CSharpOperationSemantics.IsBoundFrameworkType(property.Property.ContainingType, "System.TimeOnly", _context.Compilation);
     }
