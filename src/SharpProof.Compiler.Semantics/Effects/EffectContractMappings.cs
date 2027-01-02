@@ -144,9 +144,12 @@ internal static class EffectContractMappings
     internal static bool IsObservablePure(EffectSummary summary)
     {
         summary = ArgumentNullGuard.NotNull(summary, nameof(summary));
-        return summary.Capabilities.IsEmpty &&
+        return summary.Completeness == EffectCompleteness.Complete &&
+        summary.Capabilities.IsEmpty &&
+        !summary.Reads.IsUnknown &&
         !summary.Reads.Regions.Any(static region =>
             region.Kind is EffectRegionKind.Ambient or EffectRegionKind.Captured or EffectRegionKind.Static) &&
+        !summary.Writes.IsUnknown &&
         summary.Writes.Regions.All(static region => region.Kind == EffectRegionKind.Fresh);
     }
 

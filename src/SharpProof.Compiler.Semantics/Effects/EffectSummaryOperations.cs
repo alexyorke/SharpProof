@@ -121,7 +121,7 @@ internal static class EffectSummaryOperations
     internal static EffectSummary TypeInitializationBoundary()
     {
         return new(
-            EffectRegionSet.Empty, EffectRegionSet.Empty,
+            EffectRegionSet.Unknown, EffectRegionSet.Unknown,
             EffectAllocationKind.Unknown, EffectCapabilitySet.Unknown,
             EffectThrowSet.Unknown, EffectTermination.Unknown,
             EffectCompleteness.Incomplete, EffectUncertainty.UnmodeledCall);
