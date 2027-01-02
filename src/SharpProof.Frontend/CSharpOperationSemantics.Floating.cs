@@ -77,19 +77,14 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsFloatingBinary(IBinaryOperation binary)
     {
         binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
-        return binary is { IsLifted: false, OperatorMethod: null } && IsFloatingPoint(binary.LeftOperand.Type) &&
-            binary.RightOperand.Type?.SpecialType == binary.LeftOperand.Type!.SpecialType &&
-            binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
-                BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or
-                BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or
-                BinaryOperatorKind.GreaterThanOrEqual;
+        return binary is { IsLifted: false, OperatorMethod: null } &&
+            IsFloatingPoint(binary.LeftOperand.Type) && IsFloatingPoint(binary.RightOperand.Type);
     }
 
     internal static bool IsFloatingUnary(IUnaryOperation unary)
     {
         unary = RepositoryParameterGuard.NotNull(unary, nameof(unary));
-        return unary is { IsLifted: false, OperatorMethod: null, OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus } &&
-            IsFloatingPoint(unary.Type) && unary.Type!.SpecialType == unary.Operand.Type?.SpecialType;
+        return unary is { IsLifted: false, OperatorMethod: null } && IsFloatingPoint(unary.Type);
     }
 
     internal static ITypeSymbol? FloatingIncrementType(IIncrementOrDecrementOperation increment, bool allowLifted)

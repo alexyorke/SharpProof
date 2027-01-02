@@ -15,6 +15,7 @@ public sealed class DecimalOperatorTests
     [TestCase("[DoesNotThrow] public static decimal M(decimal a) => a / 2m;")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal a) { a *= 0.5m; a %= 100m; return a; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal a) { return a % 5m; }")]
+    [TestCase("[DoesNotThrow] public static decimal M(decimal a) { return a % 0.5m; }")]
     [TestCase(
         "[DoesNotThrow] public static int M(decimal? a, decimal? b) { try { a /= b; a %= b; } catch (DivideByZeroException) { } catch (OverflowException) { } return 0; }"
     )]
@@ -47,7 +48,6 @@ public sealed class DecimalOperatorTests
     [TestCase("[DoesNotThrow] public static decimal M(decimal a, decimal b) { return a - b; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal a, decimal b) { return unchecked(a * b); }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal a) { return a / 0.5m; }")]
-    [TestCase("[DoesNotThrow] public static decimal M(decimal a) { return a % 0.5m; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal a) { a *= 2m; return a; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal a, decimal b) => a % b;")]
     [TestCase("[EnforcePure] public static void M(Box b) { if (b != null) b.Total *= 0.5m; } public sealed class Box { public decimal Total; }")]
