@@ -75,6 +75,26 @@ internal static class CoreIrScalarIntervalTransfer
             return Bounded(BigInteger.Min(BigInteger.Min(first, second), BigInteger.Min(third, fourth)),
                 BigInteger.Max(BigInteger.Max(first, second), BigInteger.Max(third, fourth)), range);
         }
+        if (operation == IrBinaryOperator.Divide && right.IsSingleton)
+        {
+            if (right.SingletonValue == 0)
+            {
+                var modeled = type.Signed ? BigInteger.MinusOne : (BigInteger.One << type.Width) - 1;
+                return Bounded(upperLeft < 0 ? BigInteger.One : modeled,
+                    lowerLeft < 0 ? BigInteger.One : modeled, range);
+            }
+            var first = lowerLeft / right.SingletonValue;
+            var second = upperLeft / right.SingletonValue;
+            return Bounded(BigInteger.Min(first, second), BigInteger.Max(first, second), range);
+        }
+        if (operation == IrBinaryOperator.Remainder && right.IsSingleton)
+        {
+            if (right.SingletonValue == 0)
+            { return left; }
+            var bound = BigInteger.Abs(right.SingletonValue) - 1;
+            return Bounded(lowerLeft < 0 ? BigInteger.Max(lowerLeft, -bound) : BigInteger.Zero,
+                upperLeft > 0 ? BigInteger.Min(upperLeft, bound) : BigInteger.Zero, range);
+        }
         return range;
     }
 

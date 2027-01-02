@@ -69,6 +69,64 @@ public sealed class AdvisoryScalarIntervalBoundaryTests
     }
 
     [Test]
+    public void CoreDivisionAndRemainderKeepTightBoundsForSingletonDivisors()
+    {
+        BindCore(nameof(CoreDivisionAndRemainderKeepTightBoundsForSingletonDivisors));
+        var type = IntegerType(32, signed: true);
+
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Divide, type, IntervalValue.Range(0, 10), IntervalValue.Constant(2)),
+            Is.EqualTo(IntervalValue.Range(0, 5))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Divide, type, IntervalValue.Range(-7, 7), IntervalValue.Constant(2)),
+            Is.EqualTo(IntervalValue.Range(-3, 3))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Divide, type, IntervalValue.Range(-7, 7), IntervalValue.Constant(-2)),
+            Is.EqualTo(IntervalValue.Range(-3, 3))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Divide, type, IntervalValue.Range(-5, 5), IntervalValue.Constant(0)),
+            Is.EqualTo(IntervalValue.Range(-1, 1))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Divide, type, IntervalValue.Range(0, 5), IntervalValue.Constant(0)),
+            Is.EqualTo(IntervalValue.Range(-1, -1))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Divide, type, IntervalValue.Range(-100, 100), IntervalValue.Range(1, 2)),
+            Is.EqualTo(IntervalValue.Range(int.MinValue, int.MaxValue))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Remainder, type, IntervalValue.Range(0, 100), IntervalValue.Constant(10)),
+            Is.EqualTo(IntervalValue.Range(0, 9))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Remainder, type, IntervalValue.Range(-100, 100), IntervalValue.Constant(10)),
+            Is.EqualTo(IntervalValue.Range(-9, 9))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Remainder, type, IntervalValue.Range(-100, -1), IntervalValue.Constant(10)),
+            Is.EqualTo(IntervalValue.Range(-9, 0))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Remainder, type, IntervalValue.Range(0, 100), IntervalValue.Constant(0)),
+            Is.EqualTo(IntervalValue.Range(0, 100))
+        );
+
+        var octet = IntegerType(8, signed: false);
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Divide, octet, IntervalValue.Range(0, 5), IntervalValue.Constant(0)),
+            Is.EqualTo(IntervalValue.Range(255, 255))
+        );
+        Assert.That(
+            CoreTransfer.Binary(IrBinaryOperator.Remainder, octet, IntervalValue.Range(5, 200), IntervalValue.Constant(10)),
+            Is.EqualTo(IntervalValue.Range(0, 9))
+        );
+    }
+
+    [Test]
     public void CoreNegationKeepsTightBoundsAndWidensWrapping()
     {
         BindCore(nameof(CoreNegationKeepsTightBoundsAndWidensWrapping));
