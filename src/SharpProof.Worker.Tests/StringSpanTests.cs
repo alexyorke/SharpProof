@@ -24,6 +24,15 @@ public sealed class StringSpanTests
     [TestCase(
         "[AllowedExceptions(typeof(DivideByZeroException))] public static string[] M(string s, int x) { Contract.Requires(s == null && x == 0); return s.Split(',', (char)(1 / x)); }"
     )]
+    [TestCase(
+        "public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; _ = s.Split(separator: [(char)i++, (char)i++]); return i; }"
+    )]
+    [TestCase(
+        "public static bool M(string s, char a) { Contract.Ensures(Contract.Result<bool>()); _ = s.Split([a, a = ':']); return a == ':'; }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(DivideByZeroException))] public static string[] M(string s, int x) { Contract.Requires(s == null && x == 0); return s.Split([',', (char)(1 / x)]); }"
+    )]
     public async Task SplitEvaluatesSeparatorsBeforeTheReceiverCheck(string member)
     {
         var result = await ResultAsync(member);
@@ -32,14 +41,28 @@ public sealed class StringSpanTests
     }
 
     [TestCase("[DoesNotThrow] public static string[] M(string s) { Contract.Requires(s == null); return s.Split('/', '\\\\'); }")]
+    [TestCase("[DoesNotThrow] public static string[] M(string s) { Contract.Requires(s == null); return s.Split(['/', '\\\\']); }")]
+    [TestCase("[DoesNotThrow] public static string[] M(string s) { Contract.Requires(s == null); return s.Split([]); }")]
     [TestCase(
         "[DoesNotThrow] public static string[] M(string s) { return s.Split(':', Fail()); } static char Fail() { throw new InvalidOperationException(); }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string[] M(string s) { return s.Split([':', Fail()]); } static char Fail() { throw new InvalidOperationException(); }"
     )]
     public async Task SplitRetainsReceiverAndSeparatorFaults(string member)
     {
         var result = await ResultAsync(member);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
+    [TestCase("[ZeroAllocations] public static string[] M(string s, char a, char b) { Contract.Requires(s != null); return s.Split([a, b]); }")]
+    [TestCase("[DoesNotThrow] public static string[] M(string s, char a, char b) { Contract.Requires(s != null); return s.Split((ReadOnlySpan<char>)[a, b]); }")]
+    public async Task SplitCollectionExpressionsRetainOpaqueCallEffects(string member)
+    {
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("[DoesNotThrow] public static void M(string s) { Take(s); }")]
