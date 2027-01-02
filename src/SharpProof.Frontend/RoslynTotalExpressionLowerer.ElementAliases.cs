@@ -569,8 +569,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(operation, block, FrontendAbstention.UnsupportedMutation); }
         if (_boundAliases?.TryGetValue(target, out var bound) == true && bound is { } address)
         {
-            return isRead ? Capture(operation, new(ReadPlace(operation, address, block), block, FrontendSubsetClassification.Exact))
-                : MutatePlace(operation, address, block, depth, original);
+            if (!isRead)
+            { return MutatePlace(operation, address, block, depth, original); }
+            var read = ReadPlace(operation, address, block);
+            if (address.Fields == null && _context.NeedsManagedValueLocation(operation))
+            { _context.RecordManagedValueLocation(operation, read); }
+            return Capture(operation, new(read, block, FrontendSubsetClassification.Exact));
         }
         switch (target)
         {
@@ -625,8 +629,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         ? (ISymbol)localTarget.Local
                         : ((IParameterReferenceOperation)target).Parameter;
                     var place = new Place(target, _context.Variable(symbol));
-                    return isRead ? Capture(operation, new(ReadPlace(operation, place, block), block, FrontendSubsetClassification.Exact))
-                        : MutatePlace(operation, place, block, depth, original);
+                    if (!isRead)
+                    { return MutatePlace(operation, place, block, depth, original); }
+                    var read = ReadPlace(operation, place, block);
+                    if (_context.NeedsManagedValueLocation(operation))
+                    { _context.RecordManagedValueLocation(operation, read); }
+                    return Capture(operation, new(read, block, FrontendSubsetClassification.Exact));
                 }
 
             default:

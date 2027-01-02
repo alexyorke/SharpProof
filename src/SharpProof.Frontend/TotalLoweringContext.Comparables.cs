@@ -83,7 +83,7 @@ internal sealed partial class TotalLoweringContext
                 CSharpOperationSemantics.IsIntegerCompareTo(invocation.TargetMethod);
         }
         if (symbol is ILocalSymbol local)
-        { return local.RefKind == RefKind.None && !local.IsConst; }
+        { return !local.IsConst; }
         if (symbol is IFieldSymbol field)
         {
             if (field.IsConst)
