@@ -156,7 +156,7 @@ internal static partial class CSharpOperationSemantics
         foreach (var member in type.GetMembers())
         {
             if (member.IsOverride ||
-                member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor } ||
+                member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor or MethodKind.Destructor } ||
                 member is IFieldSymbol { IsStatic: true, IsConst: false })
             { return false; }
             if (member is IFieldSymbol { IsStatic: false } field)
@@ -167,6 +167,10 @@ internal static partial class CSharpOperationSemantics
                         Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax { Initializer: null }))
                 { return false; }
             }
+            else if (member is IEventSymbol { IsStatic: false } ev &&
+                (ev.DeclaringSyntaxReferences.IsDefaultOrEmpty || ev.DeclaringSyntaxReferences.Any(reference =>
+                    reference.GetSyntax(cancellationToken) is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax { Initializer: not null })))
+            { return false; }
         }
         return true;
     }

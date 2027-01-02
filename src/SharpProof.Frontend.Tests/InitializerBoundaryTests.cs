@@ -212,6 +212,21 @@ public sealed class InitializerBoundaryTests
         "new Failure(\"bad\")",
         false
     )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public event System.Action? E = Trigger(); public static System.Action? Trigger() => throw new System.Exception(\"init\"); public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { ~Failure() { System.Console.WriteLine(); } public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public static event System.Action? E; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        true
+    )]
     public async Task ExceptionForwardingRequiresCorrespondingBoundArguments(string declarations, string expression, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(declarations);
