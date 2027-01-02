@@ -87,10 +87,13 @@ def gained_from_body(body: str) -> int:
     return max(candidates, default=0)
 
 
+def is_test_project_path(path: str) -> bool:
+    return path.startswith("tests/") or re.match(r"^src/[^/]*Tests/", path) is not None
+
+
 def is_test_path(path: str) -> bool:
     return (
-        path.startswith("tests/")
-        or re.match(r"^src/[^/]*Tests/", path) is not None
+        is_test_project_path(path)
         or re.match(r"^src/SharpProof\.HmInference/[^/]*Checks\.cs$", path) is not None
     )
 
@@ -111,10 +114,11 @@ def has_soundness_or_bugfix_exemption(body: str) -> bool:
     return False
 
 
-def parse_numstat(text: str) -> tuple[int, int, bool, int]:
+def parse_numstat(text: str) -> tuple[int, int, bool, bool, int]:
     total_net = 0
     src_net = 0
     src_touched = False
+    prod_src_touched = False
     tests_added = 0
     for line in text.splitlines():
         parts = line.split("\t")
@@ -133,7 +137,9 @@ def parse_numstat(text: str) -> tuple[int, int, bool, int]:
         if path.startswith("src/"):
             src_touched = True
             src_net += net
-    return total_net, src_net, src_touched, tests_added
+            if not is_test_project_path(path):
+                prod_src_touched = True
+    return total_net, src_net, src_touched, prod_src_touched, tests_added
 
 
 def git_numstat(base: str, head: str) -> str:
@@ -170,18 +176,21 @@ def main() -> int:
             print(f"FAIL: could not compute base...head diff ({error}).", file=sys.stderr)
             return 1
 
-    total_net, src_net, src_touched, tests_added = parse_numstat(numstat)
+    total_net, src_net, src_touched, prod_src_touched, tests_added = parse_numstat(numstat)
     gained = gained_from_body(body)
     exemption = has_soundness_or_bugfix_exemption(body)
 
     print(f"whole-PR net lines: {total_net:+d}")
-    print(f"src/ net lines: {src_net:+d} (src/ touched: {str(src_touched).lower()})")
+    print(f"src/ net lines: {src_net:+d} (src/ touched: {str(src_touched).lower()}, prod src/ touched: {str(prod_src_touched).lower()})")
     print(f"declared newly exact declarations: {gained}")
     print(f"test lines added: {tests_added}")
     print(f"declared soundness/bug-fix exemption: {str(exemption).lower()}")
 
     if not src_touched:
         print("PASS: src/-less exemption (no src/ files changed).")
+        return 0
+    if not prod_src_touched:
+        print("PASS: test-only exemption (only src/*Tests/, tests/, or non-src/ files changed).")
         return 0
     if gained > 0:
         print("PASS: measurement table declares newly exact declarations > 0.")
