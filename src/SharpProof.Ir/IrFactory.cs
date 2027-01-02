@@ -912,6 +912,10 @@ internal sealed class IrFactory
             left,
             right);
         var evaluation = allocation != 0 ? allocation : ++_stringEvaluations;
+        if (evaluation > _stringEvaluations)
+        {
+            _stringEvaluations = evaluation;
+        }
         var content = RewriteBinary(IrBinaryOperator.StringConcat,
             left is IrBinaryTerm { Content: { } leftContent } ? leftContent : left,
             right is IrBinaryTerm { Content: { } rightContent } ? rightContent : right);
