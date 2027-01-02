@@ -1881,6 +1881,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return true; }
         if (IsWritableRefParameter(parameter.RefKind) || parameter.Type.IsRefLikeType || ShadowCallSkeleton)
         { return false; }
+        while (operand is IConversionOperation { Conversion.IsIdentity: true } identity)
+        { operand = identity.Operand; }
         if (operand is ILocalReferenceOperation or IParameterReferenceOperation)
         {
             if (!TryReferenceArgumentStorage(operand, out var storage))
@@ -1902,15 +1904,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             return false;
         }
-        var unwrapped = operand;
-        while (unwrapped is IConversionOperation { Conversion.IsIdentity: true } identity)
-        { unwrapped = identity.Operand; }
-        if (unwrapped.Kind == OperationKind.None || unwrapped is IFlowCaptureReferenceOperation or IInlineArrayAccessOperation or
+        if (operand.Kind == OperationKind.None || operand is IInlineArrayAccessOperation or
                 IImplicitIndexerReferenceOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
                 IInvocationOperation { TargetMethod.RefKind: not RefKind.None } or
                 IPropertyReferenceOperation { Property.RefKind: not RefKind.None } or
                 IConditionalOperation { IsRef: true } or ISimpleAssignmentOperation { IsRef: true } ||
-            unwrapped is IFieldReferenceOperation { Field: { IsStatic: false, ContainingType.IsReferenceType: false } })
+            operand is IFieldReferenceOperation { Field: { IsStatic: false, ContainingType.IsReferenceType: false } })
         { return false; }
         exposure = (parameter.Ordinal, null);
         return true;
