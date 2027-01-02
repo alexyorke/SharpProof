@@ -253,7 +253,12 @@ public sealed class ConversionAndUserOperatorLoweringTests
 
     [TestCase("int[][] Target(Grid grid) => grid;", "op_Implicit")]
     [TestCase("int[][] Target(Grid grid) => -grid;", "op_UnaryNegation")]
-    public void MetadataOperatorsReturningJaggedArraysRetainOpaqueEffects(string member, string expectedOperator)
+    [TestCase("int[][] Target(Grid a, Grid b) => a + b;", "op_Addition")]
+    [TestCase("bool Target(Grid a, int[][] b) => a == b;", "op_Equality")]
+    [TestCase("Grid Target(Grid a, int[][] b) => a - b;", "op_Subtraction")]
+    [TestCase("Grid Target(Grid a, int[][] b) { a += b; return a; }", "op_Addition")]
+    [TestCase("dynamic Target(Grid a, Grid b) => a * b;", "op_Multiply")]
+    public void MetadataOperatorsUsingJaggedOrDynamicTypesRetainOpaqueEffects(string member, string expectedOperator)
     {
         ArgumentNullException.ThrowIfNull(member);
         const string declaration = """
@@ -261,6 +266,12 @@ public sealed class ConversionAndUserOperatorLoweringTests
             {
                 public static implicit operator int[][](Grid grid) => new int[2][];
                 public static int[][] operator -(in Grid grid) => new int[3][];
+                public static int[][] operator +(Grid a, Grid b) => new int[2][];
+                public static Grid operator +(Grid a, int[][] b) => a;
+                public static bool operator ==(Grid a, int[][] b) => b != null;
+                public static bool operator !=(Grid a, int[][] b) => b == null;
+                public static Grid operator -(Grid a, in int[][] b) => a;
+                public static dynamic operator *(Grid a, Grid b) => a;
             }
             """;
         var library = CSharpCompilation.Create(
@@ -273,6 +284,7 @@ public sealed class ConversionAndUserOperatorLoweringTests
         Assert.That(library.Emit(image).Success, Is.True);
         var references = TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(image.ToArray()));
         using var subject = TypedProgramSubject.Create(member, references: references);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false).IsExact, Is.False);
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
