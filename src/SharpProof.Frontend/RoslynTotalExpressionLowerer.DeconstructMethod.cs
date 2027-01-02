@@ -26,9 +26,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return null; }
         }
         var collected = targets.ToImmutable();
-        if (collected.Any(static leaf => leaf.Target is IArrayElementReferenceOperation) ||
-            !AdmitTupleTargets(collected, operation, out _, out _))
+        if (!AdmitTupleTargets(collected, operation, out _, out _))
         { return null; }
+        if (PinTupleArrayTargets(collected, operation, ref block, depth, addressAll: true) is { } failed)
+        { return failed; }
         var lowered = LowerBodyValue(operation.Value, block, depth + 1);
         if (!lowered.Classification.IsExact)
         { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
@@ -36,8 +37,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!method.IsExtensionMethod && (_context.SpecializeSourceType(valueType) ?? valueType).IsReferenceType)
         { block = CheckReceiver(operation, lowered.Value, block); }
         var continuation = EmitDeconstructCall(operation, method, lowered.Value, block);
-        StoreTupleElements(collected, new(lowered.Value, continuation, FrontendSubsetClassification.Exact), depth, byCall: true);
-        return new(Unknown(operation, continuation, _context.Type(operation.Type)), continuation, FrontendSubsetClassification.Exact);
+        var stored = StoreTupleElements(collected, new(lowered.Value, continuation, FrontendSubsetClassification.Exact), depth, byCall: true);
+        if (!stored.Classification.IsExact)
+        { return Approximate(operation, stored.Continuation, stored.Classification.Abstention); }
+        return new(Unknown(operation, stored.Continuation, _context.Type(operation.Type)), stored.Continuation, FrontendSubsetClassification.Exact);
     }
 
     private bool CanInvokeDeconstruct(ITypeSymbol valueType, IMethodSymbol method, int elementCount)
