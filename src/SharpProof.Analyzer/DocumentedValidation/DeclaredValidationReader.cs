@@ -35,33 +35,21 @@ internal static class IntegralDomain
 {
     internal static bool TryGet(ITypeSymbol type, out long minimum, out long maximum)
     {
-        switch (type.SpecialType)
+        var special = (type as INamedTypeSymbol)?.EnumUnderlyingType?.SpecialType ?? type.SpecialType;
+        (minimum, maximum) = special switch
         {
-            case SpecialType.System_SByte:
-                (minimum, maximum) = (sbyte.MinValue, sbyte.MaxValue);
-                return true;
-            case SpecialType.System_Byte:
-                (minimum, maximum) = (byte.MinValue, byte.MaxValue);
-                return true;
-            case SpecialType.System_Int16:
-                (minimum, maximum) = (short.MinValue, short.MaxValue);
-                return true;
-            case SpecialType.System_UInt16:
-                (minimum, maximum) = (ushort.MinValue, ushort.MaxValue);
-                return true;
-            case SpecialType.System_Int32:
-                (minimum, maximum) = (int.MinValue, int.MaxValue);
-                return true;
-            case SpecialType.System_UInt32:
-                (minimum, maximum) = (uint.MinValue, uint.MaxValue);
-                return true;
-            case SpecialType.System_Int64:
-                (minimum, maximum) = (long.MinValue, long.MaxValue);
-                return true;
-            default:
-                (minimum, maximum) = (0, 0);
-                return false;
-        }
+            SpecialType.System_SByte => (sbyte.MinValue, (long)sbyte.MaxValue),
+            SpecialType.System_Byte => (byte.MinValue, (long)byte.MaxValue),
+            SpecialType.System_Int16 => (short.MinValue, (long)short.MaxValue),
+            SpecialType.System_UInt16 or SpecialType.System_Char => (ushort.MinValue, (long)ushort.MaxValue),
+            SpecialType.System_Int32 => (int.MinValue, (long)int.MaxValue),
+            SpecialType.System_UInt32 => (uint.MinValue, (long)uint.MaxValue),
+            SpecialType.System_Int64 => (long.MinValue, long.MaxValue),
+            // Declared bounds are longs, so the ulong upper bound saturates at the largest representable declared bound.
+            SpecialType.System_UInt64 => (0L, long.MaxValue),
+            _ => (0L, 0L)
+        };
+        return minimum != 0 || maximum != 0;
     }
 }
 
@@ -122,12 +110,8 @@ internal sealed class DeclaredValidationReader
 
         foreach (var clause in _resolution.Inventory.Clauses)
         {
-            if (clause.Placement == ContractClausePlacement.NestedCallable)
-            {
-                continue;
-            }
-
-            if (clause.Kind != kind && clause.Kind != BoundContractKind.Assume)
+            if (clause.Placement == ContractClausePlacement.NestedCallable ||
+                clause.Kind != kind && clause.Kind != BoundContractKind.Assume)
             {
                 continue;
             }
@@ -210,15 +194,19 @@ internal sealed class DeclaredValidationReader
 
     internal static bool TryConstant(IOperation operand, out long value)
     {
-        var constant = Strip(operand).ConstantValue;
+        var stripped = Strip(operand);
+        var constant = stripped.ConstantValue;
         value = 0;
         switch (constant.HasValue ? constant.Value : null)
         {
-            case sbyte or byte or short or ushort or int or uint or long:
+            case sbyte or byte or short or ushort or int or uint or long or char:
                 value = Convert.ToInt64(constant.Value, CultureInfo.InvariantCulture);
                 return true;
             case ulong unsigned when unsigned <= long.MaxValue:
                 value = (long)unsigned;
+                return true;
+            case var enumValue when stripped.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType.SpecialType: not SpecialType.System_UInt64 }:
+                value = Convert.ToInt64(enumValue, CultureInfo.InvariantCulture);
                 return true;
             default:
                 return false;
