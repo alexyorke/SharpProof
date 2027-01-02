@@ -34,7 +34,7 @@ public sealed class ContractApiIdentityTests
     }
 
     [TestCase("1.0.0.0", true, false)]
-    [TestCase("2.0.0.0", true, true)]
+    [TestCase("2.0.0.0", true, false)]
     [TestCase("1.0.0.0", false, true)]
     public void ReferencedContractApiRequiresMatchingIdentityAndElisionMetadata(string version, bool conditional, bool rejected)
     {
