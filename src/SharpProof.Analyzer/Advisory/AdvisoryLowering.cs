@@ -88,7 +88,7 @@ internal static class AdvisoryLowering
         if (lowering == null)
         { return (null, "UnsupportedCallable"); }
         if (!lowering.IsExact)
-        { return (null, "Lowering:" + lowering.Classification.Abstention); }
+        { return (null, lowering.ConstructionLimitExceeded ? "Lowering:ConstructionLimitExceeded" : "Lowering:" + lowering.Classification.Abstention); }
         context.Factory.EnableThreadSafety();
         return (new(lowering, clauses, documents.Trees), null);
     }
