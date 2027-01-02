@@ -216,12 +216,8 @@ internal sealed class IrHeap
         { return true; }
         if (_freshObjects.Contains(owner.Reference))
         {
-            var type = factory.GetMemberInfo(field).ReturnType;
-            var info = factory.GetTypeInfo(type);
-            if (info.Kind == IrTypeKind.Boolean)
-            { value = factory.CreateBooleanValue(false); return true; }
-            if (info.Kind == IrTypeKind.Integer)
-            { value = factory.CreateIntegerValueFromBits(type, 0); return true; }
+            value = factory.GetTypeInfo(factory.GetMemberInfo(field).ReturnType).CreateDefaultValue(factory);
+            return true;
         }
         if (UnknownContents)
         { ConsumedApproximation = true; value = null!; return false; }
