@@ -33,24 +33,7 @@ internal static class NativeEffectSiteVerifier
     }
 
     internal static WorkerEffectCapabilitySet Capabilities(IrOpaqueCallEffects effects)
-    {
-        if (IrOpaqueCallSite.Capabilities(effects) is { } declared)
-        { return (WorkerEffectCapabilitySet)declared; }
-        if (effects == IrOpaqueCallEffects.All)
-        { return WorkerEffectCapabilitySet.AllKnown; }
-        var capabilities = WorkerEffectCapabilitySet.None;
-        if ((effects & IrOpaqueCallEffects.InputOutput) != 0)
-        { capabilities |= WorkerEffectCapabilitySet.IO; }
-        if ((effects & IrOpaqueCallEffects.Synchronizes) != 0)
-        { capabilities |= WorkerEffectCapabilitySet.Synchronization; }
-        if ((effects & IrOpaqueCallEffects.NativeCode) != 0)
-        { capabilities |= WorkerEffectCapabilitySet.NativeInterop; }
-        if ((effects & IrOpaqueCallEffects.Reflection) != 0)
-        { capabilities |= WorkerEffectCapabilitySet.Reflection; }
-        if ((effects & IrOpaqueCallEffects.Nondeterminism) != 0)
-        { capabilities |= WorkerEffectCapabilitySet.Randomness; }
-        return capabilities;
-    }
+        => (WorkerEffectCapabilitySet)IrOpaqueCallSite.ProjectCapabilityBits(effects);
 
     internal static Task<PassiveCallableCheckResult> VerifyEffectContractAsync(CompilerCallablePreparation preparation,
         WorkerBudgets budgets, CancellationToken cancellationToken, MethodResourceBudget? resourceBudget = null)
@@ -82,11 +65,11 @@ internal static class NativeEffectSiteVerifier
                 IrWriteRegion.Field or IrWriteRegion.Parameter when receiver => !Allows(WorkerEffectSet.WritesReceiverState),
                 IrWriteRegion.Parameter => !Allows(WorkerEffectSet.WritesArgumentState),
                 IrWriteRegion.Static => !Allows(WorkerEffectSet.WritesStaticState),
-                _ => !Allows(AnyStateWrites)
+                _ => !Allows((WorkerEffectSet)IrOpaqueCallSite.AnyStateWritesMask)
             };
         }
         bool CallViolates(IrOpaqueCallEffects call)
-        { return !Allows(CallEffects(call)) || (Capabilities(call) & ~capabilities) != 0; }
+        { return !Allows((WorkerEffectSet)IrOpaqueCallSite.ProjectEffectBits(call)) || (Capabilities(call) & ~capabilities) != 0; }
         bool SynchronizationViolates()
         { return !Allows(WorkerEffectSet.Synchronizes) || (capabilities & WorkerEffectCapabilitySet.Synchronization) == 0; }
         var factory = candidate.Program.Factory;
@@ -103,7 +86,7 @@ internal static class NativeEffectSiteVerifier
         {
             if (thrown.Reason == WorkerClaimReason.CounterexampleNotReplayable)
             {
-                var forbidden = await solver.VerifyEffectSitesAsync(WriteViolates, !Allows(AnyStateReads),
+                var forbidden = await solver.VerifyEffectSitesAsync(WriteViolates, !Allows((WorkerEffectSet)IrOpaqueCallSite.AnyStateReadsMask),
                     SynchronizationViolates(),
                     CallViolates, cancellationToken).ConfigureAwait(false);
                 if (forbidden.Outcome is RefutedOutcome)
@@ -121,9 +104,8 @@ internal static class NativeEffectSiteVerifier
             core = core.Union(allocated.Core);
             bodyAssumptions = bodyAssumptions.Union(allocated.BodyAssumptions);
         }
-        const WorkerEffectSet readFlags = AnyStateReads;
         var locksViolate = SynchronizationViolates();
-        var sites = await solver.VerifyEffectSitesAsync(WriteViolates, !Allows(readFlags), locksViolate, CallViolates, cancellationToken)
+        var sites = await solver.VerifyEffectSitesAsync(WriteViolates, !Allows((WorkerEffectSet)IrOpaqueCallSite.AnyStateReadsMask), locksViolate, CallViolates, cancellationToken)
             .ConfigureAwait(false);
         return sites.Outcome is ProvenOutcome ? sites with
         {
@@ -131,37 +113,6 @@ internal static class NativeEffectSiteVerifier
             Core = [.. core.Union(sites.Core).OrderBy(static label => label ?? throw new ArgumentNullException(nameof(label)), StringComparer.Ordinal)],
             BodyAssumptions = [.. bodyAssumptions.Union(sites.BodyAssumptions).OrderBy(static operation => operation.IsDefault ? throw new ArgumentOutOfRangeException(nameof(operation)) : operation.Value)]
         } : sites;
-    }
-
-    private const WorkerEffectSet AnyStateWrites = WorkerEffectSet.WritesReceiverState | WorkerEffectSet.WritesArgumentState |
-        WorkerEffectSet.WritesCapturedState | WorkerEffectSet.WritesStaticState | WorkerEffectSet.WritesAmbientState;
-    private const WorkerEffectSet AnyStateReads = WorkerEffectSet.ReadsReceiverState | WorkerEffectSet.ReadsArgumentState |
-        WorkerEffectSet.ReadsCapturedState | WorkerEffectSet.ReadsStaticState | WorkerEffectSet.ReadsAmbientState;
-
-    private static WorkerEffectSet CallEffects(IrOpaqueCallEffects call)
-    {
-        if (call == IrOpaqueCallEffects.All)
-        { return WorkerEffectSet.AllKnown; }
-        var effects = WorkerEffectSet.None;
-        if ((call & IrOpaqueCallEffects.Writes) != 0)
-        { effects |= AnyStateWrites; }
-        if ((call & IrOpaqueCallEffects.Reads) != 0)
-        { effects |= AnyStateReads; }
-        if ((call & IrOpaqueCallEffects.Allocates) != 0)
-        { effects |= WorkerEffectSet.Allocates; }
-        if ((call & IrOpaqueCallEffects.Throws) != 0)
-        { effects |= WorkerEffectSet.Throws; }
-        if ((call & IrOpaqueCallEffects.Synchronizes) != 0)
-        { effects |= WorkerEffectSet.Synchronizes; }
-        if ((call & IrOpaqueCallEffects.InputOutput) != 0)
-        { effects |= WorkerEffectSet.ReadsAmbientState | WorkerEffectSet.WritesAmbientState; }
-        if ((call & IrOpaqueCallEffects.Nondeterminism) != 0)
-        { effects |= WorkerEffectSet.UsesNondeterminism; }
-        if ((call & IrOpaqueCallEffects.NativeCode) != 0)
-        { effects |= WorkerEffectSet.UsesNativeCode; }
-        if ((call & IrOpaqueCallEffects.Reflection) != 0)
-        { effects |= WorkerEffectSet.UsesReflection; }
-        return effects;
     }
 
     internal static Task<PassiveCallableCheckResult> VerifySynchronizationShadowAsync(

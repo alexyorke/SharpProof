@@ -197,6 +197,57 @@ internal static class IrOpaqueCallSite
     }
     private const int CapabilityShift = 16;
     private const int CapabilityMask = 0x1FFF;
+    internal const long AnyStateReadsMask = 0x1FL;
+    internal const long AnyStateWritesMask = 0x3E0L;
+    internal const long AllEffectsMask = 0xFFFFL;
+
+    internal static long ProjectEffectBits(IrOpaqueCallEffects effects)
+    {
+        if ((effects & IrOpaqueCallEffects.All) == IrOpaqueCallEffects.All)
+        { return AllEffectsMask; }
+        var projected = 0L;
+        if ((effects & IrOpaqueCallEffects.Writes) != 0)
+        { projected |= AnyStateWritesMask; }
+        if ((effects & IrOpaqueCallEffects.Reads) != 0)
+        { projected |= AnyStateReadsMask; }
+        if ((effects & IrOpaqueCallEffects.ReadsAmbient) != 0)
+        { projected |= 1L << 4; }
+        if ((effects & IrOpaqueCallEffects.Allocates) != 0)
+        { projected |= 1L << 10; }
+        if ((effects & IrOpaqueCallEffects.Throws) != 0)
+        { projected |= 1L << 11; }
+        if ((effects & IrOpaqueCallEffects.Synchronizes) != 0)
+        { projected |= 1L << 12; }
+        if ((effects & IrOpaqueCallEffects.InputOutput) != 0)
+        { projected |= (1L << 4) | (1L << 9); }
+        if ((effects & IrOpaqueCallEffects.Nondeterminism) != 0)
+        { projected |= 1L << 13; }
+        if ((effects & IrOpaqueCallEffects.NativeCode) != 0)
+        { projected |= 1L << 14; }
+        if ((effects & IrOpaqueCallEffects.Reflection) != 0)
+        { projected |= 1L << 15; }
+        return projected;
+    }
+
+    internal static int ProjectCapabilityBits(IrOpaqueCallEffects effects)
+    {
+        if (Capabilities(effects) is { } declared)
+        { return declared; }
+        if ((effects & IrOpaqueCallEffects.All) == IrOpaqueCallEffects.All)
+        { return CapabilityMask; }
+        var capabilities = 0;
+        if ((effects & IrOpaqueCallEffects.InputOutput) != 0)
+        { capabilities |= 1 << 0; }
+        if ((effects & IrOpaqueCallEffects.Nondeterminism) != 0)
+        { capabilities |= 1 << 9; }
+        if ((effects & IrOpaqueCallEffects.Reflection) != 0)
+        { capabilities |= 1 << 10; }
+        if ((effects & IrOpaqueCallEffects.Synchronizes) != 0)
+        { capabilities |= 1 << 11; }
+        if ((effects & IrOpaqueCallEffects.NativeCode) != 0)
+        { capabilities |= 1 << 12; }
+        return capabilities;
+    }
 
     internal static IrOpaqueCallEffects WithCapabilities(IrOpaqueCallEffects effects, int capabilities)
     {
