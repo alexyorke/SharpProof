@@ -1281,7 +1281,14 @@ public sealed partial class BlockerCensusTests
         Assert.That(BlockerCensus.RootCause(compilation, declaration, cancellationToken), Is.EqualTo(cause));
     }
 
-    [TestCase("static Guard() { System.Console.WriteLine(); }", "UnsupportedOperationKind: call source class static [type-initializer]")]
+    // The extension-block member's declaring type is the synthesized
+    // extension type nested in Guard. Its admission is type-local, but the
+    // call still takes Guard's explicit initializer unchecked: lowering is
+    // exact with SourceInitializationEffectsComplete == false, so initializer
+    // effects are modeled as unknown rather than hidden (verified against
+    // the runtime, where the Guard constructor does run, and at Worker
+    // level, where a claim that its effects are absent is Unknown).
+    [TestCase("static Guard() { System.Console.WriteLine(); }", "(lowers exactly)")]
     [TestCase("public static readonly int Seed = System.Environment.ProcessorCount;", "(lowers exactly)")]
     [TestCase("public static readonly int Seed = 7;", "(lowers exactly)")]
     [TestCase("public const int Seed = 7;", "(lowers exactly)")]
