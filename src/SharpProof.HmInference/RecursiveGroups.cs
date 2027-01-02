@@ -104,11 +104,7 @@ public static partial class Inference
             .OrderBy(node => node.Method.SpanStart).ToArray();
         // A group requires an actual bound cycle; singleton self-recursion stays
         // on the existing independently validated method path.
-        if (members.Length < 2)
-        { return null; }
-        if (members.Any(item => item.Symbol.ContainingType.GetMembers(item.Symbol.Name)
-                .OfType<IMethodSymbol>().Count() != 1)
-            || !OnlyDirectReferences(compilation, members, cancellationToken)
+        if (members.Length < 2
             || compilation.GetDiagnostics(cancellationToken).Any(d /* SPINT001: all values valid - Compiler diagnostics are nonnull values. */ =>
                 IsCompilationError(d)))
         { return null; }
@@ -236,41 +232,6 @@ public static partial class Inference
             && SymbolEqualityComparer.Default.Equals(named, call.TargetMethod.ContainingType)
             ? call.TargetMethod : null;
     }
-    private static bool OnlyDirectReferences(
-        CSharpCompilation compilation,
-        (MethodDeclarationSyntax Method, IMethodSymbol Symbol)[] members,
-        CancellationToken cancellationToken)
-    {
-        if (compilation is null)
-        { throw new ArgumentNullException(nameof(compilation)); }
-        if (members is null)
-        { throw new ArgumentNullException(nameof(members)); }
-        foreach (var tree in compilation.SyntaxTrees)
-        {
-            var root = tree.GetRoot(cancellationToken);
-            var model = compilation.GetSemanticModel(tree);
-            foreach (var name in root.DescendantNodes().OfType<IdentifierNameSyntax>())
-            {
-                if (model.GetSymbolInfo(name, cancellationToken).Symbol is not IMethodSymbol reference
-                    || !members.Any(item =>
-                        SymbolEqualityComparer.Default.Equals(reference.OriginalDefinition, item.Symbol.OriginalDefinition)))
-                { continue; }
-                InvocationExpressionSyntax? invocation = null;
-                if (name.Parent is InvocationExpressionSyntax simple && simple.Expression == name)
-                { invocation = simple; }
-                else if (name.Parent is MemberAccessExpressionSyntax member
-                    && member.Name == name
-                    && member.Parent is InvocationExpressionSyntax qualified
-                    && qualified.Expression == member)
-                { invocation = qualified; }
-                if (invocation is null
-                    || DirectStaticTarget(invocation, model, cancellationToken) is not { } target
-                    || !SymbolEqualityComparer.Default.Equals(target.OriginalDefinition, reference.OriginalDefinition))
-                { return false; }
-            }
-        }
-        return true;
-    }
 
     private sealed partial class Session
     {
@@ -328,12 +289,12 @@ public static partial class Inference
                     if (memberIndex >= 0)
                     {
                         if (!SymbolEqualityComparer.Default.Equals(changedSymbols[memberIndex], newTarget.OriginalDefinition)
-                            || !insideGroup && !SameInstantiatedSignature(oldTarget, newTarget))
+                            || !insideGroup && !SameCallSignature(oldTarget, newTarget))
                         { return false; }
                     }
                     else if ((oldTarget.ReducedFrom ?? oldTarget).OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)
                             != (newTarget.ReducedFrom ?? newTarget).OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)
-                        || !insideGroup && !SameInstantiatedSignature(oldTarget, newTarget))
+                        || !insideGroup && !SameCallSignature(oldTarget, newTarget))
                     { return false; }
                 }
 
@@ -362,8 +323,18 @@ public static partial class Inference
                         ?? oldModel.GetSymbolInfo(oldGroups[i], cancellationToken).Symbol as IMethodSymbol;
                     var newMethod = (newModel.GetOperation(newGroups[i], cancellationToken) as IMethodReferenceOperation)?.Method
                         ?? newModel.GetSymbolInfo(newGroups[i], cancellationToken).Symbol as IMethodSymbol;
-                    if (oldMethod is null || newMethod is null
-                        || ProtocolMember(oldMethod.ReducedFrom ?? oldMethod) != ProtocolMember(newMethod.ReducedFrom ?? newMethod))
+                    if (oldMethod is null || newMethod is null)
+                    { return false; }
+                    var insideGroup = tree == oldTree && members.Any(item => item.Method.Span.Contains(oldGroups[i].Span));
+                    var memberIndex = Array.FindIndex(members, item =>
+                        SymbolEqualityComparer.Default.Equals(item.Symbol.OriginalDefinition, oldMethod.OriginalDefinition));
+                    if (memberIndex >= 0)
+                    {
+                        if (!SymbolEqualityComparer.Default.Equals(changedSymbols[memberIndex], newMethod.OriginalDefinition)
+                            || !insideGroup && !SameCallSignature(oldMethod, newMethod))
+                        { return false; }
+                    }
+                    else if (ProtocolMember(oldMethod.ReducedFrom ?? oldMethod) != ProtocolMember(newMethod.ReducedFrom ?? newMethod))
                     { return false; }
                 }
 
@@ -413,19 +384,5 @@ public static partial class Inference
             { return false; }
             return true;
         }
-    }
-
-    private static bool SameInstantiatedSignature(IMethodSymbol before, IMethodSymbol after)
-    {
-        if (before.RefKind != after.RefKind || before.Parameters.Length != after.Parameters.Length
-            || !CSharpTypes.SameSignatureType(before.ReturnType, after.ReturnType))
-        { return false; }
-        for (var i = 0; i < before.Parameters.Length; i++)
-        {
-            if (before.Parameters[i].RefKind != after.Parameters[i].RefKind
-                || !CSharpTypes.SameSignatureType(before.Parameters[i].Type, after.Parameters[i].Type))
-            { return false; }
-        }
-        return true;
     }
 }
