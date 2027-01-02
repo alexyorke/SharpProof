@@ -120,12 +120,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IConversionOperation { OperatorMethod: null, Conversion: { Exists: true, IsUserDefined: false } } unboxing when
                 IsReferenceInput(unboxing.Operand.Type) && _context.KnownValueType(unboxing.Type) is { IsValueType: true, IsRefLikeType: false } target:
                 return Unboxing(unboxing, target, block, depth);
-            case IConversionOperation { OperatorMethod: null, IsTryCast: true } tryCast when IsReferenceInput(tryCast.Operand.Type) &&
-                tryCast.Type is { IsReferenceType: true } asType && asType is not ITypeParameterSymbol &&
-                (asType is not IArrayTypeSymbol || AllowOpaqueCalls &&
-                    (CSharpOperationSemantics.IsReferenceDomain(asType) ||
-                        CSharpOperationSemantics.IsAdmittedArray(asType))):
-                return TryCast(operation, tryCast, block, depth);
             case IIsTypeOperation { ValueOperand: var tested, TypeOperand: var typeOperand } isType when
                 PatternInputType(tested.Type) is { IsReferenceType: true } testedType && TypeTestTarget(typeOperand) is { } matched:
                 {
@@ -222,51 +216,41 @@ internal sealed partial class RoslynTotalExpressionLowerer
             kind == IrTypeKind.Sequence ? _factory.EmptyArray(type) : _factory.String(""), value);
     }
 
-    private TotalBodyValue? ReferenceDowncastBody(IConversionOperation downcast, IrBlockId block, int depth)
+    private TotalBodyValue? ReferenceDowncastBody(IConversionOperation conversion, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || downcast is not
-            {
-                IsTryCast: false, OperatorMethod: null,
-                Conversion: { IsReference: true, IsImplicit: false },
-                Type: { } target, Operand.Type: { } source
-            } || target.SpecialType == SpecialType.System_Object ||
-            !CSharpOperationSemantics.IsReferenceDomain(source) ||
-            !CSharpOperationSemantics.IsReferenceDomain(target) && !CSharpOperationSemantics.IsAdmittedArray(target))
+        if (conversion is not { OperatorMethod: null, Conversion.IsUserDefined: false,
+                Type: { IsReferenceType: true } target and not ITypeParameterSymbol, Operand.Type: { } source } ||
+            !IsReferenceInput(source) ||
+            !(conversion.IsTryCast ? target is not IArrayTypeSymbol || AllowOpaqueCalls
+                : AllowOpaqueCalls && conversion.Conversion is { IsReference: true, IsImplicit: false } &&
+                    target.SpecialType != SpecialType.System_Object && source is not ITypeParameterSymbol) ||
+            !(CSharpOperationSemantics.IsReferenceDomain(target) || CSharpOperationSemantics.IsAdmittedArray(target) ||
+                conversion.IsTryCast && target.TypeKind == TypeKind.Dynamic))
         { return null; }
-        var operand = LowerBodyValue(downcast.Operand, block, depth + 1);
+        var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
         if (!operand.Classification.IsExact)
-        { return Approximate(downcast, operand.Continuation, operand.Classification.Abstention); }
+        { return Approximate(conversion, operand.Continuation, operand.Classification.Abstention); }
         var current = operand.Continuation;
-        var fits = !RuntimeTypeRelationsIsOpen(target)
-            ? RuntimeTest(operand.Value, target, RuntimeTypeRelations.TestKind.Reference)
-            : Unknown(downcast, current);
+        var asks = AsksObject(conversion.Operand, source, target);
+        if (asks && !AllowOpaqueCalls)
+        { return Approximate(conversion, current, FrontendAbstention.UnsupportedOperationKind); }
         var nonNull = _factory.Binary(IrBinaryOperator.NotEqual, operand.Value, _factory.Null(operand.Value.Type));
-        current = ApplyRule(downcast, new TotalScalarRule(_factory.Boolean(true),
-            [new(IrExceptionKind.InvalidCast, And(nonNull, Not(fits)))],
-            FrontendSubsetClassification.Exact), current).Continuation;
+        var fits = asks ? AskedTest(conversion, operand.Value, ref current)
+            : RuntimeTypeRelationsIsOpen(target) ? And(nonNull, Unknown(conversion, current))
+            : RuntimeTest(operand.Value, target, RuntimeTypeRelations.TestKind.Reference);
+        if (!conversion.IsTryCast)
+        {
+            current = ApplyRule(conversion, new TotalScalarRule(_factory.Boolean(true),
+                [new(IrExceptionKind.InvalidCast, And(nonNull, Not(fits)))], FrontendSubsetClassification.Exact), current).Continuation;
+        }
         var type = _context.Type(target);
         if (_factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence && operand.Value.Type != type)
-        { return ProjectSequence(downcast, type, nonNull, current); }
-        return Capture(downcast, new(_context.BridgeValue(operand.Value, type), current, FrontendSubsetClassification.Exact));
-    }
-
-    private TotalBodyValue TryCast(IOperation operation, IConversionOperation tryCast, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var source = LowerBodyValue(tryCast.Operand, block, depth + 1);
-        if (!source.Classification.IsExact)
-        { return Approximate(operation, source.Continuation, source.Classification.Abstention); }
-        var type = _context.Type(tryCast.Type);
-        var current = source.Continuation;
-        var asks = AsksObject(tryCast.Operand, tryCast.Operand.Type, tryCast.Type);
-        if (asks && !AllowOpaqueCalls)
-        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
-        var test = asks ? AskedTest(operation, source.Value, ref current)
-            : RuntimeTest(source.Value, tryCast.Type!, RuntimeTypeRelations.TestKind.Reference);
-        if (_factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence && source.Value.Type != type)
-        { return ProjectSequence(operation, type, test, current); }
-        return Capture(operation, new(_factory.Conditional(test, _context.BridgeValue(source.Value, type), _factory.Null(type)),
+        { return ProjectSequence(conversion, type, conversion.IsTryCast ? fits : nonNull, current); }
+        var narrowed = conversion.Conversion.IsImplicit ? _context.BridgeValue(operand.Value, type)
+            : _factory.Cast(type, _factory.GetTypeInfo(operand.Value.Type).Kind is IrTypeKind.Sequence or IrTypeKind.String &&
+                _factory.GetTypeInfo(type).Kind == IrTypeKind.Reference ? AsObject(operand.Value) : operand.Value);
+        return Capture(conversion, new(conversion.IsTryCast ? _factory.Conditional(fits, narrowed, _factory.Null(type)) : narrowed,
             current, FrontendSubsetClassification.Exact));
     }
 
