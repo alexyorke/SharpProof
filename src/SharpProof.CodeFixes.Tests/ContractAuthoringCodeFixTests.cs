@@ -112,6 +112,83 @@ public sealed class ContractAuthoringCodeFixTests
         Assert.That(fixes, Is.Empty);
     }
 
+    [TestCase("x = x < 0 ? 0 : x;", "Contract.Requires(x >= 0);")]
+    [TestCase("x++;", "Contract.Requires(x > 0);")]
+    [TestCase("State = 1;", "Contract.Requires(State > 0);")]
+    [TestCase("State++;", "Contract.Requires(State > 0);")]
+    [TestCase("Mutate();", "Contract.Requires(State > 0);")]
+    [TestCase("if (x < 0) return -1;", "Contract.Requires(x >= 0);")]
+    [TestCase("var y = x == 0 ? throw new System.ArgumentException() : x;", "Contract.Requires(x != 0);")]
+    public async Task MoveContractClauseToPrologueDeclinesUnsafeReorderAcrossMutationOrControlFlow(
+        string precedingStatement,
+        string clauseStatement
+    )
+    {
+        ArgumentNullException.ThrowIfNull(precedingStatement);
+        ArgumentNullException.ThrowIfNull(clauseStatement);
+
+        var source = $$"""
+            using SharpProof.Attributes;
+            public static class Sample
+            {
+                public static int State;
+                private static void Mutate() { State = 1; }
+                public static int Step(int x)
+                {
+                    {{precedingStatement}}
+                    {{clauseStatement}}
+                    return x;
+                }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, source);
+        var late = (await AnalyzeAsync(document)).Single(static d => d.Id == "SP0024");
+        var fixes = new List<CodeAction>();
+        await new MoveContractClauseToPrologueCodeFixProvider().RegisterCodeFixesAsync(
+            new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken)
+        );
+
+        Assert.That(fixes, Is.Empty);
+    }
+
+    [Test]
+    public async Task MoveContractClauseToPrologueAllowsReorderAcrossUnrelatedLocalComputation()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Sample
+            {
+                public static int Step(int x)
+                {
+                    Contract.Requires(x >= 0);
+                    var y = x + 1;
+                    y++;
+                    Contract.Ensures(Contract.Result<int>() > x);
+                    return y;
+                }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, source);
+        var late = (await AnalyzeAsync(document)).Single(static d => d.Id == "SP0024");
+        var fixes = new List<CodeAction>();
+        await new MoveContractClauseToPrologueCodeFixProvider().RegisterCodeFixesAsync(
+            new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken)
+        );
+
+        Assert.That(fixes, Has.Count.EqualTo(1));
+        var operations = await fixes[0].GetOperationsAsync(TestContext.CurrentContext.CancellationToken);
+        var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
+        var updatedText = (await changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
+
+        Assert.That(
+            updatedText.IndexOf("Contract.Ensures", StringComparison.Ordinal),
+            Is.LessThan(updatedText.IndexOf("var y = x + 1;", StringComparison.Ordinal))
+        );
+        Assert.That(await AnalyzeAsync(changed), Is.Empty);
+    }
+
     [TestCase("public static int Add(int x) { return x + 1; }", "Contract.Ensures(Contract.Result<int>() == Contract.Result<int>());")]
     [TestCase("public static string Name(int x) { return x.ToString(); }", "Contract.Ensures(true);")]
     [TestCase("public static void Run(int x) { }", "Contract.Requires(true);")]
