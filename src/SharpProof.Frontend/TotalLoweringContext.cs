@@ -501,8 +501,7 @@ internal sealed partial class TotalLoweringContext
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
                 ForgetsReferenceOutputs && TotalSourceCallSession.IsCoveredReferenceKind(binding.Parameter.RefKind, WritesBackReferences, readsCovered: true) ||
                 HasPrivateOutputSlot(binding.Parameter) ||
-                AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
-                    Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
+                AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out ||
                 IsCallerStorageReference(binding.Parameter)) &&
             (CSharpOperationSemantics.IsAdmittedReferenceReturnType(binding.Parameter.Type) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
