@@ -20,12 +20,8 @@ internal sealed class FluentRules
     public DeclaredValidation ForProperty(string name)
     {
         name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        if (Unknown)
-        {
-            return DeclaredValidation.Opaque;
-        }
-
-        return Properties.TryGetValue(name, out var rules) ? rules : DeclaredValidation.None;
+        return Unknown ? DeclaredValidation.Opaque :
+            Properties.TryGetValue(name, out var rules) ? rules : DeclaredValidation.None;
     }
 }
 
@@ -64,13 +60,14 @@ internal static class FluentValidationRules
                     continue;
                 }
 
-                for (var current = type.BaseType; current is not null; current = current.BaseType)
+                var current = type.BaseType;
+                while (current is not null && !IsValidatorBase(current))
                 {
-                    if (current.TypeArguments.Length != 1 || !IsValidatorBase(current))
-                    {
-                        continue;
-                    }
+                    current = current.BaseType;
+                }
 
+                if (current is { TypeArguments.Length: 1 })
+                {
                     var request = current.TypeArguments[0];
                     if (!validators.TryGetValue(request, out var existing))
                     {
@@ -87,20 +84,19 @@ internal static class FluentValidationRules
         return validators;
     }
 
-    private static bool IsValidatorBase(INamedTypeSymbol type)
+    private static bool IsValidatorBase(INamedTypeSymbol? type)
     {
-        return type.Name is "AbstractValidator" or "Validator" &&
+        return type is not null && type.Name is "AbstractValidator" or "Validator" &&
             NamespaceNames.Of(type.ContainingNamespace) is "FluentValidation" or "FastEndpoints";
     }
 
     private static bool HasUnknownBase(INamedTypeSymbol validator)
     {
         var current = validator.BaseType;
-        while (current is not null && IsValidatorBase(current))
+        while (IsValidatorBase(current))
         {
-            current = current.BaseType;
+            current = current!.BaseType;
         }
-
         return current is not null && current.SpecialType != SpecialType.System_Object;
     }
 
@@ -110,19 +106,18 @@ internal static class FluentValidationRules
         var unknown = HasUnknownBase(validator) || validator.InstanceConstructors.Length > 1;
         foreach (var reference in validator.DeclaringSyntaxReferences)
         {
-            var read = false;
             if (reference.GetSyntax() is ClassDeclarationSyntax declaration &&
-                AnalyzedTrees.TryGetSemanticModel(compilation, reference.SyntaxTree, out var model) &&
-                model is not null)
+                AnalyzedTrees.TryGetSemanticModel(compilation, reference.SyntaxTree, out var model) && model is not null)
             {
-                read = true;
                 foreach (var constructor in declaration.Members.OfType<ConstructorDeclarationSyntax>())
                 {
                     unknown |= !ReadConstructor(model, constructor, rules);
                 }
             }
-
-            unknown |= !read;
+            else
+            {
+                unknown = true;
+            }
         }
 
         return new FluentRules(rules.ToImmutableDictionary(StringComparer.Ordinal), unknown, present: true);
@@ -142,7 +137,19 @@ internal static class FluentValidationRules
         {
             var accepted = statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax call }
                 ? ReadRule(model, call, rules)
-                : IsCascadeModeAssignment(statement);
+                : statement is ExpressionStatementSyntax
+                {
+                    Expression: AssignmentExpressionSyntax
+                    {
+                        Left: IdentifierNameSyntax { Identifier.Text: "CascadeMode" }
+                    }
+                } || statement is ExpressionStatementSyntax
+                {
+                    Expression: AssignmentExpressionSyntax
+                    {
+                        Left: MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name.Identifier.Text: "CascadeMode" }
+                    }
+                };
             if (!accepted)
             {
                 return false;
@@ -150,14 +157,6 @@ internal static class FluentValidationRules
         }
 
         return true;
-    }
-
-    private static bool IsCascadeModeAssignment(StatementSyntax statement)
-    {
-        return statement is ExpressionStatementSyntax
-        {
-            Expression: AssignmentExpressionSyntax { Left: IdentifierNameSyntax { Identifier.Text: "CascadeMode" } }
-        };
     }
 
     private static bool ReadRule(
@@ -175,11 +174,16 @@ internal static class FluentValidationRules
 
         chain.Reverse();
         var root = chain[0];
-        if (CallName(root) is not "RuleFor" ||
-            root.ArgumentList.Arguments.Count != 1 ||
-            root.ArgumentList.Arguments[0].Expression is not SimpleLambdaExpressionSyntax lambda ||
+        if (CallName(root) is not "RuleFor" || root.ArgumentList.Arguments.Count != 1 ||
+            root.ArgumentList.Arguments[0].Expression is not LambdaExpressionSyntax lambda ||
+            (lambda switch
+            {
+                SimpleLambdaExpressionSyntax simple => simple.Parameter.Identifier.Text,
+                ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters: { Count: 1 } parameters } => parameters[0].Identifier.Text,
+                _ => null
+            }) is not { } parameterName ||
             lambda.Body is not MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver } member ||
-            receiver.Identifier.Text != lambda.Parameter.Identifier.Text ||
+            receiver.Identifier.Text != parameterName ||
             model.GetSymbolInfo(member).Symbol is not IPropertySymbol property)
         {
             return false;
@@ -222,7 +226,7 @@ internal static class FluentValidationRules
             Constant(model, lower, out var from) &&
             Constant(model, upper, out var to))
         {
-            return Bounds(from, to);
+            return DeclaredValidation.Between(from, to);
         }
 
         if (arguments.Count == 1 && Constant(model, arguments[0], out var value))
@@ -230,35 +234,28 @@ internal static class FluentValidationRules
             switch (name)
             {
                 case "Equal":
-                    return Bounds(value, value);
+                    return DeclaredValidation.Between(value, value);
                 case "GreaterThan" when value < long.MaxValue:
-                    return Bounds(value + 1, null);
+                    return DeclaredValidation.Between(value + 1, null);
                 case "GreaterThanOrEqualTo":
-                    return Bounds(value, null);
+                    return DeclaredValidation.Between(value, null);
                 case "LessThan" when value > long.MinValue:
-                    return Bounds(null, value - 1);
+                    return DeclaredValidation.Between(null, value - 1);
                 case "LessThanOrEqualTo":
-                    return Bounds(null, value);
+                    return DeclaredValidation.Between(null, value);
             }
         }
 
         return DeclaredValidation.Opaque;
     }
 
-    private static DeclaredValidation Bounds(long? lower, long? upper)
-    {
-        return DeclaredValidation.Between(lower, upper);
-    }
-
     private static bool Constant(SemanticModel model, ArgumentSyntax argument, out long value)
     {
         value = 0;
-        var constant = model.GetConstantValue(argument.Expression);
-        if (!constant.HasValue || constant.Value is not (sbyte or byte or short or ushort or int or uint or long))
+        if (model.GetConstantValue(argument.Expression) is not { HasValue: true, Value: sbyte or byte or short or ushort or int or uint or long } constant)
         {
             return false;
         }
-
         value = Convert.ToInt64(constant.Value, CultureInfo.InvariantCulture);
         return true;
     }
