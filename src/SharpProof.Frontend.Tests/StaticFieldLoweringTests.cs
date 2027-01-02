@@ -273,6 +273,28 @@ public sealed class StaticFieldLoweringTests
         Assert.That(lowering.IsExact, Is.False);
     }
 
+    [TestCase("void Target() { Slots.Value = 1; }", false)]
+    [TestCase("int Target() => ++Slots.Value;", false)]
+    [TestCase("void Target() { Slots.Items = new int[1]; }", false)]
+    [TestCase("void Target() { StructSlots.Value = 1; }", false)]
+    [TestCase("int Target() => Slots.Value;", true)]
+    [TestCase("void Target() { Plain.Value = 1; }", true)]
+    [TestCase("int Target() => Plain.Value;", true)]
+    public void ThreadStaticWithoutStaticConstructorIsNotAdmittedAsSharedWritableStorage(string member, bool admitted)
+    {
+        const string fields =
+            "public static class Slots { [System.ThreadStatic] public static int Value; [System.ThreadStatic] public static int[] Items; } "
+            + "public struct StructSlots { [System.ThreadStatic] public static int Value; } "
+            + "public static class Plain { public static int Value; }";
+        using var subject = TypedProgramSubject.Create(member, fields);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
+        );
+
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+    }
+
     [TestCase(
         "int Target() => Slots.Prop;",
         "[field: System.ThreadStatic] public static int Prop { get; } = 1;",
