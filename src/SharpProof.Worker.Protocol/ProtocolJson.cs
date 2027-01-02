@@ -415,12 +415,14 @@ internal static partial class WorkerProtocolJson
             errors,
             out var allManifestClaimsPostconditions,
             out var manifestCallables,
-            out var manifestClaims);
+            out var manifestClaims,
+            allowNoneLocations: true);
         ValidateExpectedManifest(
             response.Manifest,
             expectedManifest,
             errors.Count == manifestErrorCount,
-            errors);
+            errors,
+            allowNoneLocations: true);
         var protocolErrors = ValidateProtocolErrors(response.Errors, errors);
         var manifestIndexes = new ManifestIdentityIndexes(
             manifestCallables,
@@ -516,7 +518,8 @@ internal static partial class WorkerProtocolJson
         WorkerClaimManifest? actual,
         WorkerClaimManifest? expected,
         bool actualIsValid,
-        Validator errors)
+        Validator errors,
+        bool allowNoneLocations)
     {
         if (expected == null)
         {
@@ -540,7 +543,8 @@ internal static partial class WorkerProtocolJson
             expectedErrors,
             out _,
             out _,
-            out _);
+            out _,
+            allowNoneLocations);
         if (expectedErrors.Count != 0)
         {
             errors.Add("response.expected_manifest");
@@ -557,7 +561,7 @@ internal static partial class WorkerProtocolJson
         Validator errors,
         out bool allClaimsPostconditions,
         out ImmutableArray<WorkerCallableManifestEntry> callables,
-        out ImmutableArray<WorkerClaimManifestEntry> claims)
+        out ImmutableArray<WorkerClaimManifestEntry> claims, bool allowNoneLocations)
     {
         allClaimsPostconditions = false;
         callables = [];
@@ -588,7 +592,7 @@ internal static partial class WorkerProtocolJson
             s_ordinal);
         foreach (var callable in callables)
         {
-            errors.Check(HasValidLocationOrNone(callable.Location), prefix + ".callable_location")
+            errors.Check(allowNoneLocations ? HasValidLocationOrNone(callable.Location) : HasValidLocation(callable.Location), prefix + ".callable_location")
                 .Rules(callable, WorkerProtocolMetadata.ManifestCallableRules, prefix + ".")
                 .Check(HasProducerAssumptionKinds(callable.Assumptions),
                     prefix + ".assumption_kind");
@@ -609,7 +613,7 @@ internal static partial class WorkerProtocolJson
                     !s_ordinal.Equals(peerId, claim.CallableId) &&
                     callableIds.Contains(peerId), prefix + ".claim_equivalence_peer")
                 .Rules(claim, WorkerProtocolMetadata.ManifestClaimRules, prefix + ".")
-                .Check(HasValidLocationOrNone(claim.Location), prefix + ".claim_location");
+                .Check(allowNoneLocations ? HasValidLocationOrNone(claim.Location) : HasValidLocation(claim.Location), prefix + ".claim_location");
         }
         if (errors.Count == initialErrors)
         {
