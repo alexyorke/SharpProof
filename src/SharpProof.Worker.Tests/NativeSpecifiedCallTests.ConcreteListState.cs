@@ -199,4 +199,84 @@ internal sealed partial class NativeSpecifiedCallTests
             WorkerClaimOutcome.Unknown
         );
     }
+
+    [TestCase(
+        "var data = new System.Collections.Generic.List<int>(); data.Add(17); System.Collections.Generic.IReadOnlyList<int> view = data; "
+            + "System.Collections.Generic.IReadOnlyCollection<int> countView = data; return countView.Count * 100 + view[0];",
+        117,
+        100
+    )]
+    [TestCase(
+        "var data = new System.Collections.Generic.List<int>(); data.Add(17); System.Collections.Generic.IReadOnlyList<int> view = data; "
+            + "data[0] = 31; return view[0];",
+        31,
+        17
+    )]
+    [TestCase(
+        "var data = new System.Collections.Generic.List<int>(); data.Add(17); data.Add(23); "
+            + "System.Collections.Generic.IReadOnlyList<int> view = data; return view[^1];",
+        23,
+        17
+    )]
+    public async Task ReadOnlyListViewsObserveTrackedListStorage(string body, int expected, int wrong)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body, WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == " + wrong + "); " + body, WorkerClaimOutcome.Unknown);
+    }
+
+    [Test]
+    public async Task ReadOnlyListViewsFlowThroughGenericHelpers()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 18); var data = new System.Collections.Generic.List<int>(); data.Add(17); return Read(data) + Size(data);",
+            WorkerClaimOutcome.Proven,
+            members: "static T Read<T>(System.Collections.Generic.IReadOnlyList<T> items) => items[0]; "
+                + "static int Size<T>(System.Collections.Generic.IReadOnlyCollection<T> items) => items.Count;"
+        );
+    }
+
+    [Test]
+    public async Task ReadOnlyListViewsRequireTrackedListStorage()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.IReadOnlyCollection<int> view",
+            "Contract.Requires(view != null); Contract.Ensures(Contract.Result<int>() >= 0); return view.Count;",
+            WorkerClaimOutcome.Unknown
+        );
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.IReadOnlyList<int> view",
+            "Contract.Requires(view != null && view.Count == 1); Contract.Ensures(Contract.Result<int>() == 0); return view[0];",
+            WorkerClaimOutcome.Unknown
+        );
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 0); System.Collections.Generic.IReadOnlyList<int> view = new Other(); return view.Count;",
+            WorkerClaimOutcome.Unknown,
+            members: "sealed class Other : System.Collections.Generic.List<int>, System.Collections.Generic.IReadOnlyCollection<int> "
+                + "{ int System.Collections.Generic.IReadOnlyCollection<int>.Count => -1; }"
+        );
+        await CheckInterfaceArrayContractAsync(
+            "System.Action<System.Collections.Generic.List<int>> mutate",
+            "Contract.Requires(mutate != null); Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.List<int>(); "
+                + "data.Add(17); System.Collections.Generic.IReadOnlyList<int> view = data; mutate(data); return view[0];",
+            WorkerClaimOutcome.Unknown
+        );
+        await CheckInterfaceArrayContractAsync(
+            "bool choose, System.Collections.Generic.IReadOnlyList<int> incoming",
+            "Contract.Requires(incoming != null); Contract.Ensures(Contract.Result<int>() >= 0); "
+                + "System.Collections.Generic.IReadOnlyList<int> view = choose ? new System.Collections.Generic.List<int>() : incoming; return view.Count;",
+            WorkerClaimOutcome.Unknown
+        );
+        await CheckInterfaceArrayContractAsync(
+            "System.Collections.Generic.IReadOnlyList<int> incoming",
+            "Contract.Requires(incoming != null); Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.List<int>(); "
+                + "data.Add(17); return Read(data, incoming);",
+            WorkerClaimOutcome.Unknown,
+            members: "static int Read(System.Collections.Generic.IReadOnlyList<int> items, System.Collections.Generic.IReadOnlyList<int> incoming) "
+                + "{ items = incoming; return items.Count; }"
+        );
+    }
 }

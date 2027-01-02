@@ -10,15 +10,13 @@ internal static partial class CSharpOperationSemantics
             method.ContainingType is not { TypeArguments.Length: 1 } type)
         { return false; }
         var isConcrete = IsFrameworkSequenceType(type);
-        var isListInterface = IsFrameworkGenericInterface(type, "IList`1", 1);
-        var isCollectionInterface = IsFrameworkGenericInterface(type, "ICollection`1", 1);
-        if (!isConcrete && !isListInterface && !isCollectionInterface)
+        if (!TotalLoweringContext.IsListReceiverType(type))
         { return false; }
         var element = type.TypeArguments[0];
         if (symbol is IPropertySymbol property)
         {
             return property.Name == "Count" && property.Parameters.IsEmpty && property.Type.SpecialType == SpecialType.System_Int32 ||
-                (isConcrete || isListInterface) && property.IsIndexer && property.Parameters.Length == 1 &&
+                !property.ReturnsByRef && !property.ReturnsByRefReadonly && property.IsIndexer && property.Parameters.Length == 1 &&
                 property.Parameters[0].RefKind == RefKind.None && property.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
                 SymbolEqualityComparer.Default.Equals(property.Type, element);
         }
@@ -28,7 +26,7 @@ internal static partial class CSharpOperationSemantics
         { return IsListStateDeclaration(associated); }
         return method.Name == "Add" && method.ReturnsVoid && method.Parameters.Length == 1 &&
                 method.Parameters[0].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, element) ||
-            (isConcrete || isListInterface) && method.Name == "Insert" && method.ReturnsVoid && method.Parameters.Length == 2 &&
+            method.Name == "Insert" && method.ReturnsVoid && method.Parameters.Length == 2 &&
                 method.Parameters[0].RefKind == RefKind.None && method.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
                 method.Parameters[1].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, element) ||
             isConcrete && method.Name == "GetRange" && method.Parameters.Length == 2 &&

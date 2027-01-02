@@ -110,6 +110,8 @@ public sealed class ListStateDomainBoundaryTests
     [TestCase("var alias = data; alias = data = new System.Collections.Generic.List<int>();", true)]
     [TestCase("System.Collections.Generic.IList<int> alias = data;", true)]
     [TestCase("System.Collections.Generic.ICollection<int> alias = data;", true)]
+    [TestCase("System.Collections.Generic.IReadOnlyList<int> alias = data;", true)]
+    [TestCase("System.Collections.Generic.IReadOnlyCollection<int> alias = data;", true)]
     [TestCase("var alias = choose ? data : new System.Collections.Generic.List<int>();", true)]
     [TestCase("var alias = choose ? data : incoming;", false)]
     [TestCase("var alias = data; publish(alias);", true)]
@@ -205,6 +207,46 @@ public sealed class ListStateDomainBoundaryTests
 
         Assert.That(CSharpOperationSemantics.IsListStateMember(count.Property.GetMethod!), Is.True);
         Assert.That(CSharpOperationSemantics.IsConcreteListStateMember(count.Property.GetMethod!), Is.True);
+    }
+
+    [Test]
+    public async Task ReadOnlyListInterfacesAdmitStateMembersOnlyAsNonConcreteViews()
+    {
+        var (model, syntax, _, _) = await PrepareAsync(
+            "System.Collections.Generic.IReadOnlyList<int> list, System.Collections.Generic.IReadOnlyCollection<int> collection",
+            "return list[0] + collection.Count;"
+        );
+        var indexer = syntax.DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
+        var count = syntax.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Single();
+        var indexerGetter = ((IPropertyReferenceOperation)model.GetOperation(indexer)!).Property.GetMethod!;
+        var countGetter = ((IPropertyReferenceOperation)model.GetOperation(count)!).Property.GetMethod!;
+
+        Assert.That(CSharpOperationSemantics.IsListStateMember(indexerGetter), Is.True);
+        Assert.That(CSharpOperationSemantics.IsListStateMember(countGetter), Is.True);
+        Assert.That(CSharpOperationSemantics.IsConcreteListStateMember(indexerGetter), Is.False);
+        Assert.That(CSharpOperationSemantics.IsConcreteListStateMember(countGetter), Is.False);
+    }
+
+    [TestCase("int Target(System.Collections.Generic.IReadOnlyList<int> data) => data[^1];", false)]
+    [TestCase(
+        "int Target() { var data = new System.Collections.Generic.List<int>(); data.Add(17); System.Collections.Generic.IReadOnlyList<int> view = data; return view[^1]; }",
+        true
+    )]
+    public void ReadOnlyListFromEndReadUsesListStorageOnlyForTrackedLists(string member, bool usesListModel)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var usesListValue = lowered
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrAssignInstruction>()
+            .Select(static instruction => instruction.Value)
+            .OfType<IrOpaqueTerm>()
+            .Any(term => subject.Factory.GetString(subject.Factory.GetMemberInfo(term.Member).Name).EndsWith("list:value", StringComparison.Ordinal));
+        Assert.That(usesListValue, Is.EqualTo(usesListModel));
     }
 
     [TestCase("new System.Collections.Generic.List<int>()", true)]
