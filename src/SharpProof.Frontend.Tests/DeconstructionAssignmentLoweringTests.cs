@@ -182,11 +182,56 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("void Target(int[] a, int i) { (a[__refvalue(__makeref(i), int)], a[1]) = (1, 2); }")]
     [TestCase("void Target(int[] a, int i) { (a[0], a[1]) = (1, __refvalue(__makeref(i), int)); }")]
     [TestCase("void Target(int[] a, int i) { (a[0], _) = Pair(__refvalue(__makeref(i), int)); } static (int, int) Pair(int x) => (x, x);")]
+    [TestCase("void Target(dynamic[] a, int i) { (a[0], a[1]) = (a[1], a[0]); }")]
     public void ArrayTargetsRequireSupportedLocationsAndValues(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
 
         Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [TestCase("void Target(object[] a, object x, object y) { (a[0], a[1]) = (x, y); }")]
+    [TestCase("void Target(System.IComparable[] a, System.IComparable x, System.IComparable y) { (a[0], a[1]) = (x, y); }")]
+    [TestCase("void Target(Pair[] a, int i, int j) { (a[i], a[j]) = (a[j], a[i]); }")]
+    [TestCase("void Target(int[][] a, int i, int j) { (a[i], a[j]) = (a[j], a[i]); }")]
+    public void ArrayTargetsAcceptObjectInterfaceStructAndJaggedElements(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, "public struct Pair { public int X; public int Y; }");
+        var lowered = Lower(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
+    }
+
+    [TestCase("void Target(object[] a, object x, object y) { (a[0], a[1]) = (x, y); }")]
+    [TestCase("void Target(System.IComparable[] a, System.IComparable x, System.IComparable y) { (a[0], a[1]) = (x, y); }")]
+    public void CovariantArrayTupleTargetsKeepArrayTypeMismatchGuards(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = Lower(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var unknownThrows = lowered.Program.Blocks
+            .SelectMany(static block => block.Instructions)
+            .OfType<IrThrowInstruction>()
+            .Count(static t => t.ExceptionKind == IrExceptionKind.Unknown);
+        Assert.That(unknownThrows, Is.GreaterThanOrEqualTo(2));
+    }
+
+    [Test]
+    public void JaggedArraySwapLowersWithTwoElementWrites()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int[][] a, int i, int j) { (a[i], a[j]) = (a[j], a[i]); return a.Length; }"
+        );
+        var lowered = Lower(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
     }
 
     [TestCase("void Target(int[] a, int i) { (a[0], a[1]) = P(i); } static (int, int) P(int n) => (n,n);")]
