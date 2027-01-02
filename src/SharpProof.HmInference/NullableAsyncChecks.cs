@@ -206,7 +206,19 @@ internal static class NullableAsyncChecks
             ("NullableNullCallerRejected", "static int? M(int? x)=>x; static int? Use()=>M(null);", "Rejected", null),
             ("NullableReferenceCaller", "static string? M(string? x)=>x; static string? Use(string? x)=>M(x);", "Suggestion", "T1? M<T1>(T1? x) where T1 : class"),
             ("AsyncExistingCaller", "static async Task<int> M(Task<int> task)=>await task; static Task<int> Use()=>M(Task.FromResult(1));", "Suggestion", "global::System.Threading.Tasks.Task<T1> M<T1>(global::System.Threading.Tasks.Task<T1> task)"),
-            ("AsyncIterator", "static async System.Collections.Generic.IAsyncEnumerable<int> M(int x) { await Task.Yield(); yield return x; }", "Suggestion", "global::System.Collections.Generic.IAsyncEnumerable<T1> M<T1>(T1 x)")
+            ("AsyncIterator", "static async System.Collections.Generic.IAsyncEnumerable<int> M(int x) { await Task.Yield(); yield return x; }", "Suggestion", "global::System.Collections.Generic.IAsyncEnumerable<T1> M<T1>(T1 x)"),
+            ("CapturedBareReturn", "static int M(int fill){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;copy=fill;return later();}", "Suggestion", "T1 M<T1>(T1 fill)"),
+            ("CapturedBareNested", "static int M(int fill,bool flag){var copy=NullableImports.MaybeDefault(fill);if(flag){var later=()=>copy;copy=fill;return later();}return fill;}", "Suggestion", "T1 M<T1>(T1 fill, bool flag)"),
+            ("CapturedBareAfterLocal", "static int M(int fill){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;var extra=fill;copy=fill;return later();}", "Suggestion", "T1 M<T1>(T1 fill)"),
+            ("CapturedBareAfterCall", "static int M(int fill){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;copy=fill;_=NullableImports.Echo(fill);return later();}", "Suggestion", "T1 M<T1>(T1 fill)"),
+            ("CapturedBareMutated", "static int M(int fill){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;copy=fill;copy=NullableImports.MaybeDefault(fill);return later();}", "Suggestion", "T1? M<T1>(T1 fill)"),
+            ("CapturedBareGoto", "static int M(int fill,bool skip){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;if(skip)goto done;copy=fill;done:return later();}", "Suggestion", "T1? M<T1>(T1 fill, bool skip)"),
+            ("CapturedBareLoop", "static int M(int fill){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;copy=fill;var r=fill;for(var i=0;i<2;i++){r=later();copy=NullableImports.MaybeDefault(fill);}return r;}", "Suggestion", "T1? M<T1>(T1 fill)"),
+            ("CapturedBareRefAlias", "static int M(int fill){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;ref var a=ref copy;copy=fill;a=NullableImports.MaybeDefault(fill);return later();}", "Suggestion", "T1? M<T1>(T1 fill)"),
+            ("CapturedBareConditionalWrite", "static int M(int fill,bool flag){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;if(flag)copy=fill;return later();}", "Suggestion", "T1? M<T1>(T1 fill, bool flag)"),
+            ("CapturedBareAllowNull", "static string M([System.Diagnostics.CodeAnalysis.AllowNull]string fill){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;copy=fill;return later();}", "Suggestion", "T1? M<T1>([System.Diagnostics.CodeAnalysis.AllowNull] T1 fill)"),
+            ("CapturedBareRefParam", "static int M(ref int fill){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;copy=fill;_=NullableImports.Echo(fill);return later();}", "Suggestion", "T1? M<T1>(ref T1 fill)"),
+            ("CapturedBareDirectSameExpr", "static int M(int fill){var copy=NullableImports.MaybeDefault(fill);var later=()=>copy;copy=fill;return NullableImports.Second(NullableImports.MaybeRef(ref copy,fill),later());}", "Suggestion", "T1? M<T1>(T1 fill)")
         ];
         var failures = new List<string>();
         foreach (var test in tests)
@@ -249,6 +261,9 @@ internal static class NullableAsyncChecks
             public static T Required<T>(T x) where T:notnull=>x;
             public static T? Echo<T>(T? x)=>x;
             public static T? Maybe<T>(T x)=>x;
+            [return: System.Diagnostics.CodeAnalysis.MaybeNull] public static T MaybeDefault<T>(T x)=>default;
+            public static T Second<T>(bool ignored,T value)=>value;
+            public static bool MaybeRef<T>([System.Diagnostics.CodeAnalysis.MaybeNull]ref T value,T fill){value=default!;return false;}
             public static T? NotNull<T>(T x) where T:notnull=>x;
             public static (T? first,T second) Pair<T>(T x)=>(x,x);
             public static T?[] Array<T>(T x)=>new T?[]{x};
