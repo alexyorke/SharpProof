@@ -14,7 +14,7 @@ internal sealed partial class WorkerTests
             using SharpProof.Attributes;
             public static class Subject {
                 [AllowedCapabilities(SharpProofCapability.None)]
-                public static int Target(int value) { decimal? d = value; d++; return value; }
+                public static int Target(int value) { nint? d = value; d++; return value; }
             }
             """
         );

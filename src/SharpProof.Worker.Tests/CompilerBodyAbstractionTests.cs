@@ -18,7 +18,7 @@ public sealed class CompilerBodyAbstractionTests
                 Contract.Requires(x >= 0);
                 Contract.Ensures(Contract.Result<int>() == Contract.Result<int>());
                 Contract.Ensures(Contract.Result<int>() == x);
-                decimal? unsupported = 1.5m; unsupported++;
+                nint? unsupported = 1; unsupported++;
                 throw null!;
             }
         }
@@ -34,7 +34,7 @@ public sealed class CompilerBodyAbstractionTests
                 public static class Subject { public static void Target() {
                     Contract.Ensures(true);
                     Contract.Ensures(false);
-                    decimal? scale = 1.5m; scale++;
+                    nint? scale = 1; scale++;
                     throw null!;
                 } }
                 """

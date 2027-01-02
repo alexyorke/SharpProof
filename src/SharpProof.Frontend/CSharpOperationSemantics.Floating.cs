@@ -92,10 +92,11 @@ internal static partial class CSharpOperationSemantics
             IsFloatingPoint(unary.Type) && unary.Type!.SpecialType == unary.Operand.Type?.SpecialType;
     }
 
-    internal static bool IsFloatingIncrement(IIncrementOrDecrementOperation increment)
+    internal static ITypeSymbol? FloatingIncrementType(IIncrementOrDecrementOperation increment, bool allowLifted)
     {
         increment = RepositoryParameterGuard.NotNull(increment, nameof(increment));
-        return increment is { IsLifted: false, OperatorMethod: null } && IsFloatingPoint(increment.Type);
+        var result = increment.IsLifted && allowLifted ? CompilerIdentityBridge.GetNullableUnderlyingType(increment.Type) : increment.Type;
+        return increment.OperatorMethod == null && IsFloatingPoint(result) ? result : null;
     }
 
     internal static ITypeSymbol? FloatingCompoundType(ICompoundAssignmentOperation compound, bool allowLifted)
@@ -104,8 +105,6 @@ internal static partial class CSharpOperationSemantics
         var result = compound.IsLifted && allowLifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Type) : compound.Type;
         var target = compound.IsLifted && allowLifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Target.Type) : compound.Target.Type;
         return compound.OperatorMethod == null && IsFloatingPoint(result) && result!.SpecialType == target?.SpecialType &&
-            (!compound.IsLifted || IsIeeeFloatingPoint(result) ||
-                compound.Target is ILocalReferenceOperation or IParameterReferenceOperation or IFlowCaptureReferenceOperation) &&
             !compound.InConversion.IsUserDefined && !compound.OutConversion.IsUserDefined &&
             compound.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
                 BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder
