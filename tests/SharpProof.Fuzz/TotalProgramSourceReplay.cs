@@ -42,21 +42,6 @@ internal sealed class TotalProgramSourceReplay
         this.seed = seed;
     }
 
-    private sealed record PreparedCase(
-        string MethodName,
-        object?[] NativeArguments,
-        Exception? ExpectedException,
-        ImmutableArray<PassiveParameterBinding> Parameters,
-        PassiveCallableCandidate? Candidate,
-        string? EarlyFailure)
-    {
-        public string MethodName { get; init; } = MethodName ?? throw new ArgumentNullException(nameof(MethodName));
-        public object?[] NativeArguments { get; init; } = NativeArguments ?? throw new ArgumentNullException(nameof(NativeArguments));
-        public ImmutableArray<PassiveParameterBinding> Parameters { get; init; } = Parameters.IsDefault
-            ? throw new ArgumentException("Array must be initialized.", nameof(Parameters))
-            : Parameters;
-    }
-
     private readonly record struct VerifiedCase(
         bool Proven,
         bool Refuted,
@@ -98,13 +83,12 @@ internal sealed class TotalProgramSourceReplay
             if (methods.Length != count)
             { throw new InvalidOperationException("Generated Total method count does not match its case universe."); }
 
-            var preparedBuilder = ImmutableArray.CreateBuilder<PreparedCase>(methods.Length);
-            for (var index = 0; index < methods.Length; index++)
+            var nativeArgumentArrays = inputs.Select(static item => item.ToArray()).ToImmutableArray();
+            var verified = await FuzzRunner.RunIndexedAsync(methods.Length, async (index, token) =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 var method = methods[index];
                 var methodName = method.Identifier.ValueText;
-                var nativeArguments = inputs[index].ToArray();
+                var nativeArguments = nativeArgumentArrays[index];
                 object? expected = null;
                 Exception? expectedException = null;
                 try
@@ -116,28 +100,26 @@ internal sealed class TotalProgramSourceReplay
                 catch (TargetInvocationException exception) when (exception.InnerException != null)
                 { expectedException = exception.InnerException; }
                 var factory = new IrFactory();
-                var declared = model.GetDeclaredSymbol(method, cancellationToken) as IMethodSymbol
+                var declared = model.GetDeclaredSymbol(method, token) as IMethodSymbol
                     ?? throw new InvalidOperationException("Generated Total method has no declared method symbol.");
                 var context = new TotalLoweringContext(factory, declared);
-                var lower = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model, cancellationToken)!, context, static _ => true, cancellationToken);
+                var lower = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model, token)!, context, static _ => true, token);
                 if (!lower.IsExact)
                 {
-                    preparedBuilder.Add(new(methodName, nativeArguments, expectedException, [], null, methodName + ": incomplete " + lower.Classification.Abstention));
-                    continue;
+                    return new VerifiedCase(false, false, false, false, methodName + ": incomplete " + lower.Classification.Abstention);
                 }
                 var aliases = TotalProgramDifferentialOracle.CreateAliases();
                 var entries = ImmutableDictionaryCapture.Create(context.Parameters, parameter => parameter.Entry,
                     parameter => TotalProgramDifferentialOracle.Value(factory, factory.GetVariableInfo(parameter.Entry).Type, nativeArguments[parameter.Parameter.Ordinal], aliases, cases[index].AbstractStringContents));
                 var observed = expectedException == null ? TotalProgramDifferentialOracle.Value(factory, factory.GetVariableInfo(context.Result!.Value).Type, expected, aliases, cases[index].AbstractStringContents) : null;
                 var original = new IrProgramInterpreter(factory).Execute(lower.Program,
-                    entries, maximumSteps: FuzzExecutionDefaults.MaximumReplaySteps, cancellationToken: cancellationToken);
+                    entries, maximumSteps: FuzzExecutionDefaults.MaximumReplaySteps, cancellationToken: token);
                 var matches = expectedException == null
                     ? original.Status == IrProgramExecutionStatus.Returned && TotalProgramDifferentialOracle.Equal(original.ReturnValue!, observed!)
                     : expectedException is NullReferenceException && original.Status == IrProgramExecutionStatus.Exception && original.Exception!.Kind == IrExceptionKind.NullReference;
                 if (!matches || original.ConsumedApproximation)
                 {
-                    preparedBuilder.Add(new(methodName, nativeArguments, expectedException, [], null, methodName + ": compiled/original disagreement"));
-                    continue;
+                    return new VerifiedCase(false, false, false, false, methodName + ": compiled/original disagreement");
                 }
                 var site = factory.CreateOperation("total-fuzz-postcondition");
                 IrTerm trueGoal = observed == null ? factory.Boolean(false) : factory.Binary(IrBinaryOperator.Equal,
@@ -166,34 +148,23 @@ internal sealed class TotalProgramSourceReplay
                     bindings, context.Result,
                     requirements.ToImmutable(),
                     [new(trueGoal, factory.Boolean(true), site), new(factory.Unary(IrUnaryOperator.Not, trueGoal), factory.Boolean(true), site)]);
-                preparedBuilder.Add(new(methodName, nativeArguments, expectedException, bindings, candidate, null));
-            }
-
-            var prepared = preparedBuilder.MoveToImmutable();
-            var verified = await FuzzRunner.RunIndexedAsync(prepared.Length, async (index, token) =>
-            {
-                var item = prepared[index];
-                if (item.EarlyFailure != null)
+                if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, token))
                 {
-                    return new VerifiedCase(false, false, false, false, item.EarlyFailure);
-                }
-                if (!PassiveCallableVcBuilder.TryBuild(item.Candidate!, out var plan, out var reason, token))
-                {
-                    return new VerifiedCase(false, false, false, false, item.MethodName + ": native admission " + reason);
+                    return new VerifiedCase(false, false, false, false, methodName + ": native admission " + reason);
                 }
                 using var solver = new PassiveCallableSolver(plan!);
                 var proven = await solver.VerifyEnsuresAsync(0, token).ConfigureAwait(false);
                 var refuted = await solver.VerifyEnsuresAsync(1, token).ConfigureAwait(false);
                 var isProven = proven.Outcome is ProvenOutcome;
                 var isRefuted = refuted.Outcome is RefutedOutcome;
-                var nativeMatches = item.ExpectedException == null
-                    ? isRefuted && refuted.EntryModel.Count == item.Parameters.Length && item.Parameters.All(parameter => refuted.EntryModel.ContainsKey(parameter.Entry))
+                var nativeMatches = expectedException == null
+                    ? isRefuted && refuted.EntryModel.Count == bindings.Length && bindings.All(parameter => refuted.EntryModel.ContainsKey(parameter.Entry))
                     : refuted.Outcome is ProvenOutcome && (await solver.VerifyFeasibilityAsync(token).ConfigureAwait(false)).Kind == PassiveCallableFeasibilityKind.NoModeledNormalReturn;
                 if (!isProven || !nativeMatches)
                 {
-                    return new VerifiedCase(isProven, isRefuted, false, false, item.MethodName + ": native agreement " + proven.Reason + "/" + refuted.Reason);
+                    return new VerifiedCase(isProven, isRefuted, false, false, methodName + ": native agreement " + proven.Reason + "/" + refuted.Reason);
                 }
-                return new VerifiedCase(isProven, isRefuted, true, item.ExpectedException != null, null);
+                return new VerifiedCase(isProven, isRefuted, true, expectedException != null, null);
             }, cancellationToken).ConfigureAwait(false);
 
             for (var index = 0; index < verified.Length; index++)
@@ -207,7 +178,7 @@ internal sealed class TotalProgramSourceReplay
                 {
                     if (failures.Count < FuzzRunner.MaximumRetainedFailures)
                     {
-                        var reproducer = members[index] + "\n// inputs: " + JsonSerializer.Serialize(prepared[index].NativeArguments);
+                        var reproducer = members[index] + "\n// inputs: " + JsonSerializer.Serialize(nativeArgumentArrays[index]);
                         failures.Add(new(offset + index, seed, "total-program", reproducer, reproducer, outcome.FailureDetail));
                     }
                     continue;

@@ -43,20 +43,17 @@ internal static class MetadataProgramDifferentialOracle
         Action<string, long>? timingSink = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(cases, 1);
-        var replay = new MetadataProgramSourceReplay(seed, timingSink);
         var random = new Random(seed);
         var typeMask = 0;
         var recipeMask = 0;
+        var batchCount = (cases + CompilationBatchSize - 1) / CompilationBatchSize;
+        var batches = new (int Offset, ImmutableArray<MetadataProgramSourceCase> Cases)[batchCount];
+        var batchIndex = 0;
         for (var offset = 0; offset < cases; offset += CompilationBatchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var count = Math.Min(CompilationBatchSize, cases - offset);
-            var libraryMembersBuilder = ImmutableArray.CreateBuilder<string>(count);
-            libraryMembersBuilder.Count = count;
-            var sourceMembersBuilder = ImmutableArray.CreateBuilder<string>(count);
-            sourceMembersBuilder.Count = count;
-            var inputsBuilder = ImmutableArray.CreateBuilder<object>(count);
-            inputsBuilder.Count = count;
+            var batchBuilder = ImmutableArray.CreateBuilder<MetadataProgramSourceCase>(count);
             for (var index = 0; index < count; index++)
             {
                 var ordinal = offset + index;
@@ -66,7 +63,7 @@ internal static class MetadataProgramDifferentialOracle
                 var recipe = ordinal / TotalProgramDifferentialOracle.Types.Length % 7;
                 typeMask |= 1 << typeIndex;
                 recipeMask |= 1 << recipe;
-                inputsBuilder[index] = TotalProgramDifferentialOracle.Input(type, random.NextInt64(), ordinal);
+                var input = TotalProgramDifferentialOracle.Input(type, random.NextInt64(), ordinal);
                 var expression = type == "bool" ? recipe == 4 ? $"Again{name}(value)" : recipe % 2 == 0 ? "!value" : "value == false" : recipe switch
                 {
                     0 => $"unchecked(({type})(value + 1))",
@@ -77,22 +74,90 @@ internal static class MetadataProgramDifferentialOracle
                     5 => $"unchecked(({type})(value / (value - value)))",
                     _ => $"unchecked(({type})(value % (value - value)))"
                 };
-                libraryMembersBuilder[index] = $"public static {type} M{name}({type} value) {{ return {expression}; }} " +
+                var libraryMember = $"public static {type} M{name}({type} value) {{ return {expression}; }} " +
                     $"private static {type} Again{name}({type} value) {{ return " +
                     (type == "bool" ? "!value" : $"checked(({type})(value + 1))") + "; }";
-                sourceMembersBuilder[index] = $"public static {type} Target{name}({type} x) {{ Contract.Ensures(true); " +
+                var sourceMember = $"public static {type} Target{name}({type} x) {{ Contract.Ensures(true); " +
                     $"try {{ return MetadataLibrary.M{name}(x); }} catch (System.OverflowException) {{ return x; }} " +
                     "catch (System.DivideByZeroException) { return x; } }";
+                batchBuilder.Add(new MetadataProgramSourceCase(libraryMember, sourceMember, input));
             }
-            var libraryMembers = libraryMembersBuilder.ToImmutable();
-            var sourceMembers = sourceMembersBuilder.ToImmutable();
-            var inputs = inputsBuilder.ToImmutable();
-            var batch = libraryMembers.Select((member, index) =>
-                ((index < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(index)) : (member is null ? throw new System.ArgumentNullException(nameof(member)) : (new MetadataProgramSourceCase(member, sourceMembers[index], inputs[index]))))).ToImmutableArray();
-            await replay.CompareBatchAsync(batch, offset, cancellationToken);
+            batches[batchIndex++] = (offset, batchBuilder.MoveToImmutable());
         }
-        var result = replay.Result;
-        return new(cases, result.Agreements, result.NativeProofs, result.NativeRefutations, typeMask, recipeMask, result.Failures);
+
+        if (batches.Length == 1)
+        {
+            var replay = new MetadataProgramSourceReplay(seed, timingSink);
+            await replay.CompareBatchAsync(batches[0].Cases, batches[0].Offset, cancellationToken).ConfigureAwait(false);
+            var single = replay.Result;
+            return new(cases, single.Agreements, single.NativeProofs, single.NativeRefutations, typeMask, recipeMask, single.Failures);
+        }
+
+        var timingLock = new object();
+        Action<string, long>? synchronizedTimingSink = timingSink is null
+            ? null
+            : (stage, elapsed) =>
+            {
+                lock (timingLock)
+                {
+                    timingSink(stage, elapsed);
+                }
+            };
+        var compiledBatches = new MetadataProgramSourceReplay.CompiledMetadataBatch?[batches.Length];
+        try
+        {
+            var compiled = await FuzzRunner.RunIndexedAsync(batches.Length, async (index, token) =>
+            {
+                var batch = batches[index];
+                return await MetadataProgramSourceReplay.CompileBatchAsync(
+                    batch.Cases, batch.Offset, synchronizedTimingSink, token).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
+            for (var index = 0; index < compiled.Length; index++)
+            {
+                compiledBatches[index] = compiled[index];
+            }
+
+            var verified = await MetadataProgramSourceReplay.VerifyBatchesAsync(
+                compiled, synchronizedTimingSink, cancellationToken).ConfigureAwait(false);
+
+            var agreements = 0;
+            var nativeProofs = 0;
+            var nativeRefutations = 0;
+            var failures = ImmutableArray.CreateBuilder<FuzzFailure>();
+            var globalIndex = 0;
+            for (var batchIdx = 0; batchIdx < compiled.Length; batchIdx++)
+            {
+                var batch = compiled[batchIdx];
+                for (var localIdx = 0; localIdx < batch.Cases.Length; localIdx++)
+                {
+                    var outcome = verified[globalIndex++];
+                    if (outcome.Proven)
+                    { nativeProofs++; }
+                    if (outcome.Refuted)
+                    { nativeRefutations++; }
+                    if (outcome.FailureDetail != null)
+                    {
+                        if (failures.Count < FuzzRunner.MaximumRetainedFailures)
+                        {
+                            var sourceCase = batch.Cases[localIdx];
+                            var reproducer = sourceCase.LibraryMember + "\n" + sourceCase.SourceMember + "\n// input: " + System.Text.Json.JsonSerializer.Serialize(sourceCase.Input);
+                            failures.Add(new(batch.Offset + localIdx, seed, "metadata-program", reproducer, reproducer, outcome.FailureDetail));
+                        }
+                        continue;
+                    }
+                    if (outcome.Agreed)
+                    { agreements++; }
+                }
+            }
+            return new(cases, agreements, nativeProofs, nativeRefutations, typeMask, recipeMask, failures.ToImmutable());
+        }
+        finally
+        {
+            foreach (var item in compiledBatches)
+            {
+                item?.Dispose();
+            }
+        }
 
     }
 
