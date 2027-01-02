@@ -129,6 +129,68 @@ public sealed class AdvisoryEffectDiagnosticsTests
         AnalyzerTestHost.AssertIds(diagnostics, clean ? [] : ["SP0045"]);
     }
 
+    [TestCase("[EnforcePure] public static int Target(ref int x) => x;", new string[0], "")]
+    [TestCase("[ZeroAllocations] public static int Target(ref int x, int y) => x + y;", new string[0], "")]
+    [TestCase("[EnforcePure] public static int Target(in Cell cell) => cell.Value;", new string[0], "")]
+    [TestCase("[EnforcePure] public static int Target(ref int x) { int Read(ref int v) => v; return Read(ref x); }", new string[0], "")]
+    [TestCase("[EffectContract(SharpProofEffect.WritesArgumentState | SharpProofEffect.ReadsArgumentState, Complete = true)] public static void Target(ref int x) { x = x + 1; }", new string[0], "")]
+    [TestCase("[EnforcePure] public static void Target(ref int x) { x = 1; }", new[] { "SP0002" }, "")]
+    [TestCase("[EnforcePure] public static void Target(out int x) { x = 1; }", new[] { "SP0002" }, "")]
+    [TestCase("[EnforcePure] public static void Target(ref Cell cell, Cell next) { cell = next; }", new[] { "SP0002" }, "")]
+    [TestCase("[EnforcePure] public static void Target(ref Cell cell) { cell.Value = 1; }", new[] { "SP0047" }, "Advisory:Lowering:UnsupportedOperationKind", true)]
+    [TestCase("[EnforcePure] public static void Target(ref int a, ref int b) { a = b; }", new[] { "SP0002" }, "")]
+    [TestCase("[EnforcePure] public static void Target(ISink sink, ref int x) { sink.Write(ref x); }", new[] { "SP0047" }, "Advisory:Lowering:UnsupportedOperationKind", true)]
+    [TestCase("[EnforcePure] public static void Target(ref int x) { void Set(ref int v) { v = 1; } Set(ref x); }", new[] { "SP0002" }, "")]
+    [TestCase("[EffectContract(SharpProofEffect.None, Complete = true)] public static void Target(ref int x) { x = 1; }", new[] { "SP0052" }, "WritesArgumentState")]
+    [TestCase("[DoesNotThrow] public static void Target(out int x) { x = 1; throw new System.InvalidOperationException(); }", new[] { "SP0046" }, "")]
+    public async Task ByReferenceParametersAreAnalyzedWithoutReturningByReference(string method, string[] expectedIds, string detail, bool abstains = false)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(expectedIds);
+        ArgumentNullException.ThrowIfNull(detail);
+
+        var factory = new RecordingSessionFactory();
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public struct Cell { public int Value; } "
+                + "public interface ISink { void Write(ref int value); } "
+                + "public static class C { "
+                + method
+                + " }",
+            "effects",
+            ["SP0002", "SP0045", "SP0046", "SP0047", "SP0052"],
+            new SharpProofAnalyzer(factory)
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, [.. expectedIds]);
+            if (detail.Length > 0)
+            {
+                AnalyzerTestHost.AssertMessageContains(diagnostics[0], detail);
+            }
+            Assert.That(factory.Outcomes["Target"], Is.EqualTo(abstains ? AnalyzerSemanticOutcome.Abstained : AnalyzerSemanticOutcome.Unknown));
+        }
+    }
+
+    [TestCase("x = 0; return Need(x);", true)]
+    [TestCase("x = 1; return Need(x);", false)]
+    public async Task CallPreconditionAdvisoryAnalyzesMethodsWithByReferenceParameters(string body, bool warns)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class C { "
+                + "static int Need(int v) { Contract.Requires(v > 0); return v; } "
+                + "public static int Target(ref int x) { "
+                + body
+                + " } }",
+            "contracts",
+            ["SP0027", "SP0047"]
+        );
+
+        AnalyzerTestHost.AssertIds(diagnostics, warns ? ["SP0027"] : []);
+    }
+
     [TestCase("public static ref readonly int Target() => ref F;", true)]
     [TestCase("public static ref int Target() => ref F;", true)]
     [TestCase("public static ref readonly int Target(in int x) => ref x;", true)]
