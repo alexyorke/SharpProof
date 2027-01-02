@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -21,13 +22,14 @@ internal static class CommandPresentationFormatter
 
     internal static CommandOutputFormat ParseFormat(string? format)
     {
-        return format switch
-        {
-            null or "text" => CommandOutputFormat.Text,
-            "json" => CommandOutputFormat.Json,
-            "markdown" => CommandOutputFormat.Markdown,
-            _ => throw new ArgumentException(ToolResources.GetString(nameof(ToolResources.Error_InvalidFormat)), nameof(format))
-        };
+        var normalized = format?.Trim();
+        if (normalized is null || string.Equals(normalized, "text", StringComparison.OrdinalIgnoreCase))
+        { return CommandOutputFormat.Text; }
+        if (string.Equals(normalized, "json", StringComparison.OrdinalIgnoreCase))
+        { return CommandOutputFormat.Json; }
+        if (string.Equals(normalized, "markdown", StringComparison.OrdinalIgnoreCase))
+        { return CommandOutputFormat.Markdown; }
+        throw new ArgumentException(ToolResources.GetString(nameof(ToolResources.Error_InvalidFormat)), nameof(format));
     }
 
     internal static async Task WriteAsync(TextWriter writer, CommandPresentation presentation, CommandOutputFormat format, CancellationToken cancellationToken)
@@ -122,6 +124,9 @@ internal static class CommandPresentationFormatter
         return value ? "true" : "false";
     }
 
+    private static readonly ImmutableHashSet<char> EscapedCharacters =
+        ImmutableHashSet.Create('\\', '`', '*', '_', '[', ']', '(', ')', '#', '+', '-', '.', '!', '|', '{', '}');
+
     private static string Escape(string value)
     {
         var text = new StringBuilder();
@@ -129,37 +134,12 @@ internal static class CommandPresentationFormatter
         {
             switch (character)
             {
-                case '&':
-                    text.Append("&amp;");
-                    break;
-                case '<':
-                    text.Append("&lt;");
-                    break;
-                case '>':
-                    text.Append("&gt;");
-                    break;
-                case '\n':
-                    text.Append("<br>");
-                    break;
-                case '\\':
-                case '`':
-                case '*':
-                case '_':
-                case '[':
-                case ']':
-                case '(':
-                case ')':
-                case '#':
-                case '+':
-                case '-':
-                case '.':
-                case '!':
-                case '|':
-                case '{':
-                case '}':
-                    text.Append('\\').Append(character);
-                    break;
+                case '&': text.Append("&amp;"); break;
+                case '<': text.Append("&lt;"); break;
+                case '>': text.Append("&gt;"); break;
+                case '\n': text.Append("<br>"); break;
                 default:
+                    if (EscapedCharacters.Contains(character)) { text.Append('\\'); }
                     text.Append(character);
                     break;
             }
