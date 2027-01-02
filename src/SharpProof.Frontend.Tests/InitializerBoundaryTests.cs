@@ -318,7 +318,7 @@ public sealed class InitializerBoundaryTests
     [TestCase(
         "public sealed class Failure : System.InvalidOperationException { public override string Message => \"Failure\"; public Failure(string text) : base(text) { } }",
         "new Failure(\"bad\")",
-        true
+        false
     )]
     [TestCase(
         "public sealed class Failure : System.ArgumentException { public Failure(string paramName, string message) : base(message, paramName) { } }",

@@ -157,7 +157,7 @@ internal static partial class CSharpOperationSemantics
     {
         foreach (var member in type.GetMembers())
         {
-            if (member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor or MethodKind.Destructor })
+            if (member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor or MethodKind.Destructor } or IPropertySymbol { IsOverride: true })
             { return false; }
             if (member is IFieldSymbol { IsStatic: false } field)
             {
