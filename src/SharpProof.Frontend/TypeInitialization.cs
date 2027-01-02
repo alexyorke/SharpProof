@@ -171,12 +171,10 @@ internal static class TypeInitialization
         private const long MaximumArrayLength = 1 << 16;
         private const int MaximumCallDepth = 64;
 
-        // System.Runtime.InteropServices.LayoutKind values pinned from the
-        // runtime definition (LayoutKind.Sequential = 0, Explicit = 1,
-        // Auto = 2). The value 3 is not a runtime member and is preserved
-        // verbatim from the previous HasExplicitLayout admission.
+        // LayoutKind.Sequential = 0 pinned from the runtime definition;
+        // the value 3 is not a runtime member and is preserved verbatim
+        // from the previous HasExplicitLayout admission.
         private const int SequentialLayoutKind = 0;
-        private const int AutoLayoutKind = 2;
 
         private readonly CSharpCompilation _compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         private readonly ClosedInitializerEvaluator _evaluator = new(compilation, cancellationToken);
@@ -450,16 +448,16 @@ internal static class TypeInitialization
                 case ICollectionExpressionOperation collection when immutableCache == null &&
                     (collection is { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null }
                         ? collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType, owner, constructor)
-                        : CSharpOperationSemantics.IsCallbackFreeCollectionExpression(collection, typeOf => IsLoadedTypeOf(typeOf, owner, constructor)) &&
+                        : CSharpOperationSemantics.IsCallbackFreeCollectionExpression(collection, typeOf => IsLoadedType(typeOf.TypeOperand, owner, constructor)) &&
                             (collection.Elements.IsEmpty || collection.Type is INamedTypeSymbol collectionType &&
                                 collectionType.TypeArguments.All(argument => IsLoadedType(argument, owner, constructor)))):
                     return Elements(collection.Elements, owner, constructor);
-                case ITypeOfOperation typeOf when immutableCache == null && IsLoadedTypeOf(typeOf, owner, constructor):
+                case ITypeOfOperation typeOf when immutableCache == null && IsLoadedType(typeOf.TypeOperand, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, LeftOperand: ITypeOfOperation leftType, RightOperand: ITypeOfOperation rightType } typeCompare
                     when immutableCache == null &&
                         (typeCompare.OperatorMethod == null || CSharpOperationSemantics.IsBoundFrameworkType(typeCompare.OperatorMethod.ContainingType, "System.Type", _compilation)) &&
-                        IsLoadedTypeOf(leftType, owner, constructor) && IsLoadedTypeOf(rightType, owner, constructor):
+                        IsLoadedType(leftType.TypeOperand, owner, constructor) && IsLoadedType(rightType.TypeOperand, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IConditionalOperation { IsRef: false } choice when immutableCache == null:
                     return Max(Value(choice.Condition, owner, constructor),
@@ -481,14 +479,14 @@ internal static class TypeInitialization
                     CSharpOperationSemantics.IsBoundFrameworkType(assignable.ContainingType, "System.Type", _compilation) &&
                     SymbolEqualityComparer.Default.Equals(assignable.Parameters[0].Type, assignable.ContainingType) &&
                     assignCall.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, Value: ITypeOfOperation argType } &&
-                    IsLoadedTypeOf(targetType, owner, constructor) && IsLoadedTypeOf(argType, owner, constructor):
+                    IsLoadedType(targetType.TypeOperand, owner, constructor) && IsLoadedType(argType.TypeOperand, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IPropertyReferenceOperation
                 {
                     Instance: ITypeOfOperation named, Arguments.IsEmpty: true, Property: { } metadataProperty
                 } when immutableCache == null &&
                     IsTypeMetadataProperty(metadataProperty) &&
-                    IsLoadedTypeOf(named, owner, constructor):
+                    IsLoadedType(named.TypeOperand, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IInvocationOperation
                 {
@@ -632,37 +630,6 @@ internal static class TypeInitialization
             return CSharpOperationSemantics.StaticGetOnlyAutoPropertyField(definition);
         }
 
-        private bool IsLoadedTypeOf(ITypeOfOperation typeOf, INamedTypeSymbol? owner = null, IMethodSymbol? constructor = null)
-        {
-            return IsLoadedType(typeOf.TypeOperand, owner, constructor) ||
-                typeOf.TypeOperand is INamedTypeSymbol structure && IsSingleLongBuffer(structure);
-        }
-
-        private bool IsSingleLongBuffer(INamedTypeSymbol structure)
-        {
-            if (structure is not
-                {
-                    TypeKind: TypeKind.Struct, IsGenericType: false, IsRecord: false, IsRefLikeType: false,
-                    ContainingType: null, Interfaces.IsEmpty: true
-                } || !IsSource(structure) || !Spend() || structure.GetAttributes().Length != 1)
-            { return false; }
-            var layout = structure.GetAttributes()[0];
-            if (!CSharpOperationSemantics.IsBoundFrameworkType(layout.AttributeClass, "System.Runtime.InteropServices.StructLayoutAttribute", _compilation) ||
-                layout.ConstructorArguments.Length != 1 || layout.ConstructorArguments[0].Value is not AutoLayoutKind ||
-                layout.NamedArguments.Length != 1 || layout.NamedArguments[0] is not { Key: "Size", Value.Value: int size })
-            { return false; }
-            var fields = structure.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic).ToArray();
-            if (fields.Length != 1 || fields[0] is not
-                {
-                    IsFixedSizeBuffer: true, FixedSize: > 0 and <= 8192,
-                    Type: IPointerTypeSymbol { PointedAtType.SpecialType: SpecialType.System_Int64 }
-                } buffer || size != buffer.FixedSize * sizeof(long) || buffer.GetAttributes().Length != 1)
-            { return false; }
-            var offset = buffer.GetAttributes()[0];
-            return CSharpOperationSemantics.IsBoundFrameworkType(offset.AttributeClass, "System.Runtime.InteropServices.FieldOffsetAttribute", _compilation) &&
-                offset.ConstructorArguments.Length == 1 && offset.ConstructorArguments[0].Value is 0 && offset.NamedArguments.IsEmpty;
-        }
-
         internal bool IsLoadedType(ITypeSymbol type, INamedTypeSymbol? owner = null, IMethodSymbol? constructor = null)
         {
             type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -720,10 +687,17 @@ internal static class TypeInitialization
             return true;
         }
 
+        private static bool IsAllFixedBufferStruct(INamedTypeSymbol definition)
+        {
+            var fields = definition.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic).ToArray();
+            return definition.TypeKind == TypeKind.Struct && fields.Length != 0 &&
+                fields.All(static field => field.IsFixedSizeBuffer);
+        }
+
         private bool IsLoadableSourceDefinition(INamedTypeSymbol definition, HashSet<ITypeSymbol> visited)
         {
             if (definition.TypeKind is not (TypeKind.Class or TypeKind.Struct or TypeKind.Interface or TypeKind.Enum) ||
-                HasExplicitLayout(definition) ||
+                HasExplicitLayout(definition) && !IsAllFixedBufferStruct(definition) ||
                 definition.TypeKind == TypeKind.Class && definition.BaseType is { } baseType &&
                     (baseType.IsSealed || baseType.IsStatic || baseType.TypeKind != TypeKind.Class) ||
                 definition.TypeKind == TypeKind.Struct && !HasAcyclicLayout(definition, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)) ||
@@ -733,9 +707,11 @@ internal static class TypeInitialization
             foreach (var member in definition.GetMembers())
             {
                 if (member is IFieldSymbol { IsConst: false } field &&
-                    (field.GetAttributes().Any(attribute => CSharpOperationSemantics.IsBoundFrameworkType(
+                    (!field.IsFixedSizeBuffer && field.GetAttributes().Any(attribute => CSharpOperationSemantics.IsBoundFrameworkType(
                         attribute.AttributeClass, "System.Runtime.InteropServices.FieldOffsetAttribute", _compilation)) ||
-                        field.IsFixedSizeBuffer || field.Type.IsValueType && !IsLoadedType(field.Type, visited, definition)))
+                     field.IsFixedSizeBuffer && (field.Type is not IPointerTypeSymbol buffer ||
+                        !IsLoadedType(buffer.PointedAtType, visited, definition)) ||
+                     !field.IsFixedSizeBuffer && field.Type.IsValueType && !IsLoadedType(field.Type, visited, definition)))
                 { return false; }
             }
             return true;
@@ -758,10 +734,7 @@ internal static class TypeInitialization
         // The runtime honors only the bound framework
         // System.Runtime.InteropServices.StructLayoutAttribute /
         // FieldOffsetAttribute (System.Private.CoreLib); a source-defined
-        // type with the same namespace and name has no layout effect. The
-        // previous namespace/name gate therefore admitted such fakes as
-        // explicit layout; IsSingleLongBuffer already used the bound check
-        // for the same attributes, and both gates now share it.
+        // type with the same namespace and name has no layout effect.
         private bool HasExplicitLayout(INamedTypeSymbol type)
         {
             return type.GetAttributes().Any(attribute =>
@@ -933,7 +906,7 @@ internal static class TypeInitialization
                             Instance: ITypeOfOperation typeOf
                         }
                     } ||
-                    !SymbolEqualityComparer.Default.Equals(typeOf.TypeOperand, owner) || !IsLoadedTypeOf(typeOf) ||
+                    !SymbolEqualityComparer.Default.Equals(typeOf.TypeOperand, owner) || !IsLoadedType(typeOf.TypeOperand) ||
                     !IsTypeMetadataProperty(property, assembly: parameter.Ordinal != 0))
                 { return false; }
             }
@@ -942,7 +915,7 @@ internal static class TypeInitialization
 
         internal bool TryFrameworkCreation(IObjectCreationOperation creation, out ImmutableArray<IOperation> stored)
         {
-            return CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out stored, typeOf => IsLoadedTypeOf(typeOf), _compilation) ||
+            return CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out stored, typeOf => IsLoadedType(typeOf.TypeOperand), _compilation) ||
                 CSharpOperationSemantics.IsFrameworkValueCreation(creation, out var framework, out stored, _compilation) &&
                 framework!.TypeArguments.All(argument => IsLoadedType(argument));
         }
