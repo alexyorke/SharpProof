@@ -126,8 +126,8 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.EffectWitness, Is.Null);
     }
 
-    [TestCase("Callbacks.Run", "public static class Callbacks { static Callbacks() {} public static void Run() {} }")]
-    [TestCase("Callbacks<int>.Run", "public static class Callbacks<T> { static Callbacks() {} public static void Run() {} }")]
+    [TestCase("Callbacks.Run", "public static class Callbacks { static Callbacks() { var a = new int[4]; } public static void Run() {} }")]
+    [TestCase("Callbacks<int>.Run", "public static class Callbacks<T> { static int[] Hidden = new int[4]; public static void Run() {} }")]
     public async Task DelegateTargetsWithTypeInitializationRemainUnknown(string method, string declaration)
     {
         var source =
@@ -145,8 +145,30 @@ internal sealed partial class NativeResourceContractTests
         ).Single();
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo("DelegateTypeInitializationUnknown"));
+        Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo("ResourceEntryUnavailable"));
         Assert.That(result.ResourceBound.InferredUpperBound, Is.Null);
+    }
+
+    [TestCase("Callbacks.Run", "public static class Callbacks { static Callbacks() {} public static void Run() {} }")]
+    [TestCase("Callbacks<int>.Run", "public static class Callbacks<T> { static readonly int Limit = 5; public static void Run() {} }")]
+    public async Task DelegateTargetsWithNoEffectTypeInitializationAreAccepted(string method, string declaration)
+    {
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.AllocatedBytes, 64)] public static System.Action Target() { return new System.Action("
+            + method + "); } } " + declaration;
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(result.ResourceBound!.UnknownReason, Is.Null);
     }
 
     [Test]

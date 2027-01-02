@@ -136,10 +136,8 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             return new(null, "MissingBody");
         }
-        if (HasStaticConstructors(method.ContainingType))
-        {
-            return new(null, "EntryTypeInitializationUnknown");
-        }
+        if (HasEffectfulTypeInitialization(body.SemanticModel?.Compilation, method.ContainingType, cancellation))
+        { return new(null, "EntryTypeInitializationUnknown"); }
         return AnalyzeInputModel(method, body, cancellation);
     }
 
@@ -205,11 +203,8 @@ internal sealed partial class ResourceBoundsAnalysis
         return type == SpecialType.System_Int32 ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue);
     }
 
-    private static bool HasStaticConstructors(INamedTypeSymbol type)
-    {
-        type = ArgumentNullGuard.NotNull(type, nameof(type));
-        return !type.StaticConstructors.IsEmpty;
-    }
+    private static bool HasEffectfulTypeInitialization(Compilation? compilation, INamedTypeSymbol type, CancellationToken cancellation)
+        => compilation is CSharpCompilation csharp ? !EntryInitialization.HasNoEffectTypeInitialization(csharp, type, cancellation) : !type.StaticConstructors.IsEmpty;
 
     private bool BudgetExhausted(int depth)
     {
