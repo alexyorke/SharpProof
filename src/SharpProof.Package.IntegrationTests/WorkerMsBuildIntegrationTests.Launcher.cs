@@ -53,11 +53,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task LauncherRepairsMalformedWorkerResultInProcess()
     {
-        await RequireContainerWorkerAsync();
-        using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
-        var requestPath = project.VerifyOutputPath("net8.0", "in-process-malformed-request.json");
-        var resultPath = project.VerifyOutputPath("net8.0", "in-process-malformed-result.json");
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
+        using var temporary = new TempDirectory("sharp-launcher-malformed-");
+        var requestPath = Path.Combine(temporary.FullName, "in-process-malformed-request.json");
+        var resultPath = Path.Combine(temporary.FullName, "in-process-malformed-result.json");
 
         var exitCode = await Program.RunMain(
             [
@@ -69,7 +68,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 "--result",
                 resultPath,
                 "--compiler-manifest",
-                project.CompilerManifestPath,
+                shared.Project.CompilerManifestPath,
                 "--verify-policy",
                 "advisory",
                 "--assumption-policy",
@@ -93,11 +92,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task LauncherFailsClosedOnAnUnclassifiedException()
     {
-        await RequireContainerWorkerAsync();
-        using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
-        var requestPath = project.VerifyOutputPath("net8.0", "in-process-unclassified-request.json");
-        var resultPath = project.VerifyOutputPath("net8.0", "in-process-unclassified-result.json");
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
+        using var temporary = new TempDirectory("sharp-launcher-unclassified-");
+        var requestPath = Path.Combine(temporary.FullName, "in-process-unclassified-request.json");
+        var resultPath = Path.Combine(temporary.FullName, "in-process-unclassified-result.json");
 
         var exitCode = await Program.RunMain(
             [
@@ -109,7 +107,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 "--result",
                 resultPath,
                 "--compiler-manifest",
-                project.CompilerManifestPath,
+                shared.Project.CompilerManifestPath,
                 "--verify-policy",
                 "advisory",
                 "--assumption-policy",
@@ -136,11 +134,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task LauncherPropagatesWorkerCancellation()
     {
-        await RequireContainerWorkerAsync();
-        using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
-        var requestPath = project.VerifyOutputPath("net8.0", "in-process-canceled-request.json");
-        var resultPath = project.VerifyOutputPath("net8.0", "in-process-canceled-result.json");
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
+        using var temporary = new TempDirectory("sharp-launcher-canceled-");
+        var requestPath = Path.Combine(temporary.FullName, "in-process-canceled-request.json");
+        var resultPath = Path.Combine(temporary.FullName, "in-process-canceled-result.json");
 
         await Assert.ThatAsync(
             async () =>
@@ -154,7 +151,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                         "--result",
                         resultPath,
                         "--compiler-manifest",
-                        project.CompilerManifestPath,
+                        shared.Project.CompilerManifestPath,
                         "--verify-policy",
                         "advisory",
                         "--assumption-policy",
@@ -174,10 +171,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [SupportedOSPlatform("linux")]
     public async Task InvocationRunRootIsCleanedOnPrelaunchAndLaunchFailure()
     {
-        await RequireContainerWorkerAsync();
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
+        await CopyRestoredAssetsAsync(shared, project);
         var nativeZ3Path = await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: false, [("_SharpProofPackageNativeZ3Path", nativeZ3Path)]));
 
         var prelaunchId = Guid.NewGuid().ToString("N");
         var prelaunchRoot = await project.CreateInvocationRunRootAsync(prelaunchId);
@@ -220,7 +217,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var nativeZ3Path = await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken);
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: false, [("_SharpProofPackageNativeZ3Path", nativeZ3Path)]));
 
         var sentinelDirectory = Path.Combine(project.Root, "invocation-escape-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(sentinelDirectory);
@@ -404,9 +400,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         ArgumentNullException.ThrowIfNull(scenario);
 
-        await RequireContainerWorkerAsync();
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        _ = await BuildOkAsync(project.BuildAsync(verify: true, []));
+        await CopyVerifiedTripleAsync(shared, project);
         var stableMembers = ImmutableArray.Create(project.RequestPath, project.ResultPath, project.CompilerManifestPath);
         var originalBuilder = ImmutableDictionary.CreateBuilder<string, ImmutableArray<byte>>(StringComparer.Ordinal);
         foreach (var path in stableMembers)
@@ -581,9 +577,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task AliasedPublicationPathsAreRejectedWithoutChangingStableOutputs()
     {
-        await RequireContainerWorkerAsync();
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
+        await CopyVerifiedTripleAsync(shared, project);
         var request = await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken);
         var result = await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken);
 
@@ -703,7 +699,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
     private static async Task<string> StageCollisionWorkerAsync(ConsumerProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
+        await CopyVerifiedTripleAsync(shared, project);
 
         var sourceWorker = WorkerOutputPath();
         var collisionWorker = project.CollisionWorkerPath;
@@ -720,13 +717,13 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task WorkerCacheDirectoryAliasIsRejectedBeforeInvalidationDeletesIt()
     {
-        await RequireContainerWorkerAsync();
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
+        await CopyVerifiedTripleAsync(shared, project);
 
-        var stableRequest = (await File.ReadAllBytesAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
-        var stableResult = (await File.ReadAllBytesAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
-        var stableManifest = (await File.ReadAllBytesAsync(project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var stableRequest = shared.RequestBytes;
+        var stableResult = shared.ResultBytes;
+        var stableManifest = shared.ManifestBytes;
         foreach (
             var cachePath in ImmutableArray.Create(
                 project.ResultPath,

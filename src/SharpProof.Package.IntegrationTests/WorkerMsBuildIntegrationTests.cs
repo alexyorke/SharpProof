@@ -27,7 +27,220 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [OneTimeTearDown]
     public void DisposeSharedCompilerPayload()
     {
+        if (s_sharedVerifiedIdentityProject.IsValueCreated && s_sharedVerifiedIdentityProject.Value.IsCompletedSuccessfully)
+        {
+            s_sharedVerifiedIdentityProject.Value.Result.Project.Dispose();
+        }
+        if (s_sharedStrictNet8Batch.IsValueCreated && s_sharedStrictNet8Batch.Value.IsCompletedSuccessfully)
+        {
+            s_sharedStrictNet8Batch.Value.Result.Project.Dispose();
+        }
+        if (s_sharedAdvisoryDiagnosticBatch.IsValueCreated && s_sharedAdvisoryDiagnosticBatch.Value.IsCompletedSuccessfully)
+        {
+            s_sharedAdvisoryDiagnosticBatch.Value.Result.Project.Dispose();
+        }
         ConsumerProject.DisposeSharedCompilerPayload();
+    }
+
+    private sealed record SharedVerifiedProject(
+        ConsumerProject Project,
+        BuildResult Build,
+        string SarifPath,
+        ImmutableArray<byte> RequestBytes,
+        ImmutableArray<byte> ResultBytes,
+        ImmutableArray<byte> ManifestBytes
+    );
+
+    private sealed record SharedBatchBuild(
+        ConsumerProject Project,
+        BuildResult Build,
+        WorkerVerifyRequest Request,
+        WorkerVerifyResponse Response
+    );
+
+    private static readonly Lazy<Task<SharedVerifiedProject>> s_sharedVerifiedIdentityProject = new(CreateSharedVerifiedIdentityProjectAsync);
+    private static readonly Lazy<Task<SharedBatchBuild>> s_sharedStrictNet8Batch = new(CreateSharedStrictNet8BatchAsync);
+    private static readonly Lazy<Task<SharedBatchBuild>> s_sharedAdvisoryDiagnosticBatch = new(CreateSharedAdvisoryDiagnosticBatchAsync);
+
+    private static Task<SharedVerifiedProject> GetSharedVerifiedIdentityProjectAsync()
+    {
+        return s_sharedVerifiedIdentityProject.Value;
+    }
+
+    private static Task<SharedBatchBuild> GetSharedStrictNet8BatchAsync()
+    {
+        return s_sharedStrictNet8Batch.Value;
+    }
+
+    private static Task<SharedBatchBuild> GetSharedAdvisoryDiagnosticBatchAsync()
+    {
+        return s_sharedAdvisoryDiagnosticBatch.Value;
+    }
+
+    private static async Task<SharedVerifiedProject> CreateSharedVerifiedIdentityProjectAsync()
+    {
+        await RequireContainerWorkerAsync();
+        var project = await ConsumerProject.CreateAsync(IdentitySource);
+        try
+        {
+            var sarifPath = project.VerifyOutputPath("net8.0", "result.sarif");
+            var build = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifySarifFile", sarifPath)]));
+            var ct = TestContext.CurrentContext.CancellationToken;
+            var requestBytes = (await File.ReadAllBytesAsync(project.RequestPath, ct)).ToImmutableArray();
+            var resultBytes = (await File.ReadAllBytesAsync(project.ResultPath, ct)).ToImmutableArray();
+            var manifestBytes = (await File.ReadAllBytesAsync(project.CompilerManifestPath, ct)).ToImmutableArray();
+            return new SharedVerifiedProject(project, build, sarifPath, requestBytes, resultBytes, manifestBytes);
+        }
+        catch
+        {
+            project.Dispose();
+            throw;
+        }
+    }
+
+    private static async Task CopyRestoredAssetsAsync(SharedVerifiedProject shared, ConsumerProject destination)
+    {
+        ArgumentNullException.ThrowIfNull(shared);
+        ArgumentNullException.ThrowIfNull(destination);
+        var sourceObj = Path.Combine(shared.Project.Root, "obj");
+        var destinationObj = Path.Combine(destination.Root, "obj");
+        Directory.CreateDirectory(destinationObj);
+        var ct = TestContext.CurrentContext.CancellationToken;
+        foreach (
+            var fileName in ImmutableArray.Create(
+                "project.assets.json",
+                "Consumer.csproj.nuget.dgspec.json",
+                "Consumer.csproj.nuget.g.props",
+                "Consumer.csproj.nuget.g.targets"
+            )
+        )
+        {
+            var sourcePath = Path.Combine(sourceObj, fileName);
+            if (!File.Exists(sourcePath))
+            {
+                continue;
+            }
+            var content = await File.ReadAllTextAsync(sourcePath, ct);
+            content = content.Replace(shared.Project.Root, destination.Root, StringComparison.Ordinal);
+            await File.WriteAllTextAsync(Path.Combine(destinationObj, fileName), content, ct);
+        }
+    }
+
+    private static async Task CopyVerifiedTripleAsync(SharedVerifiedProject shared, ConsumerProject destination)
+    {
+        ArgumentNullException.ThrowIfNull(shared);
+        ArgumentNullException.ThrowIfNull(destination);
+        await CopyRestoredAssetsAsync(shared, destination);
+        var directory = Path.GetDirectoryName(destination.ResultPath)!;
+        Directory.CreateDirectory(directory);
+        var ct = TestContext.CurrentContext.CancellationToken;
+        await File.WriteAllBytesAsync(destination.RequestPath, shared.RequestBytes.AsMemory(), ct);
+        await File.WriteAllBytesAsync(destination.ResultPath, shared.ResultBytes.AsMemory(), ct);
+        await File.WriteAllBytesAsync(destination.CompilerManifestPath, shared.ManifestBytes.AsMemory(), ct);
+    }
+
+    private static async Task<SharedBatchBuild> CreateSharedStrictNet8BatchAsync()
+    {
+        await RequireContainerWorkerAsync();
+        const string source = """
+            using SharpProof.Attributes;
+            public static class MethodSuppressedSubject {
+                [SharpProofSuppress("reviewed scope")]
+                [DoesNotThrow]
+                public static void Throwing() =>
+                    throw new System.InvalidOperationException();
+
+                [SharpProofSuppress("reviewed scope")]
+                public static long Wrong(long value) {
+                    Contract.Ensures(
+                        Contract.Result<long>() > value);
+                    return value;
+                }
+            }
+            [SharpProofSuppress("reviewed scope")]
+            public static class TypeSuppressedSubject {
+                [DoesNotThrow]
+                public static void Throwing() =>
+                    throw new System.InvalidOperationException();
+
+                public static long Wrong(long value) {
+                    Contract.Ensures(
+                        Contract.Result<long>() > value);
+                    return value;
+                }
+            }
+            public static class MinimalCheckedCalculator {
+                public static long Increment(long value) {
+                    Contract.Requires(value >= 0 && value < long.MaxValue);
+                    Contract.Ensures(Contract.Result<long>() == Contract.Old(value) + 1);
+                    return checked(value + 1);
+                }
+            }
+            public static class UncheckedOverflowCalculator {
+                public static int Increment(int value) {
+                    Contract.Requires(value >= 0);
+                    Contract.Ensures(Contract.Result<int>() > value);
+                    return value + 1;
+                }
+            }
+            """;
+        var project = await ConsumerProject.CreateConfiguredAsync(
+            source,
+            [
+                ("SharpProofProfile", "strict"),
+                ("SharpProofFeatures", "all"),
+                ("SharpProofVerifyPolicy", "require-proven"),
+                ("SharpProofAssumptionPolicy", "error"),
+            ]
+        );
+        try
+        {
+            var build = await project.BuildAsync(verify: true, []);
+            var ct = TestContext.CurrentContext.CancellationToken;
+            var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, ct))!;
+            var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, ct))!;
+            return new SharedBatchBuild(project, build, request, response);
+        }
+        catch
+        {
+            project.Dispose();
+            throw;
+        }
+    }
+
+    private static async Task<SharedBatchBuild> CreateSharedAdvisoryDiagnosticBatchAsync()
+    {
+        await RequireContainerWorkerAsync();
+        const string source = """
+            using SharpProof.Attributes;
+            public static class NormalizeSubject {
+                public static long Normalize(long value) {
+                    Contract.Ensures(Contract.Result<long>() / value == 0L);
+                    return 0L;
+                }
+            }
+            public static class NonNegativeSubject {
+                public static long NonNegative(long value) {
+                    Contract.Assume(value >= 0);
+                    Contract.Ensures(Contract.Result<long>() >= 0);
+                    return value;
+                }
+            }
+            """;
+        var project = await ConsumerProject.CreateAsync(source);
+        try
+        {
+            var build = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifyPolicy", "advisory"), ("SharpProofAssumptionPolicy", "allow")]));
+            var ct = TestContext.CurrentContext.CancellationToken;
+            var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, ct))!;
+            var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, ct))!;
+            return new SharedBatchBuild(project, build, request, response);
+        }
+        catch
+        {
+            project.Dispose();
+            throw;
+        }
     }
 
     private static readonly ImmutableArray<string> s_publicPolicyProperties =
@@ -322,10 +535,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task OptInBuildUsesFinalCompilerArtifact()
     {
-        await RequireContainerWorkerAsync();
-        using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var sarifPath = project.VerifyOutputPath("net8.0", "result.sarif");
-        var build = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifySarifFile", sarifPath)]));
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
+        var project = shared.Project;
+        var sarifPath = shared.SarifPath;
+        var build = shared.Build;
 
         Assert.That(build.Output, Does.Contain("SharpProof Proven"));
         Assert.That(File.Exists(project.RequestPath), Is.True);
@@ -344,7 +557,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
+        var request = WorkerProtocolJson.DeserializeRequest(System.Text.Encoding.UTF8.GetString(shared.RequestBytes.AsSpan()))!;
         var artifact = await CompilerManifestArtifact.ReadAsync(request.CompilerManifest.Path);
 
         Assert.That(artifact.ClaimPaths, Is.Not.Empty);
@@ -365,9 +578,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(request.CompilerManifest.Sha256, Does.Match("^[0-9a-f]{64}$"));
         }
 
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(System.Text.Encoding.UTF8.GetString(shared.ResultBytes.AsSpan()))!;
         await AssertPublicationBindingAsync(request, response);
-        var manifestBytes = (await File.ReadAllBytesAsync(project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var manifestBytes = shared.ManifestBytes;
         using var manifestDocument = JsonDocument.Parse(manifestBytes.AsMemory());
 
         Assert.That(response.Errors, Is.Empty);
