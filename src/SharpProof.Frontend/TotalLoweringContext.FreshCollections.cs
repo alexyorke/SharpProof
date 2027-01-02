@@ -93,12 +93,14 @@ internal sealed partial class TotalLoweringContext
     private static bool OwnBodyYields(IOperation root)
     {
         // Yields inside nested local/anonymous functions belong to those
-        // bodies, not to this one, so they do not count here.
-        return root.DescendantsAndSelf().Any(static operation =>
+        // bodies, not to this one, so they do not count here. The root
+        // itself is exempt: a local function lowered as its own body
+        // still counts its own yields.
+        return root.DescendantsAndSelf().Any(operation =>
         {
             if (operation.Kind is not (OperationKind.YieldBreak or OperationKind.YieldReturn))
             { return false; }
-            for (var ancestor = operation.Parent; ancestor != null; ancestor = ancestor.Parent)
+            for (var ancestor = operation.Parent; ancestor != null && ancestor != root; ancestor = ancestor.Parent)
             {
                 if (ancestor is ILocalFunctionOperation or IAnonymousFunctionOperation)
                 { return false; }
