@@ -110,6 +110,18 @@ public sealed class PointerReadAndWorkBudgetLoweringTests
     [TestCase("public static unsafe void Target(nint addr) { ((NestedPoint*)addr)->Inner.X = 1; }")]
     [TestCase("public static unsafe void Target(int x) { *&x = 1; }")]
     [TestCase("public static unsafe void Target(Packet p, int i) { p.Bytes[i] = 1; }")]
+    [TestCase("public static unsafe void Target(int* p) { *p += 1; }")]
+    [TestCase("public static unsafe void Target(int* p) { (*p)++; }")]
+    [TestCase("public static unsafe int Target(int* p) => (*p)++;")]
+    [TestCase("public static unsafe int Target(int* p) => ++(*p);")]
+    [TestCase("public static unsafe void Target(int* p, int i) { p[i] += 1; }")]
+    [TestCase("public static unsafe void Target(Point* p) { p->X += 1; }")]
+    [TestCase("public static unsafe void Target(NestedPoint* p) { p->Inner.X += 1; }")]
+    [TestCase("public static unsafe void Target(int** rows, int i) { *rows[i] += 1; }")]
+    [TestCase("public static unsafe void Target(nint addr, int i) { ((int*)addr)[i] += 1; }")]
+    [TestCase("public static unsafe void Target(int x) { *&x += 1; }")]
+    [TestCase("public static unsafe void Target(int* p) { checked { (*p)++; } }")]
+    [TestCase("public static unsafe void Target(int* p) { *p += ReadDelta(); } static int ReadDelta() => 2;")]
     [TestCase("public static unsafe void Target(int n) { System.ReadOnlySpan<byte> s = stackalloc byte[n]; }")]
     [TestCase("public static unsafe void Target() { System.Span<byte> s = stackalloc byte[3] { 1, 2, 3 }; }")]
     [TestCase("public static unsafe void Target<T>(int n) where T : unmanaged { System.Span<T> s = stackalloc T[n]; }")]
@@ -140,18 +152,12 @@ public sealed class PointerReadAndWorkBudgetLoweringTests
 
     [TestCase("public static unsafe void Target(Packet p) { p.Bytes[16] = 1; }")]
     [TestCase("public static unsafe void Target(Packet p) { p.Bytes[-1] = 1; }")]
-    [TestCase("public static unsafe void Target(int* p) { *p += 1; }")]
-    [TestCase("public static unsafe void Target(int* p) { (*p)++; }")]
-    [TestCase("public static unsafe void Target(int* p, int i) { p[i] += 1; }")]
-    [TestCase("public static unsafe void Target(Point* p) { p->X += 1; }")]
-    [TestCase("public static unsafe void Target(NestedPoint* p) { p->Inner.X += 1; }")]
     [TestCase("public static unsafe void Target(NestedPoint* p) { ref int r = ref p->Inner.X; r = 1; }")]
     [TestCase("public static unsafe void Target(Packet p, int i) { p.Bytes[i] += 1; }")]
     [TestCase("public static unsafe void Target(nint addr) { ((Point*)addr)->Inc(); }")]
     [TestCase("public static unsafe void Target(Packet p) { Take(ref p.Bytes[0]); } static void Take(ref byte b) { b = 1; }")]
     [TestCase("public static unsafe void Target(nint addr) { ref int r = ref ((int*)addr)[0]; r = 1; }")]
     [TestCase("public static unsafe int* Target(int x) => &x;")]
-    [TestCase("public static unsafe void Target(int** rows, int i) { *rows[i] += 1; }")]
     [TestCase("public static unsafe int Target(int x) => __refvalue(__makeref(x), int);")]
     public void UnsafePointerWritesAndAddressEscapesStayUnsupported(string member)
     {
@@ -160,6 +166,47 @@ public sealed class PointerReadAndWorkBudgetLoweringTests
         var result = LowerUnsafe(UnsafeFixtures + "\npublic static class C { " + member + " }", "Target");
 
         Assert.That(result.IsExact, Is.False);
+    }
+
+    [TestCase("public static unsafe void Target(int* p) { *p += 1; }")]
+    [TestCase("public static unsafe void Target(int* p) { (*p)++; }")]
+    [TestCase("public static unsafe void Target(int* p, int i) { p[i] += 1; }")]
+    [TestCase("public static unsafe void Target(Point* p) { p->X += 1; }")]
+    [TestCase("public static unsafe void Target(NestedPoint* p) { p->Inner.X += 1; }")]
+    [TestCase("public static unsafe void Target(int x) { *&x += 1; }")]
+    public void PointerCompoundAndIncrementEmitReadAndFullWriteEffects(string member)
+    {
+        var result = LowerUnsafe(UnsafeFixtures + "\npublic static class C { " + member + " }", "Target");
+
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var calls = result.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls.Any(call =>
+            IrOpaqueCallSite.Effects(result.Program.Factory, call.Operation) ==
+                (IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Throws)), Is.True);
+        Assert.That(calls.Any(call =>
+            IrOpaqueCallSite.Effects(result.Program.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
+    [Test]
+    public void CheckedPointerIncrementEmitsOverflowFault()
+    {
+        var result = LowerUnsafe("public static class C { public static unsafe int Target(int* p) { checked { return ++(*p); } } }", "Target");
+
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var throws = result.Program.Blocks.Select(block => block.Terminator).OfType<IrThrowInstruction>().ToArray();
+        Assert.That(throws.Any(thrown => thrown.ExceptionKind == IrExceptionKind.Overflow), Is.True);
+    }
+
+    [Test]
+    public void PointerCompoundOnEscapedLocalInvalidatesLocal()
+    {
+        var source = "public static class C { public static unsafe int Target() { int x = 0; *&x += 1; return x; } }";
+        var result = LowerUnsafe(source, "Target");
+
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var calls = result.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls.Any(call =>
+            IrOpaqueCallSite.Effects(result.Program.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
     }
 
     [Test]
