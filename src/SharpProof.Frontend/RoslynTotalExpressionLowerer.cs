@@ -671,9 +671,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsMonitorAttempt(synchronization))
         {
             var receiver = LowerBodyValue(synchronization.Arguments[0].Value, block, depth + 1);
+            var continuation = receiver.Continuation;
             if (receiver.Classification.IsExact)
-            { _builder!.Lock(receiver.Continuation, _context.Site(operation), receiver.Value); }
-            return new(_factory.Boolean(false), receiver.Continuation, receiver.Classification);
+            {
+                continuation = ApplyFaults(operation,
+                    [new(IrExceptionKind.Argument, _factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type)))],
+                    continuation);
+                _builder!.Lock(continuation, _context.Site(operation), receiver.Value);
+            }
+            return new(_factory.Boolean(false), continuation, receiver.Classification);
         }
         if (CSharpOperationSemantics.IsObjectConstructorCall(operation))
         { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
