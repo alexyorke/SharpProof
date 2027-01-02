@@ -2618,9 +2618,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (returned != null && sourceBlock.Terminator is IrReturnInstruction { Value: not null } ? 1 : 0);
             blocks[sourceBlock.Id.Value] = _builder.CreateCallBodyBlock(capacity);
         }
+        _builder.CallWritten.UnionWith(expanded._builder.CallWritten);
         if (externalFilterSearch)
         {
-            _builder.CallWritten.UnionWith(expanded._builder.CallWritten);
             foreach (var binding in expanded._context.Variables)
             {
                 SpendRegion();
