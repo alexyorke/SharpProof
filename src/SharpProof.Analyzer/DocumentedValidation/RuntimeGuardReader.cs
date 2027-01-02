@@ -114,7 +114,7 @@ internal static class RuntimeGuardReader
 
         for (var late = index; late < statements.Length; late++)
         {
-            MarkLateRejections(statements[late], context);
+            if (ContainsRejection(statements[late], top: true)) { MarkMentioned(statements[late], context); }
         }
 
         return context.Facts;
@@ -182,7 +182,9 @@ internal static class RuntimeGuardReader
         switch (DeclaredValidationReader.Strip(statement))
         {
             case IConditionalOperation { WhenFalse: null } conditional when RejectsOnEntry(conditional.WhenTrue):
-                foreach (var disjunct in Disjuncts(conditional.Condition))
+                var disjuncts = ImmutableArray.CreateBuilder<IOperation>();
+                CollectDisjuncts(conditional.Condition, disjuncts);
+                foreach (var disjunct in disjuncts.ToImmutable())
                 {
                     ReadDisjunct(disjunct, context);
                 }
@@ -238,31 +240,14 @@ internal static class RuntimeGuardReader
             subject is not null &&
             SymbolEqualityComparer.Default.Equals(subject, mentioned[0]) &&
             TypeFits(subject, atom))
-        {
-            context.Accept(subject, atom.Accepted());
-            return;
-        }
+        { context.Accept(subject, atom.Accepted()); return; }
 
-        foreach (var mentionedSubject in mentioned)
-        {
-            context.Accept(mentionedSubject, DeclaredValidation.Opaque);
-        }
-    }
-
-    private static void MarkLateRejections(IOperation statement, Context context)
-    {
-        if (ContainsRejection(statement, top: true))
-        {
-            MarkMentioned(statement, context);
-        }
+        foreach (var mentionedSubject in mentioned) { context.Accept(mentionedSubject, DeclaredValidation.Opaque); }
     }
 
     private static void MarkMentioned(IOperation operation, Context context)
     {
-        foreach (var subject in SubjectsMentioned(operation, context))
-        {
-            context.Accept(subject, DeclaredValidation.Opaque);
-        }
+        foreach (var subject in SubjectsMentioned(operation, context)) { context.Accept(subject, DeclaredValidation.Opaque); }
     }
 
     internal static bool TypeFits(ISymbol subject, RejectionAtom atom)
@@ -303,14 +288,17 @@ internal static class RuntimeGuardReader
     private static bool IsFastEndpointsThrow(IOperation operation)
     {
         return operation is IExpressionStatementOperation { Operation: IInvocationOperation invocation } &&
-            IsFastEndpoints(invocation) &&
-            invocation.TargetMethod.Name == "ThrowError";
+            IsFastEndpointsCall(invocation, throwOnly: true);
     }
 
     private static bool IsFastEndpointsError(IInvocationOperation invocation)
+    { return IsFastEndpointsCall(invocation, throwOnly: false); }
+
+    private static bool IsFastEndpointsCall(IInvocationOperation invocation, bool throwOnly)
     {
-        return IsFastEndpoints(invocation) &&
-            invocation.TargetMethod.Name is "ThrowError" or "AddError" or "ThrowIfAnyErrors";
+        return IsFastEndpoints(invocation) && (throwOnly
+            ? invocation.TargetMethod.Name == "ThrowError"
+            : invocation.TargetMethod.Name is "ThrowError" or "AddError" or "ThrowIfAnyErrors");
     }
 
     private static bool IsFastEndpoints(IInvocationOperation invocation)
@@ -333,26 +321,17 @@ internal static class RuntimeGuardReader
         }
 
         var name = invocation.TargetMethod.Name;
-        switch (name)
+        if (name is "ThrowIfNull" or "ThrowIfNullOrEmpty" or "ThrowIfNullOrWhiteSpace")
         {
-            case "ThrowIfNull" or "ThrowIfNullOrEmpty" or "ThrowIfNullOrWhiteSpace":
-                atom = new(RejectionKind.Null, 0);
-                return true;
-            case "ThrowIfNegative":
-                return RejectionAtom.TryCanonical(BinaryOperatorKind.LessThan, 0, out atom);
-            case "ThrowIfNegativeOrZero":
-                return RejectionAtom.TryCanonical(BinaryOperatorKind.LessThanOrEqual, 0, out atom);
-            case "ThrowIfZero":
-                return RejectionAtom.TryCanonical(BinaryOperatorKind.Equals, 0, out atom);
-        }
-
-        if (bound is null || !DeclaredValidationReader.TryConstant(bound.Value, out var constant))
-        {
-            return false;
+            atom = new(RejectionKind.Null, 0);
+            return true;
         }
 
         var kind = name switch
         {
+            "ThrowIfNegative" => BinaryOperatorKind.LessThan,
+            "ThrowIfNegativeOrZero" => BinaryOperatorKind.LessThanOrEqual,
+            "ThrowIfZero" => BinaryOperatorKind.Equals,
             "ThrowIfGreaterThan" => BinaryOperatorKind.GreaterThan,
             "ThrowIfGreaterThanOrEqual" => BinaryOperatorKind.GreaterThanOrEqual,
             "ThrowIfLessThan" => BinaryOperatorKind.LessThan,
@@ -360,6 +339,15 @@ internal static class RuntimeGuardReader
             "ThrowIfEqual" => BinaryOperatorKind.Equals,
             _ => BinaryOperatorKind.NotEquals
         };
+        if (name is "ThrowIfNegative" or "ThrowIfNegativeOrZero" or "ThrowIfZero")
+        {
+            return RejectionAtom.TryCanonical(kind, 0, out atom);
+        }
+        if (bound is null || !DeclaredValidationReader.TryConstant(bound.Value, out var constant))
+        {
+            return false;
+        }
+
         return RejectionAtom.TryCanonical(kind, constant, out atom);
     }
 
@@ -380,14 +368,25 @@ internal static class RuntimeGuardReader
 
             case IIsPatternOperation { Pattern: IConstantPatternOperation constant } isNull
                 when subjectOf(isNull.Value) is { } nullSubject && DeclaredValidationReader.IsNullLiteral(constant.Value):
-                subject = nullSubject;
-                atom = new(RejectionKind.Null, 0);
-                return true;
+                subject = nullSubject; atom = new(RejectionKind.Null, 0); return true;
 
             case IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: IConstantPatternOperation constant } } isNotNull
                 when subjectOf(isNotNull.Value) is { } notNullSubject && DeclaredValidationReader.IsNullLiteral(constant.Value):
-                subject = notNullSubject;
-                atom = new(RejectionKind.NotNull, 0);
+                subject = notNullSubject; atom = new(RejectionKind.NotNull, 0); return true;
+
+            case IInvocationOperation nullCheck
+                when nullCheck.TargetMethod is { IsStatic: true, Name: "IsNullOrEmpty" or "IsNullOrWhiteSpace" } &&
+                    NamespaceNames.Of(nullCheck.TargetMethod.ContainingNamespace) == "System" &&
+                    nullCheck.TargetMethod.ContainingType is { Name: "String" } &&
+                    SymbolEqualityComparer.Default.Equals(nullCheck.TargetMethod.ContainingAssembly,
+                        nullCheck.SemanticModel?.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly) &&
+                    nullCheck.Arguments.Length == 1:
+                if (subjectOf(nullCheck.Arguments[0].Value) is not { } nullCheckSubject)
+                {
+                    return false;
+                }
+                subject = nullCheckSubject;
+                atom = new(RejectionKind.Null, 0);
                 return true;
 
             case IBinaryOperation comparison:
@@ -443,13 +442,6 @@ internal static class RuntimeGuardReader
 
         var kind = subjectOnLeft ? comparison.OperatorKind : DeclaredValidationReader.Mirror(comparison.OperatorKind);
         return RejectionAtom.TryCanonical(kind, constant, out atom);
-    }
-
-    private static ImmutableArray<IOperation> Disjuncts(IOperation condition)
-    {
-        var builder = ImmutableArray.CreateBuilder<IOperation>();
-        CollectDisjuncts(condition, builder);
-        return builder.ToImmutable();
     }
 
     private static void CollectDisjuncts(IOperation condition, ImmutableArray<IOperation>.Builder builder)
