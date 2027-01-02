@@ -446,6 +446,141 @@ internal sealed class NativeResourceNormalDomainTests
         Assert.That(execution.ReturnValue, Is.Null);
     }
 
+    [Test]
+    public void NonDominatingSingleAssignmentCannotProveSafeDivision()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var setBlock = builder.CreateBlock();
+        var useBlock = builder.CreateBlock();
+        var flag = factory.CreateVariable("flag", factory.BooleanType);
+        var divisor = factory.CreateVariable("divisor", factory.IntegerType);
+        builder.Branch(entry, factory.CreateOperation(), factory.Variable(flag), setBlock, useBlock);
+        builder.Assign(setBlock, factory.CreateOperation(), divisor, factory.Integer(2));
+        builder.Goto(setBlock, factory.CreateOperation(), useBlock);
+        builder.Return(useBlock, factory.CreateOperation(), factory.Binary(IrBinaryOperator.Divide, factory.Integer(7), factory.Variable(divisor)));
+
+        Assert.That(Check(builder.Build()), Is.EqualTo("ResourceNormalDomainTermUnsupported"));
+    }
+
+    [Test]
+    public void SingleAssignmentInThrowingBranchCannotFoldItsOwnGuard()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var ok = builder.CreateBlock();
+        var fail = builder.CreateBlock();
+        var exit = builder.CreateBlock();
+        var flag = factory.CreateVariable("flag", factory.IntegerType);
+        builder.Branch(
+            entry,
+            factory.CreateOperation(),
+            factory.Binary(IrBinaryOperator.Equal, factory.Variable(flag), factory.Integer(2)),
+            ok,
+            fail
+        );
+        builder.Return(ok, factory.CreateOperation(), factory.Integer(1));
+        builder.Assign(fail, factory.CreateOperation(), flag, factory.Integer(2));
+        builder.Throw(fail, factory.CreateOperation(), IrExceptionKind.Unknown, exit);
+        builder.Return(exit, factory.CreateOperation());
+
+        Assert.That(Check(builder.Build()), Is.EqualTo("ResourceNormalDomainInstructionUnsupported:Throw"));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SameBlockUseBeforeSingleAssignmentCannotProveSafeDivision(bool chained)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        if (chained)
+        {
+            var x = factory.CreateVariable("x", factory.IntegerType);
+            var y = factory.CreateVariable("y", factory.IntegerType);
+            builder.Assign(entry, factory.CreateOperation(), x, factory.Variable(y));
+            builder.Assign(entry, factory.CreateOperation(), y, factory.Integer(2));
+            builder.Return(entry, factory.CreateOperation(), factory.Binary(IrBinaryOperator.Divide, factory.Integer(7), factory.Variable(x)));
+        }
+        else
+        {
+            var result = factory.CreateVariable("result", factory.IntegerType);
+            var divisor = factory.CreateVariable("divisor", factory.IntegerType);
+            builder.Assign(entry, factory.CreateOperation(), result, factory.Binary(IrBinaryOperator.Divide, factory.Integer(7), factory.Variable(divisor)));
+            builder.Assign(entry, factory.CreateOperation(), divisor, factory.Integer(2));
+            builder.Return(entry, factory.CreateOperation(), factory.Variable(result));
+        }
+
+        Assert.That(Check(builder.Build()), Is.EqualTo("ResourceNormalDomainTermUnsupported"));
+    }
+
+    [Test]
+    public void ReassignedIntegerParameterCannotRemainNonnegative()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var fail = builder.CreateBlock();
+        var ok = builder.CreateBlock();
+        var exit = builder.CreateBlock();
+        var pEntry = factory.CreateVariable("p_entry", factory.IntegerType);
+        var pCurrent = factory.CreateVariable("p_current", factory.IntegerType);
+        var pOld = factory.CreateVariable("p_old", factory.IntegerType);
+        builder.Assign(entry, factory.CreateOperation(), pEntry, factory.Binary(IrBinaryOperator.Subtract, factory.Variable(pEntry), factory.Integer(10)));
+        builder.Branch(entry, factory.CreateOperation(), factory.Binary(IrBinaryOperator.LessThan, factory.Variable(pEntry), factory.Integer(0)), fail, ok);
+        builder.Throw(fail, factory.CreateOperation(), IrExceptionKind.Unknown, exit);
+        builder.Return(exit, factory.CreateOperation());
+        builder.Return(ok, factory.CreateOperation(), factory.Integer(0));
+        var owner = new CompilerTotalCallablePreparation(
+            "owner",
+            builder.Build(),
+            [new(pEntry, pCurrent, pOld)],
+            null,
+            []
+        )
+        { EffectsCompleteAtEntry = true };
+
+        Assert.That(
+            NativeResourceNormalDomain.Check(ResourceProgram.Zero, owner, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo("ResourceNormalDomainInstructionUnsupported:Throw")
+        );
+    }
+
+    [Test]
+    public void DominatingSingleAssignmentStillProvesSafeDivisionAcrossBranches()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var left = builder.CreateBlock();
+        var right = builder.CreateBlock();
+        var flag = factory.CreateVariable("flag", factory.BooleanType);
+        var divisor = factory.CreateVariable("divisor", factory.IntegerType);
+        builder.Assign(entry, factory.CreateOperation(), divisor, factory.Integer(2));
+        builder.Branch(entry, factory.CreateOperation(), factory.Variable(flag), left, right);
+        builder.Return(left, factory.CreateOperation(), factory.Binary(IrBinaryOperator.Divide, factory.Integer(7), factory.Variable(divisor)));
+        builder.Return(right, factory.CreateOperation(), factory.Binary(IrBinaryOperator.Divide, factory.Integer(9), factory.Variable(divisor)));
+
+        Assert.That(Check(builder.Build()), Is.Null);
+    }
+
+    [Test]
+    public void SameBlockOrderedSingleAssignmentChainStillProvesSafeDivision()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var x = factory.CreateVariable("x", factory.IntegerType);
+        var y = factory.CreateVariable("y", factory.IntegerType);
+        builder.Assign(entry, factory.CreateOperation(), y, factory.Integer(2));
+        builder.Assign(entry, factory.CreateOperation(), x, factory.Variable(y));
+        builder.Return(entry, factory.CreateOperation(), factory.Binary(IrBinaryOperator.Divide, factory.Integer(7), factory.Variable(x)));
+
+        Assert.That(Check(builder.Build()), Is.Null);
+    }
+
     private static string? Check(IrProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
