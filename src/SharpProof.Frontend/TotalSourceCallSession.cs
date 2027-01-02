@@ -1429,45 +1429,32 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
-    // Check the selected constructor and each implicit base call before
+    // Check the selected constructor and its initializer chain before
     // treating a beforefieldinit allocation as free of static accesses.
     internal bool CanConstructWithoutStaticAccess(IMethodSymbol constructor)
     {
         var type = constructor.ContainingType;
-        if (!CanTakeLeadingInitializer(type))
+        if (!CanTakeLeadingInitializer(type) || type.TypeKind != TypeKind.Class ||
+            !HasNoExplicitStaticConstructor(type))
         { return false; }
-        for (var level = type; level != null && level.SpecialType != SpecialType.System_Object; level = level.BaseType)
+        for (var level = type.BaseType; level != null && level.SpecialType != SpecialType.System_Object; level = level.BaseType)
         {
-            if (!Spend() || level.TypeKind != TypeKind.Class || level.IsRecord)
+            if (!Spend() || level.TypeKind != TypeKind.Class)
             { return false; }
             if (!SymbolEqualityComparer.Default.Equals(level.OriginalDefinition.ContainingAssembly, _compilation.Assembly))
             {
-                if (level.DeclaringSyntaxReferences.Length != 0)
-                { return false; }
-                return level.InstanceConstructors.Count(static candidate => candidate.Parameters.IsEmpty) == 1 &&
+                return level.DeclaringSyntaxReferences.Length == 0 &&
+                    level.InstanceConstructors.Count(static candidate => candidate.Parameters.IsEmpty) == 1 &&
                     level.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty)
                         is { DeclaredAccessibility: not Accessibility.Private };
             }
-            var levelConstructor = SymbolEqualityComparer.Default.Equals(level, type) ? constructor :
-                level.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty);
-            if (levelConstructor == null || !HasNoExplicitStaticConstructor(level))
-            { return false; }
-            if (levelConstructor.IsImplicitlyDeclared)
-            {
-                if (!HasNoBeforeFieldInitStaticAccess(levelConstructor, null))
-                { return false; }
-                continue;
-            }
-            if (levelConstructor.DeclaringSyntaxReferences.Length != 1 ||
-                !_compilation.ContainsSyntaxTree(levelConstructor.DeclaringSyntaxReferences[0].SyntaxTree) ||
-                levelConstructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not ConstructorDeclarationSyntax declaration ||
-                declaration.Initializer is { ArgumentList.Arguments.Count: > 0 } ||
-                CSharpOperationSemantics.HasThisConstructorInitializer(declaration) ||
-                CSharpOperationSemantics.ConstructorDispatchesOnThis(levelConstructor, _compilation, cancellationToken) ||
-                !HasNoBeforeFieldInitStaticAccess(levelConstructor, declaration))
+            if (!HasNoExplicitStaticConstructor(level))
             { return false; }
         }
-        return true;
+        return HasNoBeforeFieldInitStaticAccess(constructor, constructor.IsImplicitlyDeclared ? null
+            : constructor.DeclaringSyntaxReferences.Length == 1 &&
+                _compilation.ContainsSyntaxTree(constructor.DeclaringSyntaxReferences[0].SyntaxTree)
+                ? constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) : null);
     }
 
     // A receiver local initialized directly by allocating the method's
@@ -1504,22 +1491,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         var model = CompilationModelProvider.GetSemanticModel(_compilation, declarator.SyntaxTree);
         return IsCreationOfOwner(model.GetOperation(initializer.Value, cancellationToken), owner);
-    }
-
-    // Allocating the factory's own type need not touch static state. Require
-    // the compiler-generated constructor to do nothing beyond object..ctor.
-    // The caller still scans every expression in the object initializer.
-    internal bool IsStaticFreeConstruction(IMethodSymbol factory, IMethodSymbol constructor)
-    {
-        return UnknownInitializerCalls && OpaqueCalls &&
-            factory is { IsStatic: true, MethodKind: MethodKind.Ordinary } &&
-            constructor is { IsImplicitlyDeclared: true, Parameters.IsEmpty: true,
-                ContainingType: { TypeKind: TypeKind.Class, IsRecord: false, IsGenericType: false,
-                    BaseType.SpecialType: SpecialType.System_Object } type } &&
-            SymbolEqualityComparer.Default.Equals(factory.ContainingType, type) &&
-            IsOpaqueSameAssemblyType(type) &&
-            HasNoExplicitStaticConstructor(type) &&
-            CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, cancellationToken);
     }
 
     private bool TryCheckOwnBodyIterator(IMethodSymbol method, SyntaxNode declaration, out bool iterator)
@@ -1570,8 +1541,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return true; }
             if (!method.IsExtern && TryCheckOwnBodyIterator(method, syntax, out var isIterator) && isIterator)
             { return true; }
-            if (method.MethodKind == MethodKind.Constructor && syntax is ConstructorDeclarationSyntax ctor &&
-                !CSharpOperationSemantics.HasThisConstructorInitializer(ctor) && !HasSafeInstanceInitializers(method.ContainingType))
+            if (method.MethodKind == MethodKind.Constructor &&
+                (CSharpOperationSemantics.ConstructorDispatchesOnThis(method, _compilation, cancellationToken) ||
+                    syntax is ConstructorDeclarationSyntax ctor &&
+                        !CSharpOperationSemantics.HasThisConstructorInitializer(ctor) &&
+                        !HasSafeInstanceInitializers(method.ContainingType)))
             { return false; }
             var model = CompilationModelProvider.GetSemanticModel(_compilation, syntax.SyntaxTree);
             var operation = model.GetOperation(syntax, cancellationToken);
@@ -1645,6 +1619,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             if (ctorDepth > 4 || !Spend())
             { return false; }
             var type = ctor.ContainingType;
+            if (method.MethodKind == MethodKind.Constructor &&
+                SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
+                CSharpOperationSemantics.ConstructorDispatchesOnThis(ctor, _compilation, cancellationToken))
+            { return false; }
             if (IsSafeSourceType(type))
             { return true; }
             if (ctor.IsExtern || type.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
@@ -1697,10 +1675,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         bool IsSafeOperation(IOperation node, SemanticModel model)
         {
             if (node is IObjectCreationOperation { Constructor: { } constructor })
-            {
-                return IsStaticFreeConstruction(method, constructor) ||
-                    IsSafeSourceConstructor(constructor, depth);
-            }
+            { return IsSafeSourceConstructor(constructor, depth); }
             if (node is IPropertyReferenceOperation { Property: { IsStatic: true } staticProperty } staticPropRef)
             { return IsSafeStaticPropertyRead(staticPropRef, staticProperty); }
             var initializedType = node switch
