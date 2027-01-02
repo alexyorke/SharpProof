@@ -79,7 +79,7 @@ public sealed partial class PackageLayoutSmokeTests
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
         await workspace.WriteRuntimeAssetIsolationConsumerAsync(feed.Version);
-        var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
+        var restore = await BuildOkAsync(RestoreConsumerUncachedAsync(workspace, feed));
 
         var assetsPath = Path.Combine(workspace.ConsumerDirectory, "obj", "project.assets.json");
         using (var assets = JsonDocument.Parse(await File.ReadAllTextAsync(assetsPath, TestContext.CurrentContext.CancellationToken)))

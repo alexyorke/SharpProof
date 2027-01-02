@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Reflection;
@@ -180,7 +181,69 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(configuredBytes, Is.Not.EqualTo(inputBytes));
     }
 
+    private sealed record RestoredTemplate(string ConsumerDirectory, ImmutableArray<(string FileName, string Content)> ObjFiles);
+
+    private static readonly ConcurrentDictionary<string, Lazy<Task<RestoredTemplate>>> s_restoredTemplates = new(
+        StringComparer.Ordinal
+    );
+
     private static async Task<ProcessResult> RestoreConsumerAsync(
+        PackageWorkspace workspace,
+        PackagedProductFeed feed,
+        bool includeNetStandardFrameworkPackages = false,
+        bool includeNet472ReferenceAssemblies = false
+    )
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(workspace);
+        var projectText = await File.ReadAllTextAsync(workspace.ConsumerProject, TestContext.CurrentContext.CancellationToken);
+        var templateKey = TryBuildRestoreTemplateKey(
+            projectText,
+            feed,
+            workspace.PackageCache,
+            includeNetStandardFrameworkPackages,
+            includeNet472ReferenceAssemblies
+        );
+        if (templateKey == null)
+        {
+            return await RestoreConsumerUncachedAsync(workspace, feed, includeNetStandardFrameworkPackages, includeNet472ReferenceAssemblies);
+        }
+
+        var lazy = s_restoredTemplates.GetOrAdd(
+            templateKey,
+            _ => new Lazy<Task<RestoredTemplate>>(
+                () =>
+                    CreateRestoredTemplateAsync(
+                        projectText,
+                        feed,
+                        workspace.PackageCache,
+                        includeNetStandardFrameworkPackages,
+                        includeNet472ReferenceAssemblies
+                    ),
+                LazyThreadSafetyMode.ExecutionAndPublication
+            )
+        );
+        RestoredTemplate template;
+        try
+        {
+            template = await lazy.Value;
+        }
+        catch
+        {
+            s_restoredTemplates.TryRemove(new KeyValuePair<string, Lazy<Task<RestoredTemplate>>>(templateKey, lazy));
+            throw;
+        }
+
+        var offlineFrameworkSource =
+            includeNetStandardFrameworkPackages || includeNet472ReferenceAssemblies
+                ? workspace.PrepareFrameworkSource(includeNetStandardFrameworkPackages, includeNet472ReferenceAssemblies)
+                : null;
+        _ = await IsolatedPackageFeedConfiguration.WriteAsync(workspace.ConsumerDirectory, feed.Source, offlineFrameworkSource);
+        await MaterializeRestoredObjAsync(template, workspace.ConsumerDirectory);
+        return new ProcessResult(0, "Restored from cached template.");
+    }
+
+    private static async Task<ProcessResult> RestoreConsumerUncachedAsync(
         PackageWorkspace workspace,
         PackagedProductFeed feed,
         bool includeNetStandardFrameworkPackages = false,
@@ -212,6 +275,164 @@ public sealed partial class PackageLayoutSmokeTests
         arguments.Add("--packages");
         arguments.Add(workspace.PackageCache);
         return await RunDotNetAsync(workspace.ConsumerDirectory, arguments.ToImmutable());
+    }
+
+    private static string? TryBuildRestoreTemplateKey(
+        string projectText,
+        PackagedProductFeed feed,
+        string packageCache,
+        bool includeNetStandardFrameworkPackages,
+        bool includeNet472ReferenceAssemblies
+    )
+    {
+        var document = XDocument.Parse(projectText);
+        var root = document.Root;
+        if (root == null)
+        {
+            return null;
+        }
+
+        if (
+            root.Descendants("Import").Any()
+            || root.Descendants("ProjectReference").Any()
+            || root.Descendants("PackageVersion").Any()
+            || root.Descendants("GlobalPackageReference").Any()
+        )
+        {
+            return null;
+        }
+
+        var parts = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var propertyGroup in root.Elements("PropertyGroup"))
+        {
+            foreach (var property in propertyGroup.Elements())
+            {
+                var name = property.Name.LocalName;
+                if (name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+                if (
+                    name is "TargetFramework"
+                        or "TargetFrameworks"
+                        or "RuntimeIdentifier"
+                        or "RuntimeIdentifiers"
+                        or "SelfContained"
+                        or "PublishAot"
+                        or "UseWPF"
+                        or "UseWindowsForms"
+                        or "DisableImplicitFrameworkReferences"
+                )
+                {
+                    if (property.Attribute("Condition") != null)
+                    {
+                        return null;
+                    }
+                    parts["prop:" + name] = property.Value.Trim();
+                }
+            }
+        }
+
+        var packageReferences = root.Descendants("PackageReference")
+            .Select(static element => element.ToString(SaveOptions.DisableFormatting))
+            .OrderBy(static text => text, StringComparer.Ordinal)
+            .ToArray();
+        var frameworkReferences = root.Descendants("FrameworkReference")
+            .Select(static element => element.ToString(SaveOptions.DisableFormatting))
+            .OrderBy(static text => text, StringComparer.Ordinal)
+            .ToArray();
+
+        return string.Join(
+            "\n",
+            [
+                "feed:" + feed.Source,
+                "version:" + feed.Version,
+                "cache:" + packageCache,
+                "ns:" + includeNetStandardFrameworkPackages,
+                "net472:" + includeNet472ReferenceAssemblies,
+                .. parts.Select(static kvp => kvp.Key + "=" + kvp.Value),
+                .. packageReferences.Select(static p => "pkg:" + p),
+                .. frameworkReferences.Select(static f => "fw:" + f),
+            ]
+        );
+    }
+
+    private static async Task<RestoredTemplate> CreateRestoredTemplateAsync(
+        string projectText,
+        PackagedProductFeed feed,
+        string packageCache,
+        bool includeNetStandardFrameworkPackages,
+        bool includeNet472ReferenceAssemblies
+    )
+    {
+        var templateRoot = PackageWorkspace.CreateRestoreTemplateDirectory();
+        var consumerDirectory = Path.Combine(templateRoot, "consumer project");
+        var consumerProject = Path.Combine(consumerDirectory, "Consumer.csproj");
+        Directory.CreateDirectory(consumerDirectory);
+        File.Copy(Path.Combine(TestRepository.FindRoot(), "global.json"), Path.Combine(templateRoot, "global.json"));
+        await WriteUtf8Async(consumerProject, projectText);
+        var frameworkSource =
+            includeNetStandardFrameworkPackages || includeNet472ReferenceAssemblies
+                ? PrepareTemplateFrameworkSource(templateRoot, includeNetStandardFrameworkPackages, includeNet472ReferenceAssemblies)
+                : null;
+        var nugetConfig = await IsolatedPackageFeedConfiguration.WriteAsync(consumerDirectory, feed.Source, frameworkSource);
+        var result = await RunDotNetAsync(
+            consumerDirectory,
+            ["restore", consumerProject, "--nologo", "--configfile", nugetConfig, "-p:NuGetAudit=false", "--packages", packageCache]
+        );
+        Assert.That(result.ExitCode, Is.Zero, result.Output);
+
+        var objDirectory = Path.Combine(consumerDirectory, "obj");
+        var files = ImmutableArray.CreateBuilder<(string FileName, string Content)>();
+        foreach (var filePath in Directory.EnumerateFiles(objDirectory).OrderBy(static p => p, StringComparer.Ordinal))
+        {
+            var content = await File.ReadAllTextAsync(filePath, TestContext.CurrentContext.CancellationToken);
+            files.Add((Path.GetFileName(filePath), content));
+        }
+
+        return new RestoredTemplate(consumerDirectory, files.ToImmutable());
+    }
+
+    private static string PrepareTemplateFrameworkSource(string templateRoot, bool includeNetStandard, bool includeNet472)
+    {
+        using var helperWorkspace = PackageWorkspace.Create();
+        var source = helperWorkspace.PrepareFrameworkSource(includeNetStandard, includeNet472);
+        var destination = Path.Combine(templateRoot, "framework package source");
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+        }
+        return destination;
+    }
+
+    private static async Task MaterializeRestoredObjAsync(RestoredTemplate template, string destinationConsumerDirectory)
+    {
+        var objDirectory = Path.Combine(destinationConsumerDirectory, "obj");
+        Directory.CreateDirectory(objDirectory);
+
+        var src = template.ConsumerDirectory;
+        var dst = destinationConsumerDirectory;
+        var srcJson = src.Replace("\\", "\\\\", StringComparison.Ordinal);
+        var dstJson = dst.Replace("\\", "\\\\", StringComparison.Ordinal);
+        var srcSlash = src.Replace('\\', '/');
+        var dstSlash = dst.Replace('\\', '/');
+
+        foreach (var (fileName, content) in template.ObjFiles)
+        {
+            var rewritten = content;
+            if (!string.Equals(srcJson, src, StringComparison.Ordinal))
+            {
+                rewritten = rewritten.Replace(srcJson, dstJson, StringComparison.Ordinal);
+            }
+            rewritten = rewritten.Replace(src, dst, StringComparison.Ordinal);
+            if (!string.Equals(srcSlash, src, StringComparison.Ordinal))
+            {
+                rewritten = rewritten.Replace(srcSlash, dstSlash, StringComparison.Ordinal);
+            }
+            Assert.That(rewritten, Does.Not.Contain(src), $"Stale template path leaked into {fileName}.");
+            await WriteUtf8Async(Path.Combine(objDirectory, fileName), rewritten);
+        }
     }
 
     private static Task<ProcessResult> BuildAnalyzerConsumerAsync(PackageWorkspace workspace, bool runAnalyzers = true)

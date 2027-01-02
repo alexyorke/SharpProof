@@ -32,6 +32,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     public int TerminationGraceMilliseconds { get; set; } = WorkerLauncherDefaults.TerminationGraceMilliseconds;
 
+    internal int ProcessReserveMilliseconds { get; set; } = LauncherProcessReserveMilliseconds;
+
     public string NativeCacheDirectory { get; set; } = string.Empty;
 
     internal Func<Process, int, Task<bool>> WaitForExitAfterTerminationAsync { get; set; } =
@@ -64,7 +66,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             await ContainerContract.ValidateRequiredAsync(_cancellation.Token).ConfigureAwait(false);
             var timeout = ComputeProcessTimeout(
                 ProjectWallTimeMilliseconds,
-                TerminationGraceMilliseconds);
+                TerminationGraceMilliseconds,
+                ProcessReserveMilliseconds);
             var operation = Stopwatch.StartNew();
             var executable = ResolveDotNetHost(Executable);
             process.StartInfo = new ProcessStartInfo
@@ -227,11 +230,21 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     internal static int ComputeProcessTimeout(
         int projectWallTimeMilliseconds,
-        int terminationGraceMilliseconds)
+        int terminationGraceMilliseconds) =>
+        ComputeProcessTimeout(
+            projectWallTimeMilliseconds,
+            terminationGraceMilliseconds,
+            LauncherProcessReserveMilliseconds);
+
+    internal static int ComputeProcessTimeout(
+        int projectWallTimeMilliseconds,
+        int terminationGraceMilliseconds,
+        int launcherProcessReserveMilliseconds)
     {
 #if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfNegative(projectWallTimeMilliseconds);
         ArgumentOutOfRangeException.ThrowIfLessThan(terminationGraceMilliseconds, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(launcherProcessReserveMilliseconds);
 #else
         if (projectWallTimeMilliseconds < 0)
         {
@@ -241,6 +254,10 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         {
             throw new ArgumentOutOfRangeException(nameof(terminationGraceMilliseconds));
         }
+        if (launcherProcessReserveMilliseconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(launcherProcessReserveMilliseconds));
+        }
 #endif
         if (projectWallTimeMilliseconds == 0)
         {
@@ -249,7 +266,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         return checked(
             projectWallTimeMilliseconds +
             terminationGraceMilliseconds +
-            LauncherProcessReserveMilliseconds);
+            launcherProcessReserveMilliseconds);
     }
 
     internal void LogStandardError(string standardError)
