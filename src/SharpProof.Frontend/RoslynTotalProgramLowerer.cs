@@ -1722,6 +1722,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { branch = thrown; }
         if (branch is not IThrowOperation { Exception: { } exception })
         { return false; }
+        return IsPureCoreExceptionCreation(exception);
+    }
+
+    private static bool IsPureCoreExceptionCreation(IOperation? exception)
+    {
         if (exception is IConversionOperation { IsImplicit: true, OperatorMethod: null, Conversion.IsReference: true } conversion)
         { exception = conversion.Operand; }
         return exception is IObjectCreationOperation creation && CSharpOperationSemantics.IsCoreExceptionCreation(creation) &&
