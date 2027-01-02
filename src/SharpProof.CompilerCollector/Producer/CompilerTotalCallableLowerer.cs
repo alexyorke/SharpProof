@@ -498,8 +498,9 @@ internal static class CompilerTotalCallableLowerer
         bool NoFaultBody(IMethodSymbol method, INamedTypeSymbol owner) =>
             method.DeclaringSyntaxReferences.Length != 0 && method.DeclaringSyntaxReferences.All(reference =>
                 Spend() &&
+                reference.GetSyntax(cancellationToken) is (ConstructorDeclarationSyntax or MethodDeclarationSyntax) and var declaration &&
                 SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree)
-                    .GetOperation(reference.GetSyntax(cancellationToken), cancellationToken) is IMethodBodyBaseOperation body &&
+                    .GetOperation(declaration, cancellationToken) is IMethodBodyBaseOperation body &&
                 (body.BlockBody ?? body.ExpressionBody) is { } root && NoFaultStatement(root, owner));
 
         bool NoFaultStatement(IOperation statement, INamedTypeSymbol owner) =>
