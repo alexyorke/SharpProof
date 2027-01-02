@@ -193,6 +193,67 @@ public sealed class UnknownCollectionLoweringTests
         Assert.That(instructions.Take(spread).Contains(write), Is.EqualTo(writesBeforeSpread == 1));
     }
 
+    [TestCase("System.Collections.Generic.HashSet<int>", "new System.Collections.Generic.HashSet<int> { 1 }")]
+    [TestCase("System.Collections.Generic.SortedSet<int>", "new System.Collections.Generic.SortedSet<int> { 1 }")]
+    [TestCase("System.Collections.Generic.LinkedList<int>", "new System.Collections.Generic.LinkedList<int>(new[] { 1 })")]
+    [TestCase("System.Collections.Generic.Queue<int>", "new System.Collections.Generic.Queue<int>(new[] { 1 })")]
+    [TestCase("System.Collections.Generic.Stack<int>", "new System.Collections.Generic.Stack<int>(new[] { 1 })")]
+    [TestCase("System.Collections.Immutable.ImmutableList<int>", "System.Collections.Immutable.ImmutableList.Create(1)")]
+    [TestCase("System.Collections.Immutable.ImmutableHashSet<int>", "System.Collections.Immutable.ImmutableHashSet.Create(1)")]
+    [TestCase("System.Collections.ObjectModel.Collection<int>", "new System.Collections.ObjectModel.Collection<int> { 1 }")]
+    [TestCase("System.Collections.Concurrent.ConcurrentBag<int>", "new System.Collections.Concurrent.ConcurrentBag<int> { 1 }")]
+    public void CountableFrameworkCollectionSpreadMatchesTheEmittedOrder(string inputType, string nonNullExpression)
+    {
+        using var subject = TypedProgramSubject.Create(
+            $"int Target(bool present, int[] second, int n) {{ {inputType} first = present ? {nonNullExpression} : null!; try {{ int[] x = [..first, n++, ..second]; }} catch (System.Exception) {{ }} return n; }}"
+        );
+        Assert.That(subject.Invoke([false, new int[1], 0]), Is.EqualTo(1));
+        Assert.That(subject.Invoke([true, new int[1], 0]), Is.EqualTo(1));
+
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var spread = Array.FindIndex(instructions, instruction => instruction is IrCallInstruction call &&
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).StartsWith("collection-expression:spread:", StringComparison.Ordinal));
+        Assert.That(spread, Is.GreaterThanOrEqualTo(0));
+        var mutationStart = subject.Source.IndexOf("n++", StringComparison.Ordinal);
+        var write = instructions.OfType<IrWriteInstruction>().Single(item =>
+            subject.Factory.GetOperationInfo(item.Operation).SourceSpan?.Start == mutationStart);
+        Assert.That(instructions.Take(spread).Contains(write), Is.True);
+    }
+
+    [Test]
+    public void CountableStructSpreadEvaluatesFollowingMutationBeforeSpread()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Collections.Immutable.ImmutableArray<int> first, int[] second, int n) { try { int[] x = [..first, n++, ..second]; } catch (System.Exception) { } return n; }"
+        );
+        Assert.That(subject.Invoke([default(System.Collections.Immutable.ImmutableArray<int>), new int[1], 0]), Is.EqualTo(1));
+        Assert.That(subject.Invoke([System.Collections.Immutable.ImmutableArray.Create(1), new int[1], 0]), Is.EqualTo(1));
+
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var spread = Array.FindIndex(instructions, instruction => instruction is IrCallInstruction call &&
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).StartsWith("collection-expression:spread:", StringComparison.Ordinal));
+        Assert.That(spread, Is.GreaterThanOrEqualTo(0));
+        var mutationStart = subject.Source.IndexOf("n++", StringComparison.Ordinal);
+        var write = instructions.OfType<IrWriteInstruction>().Single(item =>
+            subject.Factory.GetOperationInfo(item.Operation).SourceSpan?.Start == mutationStart);
+        Assert.That(instructions.Take(spread).Contains(write), Is.True);
+    }
+
+    [Test]
+    public void SourceCollectionImplementingCountableInterfaceRemainsRefusedInSpread()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(Bag first, int[] second, int n) { int[] x = [..first, n++, ..second]; return x.Length + n; }",
+            Types
+        );
+
+        Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
     [Test]
     public void LaterSpreadAssignmentDoesNotReplaceTheFirstOperand()
     {
