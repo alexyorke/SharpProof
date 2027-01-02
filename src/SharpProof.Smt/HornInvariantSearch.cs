@@ -186,6 +186,9 @@ internal static class HornInvariantSearch
             }
             var numbers = operands.OfType<ArithExpr>().ToImmutableArray();
             var arithmetic = numbers.Length == operands.Length && operands.Length != 0;
+            if (expression.FuncDecl.DeclKind == Z3_decl_kind.Z3_OP_ZERO_EXT && arithmetic &&
+                expression.Args[0].Sort is BitVecSort extended)
+            { return Unsigned(numbers[0], extended.Size); }
             Expr? result = expression.FuncDecl.DeclKind switch
             {
                 Z3_decl_kind.Z3_OP_TRUE or Z3_decl_kind.Z3_OP_FALSE => expression,
@@ -200,19 +203,33 @@ internal static class HornInvariantSearch
                 Z3_decl_kind.Z3_OP_BMUL when arithmetic => context.MkMul(numbers),
                 Z3_decl_kind.Z3_OP_BNEG when arithmetic => context.MkUnaryMinus(numbers[0]),
                 Z3_decl_kind.Z3_OP_SIGN_EXT when arithmetic => operands[0],
-                Z3_decl_kind.Z3_OP_ZERO_EXT when arithmetic && expression.Args[0].Sort is BitVecSort extended =>
-                    context.MkITE(context.MkLt(numbers[0], context.MkInt(0)),
-                        context.MkAdd(numbers[0], context.MkInt((System.Numerics.BigInteger.One << (int)extended.Size).ToString(CultureInfo.InvariantCulture))),
-                        numbers[0]),
-                Z3_decl_kind.Z3_OP_SLEQ or Z3_decl_kind.Z3_OP_ULEQ when arithmetic => context.MkLe(numbers[0], numbers[1]),
-                Z3_decl_kind.Z3_OP_SLT or Z3_decl_kind.Z3_OP_ULT when arithmetic => context.MkLt(numbers[0], numbers[1]),
-                Z3_decl_kind.Z3_OP_SGEQ or Z3_decl_kind.Z3_OP_UGEQ when arithmetic => context.MkGe(numbers[0], numbers[1]),
-                Z3_decl_kind.Z3_OP_SGT or Z3_decl_kind.Z3_OP_UGT when arithmetic => context.MkGt(numbers[0], numbers[1]),
+                Z3_decl_kind.Z3_OP_SLEQ when arithmetic => context.MkLe(numbers[0], numbers[1]),
+                Z3_decl_kind.Z3_OP_SLT when arithmetic => context.MkLt(numbers[0], numbers[1]),
+                Z3_decl_kind.Z3_OP_SGEQ when arithmetic => context.MkGe(numbers[0], numbers[1]),
+                Z3_decl_kind.Z3_OP_SGT when arithmetic => context.MkGt(numbers[0], numbers[1]),
+                Z3_decl_kind.Z3_OP_ULEQ when arithmetic && expression.Args[0].Sort is BitVecSort sort =>
+                    context.MkLe(Unsigned(numbers[0], sort.Size), Unsigned(numbers[1], sort.Size)),
+                Z3_decl_kind.Z3_OP_ULT when arithmetic && expression.Args[0].Sort is BitVecSort sort =>
+                    context.MkLt(Unsigned(numbers[0], sort.Size), Unsigned(numbers[1], sort.Size)),
+                Z3_decl_kind.Z3_OP_UGEQ when arithmetic && expression.Args[0].Sort is BitVecSort sort =>
+                    context.MkGe(Unsigned(numbers[0], sort.Size), Unsigned(numbers[1], sort.Size)),
+                Z3_decl_kind.Z3_OP_UGT when arithmetic && expression.Args[0].Sort is BitVecSort sort =>
+                    context.MkGt(Unsigned(numbers[0], sort.Size), Unsigned(numbers[1], sort.Size)),
                 _ => null
             };
             if (result != null && (result.Sort.Equals(context.BoolSort) || result.Sort is IntSort || ReferenceEquals(result, expression)))
             { return ReferenceEquals(result, expression) ? expression : Own(result); }
             return Unknown(expression);
+        }
+
+        private ArithExpr Unsigned(ArithExpr value, uint width)
+        {
+            var zero = Own(context.MkInt(0));
+            var modulus = Own(context.MkInt((System.Numerics.BigInteger.One << (int)width).ToString(CultureInfo.InvariantCulture)));
+            return Own((ArithExpr)context.MkITE(
+                Own(context.MkLt(value, zero)),
+                Own(context.MkAdd(value, modulus)),
+                value));
         }
 
         private Expr FreshConstant(string name, Expr expression)
@@ -327,12 +344,20 @@ internal static class HornInvariantSearch
                 case Z3_decl_kind.Z3_OP_FALSE:
                     return factory.Boolean(nativeKind == Z3_decl_kind.Z3_OP_TRUE);
                 case Z3_decl_kind.Z3_OP_UNINTERPRETED when expression.NumArgs == 0:
-                    return _names.TryGetValue(expression.FuncDecl.Name.ToString(), out var state) ? state : null;
+                    return _names.TryGetValue(expression.FuncDecl.Name.ToString(), out var state)
+                        ? SignedState(state)
+                        : null;
             }
             if (literal is not null)
             { return literal; }
             ImmutableArray<IrTerm?> operands = [.. arguments.Select(Translate)];
             return SmtNativeUtilities.ReconstructHornApplication(factory, expression, operands);
+        }
+        private IrTerm SignedState(IrTerm state)
+        {
+            return factory.GetTypeInfo(state.Type) is { Kind: IrTypeKind.Integer, Signed: false, Width: var width }
+                ? factory.Cast(factory.GetOrCreateIntegerType(width, true), state)
+                : state;
         }
     }
 }
