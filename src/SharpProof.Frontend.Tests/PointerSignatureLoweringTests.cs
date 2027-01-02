@@ -284,7 +284,6 @@ public sealed class PointerSignatureLoweringTests
     [TestCase("public static int* Target(int* value) { value += 2; return value; }")]
     [TestCase("public static int* Target(int* value) { var p = value; p++; return p; }")]
     [TestCase("public static delegate*<int> Target() => &Sample; private static int Sample() => 0;")]
-    [TestCase("public static int* Target(int[] values) { fixed (int* p = values) { return p; } }")]
     [TestCase("public static int* Target() { int* p = stackalloc int[4]; return p; }")]
     public async Task UnsafePointerOperationsRemainRejected(string member)
     {
@@ -293,6 +292,22 @@ public sealed class PointerSignatureLoweringTests
         var (lowered, _) = await LowerMemberAsync(member);
 
         Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("public static int Target(int[] values) { fixed (int* p = values) { return *p; } }")]
+    [TestCase("public static int Target(int[] values) { fixed (int* p = values) { return p[1]; } }")]
+    [TestCase("public static int Target(int[] values) { fixed (int* p = values) { *p = 5; } return values[0]; }")]
+    [TestCase("public static char Target(string value) { fixed (char* p = value) { return *p; } }")]
+    [TestCase("public static int Target(int[] left, int[] right) { fixed (int* p = left, q = right) { return *p + *q; } }")]
+    [TestCase("public static int Target() { int[] values = { 7 }; fixed (int* p = values) { return *p; } }")]
+    [TestCase("public static int* Target(int[] values) { fixed (int* p = values) { return p; } }")]
+    public async Task FixedStatementsLowerExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var (lowered, _) = await LowerMemberAsync(member);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     private static CSharpCompilation Compile(string subjectDeclaration, bool checkOverflow = false)
