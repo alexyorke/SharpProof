@@ -16,16 +16,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!TryCollectTupleTargets(operation.Target, tupleType, leaves, depth, literal))
         { return null; }
         var targets = leaves.ToImmutable();
-        var hasParameters = targets.Any(static leaf => leaf.Target is IParameterReferenceOperation);
-        if (hasParameters)
-        {
-            var captures = _context.OwnerCapturedStorage(Spend, Calls);
-            if (captures.IsDefault || targets.Any(leaf => leaf.Target is IParameterReferenceOperation parameter &&
-                captures.Contains(parameter.Parameter, SymbolEqualityComparer.Default)))
-            { return null; }
-        }
-        var hasLocations = targets.Any(static leaf => leaf.Target is IMemberReferenceOperation or IArrayElementReferenceOperation);
-        if (hasLocations && (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation))
+        if (!AdmitTupleTargets(targets, operation, out var hasParameters, out var hasLocations))
         { return null; }
         foreach (var leaf in targets)
         {
