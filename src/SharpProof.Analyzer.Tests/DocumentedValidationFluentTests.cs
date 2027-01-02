@@ -261,6 +261,71 @@ public sealed class DocumentedValidationFluentTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
+    [Test]
+    public async Task AValidatorWithMultipleConstructorsIsNotCompared()
+    {
+        const string multiple = """
+            public sealed class CreateItemValidator : Validator<CreateItemRequest>
+            {
+                public CreateItemValidator()
+                {
+                    RuleFor(x => x.Quantity).InclusiveBetween(1, 40);
+                }
+
+                public CreateItemValidator(bool strict)
+                {
+                    RuleFor(x => x.Quantity).InclusiveBetween(1, 20);
+                }
+            }
+            """;
+        var diagnostics = await AnalyzeAsync(multiple, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task AValidatorWithMultipleConstructorsSplitAcrossPartialDeclarationsIsNotCompared()
+    {
+        const string multiple = """
+            public sealed partial class CreateItemValidator : Validator<CreateItemRequest>
+            {
+                public CreateItemValidator()
+                {
+                    RuleFor(x => x.Quantity).InclusiveBetween(1, 40);
+                }
+            }
+            public sealed partial class CreateItemValidator
+            {
+                public CreateItemValidator(bool lenient)
+                {
+                }
+            }
+            """;
+        var diagnostics = await AnalyzeAsync(multiple, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task AValidatorWithASingleConstructorAndEmptyStaticConstructorStillReadsItsRules()
+    {
+        const string withStatic = """
+            public sealed class CreateItemValidator : Validator<CreateItemRequest>
+            {
+                static CreateItemValidator() { }
+
+                public CreateItemValidator()
+                {
+                    RuleFor(x => x.Quantity).InclusiveBetween(1, 40);
+                }
+            }
+            """;
+        var diagnostics = await AnalyzeAsync(withStatic, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "the HTTP entry admits 1 through 40");
+    }
+
     private const string EnableDataAnnotations = """
         public static class Startup
         {
