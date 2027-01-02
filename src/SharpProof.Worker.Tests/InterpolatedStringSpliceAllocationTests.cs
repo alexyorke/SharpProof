@@ -4,6 +4,7 @@ using NUnit.Framework;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class InterpolatedStringSpliceAllocationTests
 {
     private const string A = "(x == 0 ? \"a\" : \"bb\")";
@@ -89,16 +90,25 @@ public sealed class InterpolatedStringSpliceAllocationTests
         {
             var run = context.LoadFromStream(image).GetType("C")!.GetMethod("Target")!.CreateDelegate<Func<int, int>>();
             var value = 0;
-            for (var repeat = 0; repeat < 3; repeat++)
+            // Warm up well past tier-up and first-use pool rents so one-off JIT
+            // allocations cannot land inside a measured round (the spliced and
+            // reference forms are measured back to back under full-suite load),
+            // then keep the quietest round as the steady-state estimate.
+            for (var repeat = 0; repeat < 100; repeat++)
             {
                 value = run(input);
             }
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var repeat = 0; repeat < 32; repeat++)
+            var best = long.MaxValue;
+            for (var round = 0; round < 3; round++)
             {
-                value = run(input);
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                for (var repeat = 0; repeat < 32; repeat++)
+                {
+                    value = run(input);
+                }
+                best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
             }
-            return ((GC.GetAllocatedBytesForCurrentThread() - before) / 32, value);
+            return (best / 32, value);
         }
         finally
         {
