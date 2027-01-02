@@ -870,6 +870,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return ok;
     }
 
+    private static bool IsThreadStatic(IFieldSymbol field)
+    {
+        return CSharpOperationSemantics.HasThreadStaticAttribute(field) ||
+            field.AssociatedSymbol is IPropertySymbol property && CSharpOperationSemantics.HasThreadStaticAttribute(property);
+    }
+
     private static bool TryReadFieldValue(Dictionary<IFieldSymbol, object?> fields, IFieldSymbol field, out object? value)
     {
         if (!fields.TryGetValue(field, out value))
@@ -926,7 +932,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private static bool IsInitializedOnly(IFieldSymbol field)
     {
         return field is { IsStatic: true, IsConst: false, IsReadOnly: true, IsVolatile: false } &&
-            !CSharpOperationSemantics.HasThreadStaticAttribute(field);
+            !IsThreadStatic(field);
     }
 
     private bool Target(IOperation target, Frame frame, out (object? Owner, ISymbol? Symbol, int Index) place)
