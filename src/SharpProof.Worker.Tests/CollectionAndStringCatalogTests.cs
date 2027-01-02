@@ -61,6 +61,7 @@ public sealed class CollectionAndStringCatalogTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
+    [TestCase("[DoesNotThrow] public static string M(string a, string b) { return string.Concat(a, b); }")]
     [TestCase("[DoesNotThrow] public static string M(string a, string b, string c) { return string.Concat(a, b, c); }")]
     [TestCase("[DoesNotThrow] public static string M(string a, string b, string c, string d) { return string.Concat(a, b, c, d); }")]
     public async Task LongConcatenationsAreNotProvenThrowFree(string member)
@@ -68,6 +69,18 @@ public sealed class CollectionAndStringCatalogTests
         ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [TestCase(
+        "[DoesNotThrow] public static string M(string a, string b) { Contract.Requires(a == null || a.Length <= 10); Contract.Requires(b == null || b.Length <= 10); return string.Concat(a, b); }"
+    )]
+    public async Task BoundedTwoStringConcatenationIsProvenThrowFree(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("[DoesNotThrow] public static void M(System.Text.StringBuilder s) { s[^1] = 'a'; }")]
