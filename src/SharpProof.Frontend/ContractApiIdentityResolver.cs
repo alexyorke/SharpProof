@@ -16,8 +16,6 @@ internal sealed class ContractApiIdentityResolver
     private readonly Compilation _compilation;
     private readonly INamedTypeSymbol? _attribute;
     private readonly INamedTypeSymbol? _conditionalAttribute;
-    private ImmutableDictionary<IAssemblySymbol, bool> _compilationReferenceCache =
-        ImmutableDictionary.Create<IAssemblySymbol, bool>(SymbolEqualityComparer.Default);
     private ImmutableDictionary<string, AttributeResolution> _attributes =
         ImmutableDictionary.Create<string, AttributeResolution>(StringComparer.Ordinal);
     private ImmutableDictionary<INamedTypeSymbol, string> _knownAttributeMetadataNames =
@@ -84,11 +82,8 @@ internal sealed class ContractApiIdentityResolver
     internal bool IsResolvedContractAssembly(IAssemblySymbol assembly)
     {
         assembly = RepositoryParameterGuard.NotNull(assembly, nameof(assembly));
-        return assembly != null &&
-            Contract is { } contract &&
-            SymbolEqualityComparer.Default.Equals(
-                contract.ContainingAssembly,
-                assembly);
+        return Contract is { } contract &&
+            SymbolEqualityComparer.Default.Equals(contract.ContainingAssembly, assembly);
     }
 
     internal static ContractApiIdentityResolver ForCompilation(
@@ -170,11 +165,8 @@ internal sealed class ContractApiIdentityResolver
     {
         if (candidate == null ||
             !MetadataTypeName.Matches(candidate, metadataName) ||
-            candidate.Locations.Any(static location => location.IsInSource) ||
-            IsCompilationReference(candidate.ContainingAssembly))
-        {
-            return false;
-        }
+            candidate.Locations.Any(static location => location.IsInSource))
+        { return false; }
 
         var identity = candidate.ContainingAssembly?.Identity;
         return identity != null &&
@@ -182,23 +174,14 @@ internal sealed class ContractApiIdentityResolver
                 identity.Name,
                 AttributesAssemblyName,
                 StringComparison.Ordinal) &&
-            identity.Version == typeof(ContractApiIdentityResolver).Assembly.GetName().Version &&
-            string.IsNullOrEmpty(identity.CultureName);
+            identity.Version is { } version &&
+            IsCompatibleVersion(version);
     }
 
-    private bool IsCompilationReference(
-        IAssemblySymbol assembly)
+    private static bool IsCompatibleVersion(Version version)
     {
-        return assembly is not null &&
-            ImmutableInterlocked.GetOrAdd(ref _compilationReferenceCache,
-            assembly,
-            candidate => _compilation.References.Any(reference =>
-                reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference is CompilationReference &&
-                _compilation.GetAssemblyOrModuleSymbol(reference) is
-                    IAssemblySymbol referenced &&
-                SymbolEqualityComparer.Default.Equals(
-                    candidate,
-                    referenced))));
+        var major = typeof(ContractApiIdentityResolver).Assembly.GetName().Version!.Major;
+        return version.Major >= major && version.Major <= major + 1;
     }
 
     /// <summary>
@@ -235,17 +218,7 @@ internal sealed class ContractApiIdentityResolver
             Arity: 0
         } &&
         _attribute != null &&
-        InheritsFrom(candidate, _attribute);
-    }
-
-    private static bool InheritsFrom(
-        INamedTypeSymbol candidate,
-        INamedTypeSymbol expectedBase)
-    {
-        return RoslynSymbolFacts.IsOrDerivesFrom(
-            candidate,
-            expectedBase,
-            includeSelf: false);
+        RoslynSymbolFacts.IsOrDerivesFrom(candidate, _attribute, includeSelf: false);
     }
 
     private bool TryGetKnownAttributeMetadataName(

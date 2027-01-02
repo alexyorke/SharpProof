@@ -92,6 +92,49 @@ public sealed class ContractApiIdentityResolverTests
         Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Not.Null);
     }
 
+    [TestCase("2.9.9.9", null)]
+    [TestCase(null, "de")]
+    public void VersionOrCultureSkewedCompatibleContractMetadataIsAccepted(string? version, string? culture)
+    {
+        var reference = MetadataReference.CreateFromImage(EmitContractImage(validContractShape: true, version, culture));
+        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(reference));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(resolver.Contract, Is.Not.Null);
+            Assert.That(resolver.Result, Is.Not.Null);
+            Assert.That(resolver.Old, Is.Not.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Not.Null);
+        }
+    }
+
+    [Test]
+    public void FarFutureVersionContractMetadataIsRejected()
+    {
+        var reference = MetadataReference.CreateFromImage(EmitContractImage(validContractShape: true, "9.0.0.0"));
+        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(reference));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(resolver.Contract, Is.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Null);
+        }
+    }
+
+    [Test]
+    public void VersionSkewedInvalidContractShapeIsStillRejected()
+    {
+        var reference = MetadataReference.CreateFromImage(EmitContractImage(validContractShape: false, "9.9.9.9"));
+        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(reference));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(resolver.Contract, Is.Null);
+            Assert.That(resolver.Result, Is.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Null);
+        }
+    }
+
     [Test]
     public async Task InvalidContractShapeRejectsSamePackageAttributes()
     {
@@ -177,20 +220,22 @@ public sealed class ContractApiIdentityResolverTests
         return compilation;
     }
 
-    private static ImmutableArray<byte> EmitContractImage(bool validContractShape)
+    private static ImmutableArray<byte> EmitContractImage(bool validContractShape, string? version = null, string? culture = null)
     {
-        var version = typeof(ContractApiIdentityResolver).Assembly.GetName().Version
-            ?? throw new InvalidOperationException("SharpProof.Frontend has no assembly version.");
+        version ??= (typeof(ContractApiIdentityResolver).Assembly.GetName().Version
+            ?? throw new InvalidOperationException("SharpProof.Frontend has no assembly version.")).ToString();
         var conditional = validContractShape
             ? """
                 [System.Diagnostics.Conditional(
                     ConditionalSymbol)]
                 """
             : string.Empty;
+        var cultureAttribute = culture == null ? string.Empty : "[assembly: AssemblyCulture(\"" + culture + "\")]";
         var source = $$"""
             using System.Reflection;
 
             [assembly: AssemblyVersion("{{version}}")]
+            {{cultureAttribute}}
 
             namespace SharpProof.Attributes {
                 public static class Contract {
