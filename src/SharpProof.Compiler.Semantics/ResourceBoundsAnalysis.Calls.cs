@@ -58,12 +58,12 @@ internal sealed partial class ResourceBoundsAnalysis
             (!target.ReturnsVoid && !SupportedType(target.ReturnType)) ||
             target.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !SupportedType(parameter.Type)))
         { return Unknown("UnsupportedCall"); }
-        if (HasStaticConstructors(target.ContainingType))
-        { return Unknown("CallTypeInitializationUnknown"); }
         if (target.DeclaringSyntaxReferences.Length != 1 ||
             target.DeclaringSyntaxReferences[0].GetSyntax(_cancellation) is not MethodDeclarationSyntax declaration ||
             !_compilation.SyntaxTrees.Contains(declaration.SyntaxTree))
         { return Unknown("MissingCalleeBody"); }
+        if (HasEffectfulTypeInitialization(_compilation, target.ContainingType, _cancellation))
+        { return Unknown("CallTypeInitializationUnknown"); }
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(_compilation, declaration.SyntaxTree);
         var body = declaration.Body is { } block ? model.GetOperation(block, _cancellation) :
             declaration.ExpressionBody is { } arrow ? model.GetOperation(arrow.Expression, _cancellation) : null;
