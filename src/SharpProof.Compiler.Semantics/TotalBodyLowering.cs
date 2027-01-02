@@ -234,8 +234,10 @@ internal static class TotalBodyLowering
     {
         program = RepositoryParameterGuard.NotNull(program, nameof(program));
         return program.Blocks.SelectMany(block => block.Instructions).Any(instruction =>
-            instruction is IrCallInstruction { Receiver: null, Target: null } or
-                IrWriteInstruction { Region: IrWriteRegion.Element or IrWriteRegion.Field or IrWriteRegion.Parameter });
+            instruction is IrCallInstruction or
+                IrStoreInstruction or
+                IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } or
+                IrWriteInstruction { Region: not IrWriteRegion.Local });
     }
 
     internal static IEnumerable<IrTerm> BodyTerms(IrProgram program)
