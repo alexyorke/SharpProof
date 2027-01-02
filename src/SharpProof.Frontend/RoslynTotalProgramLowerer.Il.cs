@@ -124,8 +124,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                     var edge = _builder.CreateBlock("il:edge");
                     for (var slot = 0; slot < stack.Count; slot++)
                     {
-                        _builder.Assign(edge, site, storage[target][slot], stack[slot] is IrNullTerm
-                        ? factory.Null(factory.GetVariableInfo(storage[target][slot]).Type) : stack[slot]);
+                        _builder.Assign(edge, site, storage[target][slot],
+                            IlStore(factory, stack[slot], factory.GetVariableInfo(storage[target][slot]).Type));
                     }
                     _builder.Goto(edge, site, blocks[target]);
                     return edge;
@@ -254,11 +254,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             ? factory.Conditional(value, factory.Integer(stack, 1), factory.Integer(stack, 0)) : factory.Cast(stack, value);
     }
 
-    private static IrTerm IlStore(IrFactory factory, IrTerm value, IrTypeId type)
+    private IrTerm IlStore(IrFactory factory, IrTerm value, IrTypeId type)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         if (factory.GetTypeInfo(type).Kind is IrTypeKind.Reference or IrTypeKind.String)
-        { return value is IrNullTerm ? factory.Null(type) : value; }
+        { return value is IrNullTerm ? factory.Null(type) : Bridge(value, type); }
         return type == factory.BooleanType ? factory.Binary(IrBinaryOperator.NotEqual, value, factory.Integer(value.Type, 0)) : factory.Cast(type, value);
     }
 
@@ -285,6 +285,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             { left = factory.Null(right.Type); }
             if (right is IrNullTerm)
             { right = factory.Null(left.Type); }
+            if (left.Type != right.Type)
+            { (left, right) = (left.Type == factory.ObjectType ? left : factory.Cast(factory.ObjectType, left), right.Type == factory.ObjectType ? right : factory.Cast(factory.ObjectType, right)); }
             return factory.Binary(code is "Bne_un" or "Cgt_un" ? IrBinaryOperator.NotEqual : IrBinaryOperator.Equal, left, right);
         }
         if (code.EndsWith("_un", StringComparison.Ordinal))

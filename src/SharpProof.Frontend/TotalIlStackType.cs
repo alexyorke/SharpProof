@@ -69,10 +69,11 @@ internal readonly struct TotalIlStackType : IEquatable<TotalIlStackType>
     {
         if (Equals(other))
         { joined = this; return true; }
-        if (IsNullReference && other.IsReference)
-        { joined = other; return true; }
-        if (other.IsNullReference && IsReference)
-        { joined = this; return true; }
+        if (IsReference && other.IsReference)
+        {
+            joined = IsNullReference ? other : other.IsNullReference ? this : new(ObjectReferenceValue);
+            return true;
+        }
         if (NumericWidth == 32 && other.NumericWidth == 32)
         { joined = WidenBooleanCompatibleI4(); return true; }
         joined = default;
@@ -80,21 +81,17 @@ internal readonly struct TotalIlStackType : IEquatable<TotalIlStackType>
     }
 
     internal static bool CompatibleReferences(TotalIlStackType left, TotalIlStackType right)
-    {
-        return left.IsReference && right.IsReference &&
-            (left.Equals(right) || left.IsNullReference || right.IsNullReference);
-    }
+    { return left.IsReference && right.IsReference; }
 
     internal bool Accepts(ITypeSymbol? type)
     { return type is not null && Accepts(type.SpecialType); }
 
     internal bool Accepts(SpecialType type)
     {
-        if (type is SpecialType.System_Object or SpecialType.System_String)
-        {
-            var expected = type == SpecialType.System_Object ? ObjectReferenceValue : StringReferenceValue;
-            return _value == expected || IsNullReference;
-        }
+        if (type == SpecialType.System_Object)
+        { return IsReference; }
+        if (type == SpecialType.System_String)
+        { return _value is StringReferenceValue or NullReferenceValue; }
         if (type == SpecialType.System_Boolean)
         { return IsBooleanCompatibleI4; }
         var expectedWidth = NumericWidthFor(type);
