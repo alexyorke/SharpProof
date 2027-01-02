@@ -122,9 +122,17 @@ public sealed class DecimalOperatorLoweringTests
     [TestCase(
         "decimal Target(Box b) { b.F += 1; b.F++; b.P -= 2; b.P--; return b.F + b.P; } public sealed class Box { public decimal F; public decimal P { get; set; } }"
     )]
+    [TestCase(
+        "decimal? Target(Box b) { b.F += 1m; b.F++; b.P -= 2m; b.P--; return b.F + b.P; } public sealed class Box { public decimal? F; public decimal? P { get; set; } }"
+    )]
+    [TestCase("decimal? Target(decimal?[] a, int i) { a[i] += 1m; return a[i]++; }")]
+    [TestCase("decimal? Target(System.Span<decimal?> s, int i) { s[i] *= 2m; return s[i]--; }")]
     [TestCase("decimal Target(decimal? x) => (-x) ?? 0;")]
     [TestCase("bool Target(decimal? x) => x > 1;")]
     [TestCase("decimal Target(decimal? x) { x += 1; return x ?? 0; }")]
+    [TestCase("decimal Target(decimal? x) { x++; return x ?? 0; }")]
+    [TestCase("float Target(float? x) { x++; return x ?? 0f; }")]
+    [TestCase("double Target(double? x) { --x; return x ?? 0d; }")]
     [TestCase("decimal? Target(decimal? x, decimal? y) { x *= y; x -= y; return x; }")]
     [TestCase("decimal? Target(decimal? t, bool h) { t += h ? 1.5m : 2.5m; return t; }")]
     public void DecimalOperatorsLower(string member)
@@ -137,14 +145,40 @@ public sealed class DecimalOperatorLoweringTests
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
-    [TestCase("decimal Target(decimal? x) { x++; return x ?? 0; }")]
-    public void LiftedDecimalOperatorsStayUnsupported(string member)
+    [TestCase("decimal Target(decimal? x) { x++; return x ?? 0; }", nameof(IrExceptionKind.Overflow))]
+    [TestCase("double Target(double? x) { x++; return x ?? 0d; }", null)]
+    [TestCase("float Target(float? x) { x--; return x ?? 0f; }", null)]
+    public void LiftedFloatingIncrementPreservesDecimalOverflowFault(string member, string? expectedFault)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(result.IsExact, Is.False);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var faults = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>();
+        Assert.That(faults.SingleOrDefault()?.ExceptionKind.ToString(), Is.EqualTo(expectedFault));
+    }
+
+    [TestCase("void Target(decimal?[] a) { a[0]++; }", nameof(IrExceptionKind.Overflow))]
+    [TestCase("void Target(decimal?[] a) { a[0] += 1m; }", nameof(IrExceptionKind.Overflow))]
+    [TestCase("void Target(decimal?[] a) { a[0] /= 0m; }", nameof(IrExceptionKind.DivideByZero))]
+    public void LiftedDecimalArrayMutationPreservesWriteAndFault(string member, string expectedFault)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(
+            instructions.OfType<IrWriteInstruction>().Any(static write => write.Region == IrWriteRegion.Element),
+            Is.True
+        );
+        Assert.That(
+            instructions.OfType<IrThrowInstruction>().Any(fault => fault.ExceptionKind.ToString() == expectedFault),
+            Is.True
+        );
     }
 }
