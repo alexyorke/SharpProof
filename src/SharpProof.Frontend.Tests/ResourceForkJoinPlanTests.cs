@@ -81,7 +81,21 @@ public sealed class ResourceForkJoinPlanTests
         Assert.That(plan.Children[0].SemanticModel!.Compilation, Is.SameAs(compilation));
     }
 
-    [TestCase("=> Task.WhenAll(Task.Run(() => Child(n)));")]
+    [TestCase("public static Task Target(int n)", "=> Task.WhenAll(Task.Run(() => Child(n)));")]
+    [TestCase("public static async Task Target(int n)", "=> await Task.WhenAll(Task.Run(() => Child(n))).ConfigureAwait(false);")]
+    public async Task ASingleChildJoinHasOneChildPlan(string signature, string body)
+    {
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var (compilation, method) = await CreateAsync(body, signature);
+        var plan = ResourceForkJoinPlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(plan, Is.Not.Null);
+        Assert.That(plan!.Children, Has.Length.EqualTo(1));
+        Assert.That(plan.Children[0].TargetMethod.Name, Is.EqualTo("Child"));
+    }
+
     [TestCase("=> Task.WhenAll(Task.Run(() => Child(n)), Task.Run(async () => { await Task.Yield(); Child(n); }));")]
     [TestCase("=> Task.WhenAll(Task.Run(() => Child(n), default(System.Threading.CancellationToken)), Task.Run(() => Child(n)));")]
     [TestCase("=> Task.WhenAll(Task.Run(() => { Child(n); Child(n); }), Task.Run(() => Child(n)));")]
@@ -144,6 +158,8 @@ public sealed class ResourceForkJoinPlanTests
         );
     }
 
+    [TestCase(0, false)]
+    [TestCase(1, true)]
     [TestCase(2, true)]
     [TestCase(16, true)]
     [TestCase(17, false)]
