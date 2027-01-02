@@ -47,6 +47,12 @@ public sealed class StringSliceTests
     [TestCase(
         "[DoesNotThrow] public static int M(string s) { Contract.Requires(s != null && s.Length > 2); var c = s[^1]; return s[1..^1].Length; }"
     )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(string s, int a) { Contract.Requires(s != null && a >= 0 && a < s.Length); _ = s[(Index)a]; return 1; }"
+    )]
+    [TestCase(
+        "public static int M(string s, int a) { Contract.Requires(s != null && a < 0); Contract.Ensures(Contract.Result<int>() == 0); try { _ = s[(Index)a]; return 1; } catch (IndexOutOfRangeException) { return 0; } }"
+    )]
     public async Task TheOrderAndTheFaultsAreProven(string member)
     {
         var result = await ResultAsync(member);
@@ -80,6 +86,7 @@ public sealed class StringSliceTests
     [TestCase(
         "public static int M(string s) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<int>() == 0); try { var r = s[1..]; return 0; } catch (ArgumentOutOfRangeException) { return 1; } }"
     )]
+    [TestCase("[DoesNotThrow] public static int M(string s, int a) { Contract.Requires(s != null); _ = s[(Index)a]; return 1; }")]
     public async Task AFaultOrAnEarlyReturnIsRefuted(string member)
     {
         var result = await ResultAsync(member);

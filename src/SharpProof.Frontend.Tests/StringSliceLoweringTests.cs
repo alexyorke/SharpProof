@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -15,6 +16,8 @@ public sealed class StringSliceLoweringTests
     [TestCase("short n = 1; string x = s[n..]; return x.Length;")]
     [TestCase("return s[^a];")]
     [TestCase("return s[^1];")]
+    [TestCase("return s[(System.Index)a] == 'x' ? 1 : 0;")]
+    [TestCase("return s[(System.Index)(a + 1)] == 'x' ? 1 : 0;")]
     [TestCase("return s[s.IndexOf('/')..].Length;")]
     [TestCase("return s[(a == 0 ? 0 : a)..(b < 0 ? s.Length : b)].Length;")]
     [TestCase("return s[^a..(b < 0 ? s.Length : b)].Length;")]
@@ -59,6 +62,46 @@ public sealed class StringSliceLoweringTests
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([divisor])));
         }
+    }
+
+    [TestCase("s[(System.Index)(1 / n)]")]
+    public void ConvertedIndexReadsWithFaultingOperandsLowerExactly(string read)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { string s = null; try { _ = " + read + "; return 0; } " +
+            "catch (System.DivideByZeroException) { return 1; } catch (System.NullReferenceException) { return 2; } }");
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ConvertedIndexReadsCaptureTheReceiverBeforeTheOperand()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { string s = \"abcdef\"; try { _ = s[(System.Index)(s = \"x\").Length]; return 1; } " +
+            "catch (System.IndexOutOfRangeException) { return -1; } }");
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var replay = Execute(subject, lowering, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(1L));
+        Assert.That(replay.ReturnValue.Integer, Is.EqualTo(subject.Invoke([])));
+    }
+
+    private static IrProgramExecutionResult Execute(TypedProgramSubject subject, FrontendProgramLoweringResult lowering,
+        ImmutableArray<object> arguments)
+    {
+        var factory = subject.Factory;
+        var inputs = ImmutableDictionaryCapture.Create(
+            subject.Context.Parameters, binding => binding.Entry, binding => subject.Value(binding.Entry, arguments[binding.Parameter.Ordinal])
+        );
+        var options = new IrProgramReplayOptions(request =>
+            factory.GetTypeInfo(factory.GetVariableInfo(request.Variable).Type).CreateDefaultValue(factory)
+        );
+        return new IrProgramInterpreter(factory).Execute(
+            lowering.Program, inputs, 1000, options, TestContext.CurrentContext.CancellationToken
+        );
     }
 
     [TestCase("(i = -1)..(first ? ++i : i++)")]
