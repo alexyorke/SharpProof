@@ -79,7 +79,7 @@ public sealed class AnalyzerCoreEffectCoverageTests
 
     [TestCase("var value = new object(); return x;", "Allocates", "SharpProofEffect.Throws")]
     [TestCase("lock (gate) { } return x;", "Synchronizes", "SharpProofEffect.Throws | SharpProofEffect.Allocates")]
-    [TestCase("return State;", "ReadsReceiverState", "SharpProofEffect.Throws")]
+    [TestCase("return State;", "ReadsStaticState", "SharpProofEffect.Throws")]
     [TestCase(
         "values[0] = x; return x;",
         "WritesArgumentState",
