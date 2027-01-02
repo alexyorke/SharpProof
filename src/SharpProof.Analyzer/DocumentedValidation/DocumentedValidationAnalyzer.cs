@@ -670,16 +670,8 @@ internal static class DocumentedValidationAnalyzer
         (string Name, string? Source) binding,
         DeclarationScope scope)
     {
-        var declared = ImmutableArray.CreateBuilder<(HttpEntryRoute Route, NamedSchema Declaration)>();
-        foreach (var route in routes)
-        {
-            foreach (var declaration in openApi.Declarations(route.Verb, route.Route, binding.Name, scope, binding.Source))
-            {
-                declared.Add((route, declaration));
-            }
-        }
-
-        return declared.ToImmutable();
+        return routes.SelectMany(route => openApi.Declarations(route.Verb, route.Route, binding.Name, scope, binding.Source)
+            .Select(declaration => (route, declaration))).ToImmutableArray();
     }
 
     private static bool TryDocumented(
@@ -711,20 +703,15 @@ internal static class DocumentedValidationAnalyzer
         var upperBounded = upper < maximum;
         if (lowerBounded && upperBounded)
         {
-            return Number(lower) + " through " + Number(upper);
+            return lower.ToString(CultureInfo.InvariantCulture) + " through " + upper.ToString(CultureInfo.InvariantCulture);
         }
 
         if (lowerBounded)
         {
-            return "at least " + Number(lower);
+            return "at least " + lower.ToString(CultureInfo.InvariantCulture);
         }
 
-        return upperBounded ? "at most " + Number(upper) : "no bound";
-    }
-
-    private static string Number(long value)
-    {
-        return value.ToString(CultureInfo.InvariantCulture);
+        return upperBounded ? "at most " + upper.ToString(CultureInfo.InvariantCulture) : "no bound";
     }
 
     private static Reasons EntryReasons(bool declaredBounds)
@@ -736,21 +723,7 @@ internal static class DocumentedValidationAnalyzer
             "the HTTP entry admits ");
     }
 
-    private sealed class Reasons
-    {
-        public Reasons(string nonNullGap, string boundsGap, string admitsPrefix)
-        {
-            NonNullGap = RepositoryParameterGuard.NotNull(nonNullGap, nameof(nonNullGap));
-            BoundsGap = RepositoryParameterGuard.NotNull(boundsGap, nameof(boundsGap));
-            AdmitsPrefix = RepositoryParameterGuard.NotNull(admitsPrefix, nameof(admitsPrefix));
-        }
-
-        public string NonNullGap { get; }
-
-        public string BoundsGap { get; }
-
-        public string AdmitsPrefix { get; }
-    }
+    private readonly record struct Reasons(string NonNullGap, string BoundsGap, string AdmitsPrefix);
 
     private static string JoinSentences(ImmutableArray<DocumentedClaim> claims)
     {
@@ -760,13 +733,8 @@ internal static class DocumentedValidationAnalyzer
     private static bool IsCandidate(IMethodSymbol method)
     {
         return method.MethodKind == MethodKind.Ordinary &&
-            !method.IsOverride &&
-            !method.IsVirtual &&
-            !method.IsAbstract &&
             !method.IsPartialDefinition &&
             method.PartialImplementationPart is null &&
-            method.ExplicitInterfaceImplementations.IsEmpty &&
-            method.ContainingType.TypeKind != TypeKind.Interface &&
             !method.DeclaringSyntaxReferences.IsDefaultOrEmpty;
     }
 
