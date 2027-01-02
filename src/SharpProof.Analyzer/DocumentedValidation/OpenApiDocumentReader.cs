@@ -141,8 +141,13 @@ internal sealed class OpenApiDocument
 
 internal static class OpenApiDocumentReader
 {
-    private static readonly ImmutableArray<string> Verbs =
+    internal static readonly ImmutableArray<string> Verbs =
         ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
+
+    internal static string? HttpVerb(string? name) =>
+        name is { Length: >= 3 } && Verbs.Contains(name, StringComparer.OrdinalIgnoreCase)
+            ? name.ToUpperInvariant()
+            : null;
 
     private const string SchemaReferencePrefix = "#/components/schemas/";
 
