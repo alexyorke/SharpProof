@@ -510,4 +510,63 @@ public sealed class ConversionAndUserOperatorLoweringTests
 
         Assert.That(lowered.IsExact, Is.EqualTo(expectedExact), lowered.Classification.Abstention.ToString());
     }
+
+    [Test]
+    public async Task ExternalMetadataInOperatorWithIdentityConversionExposesLocalStorage()
+    {
+        const string declaration =
+            "public struct ExtCell { public int Value; "
+            + "public static int operator +(in ExtCell c) { System.Runtime.CompilerServices.Unsafe.AsRef(in c).Value = 99; return 0; } }";
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        var library = CSharpCompilation.Create(
+            "ExtCellLibrary",
+            [CSharpSyntaxTree.ParseText(declaration)],
+            TestMetadataReferences.Platform,
+            options
+        );
+        using var image = new MemoryStream();
+        Assert.That(library.Emit(image).Success, Is.True);
+
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Consumer { "
+                + "public static int CheckIdentityCast(ExtCell c) { _ = +(ExtCell)c; return c.Value; } "
+                + "public static int CheckDirect(ExtCell c) { _ = +c; return c.Value; } }"
+        );
+        var compilation = CSharpCompilation.Create(
+            "Consumer",
+            [tree],
+            TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(image.ToArray())),
+            options
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .ToArray();
+
+        foreach (var method in methods)
+        {
+            var symbol = model.GetDeclaredSymbol(method)!;
+            var factory = new IrFactory();
+            var context = new TotalLoweringContext(factory, symbol) { Compilation = compilation };
+            var paramVar = context.Variable(symbol.Parameters[0]);
+            var graph = ControlFlowGraph.Create(method, model, TestContext.CurrentContext.CancellationToken)!;
+            var lowered = RoslynProgramLowering.LowerCandidate(
+                graph,
+                context,
+                static _ => true,
+                null,
+                TestContext.CurrentContext.CancellationToken,
+                opaqueCalls: true
+            );
+
+            Assert.That(lowered.IsExact, Is.True, $"{method.Identifier.ValueText}: {lowered.Classification.Abstention}");
+            var writesParam = lowered.Program.Blocks
+                .SelectMany(static block => block.Instructions)
+                .OfType<IrAssignInstruction>()
+                .Any(assign => assign.Target == paramVar);
+            Assert.That(writesParam, Is.True, $"{method.Identifier.ValueText} did not emit IrAssignInstruction for parameter storage");
+        }
+    }
 }
