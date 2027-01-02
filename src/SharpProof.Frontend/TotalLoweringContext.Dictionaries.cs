@@ -48,15 +48,7 @@ internal sealed partial class TotalLoweringContext
     internal void TrackDefaultDictionaries(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        TrackFreshCollections(graph, CollectionOriginKind.DefaultMap);
         TrackFreshCollections(graph, CollectionOriginKind.DefaultMapOrigin);
-    }
-
-    internal bool IsDefaultDictionary(IOperation operation)
-    {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation) ||
-            IsTrackedCollection(operation, CollectionOriginKind.DefaultMap);
     }
 
     internal static bool IsDictionaryReceiverType(ITypeSymbol? type)
