@@ -39,7 +39,9 @@ public sealed class StaticFieldReadConditionalAfterHeapObservationTests
 
     // Straight-line and no-heap shapes were already exact; the single-arm
     // shapes flip to exact, including (genH) a heap observation inside the
-    // condition. Both-arm, other-owner, nested, and later-read shapes stay
+    // condition and decision chains (&&/|| conditions and nested
+    // conditionals) whose single candidate leaf is reached along one
+    // decision path. Both-arm, other-owner, and later-read shapes stay
     // refused,
     // as do calls outside the candidate arm, whose lowering could consult
     // the initialized-owner state on a path where the initializer did not run.
@@ -57,8 +59,8 @@ public sealed class StaticFieldReadConditionalAfterHeapObservationTests
     [TestCase("P11-binary-arm", "int Target(Box b) { var v = b.Value; return v > 0 ? D.P + 1 : 0; }", true)]
     [TestCase("P12-assign-return-x", "int Target(Box b) { var v = b.Value; var x = v > 0 ? D.P : 0; return x; }", true)]
     [TestCase("P13-heap-other-arm", "int Target(Box b) { var v = b.Value; return v > 0 ? D.P : b.Value; }", true)]
-    [TestCase("P14-and-condition", "int Target(Box b, int n) { var v = b.Value; return v > 0 && n > 0 ? D.P : 0; }", false)]
-    [TestCase("P15-nested-arm", "int Target(Box b, int n) { var v = b.Value; return v > 0 ? (n > 0 ? D.P : 0) : 0; }", false)]
+    [TestCase("P14-and-condition", "int Target(Box b, int n) { var v = b.Value; return v > 0 && n > 0 ? D.P : 0; }", true)]
+    [TestCase("P15-nested-arm", "int Target(Box b, int n) { var v = b.Value; return v > 0 ? (n > 0 ? D.P : 0) : 0; }", true)]
     [TestCase("P16-later-other-owner", "int Target(Box b) { var v = b.Value; var x = v > 0 ? D.P : 0; return x + E.P; }", false)]
     [TestCase("P17-stmt-form", "int Target(Box b) { var v = b.Value; int x; if (v > 0) { x = D.P; } else { x = 0; } return x; }", true)]
     [TestCase("P18-other-arm-call", "int Target(Box b) { var v = b.Value; return v > 0 ? D.P : Aux.Foo(v); }", false)]
@@ -92,6 +94,23 @@ public sealed class StaticFieldReadConditionalAfterHeapObservationTests
     [TestCase("P34-binary-head-call-after-join", "int Target(Box b) { return (b.Value > 0 ? D.P : 0) + Aux.Foo(1); }", false)]
     // Right-operand conditional is already exact before genH (guarded route).
     [TestCase("P35-binary-head-right-conditional", "int Target(Box b) { return 1 + (b.Value > 0 ? D.P : 0); }", true)]
+    // Decision chains: &&/|| decompose into further condition blocks and
+    // nested conditionals into nested decision blocks; the planner walks
+    // the single candidate path, collecting condition observations along
+    // it. A shared exit arm reached from several chain blocks is the same
+    // read operation on every such path and counts once.
+    [TestCase("P36-and-false-shared-arm", "int Target(Box b, int n) { var v = b.Value; return v > 0 && n > 0 ? 0 : D.P; }", true)]
+    [TestCase("P37-or-true-shared-arm", "int Target(Box b, int n) { var v = b.Value; return v > 0 || n > 0 ? D.P : 0; }", true)]
+    [TestCase("P38-or-false-arm", "int Target(Box b, int n) { var v = b.Value; return v > 0 || n > 0 ? 0 : D.P; }", true)]
+    [TestCase("P39-nested-false-arm", "int Target(Box b, int n) { var v = b.Value; return v > 0 ? 0 : (n > 0 ? D.P : 0); }", true)]
+    [TestCase("P40-and-heap-second-condition", "int Target(Box b) { var v = b.Value; return v > 0 && b.Value > 0 ? D.P : 0; }", true)]
+    [TestCase("P41-triple-and", "int Target(Box b, int n) { var v = b.Value; return v > 0 && n > 0 && n < 10 ? D.P : 0; }", true)]
+    [TestCase("P42-and-stmt-true-arm", "int Target(Box b, int n) { var v = b.Value; int x; if (v > 0 && n > 0) { x = D.P; } else { x = 0; } return x; }", true)]
+    [TestCase("P43-and-stmt-false-arm", "int Target(Box b, int n) { var v = b.Value; int x; if (v > 0 && n > 0) { x = 0; } else { x = D.P; } return x; }", true)]
+    [TestCase("P44-and-both-arms", "int Target(Box b, int n) { var v = b.Value; return v > 0 && n > 0 ? D.P : D.Q; }", false)]
+    [TestCase("P45-and-call-in-second-condition", "int Target(Box b, int n) { var v = b.Value; return v > 0 && Aux.Foo(v) > 0 ? D.P : 0; }", false)]
+    [TestCase("P46-and-other-arm-call", "int Target(Box b, int n) { var v = b.Value; return v > 0 && n > 0 ? D.P : Aux.Foo(v); }", false)]
+    [TestCase("P47-nested-outer-other-owner", "int Target(Box b, int n) { var v = b.Value; return v > 0 ? (n > 0 ? D.P : 0) : D.Q; }", false)]
     public void ConditionalStaticReadAfterHeapObservation(string label, string member, bool expectedExact)
     {
         ArgumentNullException.ThrowIfNull(label);
