@@ -144,6 +144,40 @@ public sealed class RefStructArrayMiscLoweringTests
         Assert.That(Lower(caller).IsExact, Is.True);
     }
 
+    [Test]
+    public void StringBuilderThreeArgHandlerCreationEmitsOpaqueCallSnapshot()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "string Target() { var h = new System.Text.StringBuilder.AppendInterpolatedStringHandler(0, 1, null); return \"\"; }",
+            admitsUnknownCalls: true
+        );
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var call = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [Test]
+    public void StringBuilderHandlerCreationPreservesNamedArgumentSourceOrder()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Text.StringBuilder sb, string a, string b) { var h = new System.Text.StringBuilder.AppendInterpolatedStringHandler(stringBuilder: sb, formattedCount: a.GetHashCode(), literalLength: b.Trim().Length); return 0; }",
+            admitsUnknownCalls: true
+        );
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var names = calls.Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)).ToArray();
+        Assert.That(names.Last(), Does.Contain("#ctor"));
+        var first = Array.FindIndex(names, static name => name.Contains("GetHashCode", StringComparison.Ordinal));
+        var second = Array.FindIndex(names, static name => name.Contains("Trim", StringComparison.Ordinal));
+        Assert.That(first, Is.GreaterThanOrEqualTo(0));
+        Assert.That(second, Is.GreaterThan(first));
+        Assert.That(calls.Last().Arguments, Has.Length.EqualTo(3));
+    }
+
     [TestCase("int Target(System.ReadOnlySpan<char> s, int i) { var part = s[..i]; return part.Length; }")]
     [TestCase("int Target(System.ReadOnlySpan<char> s, int i) { var part = s[i..]; return part.Length; }")]
     [TestCase("int Target(System.ReadOnlySpan<char> s, int a, int b) { var part = s[a..b]; return part.Length; }")]
