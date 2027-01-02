@@ -28,13 +28,33 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("void Target(ref dynamic result) { result = null; }")]
-    public void DynamicOutputDoesNotAdmitRefInputs(string member)
+    [TestCase("void Target(ref dynamic result) { result = null; }", true)]
+    [TestCase("object Target(ref dynamic result, object value) { result = value; return result; }", true)]
+    [TestCase("object Target(ref dynamic result) => result;", false)]
+    public void DynamicOutputAdmitsRefInputs(string member, bool writes)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
         subject.Context.AdmitsReferenceParameters = true;
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(write => write.Region == IrWriteRegion.Parameter), Is.EqualTo(writes));
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [TestCase("object Target(ref dynamic result) => result + 1;")]
+    [TestCase("void Target(ref dynamic result) { result.Foo(); }")]
+    public void DynamicOutputLowersRuntimeBinderOperationsAsOpaqueCalls(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Is.Not.Empty);
     }
 
     [TestCase("int Target(bool h, out int y) { y = h ? 1 : 2; return y; }", "true 0")]
