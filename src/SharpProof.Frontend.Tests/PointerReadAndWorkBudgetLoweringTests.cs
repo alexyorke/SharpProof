@@ -90,6 +90,7 @@ public sealed class PointerReadAndWorkBudgetLoweringTests
     [TestCase("public static unsafe int Target(Point* p) => p->X;")]
     [TestCase("public static unsafe int Target(int* p) { int* local = p; return *local; }")]
     [TestCase("public static unsafe int Target(int x) => *&x;")]
+    [TestCase("public static unsafe int* Target(int x) => &x;")]
     [TestCase("public static unsafe int Target(Point s) => (&s)->X;")]
     [TestCase("public static unsafe byte Target(Holder h, int i) => h.BytesPtr[i];")]
     [TestCase("public static unsafe int Target(Holder h) => *h.IntsPtr;")]
@@ -157,7 +158,6 @@ public sealed class PointerReadAndWorkBudgetLoweringTests
     [TestCase("public static unsafe void Target(nint addr) { ((Point*)addr)->Inc(); }")]
     [TestCase("public static unsafe void Target(Packet p) { Take(ref p.Bytes[0]); } static void Take(ref byte b) { b = 1; }")]
     [TestCase("public static unsafe void Target(nint addr) { ref int r = ref ((int*)addr)[0]; r = 1; }")]
-    [TestCase("public static unsafe int* Target(int x) => &x;")]
     [TestCase("public static unsafe int Target(int x) => __refvalue(__makeref(x), int);")]
     public void UnsafePointerWritesAndAddressEscapesStayUnsupported(string member)
     {

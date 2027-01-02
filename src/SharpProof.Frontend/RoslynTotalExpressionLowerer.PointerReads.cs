@@ -45,7 +45,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (PointerAccessOperands(target) is not { } children)
         { return null; }
-        if (children.Length == 2 && UnwrapFixedBufferField(children[0]) is { } fixedBuffer)
+        var fixedCandidate = children.Length == 2 ? children[0] : null;
+        while (fixedCandidate is IParenthesizedOperation or
+            IConversionOperation { OperatorMethod: null, Conversion.IsImplicit: true })
+        {
+            fixedCandidate = fixedCandidate is IParenthesizedOperation parenthesized ? parenthesized.Operand
+                : ((IConversionOperation)fixedCandidate).Operand;
+        }
+        if (fixedCandidate is IFieldReferenceOperation { Field: { IsFixedSizeBuffer: true, FixedSize: > 0 } } fixedBuffer)
         { return mutation == null || assignment != null ? LowerFixedBufferAccess(operation, fixedBuffer, children[1], block, depth) : null; }
         if (!CSharpOperationSemantics.IsDataPointerType(children[0].Type))
         { return null; }
@@ -76,26 +83,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
             operation.Type is not { } resultType || !CSharpOperationSemantics.IsValueDomain(resultType))
         { return null; }
 
-        var addressValue = operation switch
-        {
-            IBinaryOperation { OperatorMethod: null, IsLifted: false,
-                OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or
-                    BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
-                    BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual } binary =>
-                CSharpOperationSemantics.IsDataPointerType(binary.LeftOperand.Type) ||
-                CSharpOperationSemantics.IsDataPointerType(binary.RightOperand.Type),
-            IConversionOperation { OperatorMethod: null, IsTryCast: false,
-                Conversion: { Exists: true, IsUserDefined: false }, Operand.Type: { } source } =>
-                CSharpOperationSemantics.IsDataPointerType(source) && !CSharpOperationSemantics.IsPointerType(resultType) ||
-                CSharpOperationSemantics.IsDataPointerType(resultType) && !CSharpOperationSemantics.IsPointerType(source),
-            _ => false
-        };
-        if (!addressValue)
+        if (!IsPointerArithmetic(operation))
         { return null; }
         var operands = LowerPointerOperands(operation, block, depth);
         return operands.Classification.IsExact
             ? new(Unknown(operation, operands.Continuation, _context.Type(resultType)), operands.Continuation, FrontendSubsetClassification.Exact)
             : operands;
+    }
+
+    private static bool IsPointerArithmetic(IOperation operation)
+    {
+        return operation is IConversionOperation { OperatorMethod: null, IsTryCast: false,
+                Conversion: { Exists: true, IsUserDefined: false }, Operand.Type: { } sourceType } &&
+            (CSharpOperationSemantics.IsDataPointerType(sourceType) &&
+                    !CSharpOperationSemantics.IsPointerType(operation.Type) ||
+                CSharpOperationSemantics.IsDataPointerType(operation.Type) &&
+                    !CSharpOperationSemantics.IsPointerType(sourceType)) ||
+            operation is IBinaryOperation { OperatorMethod: null, IsLifted: false,
+                OperatorKind: not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals) } or
+                IAddressOfOperation &&
+            (CSharpOperationSemantics.IsDataPointerType(operation.Type) ||
+                operation.ChildOperations.Any(static child => CSharpOperationSemantics.IsDataPointerType(child.Type)));
     }
 
     // Only the effects of a discarded address matter. Walk built-in address
@@ -124,10 +132,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
         foreach (var operand in operation.ChildOperations)
         {
-            var address = CSharpOperationSemantics.IsDataPointerType(operand.Type) && operand is
-                IParenthesizedOperation or IAddressOfOperation or
-                IConversionOperation { OperatorMethod: null, Conversion.IsUserDefined: false, IsTryCast: false } or
-                IBinaryOperation { OperatorMethod: null, IsLifted: false, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract };
+            var address = CSharpOperationSemantics.IsDataPointerType(operand.Type) && IsPointerArithmetic(operand);
             var evaluated = address
                 ? LowerPointerOperands(operand, block, depth + 1)
                 : LowerBodyValue(operand, block, depth + 1);
@@ -252,32 +257,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return children.Length == (indexed ? 2 : 1) ? children : null;
     }
 
-    private static IFieldReferenceOperation? UnwrapFixedBufferField(IOperation operation)
-    {
-        var current = operation;
-        while (current is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, Conversion.IsImplicit: true })
-        {
-            current = current is IParenthesizedOperation p ? p.Operand : ((IConversionOperation)current).Operand;
-        }
-        return current is IFieldReferenceOperation { Field: { IsFixedSizeBuffer: true, FixedSize: > 0 } } field ? field : null;
-    }
-
     private static bool IsConstantInBounds(IOperation indexOp, int fixedSize)
     {
-        if (!indexOp.ConstantValue.HasValue)
+        if (!indexOp.ConstantValue.HasValue || indexOp.ConstantValue.Value is not { } value)
         { return false; }
-        return indexOp.ConstantValue.Value switch
-        {
-            sbyte v => v >= 0 && v < fixedSize,
-            byte v => v < fixedSize,
-            short v => v >= 0 && v < fixedSize,
-            ushort v => v < fixedSize,
-            int v => v >= 0 && v < fixedSize,
-            uint v => v < (uint)fixedSize,
-            long v => v >= 0 && v < fixedSize,
-            ulong v => v < (ulong)fixedSize,
-            _ => false
-        };
+        return value is ulong or uint
+            ? System.Convert.ToUInt64(value) < (ulong)fixedSize
+            : System.Convert.ToInt64(value) is var signed && signed >= 0 && signed < fixedSize;
     }
 
     private bool IsPointerReadRefOrWriteTarget(IOperation operation)

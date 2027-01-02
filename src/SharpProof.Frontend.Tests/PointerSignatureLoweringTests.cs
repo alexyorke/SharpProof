@@ -71,6 +71,7 @@ public sealed class PointerSignatureLoweringTests
     [TestCase("public static int* Target(PointerBox box) => box != null ? box.Pointer : null;")]
     [TestCase("public static void Target(int* value) { PointerBox.StaticPointer = value; }")]
     [TestCase("public static void Target(PointerBox box, delegate*<int> callback) { if (box != null) box.Callback = callback; }")]
+    [TestCase("public static int* Target(int value) => &value;")]
     [TestCase("public static int Target(int* value) => *value;")]
     [TestCase("public static int Target(int* value, int index) => value[index];")]
     [TestCase("public static int Target(UnmanagedPair* value) => value->Left;")]
@@ -279,7 +280,6 @@ public sealed class PointerSignatureLoweringTests
         await Task.CompletedTask;
     }
 
-    [TestCase("public static int* Target(int value) => &value;")]
     [TestCase("public static int* Target(int* value) { value++; return value; }")]
     [TestCase("public static int* Target(int* value) { value += 2; return value; }")]
     [TestCase("public static int* Target(int* value) { var p = value; p++; return p; }")]

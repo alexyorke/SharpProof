@@ -137,6 +137,50 @@ public sealed class InterlockedAndUnsafeLoweringTests
         Assert.That(calls, Is.Not.Empty);
     }
 
+    [TestCase("public static unsafe int Target(int* p) => System.Threading.Interlocked.Increment(ref *p);")]
+    [TestCase("public static unsafe int Target(int* p, int i) => System.Threading.Interlocked.Increment(ref p[i]);")]
+    [TestCase("public static unsafe void Target(int* p, int v) { System.Threading.Volatile.Write(ref *p, v); }")]
+    [TestCase("public static unsafe int Target(Point* p) => System.Threading.Interlocked.Increment(ref p->X);")]
+    [TestCase("public static unsafe int Target(NestedPoint* p) => System.Threading.Interlocked.Increment(ref p->Inner.X);")]
+    [TestCase("public static unsafe int Target(int x) { System.Threading.Interlocked.Increment(ref *&x); return x; }")]
+    public void UnsafePointerRefArgumentsLowerWithOpaqueAllEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        const string types = """
+            public struct Point { public int X; }
+            public struct NestedPoint { public Point Inner; }
+            """;
+        var lowered = LowerUnsafeMember(types + "\npublic static class C { " + member + " }");
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
+            .Where(call => IrOpaqueCallSite.Effects(lowered.Program.Factory, call.Operation) == IrOpaqueCallEffects.All)
+            .ToArray();
+        Assert.That(calls, Is.Not.Empty);
+    }
+
+    [TestCase("public static int Target(RefBox b) => System.Threading.Interlocked.Increment(ref b.RefItem);")]
+    [TestCase("public static int Target(RefBox b, int i) => System.Threading.Interlocked.Increment(ref b[i]);")]
+    public void RefReturnPropertyRefArgumentsStayRefused(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        const string types = """
+            public sealed class RefBox
+            {
+                private int _x;
+                public ref int RefItem => ref _x;
+                public ref int this[int i] => ref _x;
+            }
+            """;
+        var lowered = LowerUnsafeMember(types + "\npublic static class C { " + member + " }");
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase("var data = new int[1]; System.Threading.Interlocked.Add(location1: ref data[2], value: 1 / x);")]
     [TestCase("var data = new int[1]; System.Threading.Interlocked.Add(value: 1 / x, location1: ref data[2]);")]
     [TestCase("Box box = null; System.Threading.Interlocked.Add(location1: ref box.Value, value: 1 / x);")]
@@ -437,6 +481,46 @@ public sealed class InterlockedAndUnsafeLoweringTests
             opaqueCalls: true
         );
         return (lowered, context, symbol);
+    }
+
+    private static FrontendProgramLoweringResult LowerUnsafeMember(string source)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "InterlockedPointerSubject",
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var declaration = tree
+            .GetRoot(token)
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(method => method.Identifier.ValueText == "Target");
+        var symbol = (IMethodSymbol)model.GetDeclaredSymbol(declaration, token)!;
+        var graph = ControlFlowGraph.Create(declaration, model, token)!;
+        var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), symbol)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsOutParameters = true,
+            AdmitsReferenceParameters = true,
+        };
+        context.ModelReceiver();
+        return RoslynProgramLowering.LowerCandidate(
+            graph,
+            context,
+            static frame =>
+            {
+                frame.SourceCallPreconditions = [];
+                return true;
+            },
+            resolveIl: null,
+            token,
+            opaqueCalls: true
+        );
     }
 
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
