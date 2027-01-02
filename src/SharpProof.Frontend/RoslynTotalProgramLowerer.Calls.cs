@@ -110,12 +110,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (!SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType))
             { return null; }
-            if (!method.IsReadOnly)
-            {
-                if (!_expressions.TryReferenceArgumentStorage(receiver, out var storage))
-                { return null; }
-                mutatedReceiver = storage;
-            }
+            if (_expressions.TryReferenceArgumentStorage(receiver, out var storage))
+            { mutatedReceiver = storage; }
+            else if (!method.IsReadOnly)
+            { return null; }
         }
 
         // An out call that writes only unprotected caller slots keeps its declared effects.
@@ -1484,7 +1482,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { return null; }
                 _calls.TryTakeUnknownInitializer(method.ContainingType);
             }
-            return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references ?? readOnly!.Value, block, depth,
+            return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation,
+                CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage), block, depth,
                 allowReferenceReturn: projectReferenceReturn);
         }
         // A filter or finally can observe a write before the callee returns.
@@ -1887,6 +1886,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (freshReceiver != null && callee.Receiver is { } constructorReceiver)
         { _builder.Assign(block, site, constructorReceiver.Entry, Bridge(freshReceiver, _context.Factory.GetVariableInfo(constructorReceiver.Entry).Type)); }
         RecordCallPreconditions(callee, arguments, block, site, callAncestry);
+        var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage);
         if (opaqueParams)
         { return Opaque(); }
         if (!positional.IsDefault && freshReceiver != null)
@@ -1901,7 +1901,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (graph == null)
         {
-            var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage);
             // A caller can catch an exception from an opaque re-entry even when this frame has no handler.
             var recursive = (references != null || readOnly != null) && writeBack == null && !awaited && !detached && !externalFilterSearch &&
                 _calls != null && _calls.IsActive(method) && exposed.All(static output => output.Local != null);
@@ -1913,12 +1912,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { throw new RegionIncompleteException(); }
                 return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
                     exposedOutputs: exposed);
-            }
-            if ((unexpanded || unknownConstructorReads || usedUnknownInitializer) && !exposed.IsEmpty)
-            {
-                var called = Opaque();
-                _expressions.ForgetOutputs(invocation, called.Continuation, exposed);
-                return called;
             }
             return references != null || writeBack != null || awaited && !_expressions.AllowOpaqueCalls
                 ? new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape))
@@ -1966,6 +1959,18 @@ internal sealed partial class RoslynTotalProgramLowerer
             _constructionLimitExceeded = true;
             throw new RegionIncompleteException();
         }
+        var unsharedReceiver = writeBack == null && !method.IsAsync ? mutatedReceiver ?? liveReceiver : null;
+        if (WritesUnsharedInput(callee, readOnly, unsharedReceiver, expanded._builder.CallWritten, program))
+        {
+            _calls.Refund(mark);
+            if (_expressions.AllowOpaqueCalls && writeBack == null)
+            {
+                if (mutatedReceiver == null && liveReceiver is { } receiverStorage)
+                { exposed = CombineExposedOutputs(references, readOnly, receiverStorage, mutatedStorage); }
+                return Opaque();
+            }
+            return new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape));
+        }
         _expressions.ConfirmConstructorObservation(invocation, program);
         var continuation = ImportProgram(expanded, program, copy, block, site, returned,
             externalFilterSearch, BindArguments, (callerRegion, callerFilter));
@@ -2012,7 +2017,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             { throw new RegionIncompleteException(); }
             var called = _expressions.EmitOpaqueCall(invocation, method, arguments, block, assigned != null ? marker : null,
                 IrOpaqueCallEffects.All, inductiveRoot,
-                exposedOutputs: graph != null && readOnly != null ? readOnly.Value : default);
+                exposedOutputs: exposed.IsEmpty ? default : exposed);
             if (awaited)
             { return _expressions.EmitUnknownAwait(invocation, called.Value, awaitedType, called.Continuation); }
             return method.ReturnsVoid && assigned == null ? new(marker, called.Continuation, called.Classification) : called;
@@ -2459,6 +2464,59 @@ internal sealed partial class RoslynTotalProgramLowerer
             _expressions.TryReferenceArgumentStorage(root, out var refStorage))
         { return refStorage; }
         return _expressions.IsImplicitThis(root) ? _context.Receiver?.Current : null;
+    }
+
+    private static bool WritesUnsharedInput(
+        TotalLoweringContext callee,
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly,
+        IrVarId? receiverStorage,
+        HashSet<IrVarId> callWritten,
+        IrProgram program)
+    {
+        if (readOnly == null && receiverStorage == null)
+        { return false; }
+        HashSet<IrVarId>? inputs = null;
+        if (readOnly is { } items)
+        {
+            foreach (var (ordinal, local) in items)
+            {
+                if (local == null || ordinal < 0 || ordinal >= callee.Parameters.Length)
+                { continue; }
+                var parameter = callee.Parameters[ordinal];
+                if (!callee.IsSharedReference(parameter.Parameter))
+                {
+                    (inputs ??= []).Add(parameter.Entry);
+                    inputs.Add(parameter.Current);
+                }
+            }
+        }
+        if (receiverStorage != null && callee.Receiver is { } receiver)
+        {
+            (inputs ??= []).Add(receiver.Entry);
+            inputs.Add(receiver.Current);
+        }
+        if (inputs == null)
+        { return false; }
+        foreach (var input in inputs)
+        {
+            if (callWritten.Contains(input))
+            { return true; }
+        }
+        foreach (var block in program.Blocks)
+        {
+            foreach (var instruction in block.Instructions)
+            {
+                if (instruction is IrHavocInstruction havoc)
+                {
+                    foreach (var variable in havoc.Variables)
+                    {
+                        if (inputs.Contains(variable))
+                        { return true; }
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static ImmutableArray<(int Ordinal, IrVarId? Local)> CombineExposedOutputs(
