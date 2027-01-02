@@ -31,11 +31,19 @@ public sealed class EntryInitializationReasonTests
         "public static class Outer { private static readonly int[] Cache = Create(); private static int[] Create() => new int[System.Environment.ProcessorCount]; "
             + "public static class Subject { [AllowedCapabilities(SharpProofCapability.None)] public static int Target(int x) => x; } }"
     )]
+    [TestCase(
+        "public static class Subject { private static readonly int Boom = Throw(); private static int Throw() => throw new System.ArgumentException(\"boom\"); "
+            + "[DoesNotThrow] public static int Target(int x) => x + 1; }"
+    )]
+    [TestCase(
+        "public static class Subject { private static readonly int Boom = Throw(); private static int Throw() => throw new System.ArgumentException(\"boom\"); "
+            + "[AllowedExceptions(typeof(System.InvalidOperationException))] public static int Target(int x) => x + 1; }"
+    )]
     public async Task ATypeInitializerIsNamed(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Usings + source, "effects", ["SP0002", "SP0016", "SP0045", "SP0047"]);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Usings + source, "effects", ["SP0002", "SP0016", "SP0045", "SP0046", "SP0047"]);
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Advisory:EntryInitialization:TypeInitializer");
@@ -86,12 +94,22 @@ public sealed class EntryInitializationReasonTests
             + "[ZeroAllocations] public static int Target(int x) { var box = new object(); return x; } }",
         new[] { "SP0045" }
     )]
+    [TestCase(
+        "public static class Subject { private static readonly string[] Names = [\"a\", \"b\"]; "
+            + "[DoesNotThrow] public static int Target(int x) => x + 1; }",
+        new string[0]
+    )]
+    [TestCase(
+        "public static class Subject { private static readonly string[] Names = [\"a\", \"b\"]; "
+            + "[AllowedExceptions(typeof(System.InvalidOperationException))] public static int Target(int x) => x + 1; }",
+        new string[0]
+    )]
     public async Task OtherwiseNoEntryInitializationReasonIsReported(string source, string[] expected)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(expected);
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Usings + source, "effects", ["SP0002", "SP0045", "SP0047"]);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Usings + source, "effects", ["SP0002", "SP0045", "SP0046", "SP0047"]);
 
         AnalyzerTestHost.AssertIds(diagnostics, [.. expected]);
     }

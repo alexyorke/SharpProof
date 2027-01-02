@@ -167,12 +167,14 @@ internal static class EffectContractDiagnostics
     private static bool RequiresCompleteEntryEffects(EffectEvaluationContractKind kind)
     {
         return kind is EffectEvaluationContractKind.EnforcePure or EffectEvaluationContractKind.ZeroAllocations or
-            EffectEvaluationContractKind.AllowedCapabilities or EffectEvaluationContractKind.EffectContract;
+            EffectEvaluationContractKind.AllowedCapabilities or EffectEvaluationContractKind.DoesNotThrow or
+            EffectEvaluationContractKind.AllowedExceptions or EffectEvaluationContractKind.EffectContract;
     }
 
     private static bool IgnoresAllocation(EffectEvaluationContractKind kind)
     {
-        return kind is EffectEvaluationContractKind.EnforcePure or EffectEvaluationContractKind.AllowedCapabilities;
+        return kind is EffectEvaluationContractKind.EnforcePure or EffectEvaluationContractKind.AllowedCapabilities or
+            EffectEvaluationContractKind.DoesNotThrow or EffectEvaluationContractKind.AllowedExceptions;
     }
 
     private static string? EntryEffectGap(CSharpCompilation compilation, IMethodSymbol method, AdvisoryEffectAnalysis analysis,
