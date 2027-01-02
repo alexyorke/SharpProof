@@ -9,7 +9,9 @@ namespace SharpProof.Frontend.Test;
 public sealed class ReferenceParameterBranchingStoreLoweringTests
 {
     [TestCase("void Target(out dynamic result) { result = null; }")]
+    [TestCase("void Target(ref dynamic result) { result = null; }")]
     [TestCase("void Target(out dynamic result, object value) { result = value; }")]
+    [TestCase("void Target(ref dynamic result, object value) { result = value; }")]
     [TestCase("void Target(out dynamic result, string value) { result = value; }")]
     [TestCase("object Target(out dynamic result, object value) { result = value; return result; }")]
     [TestCase("bool Target(out dynamic result, object value) { result = null; if (value == null) return false; result = value; return true; }")]
@@ -28,13 +30,20 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("void Target(ref dynamic result) { result = null; }")]
-    public void DynamicOutputDoesNotAdmitRefInputs(string member)
+    [TestCase("object Target(in dynamic value) => value;")]
+    [TestCase("object Target(ref readonly dynamic value) => value;")]
+    public void ReadOnlyDynamicReferenceParametersPreserveTheObjectReference(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
         subject.Context.AdmitsReferenceParameters = true;
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(write => write.Region == IrWriteRegion.Parameter), Is.False);
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
     }
 
     [TestCase("int Target(bool h, out int y) { y = h ? 1 : 2; return y; }", "true 0")]
