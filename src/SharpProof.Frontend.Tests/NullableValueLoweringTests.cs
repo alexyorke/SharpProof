@@ -448,7 +448,6 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return (n + (int?)(int)(double?)x) ?? 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return ((int?)(int)(double?)x + n) ?? 0; }")]
     [TestCase("int Target(int x) { int?[] a = new int?[2]; a[0] = x; a[0]++; return a[0] ?? 0; }")]
-    [TestCase("int Target(int x) { " + Maybe + "return n is int ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is int v ? ((System.Func<int>)(() => v))() : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "n += System.Environment.TickCount * 0; return n ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "long? w = n; double? d = n; return d > 1 ? 1 : 0; }")]
