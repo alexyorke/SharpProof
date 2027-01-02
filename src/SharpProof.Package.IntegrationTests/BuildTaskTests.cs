@@ -959,9 +959,18 @@ public sealed class BuildTaskTests
             new TaskItem("--publish-compiler-manifest"),
             new TaskItem(stable[2]),
         ];
-        var expectedTimeout = RunVerifier.ComputeProcessTimeout(task.ProjectWallTimeMilliseconds, task.TerminationGraceMilliseconds);
+        Assert.That(
+            RunVerifier.ComputeProcessTimeout(task.ProjectWallTimeMilliseconds, task.TerminationGraceMilliseconds),
+            Is.EqualTo(30_002)
+        );
+        task.ProcessReserveMilliseconds = 500;
+        var expectedTimeout = RunVerifier.ComputeProcessTimeout(
+            task.ProjectWallTimeMilliseconds,
+            task.TerminationGraceMilliseconds,
+            task.ProcessReserveMilliseconds
+        );
 
-        Assert.That(expectedTimeout, Is.EqualTo(30_002));
+        Assert.That(expectedTimeout, Is.EqualTo(502));
 
         var elapsed = Stopwatch.StartNew();
         var execution = task.ExecuteAsync();
@@ -1886,6 +1895,7 @@ public sealed class BuildTaskTests
         }
         var engine = new RecordingBuildEngine();
         using var task = CreateVerifier(directory, helper, 1, 1, engine);
+        task.ProcessReserveMilliseconds = 1_500;
         task.Arguments =
         [
             new TaskItem(helper),
@@ -1904,7 +1914,7 @@ public sealed class BuildTaskTests
         {
             await File.WriteAllTextAsync(
                 Path.Combine(directory.FullName, "completion-deadline.txt"),
-                (Stopwatch.GetTimestamp() + Stopwatch.Frequency * 29).ToString(CultureInfo.InvariantCulture),
+                Stopwatch.GetTimestamp().ToString(CultureInfo.InvariantCulture),
                 TestContext.CurrentContext.CancellationToken
             );
             Assert.That(task.Execute(), Is.True);

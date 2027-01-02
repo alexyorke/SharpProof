@@ -235,7 +235,7 @@ public sealed partial class PackageLayoutSmokeTests
         using var workspace = PackageWorkspace.Create();
         await workspace.WriteFrameworkConsumerAsync(feed.Version, targetFramework);
         var restore = await BuildOkAsync(
-            RestoreConsumerAsync(
+            RestoreConsumerUncachedAsync(
                 workspace,
                 feed,
                 includeNetStandardFrameworkPackages: targetFramework == "netstandard2.0",
