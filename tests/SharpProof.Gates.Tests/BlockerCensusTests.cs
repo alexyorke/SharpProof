@@ -527,6 +527,8 @@ public sealed partial class BlockerCensusTests
     [TestCase("public sealed class Box { public dynamic Value { get; init; } } public static Box M(object input) => new Box { Value = input };", "(lowers exactly)")]
     [TestCase("public static bool M(out dynamic value) { value = null; return false; }", "(lowers exactly)")]
     [TestCase("public static void M(out dynamic value, object input) { value = input; }", "(lowers exactly)")]
+    [TestCase("public static void M(ref dynamic value) { }", "(lowers exactly)")]
+    [TestCase("public static void M(in dynamic value) { }", "(lowers exactly)")]
     [TestCase("public static int[][] M(ref int x) => new int[0][];", "(lowers exactly)")]
     [TestCase("public static int[][][] M() => new int[1][][];", "(lowers exactly)")]
     [TestCase("public static int[,][] M(int n, int m) => new int[n, m][];", "(lowers exactly)")]
@@ -2689,6 +2691,7 @@ public sealed partial class BlockerCensusTests
 
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
+
 
     [TestCase("public static void M(int* value) { }")]
     [TestCase("public static int* M(int* value) => value;")]

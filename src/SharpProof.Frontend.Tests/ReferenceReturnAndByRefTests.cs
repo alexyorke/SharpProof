@@ -135,7 +135,6 @@ public sealed class ReferenceReturnAndByRefTests
     }
 
     [TestCase("ref readonly dynamic Target(in dynamic x) { if (x is null) return ref x; return ref x; }")]
-    [TestCase("ref readonly dynamic Target(ref readonly dynamic x) { object copy = x; return ref x; }")]
     [TestCase("dynamic Target() => default(dynamic);")]
     public void DynamicReadsAndDefaultsStillRequireOpaqueCalls(string members)
     {
@@ -148,6 +147,24 @@ public sealed class ReferenceReturnAndByRefTests
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: false);
 
         Assert.That(lowering.IsExact, Is.False);
+    }
+
+    [Test]
+    public void ProjectedReadOnlyDynamicIdentityCopyLowersWithoutOpaqueCalls()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "ref readonly dynamic Target(ref readonly dynamic x) { object copy = x; return ref x; }",
+            HelperTypes
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.ProjectReferenceReturn();
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: false);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+        var returns = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrReturnInstruction>();
+        Assert.That(returns.All(static instruction => instruction.Value == null), Is.True);
     }
 
     [Test]
