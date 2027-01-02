@@ -71,27 +71,11 @@ internal static class EntryInitialization
                 cancellationToken.ThrowIfCancellationRequested();
                 if (member is INamespaceOrTypeSymbol nested)
                 { pending.Push(nested); }
-                else if (member is IMethodSymbol method && method.GetAttributes().Any(IsModuleInitializerAttribute))
+                else if (member is IMethodSymbol method && method.GetAttributes().Any(static attribute =>
+                    MetadataTypeName.Matches(attribute.AttributeClass, "System.Runtime.CompilerServices.ModuleInitializerAttribute")))
                 { methods.Add(method); }
             }
         }
         return ModuleInitializerSets.GetValue(compilation, _ => new(methods.ToImmutable())).Methods;
-    }
-
-    private static bool IsModuleInitializerAttribute(AttributeData attribute)
-    {
-        return attribute.AttributeClass is
-        {
-            Name: "ModuleInitializerAttribute",
-            ContainingNamespace:
-            {
-                Name: "CompilerServices",
-                ContainingNamespace:
-                {
-                    Name: "Runtime",
-                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                }
-            }
-        };
     }
 }
