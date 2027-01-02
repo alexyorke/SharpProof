@@ -682,7 +682,7 @@ internal static class CompilerTotalCallableArtifactCodec
             ValidateBodyAbstraction(program, result, clauses, parameters);
             return;
         }
-        ValidateCanonicalRoleWrites(program, parameters, cancellationToken);
+        var initializationCount = ValidateCanonicalRoleWrites(program, parameters, cancellationToken);
         var assumptions = ImmutableDictionary.CreateBuilder<OperationId, CompilerTotalClause>();
         foreach (var clause in clauses.Where(clause => clause.Kind == CompilerContractKind.Assume))
         {
@@ -714,42 +714,7 @@ internal static class CompilerTotalCallableArtifactCodec
             }
         }
         Require(pointSites.Count == assumptions.Count, "A Total user assumption is missing its original program point.");
-        var order = IrBlockOrder.TryCreateAcyclicOrder(program, _ => { cancellationToken.ThrowIfCancellationRequested(); return true; }, out var failure);
-        Require(failure is IrAcyclicOrderFailure.None or IrAcyclicOrderFailure.CyclicControlFlow,
-            "The Total program contains unsupported control flow.");
-        if (failure == IrAcyclicOrderFailure.CyclicControlFlow)
-        {
-            ValidateCyclicProgram(program, result, parameters, pointSites.Count, cancellationToken);
-            return;
-        }
-        if (assumptions.Count != 0)
-        { ValidateAssumptionPrologue(program, parameters, order, pointSites.Count, cancellationToken); }
-        var pendingThrows = ImmutableDictionary.CreateBuilder<IrBlockId, bool>();
-        pendingThrows.Add(program.Entry, false);
-        foreach (var blockId in order)
-        {
-            var block = program.GetBlock(blockId);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (block.Terminator is IrReturnInstruction returned)
-            {
-                Require(returned.Value?.Type == resultType, "The Total return type disagrees with its canonical result.");
-            }
-            var pending = pendingThrows[blockId];
-            if (block.Terminator is IrExceptionalExitInstruction)
-            { Require(pending, "A Total exceptional exit is reachable without a pending throw."); }
-            else if (block.Terminator is IrThrowInstruction thrown)
-            { Add(thrown.Target, true); }
-            else if (block.Terminator is IrGotoInstruction go)
-            { Add(go.Target, pending); }
-            else if (block.Terminator is IrBranchInstruction branch)
-            { Add(branch.WhenTrue, pending); Add(branch.WhenFalse, pending); }
-        }
-
-        void Add(IrBlockId block, bool pending)
-        {
-            RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-            pendingThrows[block] = !pendingThrows.TryGetValue(block, out var previous) ? pending : previous && pending;
-        }
+        ValidateControlFlow(program, resultType, initializationCount, pointSites.Count, cancellationToken);
     }
 
     private static bool IsSourceInstruction(IrFactory factory, IrBasicBlock block, int index, IrVarId? result,
@@ -832,46 +797,44 @@ internal static class CompilerTotalCallableArtifactCodec
             "A body abstraction cannot constrain the returned value.");
     }
 
-    private static void ValidateCyclicProgram(IrProgram program, IrVarId? result,
-        IEnumerable<CompilerTotalParameter> parameters, int pointCount, CancellationToken cancellationToken)
+    private static void ValidateControlFlow(IrProgram program, IrTypeId? resultType, int initializationCount, int pointCount,
+        CancellationToken cancellationToken)
     {
-        var resultType = result is { } variable ? program.Factory.GetVariableInfo(variable).Type : (IrTypeId?)null;
-        var pending = ImmutableQueue<(IrBlockId Block, bool Thrown, bool Body)>.Empty;
+        var pending = ImmutableQueue<(IrBlockId Block, bool Thrown, bool Body)>.Empty.Enqueue((program.Entry, false, false));
         var visited = ImmutableHashSet.CreateBuilder<(IrBlockId Block, bool Thrown, bool Body)>();
-        pending = pending.Enqueue((program.Entry, false, false));
-        var canonicalParameters = parameters.ToImmutableArray();
-        var inputPrefix = pointCount == 0 ? 0 : canonicalParameters.Length * 2;
+        var reachedPoints = ImmutableHashSet.CreateBuilder<OperationId>();
         var remaining = CompilerArtifactLimits.MaximumInstructions * 8;
         while (!pending.IsEmpty)
         {
             Spend();
             pending = pending.Dequeue(out var state);
-            if (visited.Contains(state))
+            if (!visited.Add(state))
             { continue; }
-            visited.Add(state);
-            var block = program.GetBlock(state.Block);
             Require(pointCount == 0 || state.Block != program.Entry || !state.Body,
                 "A Total source body re-enters its canonical input initialization.");
-            var body = state.Body;
-            var ordinal = 0;
-            foreach (var instruction in block.Instructions)
+            var block = program.GetBlock(state.Block);
+            var body = pointCount != 0 && state.Body;
+            if (pointCount != 0)
             {
-                Spend();
-                Require(IsSourceInstruction(program.Factory, block, ordinal, result, parameters),
-                    "The Total source program contains unsupported executable evidence.");
-                if (instruction is IrReturnInstruction returned)
-                { Require(returned.Value?.Type == resultType, "The Total return type disagrees with its canonical result."); }
-                if (pointCount != 0 && !(state.Block == program.Entry && ordinal < inputPrefix))
+                for (var ordinal = 0; ordinal < block.Instructions.Length; ordinal++)
                 {
-                    if (instruction is IrAssumeInstruction)
-                    { Require(!body, "A Total source assumption is outside the direct prologue."); }
-                    else if (instruction is not IrGotoInstruction)
+                    Spend();
+                    if (state.Block == program.Entry && ordinal < initializationCount)
+                    { continue; }
+                    if (block.Instructions[ordinal] is IrAssumeInstruction assume)
+                    {
+                        Require(!body, "A Total source assumption is outside the direct prologue.");
+                        reachedPoints.Add(assume.Operation);
+                    }
+                    else if (block.Instructions[ordinal] is not IrGotoInstruction)
                     { body = true; }
                 }
-                ordinal++;
             }
             switch (block.Terminator)
             {
+                case IrReturnInstruction returned:
+                    Require(returned.Value?.Type == resultType, "The Total return type disagrees with its canonical result.");
+                    break;
                 case IrExceptionalExitInstruction:
                     Require(state.Thrown, "A Total exceptional exit is reachable without a pending throw.");
                     break;
@@ -887,56 +850,16 @@ internal static class CompilerTotalCallableArtifactCodec
                     break;
             }
         }
-        if (pointCount == 0)
-        { return; }
-        var entry = program.GetBlock(program.Entry);
-        var initializationCount = 0;
-        foreach (var parameter in canonicalParameters)
-        {
-            Initialization(parameter.Current, parameter.Entry);
-            Initialization(parameter.Old, parameter.Entry);
-        }
-        var prologue = ImmutableHashSet.CreateBuilder<IrBlockId>();
-        var current = program.Entry;
-        var reachedPoints = 0;
-        while (true)
-        {
-            Spend();
-            Require(!prologue.Contains(current), "A Total source assumption prologue is cyclic.");
-            prologue.Add(current);
-            var block = program.GetBlock(current);
-            for (var ordinal = current == program.Entry ? initializationCount : 0; ordinal < block.Instructions.Length; ordinal++)
-            {
-                Spend();
-                if (block.Instructions[ordinal] is IrAssumeInstruction)
-                { reachedPoints++; }
-                else if (block.Instructions[ordinal] is not IrGotoInstruction)
-                {
-                    Require(reachedPoints == pointCount, "A Total source assumption is outside the direct prologue.");
-                    return;
-                }
-            }
-            Require(block.Terminator is IrGotoInstruction, "A Total source assumption prologue is not a direct path.");
-            current = ((IrGotoInstruction)block.Terminator).Target;
-        }
+        Require(reachedPoints.Count == pointCount, "A Total source assumption is unreachable from the direct prologue.");
 
-        void Initialization(IrVarId target, IrVarId source)
-        {
-            Spend();
-            Require(initializationCount < entry.Instructions.Length && entry.Instructions[initializationCount] is IrAssignInstruction assign &&
-                assign.Target == target && assign.Value is IrVariableTerm value && value.Variable == source &&
-                program.Factory.GetOperationInfo(assign.Operation).SourceSpan == null,
-                "The Total source prologue is missing its canonical input initialization.");
-            initializationCount++;
-        }
         void Spend()
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Require(--remaining >= 0, "The Total cyclic validation exceeds its construction bound.");
+            Require(--remaining >= 0, "The Total control-flow validation exceeds its construction bound.");
         }
     }
 
-    private static void ValidateCanonicalRoleWrites(IrProgram program,
+    private static int ValidateCanonicalRoleWrites(IrProgram program,
         IEnumerable<CompilerTotalParameter> parameters, CancellationToken cancellationToken)
     {
         var canonical = parameters.ToImmutableArray();
@@ -968,6 +891,7 @@ internal static class CompilerTotalCallableArtifactCodec
                     "The Total source body re-enters its canonical input initialization.");
             }
         }
+        return ordinal;
         void Initialization(IrVarId target, IrVarId source, bool snapshot)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -978,60 +902,6 @@ internal static class CompilerTotalCallableArtifactCodec
             if (snapshot)
             { snapshotWriters.Add(entry.Instructions[ordinal].Id); }
             ordinal++;
-        }
-    }
-
-    private static void ValidateAssumptionPrologue(IrProgram program, IEnumerable<CompilerTotalParameter> parameters,
-        IEnumerable<IrBlockId> order, int pointCount, CancellationToken cancellationToken)
-    {
-        var entry = program.GetBlock(program.Entry);
-        var initializationCount = 0;
-        foreach (var parameter in parameters)
-        {
-            Initialization(parameter.Current, parameter.Entry);
-            Initialization(parameter.Old, parameter.Entry);
-        }
-        var bodyStarted = ImmutableDictionary.CreateBuilder<IrBlockId, bool>();
-        bodyStarted.Add(program.Entry, false);
-        var reachedPoints = 0;
-        foreach (var blockId in order)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var block = program.GetBlock(blockId);
-            var body = bodyStarted[blockId];
-            for (var ordinal = 0; ordinal < block.Instructions.Length; ordinal++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (blockId == program.Entry && ordinal < initializationCount)
-                { continue; }
-                if (block.Instructions[ordinal] is IrAssumeInstruction)
-                {
-                    Require(!body, "A Total source assumption is outside the direct prologue.");
-                    reachedPoints++;
-                }
-                else if (block.Instructions[ordinal] is not IrGotoInstruction)
-                { body = true; }
-            }
-            if (block.Terminator is IrGotoInstruction go)
-            { Add(go.Target); }
-            else if (block.Terminator is IrBranchInstruction branch)
-            { Add(branch.WhenTrue); Add(branch.WhenFalse); }
-            else if (block.Terminator is IrThrowInstruction thrown)
-            { Add(thrown.Target); }
-
-            void Add(IrBlockId destination)
-            { RepositoryParameterGuard.ThrowIfInvalid(destination.IsDefault, nameof(destination)); bodyStarted[destination] = body || bodyStarted.TryGetValue(destination, out var previous) && previous; }
-        }
-        Require(reachedPoints == pointCount, "A Total source assumption is unreachable from the direct prologue.");
-
-        void Initialization(IrVarId target, IrVarId source)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Require(initializationCount < entry.Instructions.Length && entry.Instructions[initializationCount] is IrAssignInstruction assign &&
-                assign.Target == target && assign.Value is IrVariableTerm value && value.Variable == source &&
-                program.Factory.GetOperationInfo(assign.Operation).SourceSpan == null,
-                "The Total source prologue is missing its canonical input initialization.");
-            initializationCount++;
         }
     }
 
