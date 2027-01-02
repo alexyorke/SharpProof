@@ -60,6 +60,10 @@ public sealed class RuntimeTypeTests
     )]
     [TestCase("[EnforcePure] public static bool M(object o) { return o is System.Nullable<System.DateTime>; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return (int)o; }")]
+    [TestCase("public static int M(System.DayOfWeek d) { Contract.Ensures(Contract.Result<int>() == (int)d); object o = d; return (int)o; }")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; try { _ = (uint)o; return false; } catch (System.InvalidCastException) { return true; } }")]
+    [TestCase("public static bool M(char c) { Contract.Ensures(Contract.Result<bool>()); object o = c; try { _ = (ushort)o; return false; } catch (System.InvalidCastException) { return true; } }")]
+    [TestCase("public static bool M(byte b) { Contract.Ensures(Contract.Result<bool>()); object o = b; try { _ = (bool)o; return false; } catch (System.InvalidCastException) { return true; } }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return o is int i ? i : 0; }")]
     [TestCase(
         "public static bool M() { Contract.Ensures(Contract.Result<bool>()); object e = new System.ArgumentException(\"m\"); return e is System.Exception; }"
@@ -120,6 +124,9 @@ public sealed class RuntimeTypeTests
         "public static bool M(string text) { Contract.Requires(text != null); Contract.Ensures(Contract.Result<bool>()); System.IComparable view = text; text = null; return object.ReferenceEquals(view, text); }"
     )]
     [TestCase("[DoesNotThrow] public static long M(int x) { object o = x; return (long)o; }")]
+    [TestCase("[DoesNotThrow] public static uint M(int x) { object o = x; return (uint)o; }")]
+    [TestCase("[DoesNotThrow] public static ushort M(char c) { object o = c; return (ushort)o; }")]
+    [TestCase("[DoesNotThrow] public static bool M(byte b) { object o = b; return (bool)o; }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return o is int k ? 10 / k : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return ((int[][])o).Length; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long; }")]

@@ -95,14 +95,11 @@ internal static class RuntimeTypeRelations
             case TestKind.Unbox:
                 if (!box)
                 { return false; }
-                if (Same(runtime, target) is { } same && same)
-                { return true; }
-                if ((CSharpOperationSemantics.IsEnum(runtime) || CSharpOperationSemantics.IsEnum(target)) &&
-                    CSharpOperationSemantics.IsScalar(runtime) && CSharpOperationSemantics.IsScalar(target))
-                { return CSharpOperationSemantics.ScalarSpecialType(runtime) == CSharpOperationSemantics.ScalarSpecialType(target); }
-                if (CSharpOperationSemantics.IsScalar(runtime) && CSharpOperationSemantics.IsScalar(target))
-                { return Width(runtime) == Width(target) ? null : false; }
-                return Same(runtime, target);
+                var same = Same(runtime, target);
+                return same is true ? true
+                    : CSharpOperationSemantics.IsScalar(runtime) && CSharpOperationSemantics.IsScalar(target)
+                        ? CSharpOperationSemantics.ScalarSpecialType(runtime) == CSharpOperationSemantics.ScalarSpecialType(target)
+                        : same;
             default:
                 if (target.SpecialType == SpecialType.System_Object)
                 { return true; }
