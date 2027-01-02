@@ -295,6 +295,80 @@ public sealed class ContractBindingEdgeTests
         );
     }
 
+    [Test]
+    public void TotalBodyLoweringMutatesElementsTreatsAllHeapWritesCallsAndMemoryHavocsAsMutating()
+    {
+        var factory = new IrFactory();
+        var intSeqType = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var intVar = factory.CreateVariable("x", factory.IntegerType);
+        var objVar = factory.CreateVariable("o", factory.ObjectType);
+        var seqVar = factory.CreateVariable("s", intSeqType);
+        var op = factory.CreateOperation("test", new IrSourceSpan("test.cs", 0, 1, 1, 1));
+
+        foreach (var region in new[]
+                 {
+                     IrWriteRegion.Parameter,
+                     IrWriteRegion.Field,
+                     IrWriteRegion.Static,
+                     IrWriteRegion.Element,
+                     IrWriteRegion.Unknown
+                 })
+        {
+            var writeBuilder = new IrProgramBuilder(factory);
+            var writeEntry = writeBuilder.CreateBlock("entry");
+            writeBuilder.SetEntry(writeEntry);
+            writeBuilder.Write(writeEntry, op, region);
+            writeBuilder.Return(writeEntry, op);
+            Assert.That(TotalBodyLowering.MutatesElements(writeBuilder.Build()), Is.True, region.ToString());
+        }
+
+        var localWriteBuilder = new IrProgramBuilder(factory);
+        var localWriteEntry = localWriteBuilder.CreateBlock("entry");
+        localWriteBuilder.SetEntry(localWriteEntry);
+        localWriteBuilder.Write(localWriteEntry, op, IrWriteRegion.Local);
+        localWriteBuilder.Return(localWriteEntry, op);
+        Assert.That(TotalBodyLowering.MutatesElements(localWriteBuilder.Build()), Is.False, "Local");
+
+        var storeBuilder = new IrProgramBuilder(factory);
+        var storeEntry = storeBuilder.CreateBlock("entry");
+        storeBuilder.SetEntry(storeEntry);
+        storeBuilder.Store(storeEntry, op, new IrSequenceLocation(factory.IntegerType, factory.Variable(seqVar), factory.Integer(0)), factory.Integer(1));
+        storeBuilder.Return(storeEntry, op);
+        Assert.That(TotalBodyLowering.MutatesElements(storeBuilder.Build()), Is.True, "Store");
+
+        foreach (var kind in new[] { IrHavocKind.Memory, IrHavocKind.VariablesAndMemory })
+        {
+            var havocBuilder = new IrProgramBuilder(factory);
+            var havocEntry = havocBuilder.CreateBlock("entry");
+            havocBuilder.SetEntry(havocEntry);
+            if (kind == IrHavocKind.Memory)
+            {
+                havocBuilder.Havoc(havocEntry, op, kind);
+            }
+            else
+            {
+                havocBuilder.Havoc(havocEntry, op, kind, intVar);
+            }
+            havocBuilder.Return(havocEntry, op);
+            Assert.That(TotalBodyLowering.MutatesElements(havocBuilder.Build()), Is.True, kind.ToString());
+        }
+
+        var varHavocBuilder = new IrProgramBuilder(factory);
+        var varHavocEntry = varHavocBuilder.CreateBlock("entry");
+        varHavocBuilder.SetEntry(varHavocEntry);
+        varHavocBuilder.Havoc(varHavocEntry, op, IrHavocKind.Variables, intVar);
+        varHavocBuilder.Return(varHavocEntry, op);
+        Assert.That(TotalBodyLowering.MutatesElements(varHavocBuilder.Build()), Is.False, "VariablesHavoc");
+
+        var instanceMember = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "Mutate", factory.IntegerType, isStatic: false);
+        var receiverCallBuilder = new IrProgramBuilder(factory);
+        var receiverCallEntry = receiverCallBuilder.CreateBlock("entry");
+        receiverCallBuilder.SetEntry(receiverCallEntry);
+        receiverCallBuilder.Call(receiverCallEntry, op, target: intVar, instanceMember, receiver: factory.Variable(objVar));
+        receiverCallBuilder.Return(receiverCallEntry, op);
+        Assert.That(TotalBodyLowering.MutatesElements(receiverCallBuilder.Build()), Is.True, "CallWithReceiverAndTarget");
+    }
+
     private static ContractBindingResult Bind(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
