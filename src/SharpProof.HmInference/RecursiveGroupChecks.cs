@@ -476,18 +476,140 @@ internal static class RecursiveGroupChecks
         var effectFirst = effectTree.GetRoot(cancellationToken).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single(method /* SPINT001: all values valid - Syntax descendants are nonnull method nodes. */ =>
                 method.Identifier.ValueText == "First");
-        if (Inference.AnalyzeRecursiveGroup(effectFirst,
-            effectCompilation.GetSemanticModel(effectTree), cancellationToken) is not null)
-        { throw new InvalidOperationException("Effectful block condition entered the safe SCC calculus."); }
+        var effectAnalysis = Inference.AnalyzeRecursiveGroup(effectFirst,
+            effectCompilation.GetSemanticModel(effectTree), cancellationToken)
+            ?? throw new InvalidOperationException("Effectful condition over non-parameter bool should generalize the value parameter.");
+        if (effectAnalysis.Results.Count != 2 || effectAnalysis.Results.Values.Any(result =>
+            result.Status != "Suggestion" || result.RecursiveGroup is null))
+        { throw new InvalidOperationException("Effectful condition pair did not validate both members atomically."); }
+        var effectRoot = effectAnalysis.RewrittenRoots[effectTree];
+        var effectOwner = effectRoot.DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+        var effectCaller = SyntaxFactory.ParseMemberDeclaration(
+            "public static string NewCaller() => Second(\"text\", true);")!;
+        var effectTestedTree = effectTree.WithRootAndOptions(effectRoot.ReplaceNode(effectOwner, effectOwner.AddMembers(effectCaller)), effectTree.Options);
+        var effectTestedCompilation = effectCompilation.ReplaceSyntaxTree(effectTree, effectTestedTree);
         using var effectImage = new MemoryStream();
-        if (!effectCompilation.Emit(effectImage, cancellationToken: cancellationToken).Success)
-        { throw new InvalidOperationException("Effectful condition control failed native emission."); }
+        if (!effectTestedCompilation.Emit(effectImage, cancellationToken: cancellationToken).Success)
+        { throw new InvalidOperationException("Effectful condition control failed applied emission."); }
         var effectType = System.Reflection.Assembly.Load(effectImage.ToArray()).GetType("BlockEffectPair")!;
+        var callsField = effectType.GetField("Calls")!;
+        callsField.SetValue(null, 0);
         if (!Equals(effectType.GetMethod("ExistingCaller")!.Invoke(null, null), 17)
-            || !Equals(effectType.GetField("Calls")!.GetValue(null), 2))
-        { throw new InvalidOperationException("Effectful condition control changed call count."); }
-        Program.Log.Info("PASS RecursiveBlockEffectfulConditionRejected");
-        return 19;
+            || !Equals(callsField.GetValue(null), 2))
+        { throw new InvalidOperationException("Effectful condition control changed original call count."); }
+        callsField.SetValue(null, 0);
+        if (!Equals(effectType.GetMethod("NewCaller")!.Invoke(null, null), "text")
+            || !Equals(callsField.GetValue(null), 2))
+        { throw new InvalidOperationException("Effectful condition control failed string domain runtime check."); }
+        Program.Log.Info("PASS RecursiveBlockEffectfulConditionGeneralized");
+
+        const string countdownSource = """
+            public static class CountdownCycle
+            {
+                public static int First(int value, int count) => count == 0 ? value : Second(value, count - 1);
+                public static int Second(int value, int count) => count == 0 ? value : First(value, count - 1);
+                public static int ExistingCaller() => First(7, 3);
+            }
+            """;
+        var countdownTree = CSharpSyntaxTree.ParseText(countdownSource, cancellationToken: cancellationToken);
+        var countdownCompilation = Program.Compile([countdownTree]);
+        var countdownFirst = countdownTree.GetRoot(cancellationToken).DescendantNodes()
+            .OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "First");
+        var countdownAnalysis = Inference.AnalyzeRecursiveGroup(countdownFirst,
+            countdownCompilation.GetSemanticModel(countdownTree), cancellationToken)
+            ?? throw new InvalidOperationException("Countdown operator cycle should generalize value.");
+        var countdownRoot = countdownAnalysis.RewrittenRoots[countdownTree];
+        var countdownOwner = countdownRoot.DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+        var countdownCaller = SyntaxFactory.ParseMemberDeclaration(
+            "public static string NewCaller() => Second(\"count\", 3);")!;
+        var countdownTestedTree = countdownTree.WithRootAndOptions(
+            countdownRoot.ReplaceNode(countdownOwner, countdownOwner.AddMembers(countdownCaller)), countdownTree.Options);
+        var countdownTestedCompilation = countdownCompilation.ReplaceSyntaxTree(countdownTree, countdownTestedTree);
+        using var countdownImage = new MemoryStream();
+        if (!countdownTestedCompilation.Emit(countdownImage, cancellationToken: cancellationToken).Success)
+        { throw new InvalidOperationException("Countdown operator cycle failed applied emission."); }
+        var countdownType = System.Reflection.Assembly.Load(countdownImage.ToArray()).GetType("CountdownCycle")!;
+        if (!Equals(countdownType.GetMethod("ExistingCaller")!.Invoke(null, null), 7)
+            || !Equals(countdownType.GetMethod("NewCaller")!.Invoke(null, null), "count"))
+        { throw new InvalidOperationException("Countdown operator cycle failed runtime checks."); }
+        Program.Log.Info("PASS RecursiveOperatorCountdownAtomicRuntime");
+
+        const string localHelperSource = """
+            public static class LocalHelperCycle
+            {
+                public static T Echo<T>(T value) => value;
+                public static int First(int value, bool again)
+                {
+                    var copy = Echo(value);
+                    return again ? Second(copy, false) : copy;
+                }
+                public static int Second(int value, bool again) => again ? First(value, false) : value;
+                public static int ExistingCaller() => First(13, true);
+            }
+            """;
+        var localHelperTree = CSharpSyntaxTree.ParseText(localHelperSource, cancellationToken: cancellationToken);
+        var localHelperCompilation = Program.Compile([localHelperTree]);
+        var localHelperFirst = localHelperTree.GetRoot(cancellationToken).DescendantNodes()
+            .OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "First");
+        var localHelperAnalysis = Inference.AnalyzeRecursiveGroup(localHelperFirst,
+            localHelperCompilation.GetSemanticModel(localHelperTree), cancellationToken)
+            ?? throw new InvalidOperationException("Local and generic helper cycle should generalize value.");
+        var localHelperRoot = localHelperAnalysis.RewrittenRoots[localHelperTree];
+        var localHelperOwner = localHelperRoot.DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+        var localHelperCaller = SyntaxFactory.ParseMemberDeclaration(
+            "public static string NewCaller() => Second(\"helper\", true);")!;
+        var localHelperTestedTree = localHelperTree.WithRootAndOptions(
+            localHelperRoot.ReplaceNode(localHelperOwner, localHelperOwner.AddMembers(localHelperCaller)), localHelperTree.Options);
+        var localHelperTestedCompilation = localHelperCompilation.ReplaceSyntaxTree(localHelperTree, localHelperTestedTree);
+        using var localHelperImage = new MemoryStream();
+        if (!localHelperTestedCompilation.Emit(localHelperImage, cancellationToken: cancellationToken).Success)
+        { throw new InvalidOperationException("Local and generic helper cycle failed applied emission."); }
+        var localHelperType = System.Reflection.Assembly.Load(localHelperImage.ToArray()).GetType("LocalHelperCycle")!;
+        if (!Equals(localHelperType.GetMethod("ExistingCaller")!.Invoke(null, null), 13)
+            || !Equals(localHelperType.GetMethod("NewCaller")!.Invoke(null, null), "helper"))
+        { throw new InvalidOperationException("Local and generic helper cycle failed runtime checks."); }
+        Program.Log.Info("PASS RecursiveLocalAndGenericHelperAtomicRuntime");
+
+        (string Label, string Source)[] rejectedControls =
+        [
+            ("RecursiveGroupOperatorConstrainedValueRejected", """
+                public static class OperatorValuePair
+                {
+                    public static int First(int value, int step) => step == 0 ? value : Second(value + step, step - 1);
+                    public static int Second(int value, int step) => step == 0 ? value : First(value + step, step - 1);
+                }
+                """),
+            ("RecursiveGroupOverloadSensitiveRejected", """
+                public static class OverloadPair
+                {
+                    public static int Pick(int value) => value;
+                    public static T Pick<T>(T value) => value;
+                    public static int First(int value, bool again) => again ? Second(value, false) : Pick(value);
+                    public static int Second(int value, bool again) => again ? First(value, false) : value;
+                }
+                """),
+            ("RecursiveGroupReferenceEqualityRejected", """
+                public static class EqualityPair
+                {
+                    public static string First(string value, string other, bool again) => again ? Second(other, value, false) : (value == other ? value : other);
+                    public static string Second(string value, string other, bool again) => again ? First(other, value, false) : value;
+                }
+                """)
+        ];
+        foreach (var (label, rejectedSource) in rejectedControls)
+        {
+            var controlTree = CSharpSyntaxTree.ParseText(rejectedSource, cancellationToken: cancellationToken);
+            var controlCompilation = Program.Compile([controlTree]);
+            if (controlCompilation.GetDiagnostics(cancellationToken).Any(d => d.Severity == DiagnosticSeverity.Error))
+            { throw new InvalidOperationException(label + " must compile natively."); }
+            var controlFirst = controlTree.GetRoot(cancellationToken).DescendantNodes()
+                .OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "First");
+            if (Inference.AnalyzeRecursiveGroup(controlFirst,
+                controlCompilation.GetSemanticModel(controlTree), cancellationToken) is not null)
+            { throw new InvalidOperationException(label + " unexpectedly generalized."); }
+            Program.Log.Info("PASS " + label);
+        }
+        return 24;
     }
 
     private static void CheckBlockRuntime(string source, string typeName, string label,
