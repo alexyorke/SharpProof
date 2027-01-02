@@ -75,6 +75,25 @@ internal static class CollectionExpressionChecks
             public void Add(params BuiltBag<T> values){CollectionTrace.Log+="builder-add;";foreach(var value in values)Items.Add(value);}
             public IEnumerator<T> GetEnumerator()=>Items.GetEnumerator();IEnumerator IEnumerable.GetEnumerator()=>GetEnumerator();
         }
+        public interface IDerivedEnum<T>:IEnumerator<T>{}
+        public interface ICustomEnumBase<T>{T Current{get;}bool MoveNext();}
+        public interface ICustomDerivedEnum<T>:ICustomEnumBase<T>{}
+        [CollectionBuilder(typeof(DerivedEnumBuilder),nameof(DerivedEnumBuilder.Create))]
+        public class DerivedEnumSeq<T>{public IDerivedEnum<T> GetEnumerator()=>throw new Exception();}
+        public static class DerivedEnumBuilder{public static DerivedEnumSeq<T> Create<T>(ReadOnlySpan<T> items)=>new();}
+        [CollectionBuilder(typeof(CustomDerivedEnumBuilder),nameof(CustomDerivedEnumBuilder.Create))]
+        public class CustomDerivedEnumSeq<T>{public ICustomDerivedEnum<T> GetEnumerator()=>throw new Exception();}
+        public static class CustomDerivedEnumBuilder{public static CustomDerivedEnumSeq<T> Create<T>(ReadOnlySpan<T> items)=>new();}
+        [InlineArray(2)]public struct InlinePair<T>{private T element;}
+        public class ExplicitEnumerable<T>:IEnumerable<T>{
+            IEnumerator<T> IEnumerable<T>.GetEnumerator()=>throw new Exception();
+            IEnumerator IEnumerable.GetEnumerator()=>throw new Exception();
+        }
+        public class SpecialDerivedSeq<T>{}
+        public static class SpecialDerivedSeqExtensions{
+            public static IDerivedEnum<int> GetEnumerator(this SpecialDerivedSeq<int> values)=>throw new Exception();
+            public static IDerivedEnum<T> GetEnumerator<T>(this SpecialDerivedSeq<T> values)=>throw new Exception();
+        }
         public class TailSpanAddBag<T>:IEnumerable<T> {
             public readonly List<T> Items=[];
             public void Add(T value,params ReadOnlySpan<string> tags){CollectionTrace.Log+="tail-span:"+tags.Length+";";Items.Add(value);}
@@ -131,7 +150,15 @@ internal static class CollectionExpressionChecks
             ("CollectionTrailingSpanParamsAdd", "static TailSpanAddBag<int> M(int value)=>[value];", "global::TailSpanAddBag<T1> M<T1>(T1 value)"),
             ("CollectionNullable", "static List<string?> M(string? value)=>[value];", "global::System.Collections.Generic.List<T1?> M<T1>(T1? value) where T1 : class"),
             ("CollectionBuilderConstraint", "static BuiltBag<int> M(int value)=>[value];", "global::BuiltBag<T1> M<T1>(T1 value) where T1 : struct"),
-            ("CollectionTypedLocal", "static int M(int value,bool ignored){List<int> values=[value];return values[0];}", "int M<T1>(int value, T1 ignored)")
+            ("CollectionTypedLocal", "static int M(int value,bool ignored){List<int> values=[value];return values[0];}", "int M<T1>(int value, T1 ignored)"),
+            ("CollectionDerivedInterfaceBuilder", "static DerivedEnumSeq<int> M(int value)=>[value];", "global::DerivedEnumSeq<T1> M<T1>(T1 value)"),
+            ("CollectionDerivedInterfaceSpread", "static List<int> M(DerivedEnumSeq<int> values)=>[..values];", "global::System.Collections.Generic.List<T1> M<T1>(global::DerivedEnumSeq<T1> values)"),
+            ("CollectionCustomInterfaceBuilder", "static CustomDerivedEnumSeq<int> M(int value)=>[value];", "global::CustomDerivedEnumSeq<T1> M<T1>(T1 value)"),
+            ("CollectionCustomInterfaceSpread", "static List<int> M(CustomDerivedEnumSeq<int> values)=>[..values];", "global::System.Collections.Generic.List<T1> M<T1>(global::CustomDerivedEnumSeq<T1> values)"),
+            ("CollectionInlineArraySpread", "static List<int> M(InlinePair<int> pair)=>[..pair];", "global::System.Collections.Generic.List<T1> M<T1>(global::InlinePair<T1> pair)"),
+            ("CollectionInlineArraySpreadConversion", "static List<long> M(InlinePair<int> pair,bool ignored)=>[..pair];", "global::System.Collections.Generic.List<long> M<T1>(global::InlinePair<int> pair, T1 ignored)"),
+            ("CollectionExplicitEnumerableSpread", "static List<int> M(ExplicitEnumerable<int> values)=>[..values];", "global::System.Collections.Generic.List<T1> M<T1>(global::ExplicitEnumerable<T1> values)"),
+            ("CollectionSpecializedSpreadProtocol", "static List<int> M(SpecialDerivedSeq<int> values,bool ignored)=>[..values];", "global::System.Collections.Generic.List<int> M<T1>(global::SpecialDerivedSeq<int> values, T1 ignored)")
         ];
         foreach (var test in tests)
         {
@@ -144,7 +171,18 @@ internal static class CollectionExpressionChecks
             { throw new InvalidOperationException(test.Name + ": expected " + test.Signature + "; got " + result.Status + ": " + (result.Signature ?? result.Message)); }
             Program.Log.Info("PASS " + test.Name);
         }
-        return tests.Length + await Runtime(cancellationToken).ConfigureAwait(false);
+        var spreadRebind = Program.Compile([CSharpSyntaxTree.ParseText(Support + "class SpreadConsumer{static List<int> Read(SpecialDerivedSeq<int> values)=>[..values];}", cancellationToken: cancellationToken)]);
+        var rebindErrors = spreadRebind.GetDiagnostics(cancellationToken).Where(d => { ArgumentNullException.ThrowIfNull(d); return d.Severity == DiagnosticSeverity.Error; }).ToArray();
+        if (rebindErrors.Length != 0)
+        { throw new InvalidOperationException("CollectionSpreadProtocolRebindRejected fixture: " + rebindErrors[0]); }
+        var rebindMethod = spreadRebind.SyntaxTrees.Single().GetRoot(cancellationToken)
+            .DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(method => { ArgumentNullException.ThrowIfNull(method); return method.Identifier.ValueText == "GetEnumerator" && method.TypeParameterList is null && method.IsKind(SyntaxKind.MethodDeclaration) && method.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "SpecialDerivedSeqExtensions" }; });
+        var rebindResult = Inference.Analyze(rebindMethod, spreadRebind.GetSemanticModel(spreadRebind.SyntaxTrees.Single()), cancellationToken);
+        if (rebindResult.Status == "Suggestion")
+        { throw new InvalidOperationException("CollectionSpreadProtocolRebindRejected: expected rejection; got " + rebindResult.Signature); }
+        Program.Log.Info("PASS CollectionSpreadProtocolRebindRejected");
+        return tests.Length + 1 + await Runtime(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<int> Runtime(CancellationToken cancellationToken)
