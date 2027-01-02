@@ -28,7 +28,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (receiver?.Type?.TypeKind != TypeKind.Dynamic &&
                 ((receiver?.Type ?? member.ContainingType) is not INamedTypeSymbol owner ||
                     receiver != null && !owner.IsReferenceType ||
-                    !CanDispatchStaticallyNamedGroup(owner, member.MemberName, receiver == null)))
+                    !CanDispatchStaticallyNamedGroup(owner, member.MemberName, receiver == null,
+                        includeStatic: receiver is IInstanceReferenceOperation { IsImplicit: true })))
             { return null; }
         }
         else if (receiver.Type?.TypeKind != TypeKind.Dynamic &&
@@ -198,7 +199,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return null;
     }
 
-    private bool CanDispatchStaticallyNamedGroup(INamedTypeSymbol owner, string name, bool isStatic)
+    private bool CanDispatchStaticallyNamedGroup(INamedTypeSymbol owner, string name, bool isStatic, bool includeStatic = false)
     {
         if (owner.TypeKind == TypeKind.Interface && isStatic)
         { return false; }
@@ -206,7 +207,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         for (var type = owner; type != null; type = type.BaseType)
         { types.Add(type); }
         var candidates = types.SelectMany(type => type.GetMembers(name))
-            .Where(member => member.IsStatic == isStatic).ToArray();
+            .Where(member => isStatic ? member.IsStatic : includeStatic || !member.IsStatic).ToArray();
         return CanBindDynamically(owner, candidates, MethodKind.Ordinary);
     }
 

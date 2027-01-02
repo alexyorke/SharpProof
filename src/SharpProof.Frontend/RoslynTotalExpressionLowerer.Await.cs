@@ -36,20 +36,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             if (awaited is IConversionOperation { IsTryCast: false, OperatorMethod: null, Conversion: { IsUserDefined: false, IsIdentity: true } or { IsUserDefined: false, IsReference: true } } cast)
             { awaited = cast.Operand; }
-            // Unqualified dynamic calls on `this` also search inherited static members at runtime.
-            for (var current = awaited as IDynamicInvocationOperation; current != null;
-                current = (current.Operation as IDynamicMemberReferenceOperation)?.Instance as IDynamicInvocationOperation)
-            {
-                if (current.Operation is IDynamicMemberReferenceOperation
-                    { Instance: IInstanceReferenceOperation { IsImplicit: true, Type: INamedTypeSymbol owner } } member)
-                {
-                    var statics = new List<ISymbol>();
-                    for (var type = owner; type != null; type = type.BaseType)
-                    { statics.AddRange(type.GetMembers(member.MemberName).Where(static candidate => candidate.IsStatic)); }
-                    if (statics.Count > 0 && !CanBindDynamically(owner, statics, MethodKind.Ordinary))
-                    { return null; }
-                }
-            }
         }
         if (!AllowOpaqueCalls || awaited.Type == null || !CSharpOperationSemantics.IsValueDomainOrDynamic(awaited.Type))
         { return null; }
