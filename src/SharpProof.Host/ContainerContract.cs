@@ -219,13 +219,11 @@ internal static class ContainerContract
 
     public static Task<string> ResolveZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
-        if (IsNativeLinuxHost())
-        {
-            return LinuxHostContract.Current.ResolveZ3LibraryRequiredAsync(cancellationToken);
-        }
-        return SelectHost(OperatingSystem.IsMacOS(), () => MacOsHostContract.Current.ResolveZ3LibraryRequiredAsync(cancellationToken),
-            SelectHost(OperatingSystem.IsFreeBSD(), () => FreeBsdHostContract.Current.ResolveZ3LibraryRequiredAsync(cancellationToken),
-                () => ResolveContainerZ3LibraryRequiredAsync(cancellationToken)))();
+        return DispatchHostAsync(
+            linux => linux.ResolveZ3LibraryRequiredAsync(cancellationToken),
+            macOs => macOs.ResolveZ3LibraryRequiredAsync(cancellationToken),
+            freeBsd => freeBsd.ResolveZ3LibraryRequiredAsync(cancellationToken),
+            () => ResolveContainerZ3LibraryRequiredAsync(cancellationToken));
     }
 
     private static async Task<string> ResolveContainerZ3LibraryRequiredAsync(CancellationToken cancellationToken)
@@ -237,13 +235,11 @@ internal static class ContainerContract
 
     internal static Task<string> GetZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken)
     {
-        if (IsNativeLinuxHost())
-        {
-            return LinuxHostContract.Current.GetZ3LibrarySha256RequiredAsync(cancellationToken);
-        }
-        return SelectHost(OperatingSystem.IsMacOS(), () => MacOsHostContract.Current.GetZ3LibrarySha256RequiredAsync(cancellationToken),
-            SelectHost(OperatingSystem.IsFreeBSD(), () => FreeBsdHostContract.Current.GetZ3LibrarySha256RequiredAsync(cancellationToken),
-                () => GetContainerZ3LibrarySha256RequiredAsync(cancellationToken)))();
+        return DispatchHostAsync(
+            linux => linux.GetZ3LibrarySha256RequiredAsync(cancellationToken),
+            macOs => macOs.GetZ3LibrarySha256RequiredAsync(cancellationToken),
+            freeBsd => freeBsd.GetZ3LibrarySha256RequiredAsync(cancellationToken),
+            () => GetContainerZ3LibrarySha256RequiredAsync(cancellationToken));
     }
 
     private static async Task<string> GetContainerZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken)
@@ -255,13 +251,173 @@ internal static class ContainerContract
 
     internal static Task<IntPtr> LoadZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
+        return DispatchHostAsync(
+            linux => linux.LoadZ3LibraryRequiredAsync(cancellationToken),
+            macOs => macOs.LoadZ3LibraryRequiredAsync(cancellationToken),
+            freeBsd => freeBsd.LoadZ3LibraryRequiredAsync(cancellationToken),
+            () => LoadContainerZ3LibraryRequiredAsync(cancellationToken));
+    }
+
+    private static Task<T> DispatchHostAsync<T>(
+        Func<LinuxHostContract, Task<T>> linux,
+        Func<MacOsHostContract, Task<T>> macOs,
+        Func<FreeBsdHostContract, Task<T>> freeBsd,
+        Func<Task<T>> container)
+    {
         if (IsNativeLinuxHost())
         {
-            return LinuxHostContract.Current.LoadZ3LibraryRequiredAsync(cancellationToken);
+            return linux(LinuxHostContract.Current);
         }
-        return SelectHost(OperatingSystem.IsMacOS(), () => MacOsHostContract.Current.LoadZ3LibraryRequiredAsync(cancellationToken),
-            SelectHost(OperatingSystem.IsFreeBSD(), () => FreeBsdHostContract.Current.LoadZ3LibraryRequiredAsync(cancellationToken),
-                () => LoadContainerZ3LibraryRequiredAsync(cancellationToken)))();
+        return SelectHost(OperatingSystem.IsMacOS(), () => macOs(MacOsHostContract.Current),
+            SelectHost(OperatingSystem.IsFreeBSD(), () => freeBsd(FreeBsdHostContract.Current),
+                container))();
+    }
+
+    internal static Stream? OpenEmbeddedToolchain()
+    {
+        return typeof(ContainerContract).Assembly.GetManifestResourceStream(EmbeddedToolchainName);
+    }
+
+    internal static async Task<ContainerContractInfo> ValidatePosixHostContractAsync(
+        string rid,
+        string platformName,
+        Func<Stream?> openToolchain,
+        Func<JsonElement, JsonElement> selectNativeElement,
+        CancellationToken cancellationToken)
+    {
+        using var catalog = await ReadToolchainAsync(openToolchain, cancellationToken).ConfigureAwait(false);
+        return ReadPosixContract(catalog.RootElement, rid, platformName, selectNativeElement);
+    }
+
+    internal static async Task<(FileStream Stream, ContainerContractInfo Contract)> OpenVerifiedPosixZ3LibraryAsync(
+        string rid,
+        string platformName,
+        string nativeFileName,
+        string assemblyLocation,
+        Func<Stream?> openToolchain,
+        Func<JsonElement, JsonElement> selectNativeElement,
+        CancellationToken cancellationToken)
+    {
+        using var catalog = await ReadToolchainAsync(openToolchain, cancellationToken).ConfigureAwait(false);
+        var root = catalog.RootElement;
+        var contract = ReadPosixContract(root, rid, platformName, selectNativeElement);
+        var (tools, runtimeFolder) = GetPosixPackageToolsDirectory(assemblyLocation, platformName);
+        var managedPin = ReadPayloadPin(root.GetProperty("z3"), "managedAssemblyBytes", "managedAssemblySha256", platformName);
+        await using var managed = await NativePayloadCache.OpenVerifiedFileAsync(
+            PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder),
+            managedPin.Bytes,
+            managedPin.Sha256,
+            missingMessage: $"The SharpProof {platformName} Z3 managed payload is missing.",
+            digestMismatchMessage: $"The SharpProof {platformName} Z3 managed payload does not match its pinned digest.",
+            cancellationToken).ConfigureAwait(false);
+        var native = await NativePayloadCache.OpenVerifiedNativeLibraryAsync(
+            Path.Combine(tools, "native", contract.Platform, nativeFileName),
+            contract.Z3LibraryBytes,
+            contract.Z3LibrarySha256,
+            missingMessage: $"The SharpProof {platformName} Z3 native payload is missing.",
+            digestMismatchMessage: $"The SharpProof {platformName} Z3 native payload does not match its pinned digest.",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        return (native, contract);
+    }
+
+    private static ContainerContractInfo ReadPosixContract(
+        JsonElement root, string rid, string platformName, Func<JsonElement, JsonElement> selectNativeElement)
+    {
+        var z3 = root.GetProperty("z3");
+        var pin = ReadPayloadPin(selectNativeElement(root), "libraryBytes", "librarySha256", platformName);
+        return new ContainerContractInfo(
+            1, rid, "host", z3.GetProperty("version").GetString()!,
+            pin.Bytes, pin.Sha256, root.GetProperty("support").GetProperty("verifierPackageId").GetString()!);
+    }
+
+    internal static async Task<IntPtr> LoadPosixSnapshotAsync(
+        FileStream source,
+        ContainerContractInfo contract,
+        string nativeFileName,
+        string platformName,
+        Func<string, IntPtr> loadLibrary,
+        CancellationToken cancellationToken)
+    {
+        var directory = NativeStagingDirectory.CreateSubdirectory();
+        var snapshot = Path.Combine(directory.FullName, nativeFileName);
+        try
+        {
+            await using (var destination = new FileStream(snapshot, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
+            {
+                if (source.Length != contract.Z3LibraryBytes)
+                {
+                    throw new InvalidDataException($"The SharpProof {platformName} Z3 native payload does not match its pinned length.");
+                }
+                var remaining = contract.Z3LibraryBytes;
+                var buffer = new byte[81920];
+                int count;
+                while (remaining > 0 && (count = await source.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), cancellationToken).ConfigureAwait(false)) != 0)
+                {
+                    await destination.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                    remaining -= count;
+                }
+                var trailing = new byte[1];
+                if (remaining != 0 || await source.ReadAsync(trailing, cancellationToken).ConfigureAwait(false) != 0)
+                {
+                    throw new InvalidDataException($"The SharpProof {platformName} Z3 native payload changed during capture.");
+                }
+                await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+                destination.Flush(flushToDisk: true);
+            }
+            await using var verified = await NativePayloadCache.OpenVerifiedFileAsync(
+                snapshot,
+                contract.Z3LibraryBytes,
+                contract.Z3LibrarySha256,
+                missingMessage: $"The SharpProof {platformName} Z3 native payload is missing.",
+                digestMismatchMessage: $"The SharpProof {platformName} Z3 native payload does not match its pinned digest.",
+                cancellationToken).ConfigureAwait(false);
+#if NET7_0_OR_GREATER
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(snapshot, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            }
+#endif
+            return loadLibrary(snapshot);
+        }
+        finally
+        {
+            File.Delete(snapshot);
+            directory.Delete();
+        }
+    }
+
+    private static (string ToolsDirectory, string RuntimeFolder) GetPosixPackageToolsDirectory(string assemblyLocation, string platformName)
+    {
+        if (!Path.IsPathFullyQualified(assemblyLocation) || Path.GetDirectoryName(assemblyLocation) is null)
+        {
+            throw new InvalidDataException($"The SharpProof {platformName} host assembly has no absolute package path.");
+        }
+        var canonical = PublicationLease.CanonicalMember(assemblyLocation, isWindows: false);
+        if (!PackageAssemblyResolver.TryGetPackageToolsDirectory(canonical, out var tools))
+        {
+            throw new InvalidDataException($"The SharpProof {platformName} host assembly is outside its package runtime closure.");
+        }
+        return (tools, Path.GetFileName(Path.GetDirectoryName(canonical)!));
+    }
+
+    private static (long Bytes, string Sha256) ReadPayloadPin(
+        JsonElement element, string sizeProperty, string digestProperty, string platformName)
+    {
+        var bytes = element.GetProperty(sizeProperty).GetInt64();
+        var digest = element.GetProperty(digestProperty).GetString();
+        if (bytes <= 0 || digest == null || !NativePayloadCache.IsLowercaseSha256(digest))
+        {
+            throw new InvalidDataException(
+                $"The SharpProof {platformName} payload pin must contain a positive size and lowercase SHA-256 digest.");
+        }
+        return (bytes, digest);
+    }
+
+    private static async Task<JsonDocument> ReadToolchainAsync(Func<Stream?> openToolchain, CancellationToken cancellationToken)
+    {
+        await using var stream = openToolchain() ??
+            throw new InvalidDataException("The SharpProof host assembly has no embedded toolchain contract.");
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<IntPtr> LoadContainerZ3LibraryRequiredAsync(CancellationToken cancellationToken)
@@ -350,10 +506,7 @@ internal static class ContainerContract
         string property)
     {
         var value = RequireString(element, property);
-        if (value.Length != 64 ||
-            value.Any(static character =>
-                character is not (>= '0' and <= '9') and
-                    not (>= 'a' and <= 'f')))
+        if (!NativePayloadCache.IsLowercaseSha256(value))
         {
             throw new InvalidDataException(
                 $"The SharpProof toolchain property '{property}' is not a lowercase SHA-256 digest.");
