@@ -34,6 +34,9 @@ public sealed class CSharpConstructSoundnessTests
     [TestCase(
         "public static int M(int x) { Contract.Requires(x > -100 && x < 100); Contract.Ensures(Contract.Result<int>() == x + 1); Helper.Sink(new object[] { new Box(), null }); return x + 1; }"
     )]
+    [TestCase(
+        "public static int M(string s, string a, string b, string c, bool f) { Contract.Requires(s != null && a != null && b != null && c != null && s.Length < 10 && a.Length < 10 && b.Length < 10 && c.Length < 10); Contract.Ensures(Contract.Result<int>() >= 0); s += $\"prefix {a} \" + $\"middle {b} {(f ? a : b)} end {c}\"; return s.Length; }"
+    )]
     public async Task SoundClaimsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -59,6 +62,15 @@ public sealed class CSharpConstructSoundnessTests
     [TestCase("[EnforcePure] public static string M(Custom? c) => $\"{c}\";")]
     [TestCase(
         "[EnforcePure] public static void M(System.Text.StringBuilder sb, int x) { Contract.Requires(sb != null); sb.Append($\"x={x}\"); }"
+    )]
+    [TestCase(
+        "[EnforcePure] public static void M() { _ = new System.Text.StringBuilder.AppendInterpolatedStringHandler(0, 1, null); }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static void M() { _ = new System.Text.StringBuilder.AppendInterpolatedStringHandler(0, 1, null); }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s, string a, string b, string c, bool f) { s += $\"prefix {a} \" + $\"middle {b} {(f ? a : b)} end {c}\"; return s; }"
     )]
     [TestCase("public static int M(object o) { Contract.Ensures(Contract.Result<int>() == 1); return o is System.DateTime ? 1 : 0; }")]
     [TestCase(
