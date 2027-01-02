@@ -779,6 +779,52 @@ public sealed class AsyncLoweringTests
         }
     }
 
+    [TestCase("dynamic task = When((dynamic)input); await task;", false, false)]
+    [TestCase("await (dynamic)(object)When((dynamic)input);", false, false)]
+    [TestCase("await (flag ? When((dynamic)input) : System.Threading.Tasks.Task.CompletedTask);", false, false)]
+    [TestCase("await When((dynamic)input);", false, false)]
+    [TestCase("_ = When((dynamic)input);", false, false)]
+    [TestCase("dynamic task = When((dynamic)input); await task;", true, true)]
+    [TestCase("await (dynamic)(object)When((dynamic)input);", true, true)]
+    [TestCase("await (flag ? When((dynamic)input) : System.Threading.Tasks.Task.CompletedTask);", true, true)]
+    [TestCase("await When((dynamic)input);", true, true)]
+    [TestCase("_ = When((dynamic)input);", true, true)]
+    public async Task UnqualifiedDynamicCallCannotSkipInheritedStaticPrecondition(string body, bool allowBaseStatic, bool expectedExact)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var source =
+            """
+                public class Base
+                {
+                    protected static System.Threading.Tasks.Task When(object input) => System.Threading.Tasks.Task.CompletedTask;
+                }
+                public class Projector : Base
+                {
+                    private async System.Threading.Tasks.Task When(string input) { }
+                    public async System.Threading.Tasks.Task Project(object input, bool flag) {
+                """
+            + body
+            + "}}";
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var method = subject.Compilation.GetTypeByMetadataName("Projector")!.GetMembers("Project").OfType<IMethodSymbol>().Single();
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            graph,
+            context,
+            c => allowBaseStatic || !(c.Target.IsStatic && c.Target.ContainingType.Name == "Base"),
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowering.IsExact, Is.EqualTo(expectedExact), lowering.Classification.Abstention.ToString());
+    }
+
     [TestCase("dynamic command = value; await Commands.Execute(command);", true, true)]
     [TestCase("await Commands.Execute((dynamic)value);", true, true)]
     [TestCase("dynamic command = value; await Commands.Execute(command);", false, false)]
