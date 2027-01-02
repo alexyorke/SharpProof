@@ -10,7 +10,8 @@ a read-only NuGet volume, bind-mounting each worktree's src/ and tests/ read-onl
 Defaults target spiky 20-container workloads: high CPU burst with fair-share weight
 (--cpus=8 --cpu-shares=1024), paired with bounded memory burst
 (--memory=4g --memory-swap=6g --memory-reservation=1536m and DOTNET_GCHeapHardLimit=1073741824)
-so concurrent dotnet test spikes do not OOM the Docker host.
+so concurrent dotnet test spikes do not OOM the Docker host. Containers are launched with
+`--rm` so they are automatically deleted on exit.
 #>
 [CmdletBinding()]
 param(
@@ -134,7 +135,7 @@ foreach ($slot in $SlotNames) {
     docker rm -f $containerName 2>$null | Out-Null
 
     $dockerArgs = @(
-        'run', '-d',
+        'run', '-d', '--rm',
         '--name', $containerName,
         "--cpus=$CpuBurst",
         "--cpu-shares=$CpuShares",
