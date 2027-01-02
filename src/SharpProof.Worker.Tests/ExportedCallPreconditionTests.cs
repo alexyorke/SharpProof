@@ -822,7 +822,7 @@ public sealed class ExportedCallPreconditionTests
     }
 
     [Test]
-    public async Task TwoExportsForOneAssemblyAreUncheckedAndCounted()
+    public async Task TwoIdenticalExportsForOneAssemblyAreAcceptedAndChecked()
     {
         using var directory = new TempDirectory("sharpproof-exported-call-");
         var library = await BuildAsync(directory);
@@ -830,9 +830,9 @@ public sealed class ExportedCallPreconditionTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(Targets(artifact), Is.Empty);
-            Assert.That(artifact.Compilation.ContractExports.IsDefaultOrEmpty, Is.True);
-            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+            Assert.That(Targets(artifact), Has.Length.EqualTo(2));
+            Assert.That(artifact.Compilation.ContractExports.IsDefaultOrEmpty, Is.False);
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
         }
     }
 
@@ -1209,6 +1209,132 @@ public sealed class ExportedCallPreconditionTests
                 "Violating unary operator and conversion calls must never become Proven."
             );
             Assert.That(artifact.Manifest.UncheckedCallSites, Is.GreaterThanOrEqualTo(3));
+        }
+    }
+
+    [Test]
+    public async Task ProtectedMethodPreconditionIsExportedAndClaimed()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-protected-");
+        var library = await BuildAsync(
+            directory,
+            """
+            using SharpProof.Attributes;
+            public class Base { protected int M(int n) { Contract.Requires(n > 0); return n; } }
+            """
+        );
+        var artifact = Artifact(
+            """
+            using SharpProof.Attributes;
+            public sealed class Consumer : Base { public int Caller() => M(-1); }
+            """,
+            library
+        );
+
+        var response = await VerifyAsync(artifact);
+        var (claim, result) = CallClaims(response, "Consumer.Caller").Single();
+        var caller = response.Manifest.Callables.Single(callable =>
+            callable.CallableId.Contains("Consumer.Caller", StringComparison.Ordinal));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+            Assert.That(claim.CallPrecondition!.Callee, Does.Contain("Base.M"));
+            Assert.That(caller.SelectionReasons, Is.EqualTo(new[] { WorkerSelectionReason.DiscoveredCallPrecondition }));
+        }
+    }
+
+    [Test]
+    public async Task ProtectedMethodSatisfyingPreconditionIsProven()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-protected-");
+        var library = await BuildAsync(
+            directory,
+            """
+            using SharpProof.Attributes;
+            public class Base { protected int M(int n) { Contract.Requires(n > 0); return n; } }
+            """
+        );
+        var artifact = Artifact(
+            """
+            using SharpProof.Attributes;
+            public sealed class Consumer : Base { public int Caller() => M(1); }
+            """,
+            library
+        );
+
+        var response = await VerifyAsync(artifact);
+
+        Assert.That(CallClaims(response, "Consumer.Caller").Single().Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [Test]
+    public async Task ProtectedMethodWithoutPreconditionHasNoClaim()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-protected-");
+        var library = await BuildAsync(
+            directory,
+            """
+            using SharpProof.Attributes;
+            public class Base { protected int M(int n) => n; }
+            """
+        );
+        var artifact = Artifact(
+            """
+            using SharpProof.Attributes;
+            public sealed class Consumer : Base { public int Caller() => M(-1); }
+            """,
+            library
+        );
+
+        var response = await VerifyAsync(artifact);
+
+        Assert.That(CallClaims(response, "Consumer.Caller"), Is.Empty);
+    }
+
+    [Test]
+    public async Task IdenticalDuplicateExportsAreAccepted()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-duplicate-");
+        var library = await BuildAsync(directory);
+        var compilation = Compile(
+            "Consumer",
+            "Consumer.cs",
+            """
+            using SharpProof.Attributes;
+            public static class Consumer { public static int Caller() => Remote.Take(-1); }
+            """,
+            library.Reference
+        );
+        ImmutableArray<AdditionalText> files =
+        [
+            new MemoryAdditionalText("/library0/obj/SharpProof/contracts-export.json", library.Export),
+            new MemoryAdditionalText("/library0/other/contracts-export.json", library.Export),
+        ];
+        var exports = CompilerContractExports.Load(compilation, files, "/project", TestContext.CurrentContext.CancellationToken);
+        var discovery = new ClaimManifestBuilder(compilation) { ContractExports = exports }.Build();
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net10.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken,
+            files,
+            contractExports: exports
+        );
+
+        var response = await VerifyAsync(artifact);
+        var claims = CallClaims(response, "Consumer.Caller");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(claims, Has.Length.EqualTo(2));
+            Assert.That(
+                claims.Select(static row => row.Result.Outcome),
+                Is.EquivalentTo(new[] { WorkerClaimOutcome.Refuted, WorkerClaimOutcome.Proven })
+            );
         }
     }
 
