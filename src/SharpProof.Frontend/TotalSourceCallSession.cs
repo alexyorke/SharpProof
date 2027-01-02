@@ -84,26 +84,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool MayRunStorageInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return OpaqueCalls && UnknownInitializerCalls &&
-            HasNoExplicitWithImplicitStaticInitializer(type) && !HasNoTypeInitialization(type);
-    }
-
-    // One walk over the containing chain: no explicit static constructor
-    // anywhere, and an implicit one somewhere.
-    private static bool HasNoExplicitWithImplicitStaticInitializer(INamedTypeSymbol type)
-    {
-        var hasImplicit = false;
-        for (var current = type; current != null; current = current.ContainingType)
-        {
-            foreach (var constructor in current.StaticConstructors)
-            {
-                if (constructor.IsImplicitlyDeclared)
-                { hasImplicit = true; }
-                else
-                { return false; }
-            }
-        }
-        return hasImplicit;
+        return OpaqueCalls && UnknownInitializerCalls && !type.StaticConstructors.IsEmpty &&
+            HasNoExplicitStaticConstructor(type) && !HasNoTypeInitialization(type);
     }
 
     // The one call shape whose callee frame may take a beforefieldinit
@@ -156,7 +138,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool MayRunLeadingCallInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return IsOpaqueSameAssemblyType(type) && HasNoExplicitWithImplicitStaticInitializer(type);
+        return IsOpaqueSameAssemblyType(type) && !type.StaticConstructors.IsEmpty &&
+            HasNoExplicitStaticConstructor(type);
     }
 
     // A nested caller can reach an enclosing generic helper before its
@@ -1420,15 +1403,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             SymbolEqualityComparer.Default.Equals(callerType, method.ContainingType);
     }
 
+    // Nested types initialize independently of their containing type, so only
+    // the type's own static constructors gate its initializer admission.
     private static bool HasNoExplicitStaticConstructor(INamedTypeSymbol type)
-    {
-        for (var current = type; current != null; current = current.ContainingType)
-        {
-            if (current.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared))
-            { return false; }
-        }
-        return true;
-    }
+    { return type.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared); }
 
     // Check the selected constructor and its initializer chain before
     // treating a beforefieldinit allocation as free of static accesses.
