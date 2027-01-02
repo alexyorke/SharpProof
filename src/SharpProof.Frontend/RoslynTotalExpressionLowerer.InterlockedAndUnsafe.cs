@@ -305,6 +305,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return new(isOut ? defaultTerm : _factory.Variable(storage),
                 block, FrontendSubsetClassification.Exact);
         }
+        if (value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
+            !_context.Target.IsStatic && _context.Target.ContainingType.TypeKind == TypeKind.Struct &&
+            _context.Receiver is { } selfReceiver)
+        {
+            if (seenLocals.Add(selfReceiver.Current))
+            { exposed.Add(selfReceiver.Current); }
+            return new(isOut ? defaultTerm : _factory.Variable(selfReceiver.Current),
+                block, FrontendSubsetClassification.Exact);
+        }
         if (value is IFieldReferenceOperation fieldRef)
         {
             var field = fieldRef.Field;

@@ -161,6 +161,149 @@ public sealed class InterlockedAndUnsafeWorkerTests
         Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
+    [Test]
+    public async Task ReadonlyStructMethodMutatingThisViaUnsafeAsRefIsNotProven()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            using System.Runtime.CompilerServices;
+            public struct MutableBox
+            {
+                public int V;
+                public readonly bool Mut()
+                {
+                    Contract.Ensures(Contract.Result<bool>());
+                    int before = V;
+                    ref MutableBox r = ref Unsafe.AsRef(in this);
+                    r.V = 99;
+                    return V == before;
+                }
+            }
+            """;
+        var result = await VerifySingleClaimAsync(
+            source,
+            WorkerClaimKind.Postcondition,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), $"{result.Outcome}: {result.Reason}");
+    }
+
+    [Test]
+    public async Task ReadonlyStructMethodMutatingThisFieldViaUnsafeAsRefIsNotProven()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            using System.Runtime.CompilerServices;
+            public struct MutableBox
+            {
+                public int V;
+                public readonly bool Mut()
+                {
+                    Contract.Ensures(Contract.Result<bool>());
+                    int before = V;
+                    Unsafe.AsRef(in this).V = 99;
+                    return V == before;
+                }
+            }
+            """;
+        var result = await VerifySingleClaimAsync(
+            source,
+            WorkerClaimKind.Postcondition,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), $"{result.Outcome}: {result.Reason}");
+    }
+
+    [Test]
+    public async Task ReadonlyStructMethodCallingUnsafeAsRefOnThisIsNotProven()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            using System.Runtime.CompilerServices;
+            public struct MutableBox
+            {
+                public int V;
+                public readonly bool Mut()
+                {
+                    Contract.Ensures(Contract.Result<bool>());
+                    int before = V;
+                    _ = Unsafe.AsRef(in this);
+                    return V == before;
+                }
+            }
+            """;
+        var result = await VerifySingleClaimAsync(
+            source,
+            WorkerClaimKind.Postcondition,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), $"{result.Outcome}: {result.Reason}");
+    }
+
+    [Test]
+    public async Task ReadonlyStructMethodMutatingThisViaUnsafeAsRefViaCallerIsNotProven()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            using System.Runtime.CompilerServices;
+            public struct MutableBox
+            {
+                public int V;
+                public readonly void Mut()
+                {
+                    ref MutableBox r = ref Unsafe.AsRef(in this);
+                    r.V = 99;
+                }
+            }
+            public static class Subject
+            {
+                public static bool Target()
+                {
+                    Contract.Ensures(Contract.Result<bool>());
+                    var b = new MutableBox { V = 1 };
+                    b.Mut();
+                    return b.V == 1;
+                }
+            }
+            """;
+        var result = await VerifySingleClaimAsync(
+            source,
+            WorkerClaimKind.Postcondition,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), $"{result.Outcome}: {result.Reason}");
+    }
+
+    [Test]
+    public async Task ReadonlyStructMethodReadingThisWithoutUnsafeAsRefPreservesValue()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public struct MutableBox
+            {
+                public int V;
+                public readonly bool ReadOnly()
+                {
+                    Contract.Ensures(Contract.Result<bool>());
+                    int before = V;
+                    int copy = V;
+                    return V == before && copy == before;
+                }
+            }
+            """;
+        var result = await VerifySingleClaimAsync(
+            source,
+            WorkerClaimKind.Postcondition,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> VerifySingleClaimAsync(
         string source,
         WorkerClaimKind kind,
