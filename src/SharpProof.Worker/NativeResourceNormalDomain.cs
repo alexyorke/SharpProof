@@ -24,9 +24,11 @@ internal static class NativeResourceNormalDomain
             { return "ResourceNormalDomainPreconditionsUnsupported"; }
         }
         var ir = owner.Program;
+        var parameters = new HashSet<IrVarId>();
         var nonnegative = new HashSet<IrVarId>();
         foreach (var parameter in owner.Parameters)
         {
+            parameters.Add(parameter.Entry);
             if (ir.Factory.GetTypeInfo(ir.Factory.GetVariableInfo(parameter.Entry).Type).Kind == IrTypeKind.Integer)
             { nonnegative.Add(parameter.Entry); }
         }
@@ -45,20 +47,45 @@ internal static class NativeResourceNormalDomain
             { regions.Push(child); }
         }
         var definitions = new Dictionary<IrVarId, IrTerm>();
+        var locations = new Dictionary<IrVarId, (IrBlockId Block, int Index)>();
         var repeated = new HashSet<IrVarId>();
         foreach (var block in ir.Blocks)
         {
-            foreach (var instruction in block.Instructions)
+            for (var index = 0; index < block.Instructions.Length; index++)
             {
+                var instruction = block.Instructions[index];
                 cancellation.ThrowIfCancellationRequested();
                 if (--remaining < 0)
                 { return "ResourceNormalDomainBudgetExceeded"; }
-                if (instruction is IrAssignInstruction assignment && !definitions.TryAdd(assignment.Target, assignment.Value))
-                { repeated.Add(assignment.Target); }
+                switch (instruction)
+                {
+                    case IrAssignInstruction assignment:
+                        nonnegative.Remove(assignment.Target);
+                        if (parameters.Contains(assignment.Target) || !definitions.TryAdd(assignment.Target, assignment.Value))
+                        { repeated.Add(assignment.Target); }
+                        else
+                        { locations[assignment.Target] = (block.Id, index); }
+                        break;
+                    case IrAllocationInstruction { Target: { } target }:
+                        nonnegative.Remove(target);
+                        repeated.Add(target);
+                        break;
+                    case IrHavocInstruction havoc:
+                        foreach (var variable in havoc.Variables)
+                        {
+                            nonnegative.Remove(variable);
+                            repeated.Add(variable);
+                        }
+                        break;
+                }
             }
         }
         foreach (var variable in repeated)
-        { definitions.Remove(variable); }
+        {
+            definitions.Remove(variable);
+            locations.Remove(variable);
+        }
+        var dominance = new Dictionary<(IrBlockId, IrBlockId), bool>();
         var pending = new Stack<IrBlockId>();
         var visited = new HashSet<IrBlockId>();
         pending.Push(ir.Entry);
@@ -77,15 +104,17 @@ internal static class NativeResourceNormalDomain
                 pending.Push(continuation);
                 continue;
             }
-            foreach (var instruction in block.Instructions)
+            for (var index = 0; index < block.Instructions.Length; index++)
             {
+                var instruction = block.Instructions[index];
                 cancellation.ThrowIfCancellationRequested();
                 if (--remaining < 0)
                 { return "ResourceNormalDomainBudgetExceeded"; }
+                var context = new DefinitionContext(ir, locations, dominance, (id, index));
                 switch (instruction)
                 {
                     case IrAssignInstruction assign:
-                        if (!Safe(assign.Value, ir.Factory, definitions, ref remaining, cancellation))
+                        if (!Safe(assign.Value, ir.Factory, definitions, ref remaining, cancellation, context))
                         { return "ResourceNormalDomainTermUnsupported"; }
                         break;
                     case IrWriteInstruction { Region: IrWriteRegion.Local, IsStore: false }:
@@ -94,14 +123,14 @@ internal static class NativeResourceNormalDomain
                     case IrAssertInstruction { Condition: IrBooleanTerm { Value: true } }:
                         break;
                     case IrAllocationInstruction { Length: { } extent, InitialValues.IsEmpty: true } allocation
-                        when Nonnegative(extent, ir.Factory, definitions, nonnegative, ref remaining, cancellation) &&
+                        when Nonnegative(extent, ir.Factory, definitions, nonnegative, ref remaining, cancellation, 0, context) &&
                             ir.Factory.GetTypeInfo(allocation.AllocatedType) is { Kind: IrTypeKind.Sequence, ElementType: { } element } &&
                             BvEncoder.IsBooleanOrInteger(ir.Factory.GetTypeInfo(element)):
                         break;
                     case IrBranchInstruction branch:
-                        if (!Safe(branch.Condition, ir.Factory, definitions, ref remaining, cancellation))
+                        if (!Safe(branch.Condition, ir.Factory, definitions, ref remaining, cancellation, context))
                         { return "ResourceNormalDomainTermUnsupported"; }
-                        if (Boolean(branch.Condition, ir.Factory, definitions, nonnegative, ref remaining, cancellation) is { } constant)
+                        if (EvaluateBoolean(branch.Condition, ir.Factory, definitions, nonnegative, ref remaining, cancellation, 0, context) is { } constant)
                         { pending.Push(constant ? branch.WhenTrue : branch.WhenFalse); }
                         else
                         {
@@ -113,7 +142,7 @@ internal static class NativeResourceNormalDomain
                         pending.Push(jump.Target);
                         break;
                     case IrReturnInstruction exit:
-                        if (exit.Value != null && !Safe(exit.Value, ir.Factory, definitions, ref remaining, cancellation))
+                        if (exit.Value != null && !Safe(exit.Value, ir.Factory, definitions, ref remaining, cancellation, context))
                         { return "ResourceNormalDomainTermUnsupported"; }
                         returned = true;
                         break;
@@ -170,7 +199,8 @@ internal static class NativeResourceNormalDomain
             first.Description is { } description && second.Description == description;
     }
 
-    private static bool Safe(IrTerm term, IrFactory factory, Dictionary<IrVarId, IrTerm> definitions, ref int remaining, CancellationToken cancellation)
+    private static bool Safe(IrTerm term, IrFactory factory, Dictionary<IrVarId, IrTerm> definitions, ref int remaining, CancellationToken cancellation,
+        DefinitionContext? context = null)
     {
         term = ArgumentNullGuard.NotNull(term, nameof(term));
         factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
@@ -186,28 +216,28 @@ internal static class NativeResourceNormalDomain
             case IrVariableTerm:
                 return true;
             case IrUnaryTerm unary:
-                return unary.Operator is IrUnaryOperator.Not or IrUnaryOperator.Negate && Safe(unary.Operand, factory, definitions, ref remaining, cancellation);
+                return unary.Operator is IrUnaryOperator.Not or IrUnaryOperator.Negate && Safe(unary.Operand, factory, definitions, ref remaining, cancellation, context);
             case IrCastTerm cast:
                 return BvEncoder.IsBooleanOrInteger(factory.GetTypeInfo(cast.Type)) &&
-                    factory.GetTypeInfo(cast.Type).Kind == factory.GetTypeInfo(cast.Operand.Type).Kind && Safe(cast.Operand, factory, definitions, ref remaining, cancellation);
+                    factory.GetTypeInfo(cast.Type).Kind == factory.GetTypeInfo(cast.Operand.Type).Kind && Safe(cast.Operand, factory, definitions, ref remaining, cancellation, context);
             case IrConditionalTerm conditional:
-                return Safe(conditional.Condition, factory, definitions, ref remaining, cancellation) && Safe(conditional.WhenTrue, factory, definitions, ref remaining, cancellation) &&
-                    Safe(conditional.WhenFalse, factory, definitions, ref remaining, cancellation);
+                return Safe(conditional.Condition, factory, definitions, ref remaining, cancellation, context) && Safe(conditional.WhenTrue, factory, definitions, ref remaining, cancellation, context) &&
+                    Safe(conditional.WhenFalse, factory, definitions, ref remaining, cancellation, context);
             case IrBinaryTerm binary:
                 var admitted = binary.Operator is IrBinaryOperator.Add or IrBinaryOperator.Subtract or IrBinaryOperator.Multiply or
                     IrBinaryOperator.AndAlso or IrBinaryOperator.OrElse or IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or
                     IrBinaryOperator.LessThan or IrBinaryOperator.LessThanOrEqual or IrBinaryOperator.GreaterThan or IrBinaryOperator.GreaterThanOrEqual or
                     IrBinaryOperator.BitwiseAnd or IrBinaryOperator.BitwiseOr or IrBinaryOperator.BitwiseXor or IrBinaryOperator.ShiftLeft or IrBinaryOperator.ShiftRight;
                 if (binary.Operator is IrBinaryOperator.Divide or IrBinaryOperator.Remainder)
-                { admitted = Number(binary.Right, factory, definitions, ref remaining, cancellation) is { } divisor && divisor > 0; }
-                return admitted && Safe(binary.Left, factory, definitions, ref remaining, cancellation) && Safe(binary.Right, factory, definitions, ref remaining, cancellation);
+                { admitted = Number(binary.Right, factory, definitions, ref remaining, cancellation, 0, context) is { } divisor && divisor > 0; }
+                return admitted && Safe(binary.Left, factory, definitions, ref remaining, cancellation, context) && Safe(binary.Right, factory, definitions, ref remaining, cancellation, context);
             default:
                 return false;
         }
     }
 
     private static BigInteger? Number(IrTerm term, IrFactory factory, Dictionary<IrVarId, IrTerm> definitions,
-        ref int remaining, CancellationToken cancellation, int depth = 0)
+        ref int remaining, CancellationToken cancellation, int depth = 0, DefinitionContext? context = null)
     {
         term = ArgumentNullGuard.NotNull(term, nameof(term));
         factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
@@ -217,10 +247,10 @@ internal static class NativeResourceNormalDomain
         { return null; }
         if (term is IrIntegerTerm literal)
         { return literal.Integer.NumericValue; }
-        if (term is IrVariableTerm variable && definitions.TryGetValue(variable.Variable, out var value))
-        { return Number(value, factory, definitions, ref remaining, cancellation, depth + 1); }
+        if (term is IrVariableTerm variable && TryGetActiveDefinition(variable.Variable, context, definitions, ref remaining, cancellation, out var value, out var site))
+        { return Number(value, factory, definitions, ref remaining, cancellation, depth + 1, context?.At(site)); }
         if (term is IrCastTerm cast && factory.GetTypeInfo(cast.Type) is { Kind: IrTypeKind.Integer } target && SmtNativeUtilities.IsSupportedBitVectorWidth(target.Width) &&
-            Number(cast.Operand, factory, definitions, ref remaining, cancellation, depth + 1) is { } number)
+            Number(cast.Operand, factory, definitions, ref remaining, cancellation, depth + 1, context) is { } number)
         {
             var minimum = target.Signed ? -(BigInteger.One << (target.Width - 1)) : BigInteger.Zero;
             var maximum = (BigInteger.One << (target.Width - (target.Signed ? 1 : 0))) - 1;
@@ -231,7 +261,7 @@ internal static class NativeResourceNormalDomain
     }
 
     private static bool Nonnegative(IrTerm term, IrFactory factory, Dictionary<IrVarId, IrTerm> definitions, HashSet<IrVarId> nonnegative,
-        ref int remaining, CancellationToken cancellation, int depth = 0)
+        ref int remaining, CancellationToken cancellation, int depth = 0, DefinitionContext? context = null)
     {
         term = ArgumentNullGuard.NotNull(term, nameof(term));
         factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
@@ -240,14 +270,21 @@ internal static class NativeResourceNormalDomain
         cancellation.ThrowIfCancellationRequested();
         if (--remaining < 0 || depth >= 32)
         { return false; }
-        if (Number(term, factory, definitions, ref remaining, cancellation) is { } value)
+        if (Number(term, factory, definitions, ref remaining, cancellation, 0, context) is { } value)
         { return value >= 0; }
         return term is IrVariableTerm variable && (nonnegative.Contains(variable.Variable) ||
-            definitions.TryGetValue(variable.Variable, out var definition) && Nonnegative(definition, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1));
+            TryGetActiveDefinition(variable.Variable, context, definitions, ref remaining, cancellation, out var definition, out var site) &&
+            Nonnegative(definition, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1, context?.At(site)));
     }
 
     private static bool? Boolean(IrTerm term, IrFactory factory, Dictionary<IrVarId, IrTerm> definitions, HashSet<IrVarId> nonnegative,
         ref int remaining, CancellationToken cancellation, int depth = 0)
+    {
+        return EvaluateBoolean(term, factory, definitions, nonnegative, ref remaining, cancellation, depth, null);
+    }
+
+    private static bool? EvaluateBoolean(IrTerm term, IrFactory factory, Dictionary<IrVarId, IrTerm> definitions, HashSet<IrVarId> nonnegative,
+        ref int remaining, CancellationToken cancellation, int depth, DefinitionContext? context)
     {
         term = ArgumentNullGuard.NotNull(term, nameof(term));
         factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
@@ -258,30 +295,30 @@ internal static class NativeResourceNormalDomain
         { return null; }
         if (term is IrBooleanTerm literal)
         { return literal.Value; }
-        if (term is IrVariableTerm variable && definitions.TryGetValue(variable.Variable, out var value))
-        { return Boolean(value, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1); }
+        if (term is IrVariableTerm variable && TryGetActiveDefinition(variable.Variable, context, definitions, ref remaining, cancellation, out var value, out var site))
+        { return EvaluateBoolean(value, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1, context?.At(site)); }
         if (term is IrUnaryTerm { Operator: IrUnaryOperator.Not } negate)
-        { return !Boolean(negate.Operand, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1); }
+        { return !EvaluateBoolean(negate.Operand, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1, context); }
         if (term is not IrBinaryTerm binary)
         { return null; }
         if (binary.Operator is IrBinaryOperator.AndAlso or IrBinaryOperator.OrElse)
         {
-            var left = Boolean(binary.Left, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1);
-            var right = Boolean(binary.Right, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1);
+            var left = EvaluateBoolean(binary.Left, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1, context);
+            var right = EvaluateBoolean(binary.Right, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1, context);
             return binary.Operator == IrBinaryOperator.AndAlso
                 ? left == false || right == false ? false : left == true && right == true ? true : null
                 : left == true || right == true ? true : left == false && right == false ? false : null;
         }
-        if (Number(binary.Right, factory, definitions, ref remaining, cancellation) is { } limit && limit <= 0 &&
-            Nonnegative(binary.Left, factory, definitions, nonnegative, ref remaining, cancellation))
+        if (Number(binary.Right, factory, definitions, ref remaining, cancellation, 0, context) is { } limit && limit <= 0 &&
+            Nonnegative(binary.Left, factory, definitions, nonnegative, ref remaining, cancellation, 0, context))
         {
             if (binary.Operator == IrBinaryOperator.LessThan)
             { return false; }
             if (binary.Operator == IrBinaryOperator.GreaterThanOrEqual)
             { return true; }
         }
-        if (Number(binary.Left, factory, definitions, ref remaining, cancellation) is not { } first ||
-            Number(binary.Right, factory, definitions, ref remaining, cancellation) is not { } second)
+        if (Number(binary.Left, factory, definitions, ref remaining, cancellation, 0, context) is not { } first ||
+            Number(binary.Right, factory, definitions, ref remaining, cancellation, 0, context) is not { } second)
         { return null; }
         return binary.Operator switch
         {
@@ -293,5 +330,81 @@ internal static class NativeResourceNormalDomain
             IrBinaryOperator.GreaterThanOrEqual => first >= second,
             _ => null
         };
+    }
+
+    private sealed class DefinitionContext(IrProgram program, Dictionary<IrVarId, (IrBlockId Block, int Index)> locations,
+        Dictionary<(IrBlockId, IrBlockId), bool> dominance, (IrBlockId Block, int Index) useSite)
+    {
+        internal IrProgram Program { get; } = program;
+        internal Dictionary<IrVarId, (IrBlockId Block, int Index)> Locations { get; } = locations;
+        internal Dictionary<(IrBlockId, IrBlockId), bool> Dominance { get; } = dominance;
+        internal (IrBlockId Block, int Index) UseSite { get; } = useSite;
+
+        internal DefinitionContext? At((IrBlockId Block, int Index)? site)
+        { return site is { } next ? new(Program, Locations, Dominance, next) : null; }
+    }
+
+    private static bool TryGetActiveDefinition(IrVarId variable, DefinitionContext? context,
+        Dictionary<IrVarId, IrTerm> definitions, ref int remaining, CancellationToken cancellation,
+        out IrTerm value, out (IrBlockId Block, int Index)? definitionSite)
+    {
+        if (!definitions.TryGetValue(variable, out value!))
+        {
+            definitionSite = null;
+            return false;
+        }
+        if (context is null)
+        {
+            definitionSite = null;
+            return true;
+        }
+        if (!context.Locations.TryGetValue(variable, out var definedAt))
+        {
+            definitionSite = null;
+            return false;
+        }
+        var use = context.UseSite;
+        var available = definedAt.Block == use.Block
+            ? definedAt.Index < use.Index
+            : Dominates(context.Program, definedAt.Block, use.Block, context.Dominance, ref remaining, cancellation);
+        if (!available)
+        {
+            definitionSite = null;
+            return false;
+        }
+        definitionSite = definedAt;
+        return true;
+    }
+
+    private static bool Dominates(IrProgram ir, IrBlockId dominator, IrBlockId target,
+        Dictionary<(IrBlockId, IrBlockId), bool> cache, ref int remaining, CancellationToken cancellation)
+    {
+        if (dominator == target || dominator == ir.Entry)
+        { return true; }
+        if (cache.TryGetValue((dominator, target), out var cached))
+        { return cached; }
+        var pending = new Stack<IrBlockId>();
+        var visited = new HashSet<IrBlockId>();
+        pending.Push(ir.Entry);
+        var dominates = true;
+        while (pending.Count != 0)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (--remaining < 0)
+            { return false; }
+            var block = pending.Pop();
+            if (block == dominator || !visited.Add(block))
+            { continue; }
+            if (block == target)
+            { dominates = false; break; }
+            if (IrInstructionFacts.TryGetSuccessors(ir.GetBlock(block).Terminator) is not { } successors)
+            { dominates = false; break; }
+            if (successors.First is { } first)
+            { pending.Push(first); }
+            if (successors.Second is { } second)
+            { pending.Push(second); }
+        }
+        cache[(dominator, target)] = dominates;
+        return dominates;
     }
 }
