@@ -103,6 +103,17 @@ public sealed class ReferenceArrayInitializerLoweringTests
     [TestCase("System.Collections.IEnumerable Target(int[] a) { var rows = new[] { a }; return rows; }")]
     [TestCase("System.Collections.IEnumerable Target(int[,] a) => new[] { a };")]
     [TestCase("System.Collections.IEnumerable Target(int[][] a) => new[] { a };")]
+    public void ArrayOfArraysWidensToEnumerable(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member + " " + Members, Types);
+        var lowered = Lower(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrAllocationInstruction>(), Is.Not.Empty);
+    }
+
     [TestCase("int Target(int a) { var x = new object[] { __refvalue(__makeref(a), int) }; return x.Length; }")]
     [TestCase("int Target(int a) { Cell c = default; var x = new Cell[] { __refvalue(__makeref(c), Cell) }; return x.Length; }")]
     public void UnmodeledArraysKeepTheirRefusal(string member)
