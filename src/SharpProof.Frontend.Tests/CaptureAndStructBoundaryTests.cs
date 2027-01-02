@@ -172,6 +172,37 @@ public sealed class CaptureAndStructBoundaryTests
         Assert.That(captures != null, Is.EqualTo(admitted));
     }
 
+    [TestCase("int Target() { using var s = new Disp(1); s.Set(2); return s.Value; }", true, false)]
+    [TestCase("int Target() { using (var s = new Disp(1)) { s.Set(2); return s.Value; } }", true, false)]
+    [TestCase("int Target(Disp[] arr) { foreach (var s in arr) { s.Set(2); return s.Value; } return 0; }", true, false)]
+    [TestCase("int Target(in Disp s) { s.Set(2); return s.Value; }", false, true)]
+    public async Task StructReceiverStorageAndCopySemantics(string target, bool expectedStorage, bool expectedCopied)
+    {
+        const string declarations = """
+            public struct Disp : System.IDisposable
+            {
+                public int Value;
+                public Disp(int v) { Value = v; }
+                public void Set(int v) { Value = v; }
+                public void Dispose() { }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(target, declarations);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var syntax = await subject.Context.Target.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+        var call = syntax
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Select(node => model.GetOperation(node, token))
+            .OfType<IInvocationOperation>()
+            .Single(op => op.TargetMethod.Name == "Set");
+        var lowerer = new RoslynTotalExpressionLowerer(subject.Context);
+
+        Assert.That(lowerer.TryStructStorage(call.Instance, out _), Is.EqualTo(expectedStorage));
+        Assert.That(lowerer.IsCopiedStructReceiver(call.Instance!, call.TargetMethod), Is.EqualTo(expectedCopied));
+    }
+
     private static (CSharpCompilation Compilation, IMethodSymbol Method) Compile(string members, string parameters = "")
     {
         var tree = CSharpSyntaxTree.ParseText(

@@ -283,6 +283,97 @@ public sealed class MutableStructValueTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase(
+        "public static int M() { using var s = new StructDisp(1); s.Set(2); return s.Value; }",
+        "if (Value == 2) throw new System.InvalidOperationException();",
+        "[DoesNotThrow]",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M() { using (var s = new StructDisp(1)) { s.Set(2); return s.Value; } }",
+        "if (Value == 2) throw new System.InvalidOperationException();",
+        "[DoesNotThrow]",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); using var s = new StructDisp(1); s.Set(2); return s.Value; }",
+        "",
+        "",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); using var s = new StructDisp(1); s.Set(2); return s.Value; }",
+        "",
+        "",
+        "Refuted"
+    )]
+    [TestCase(
+        "public static int M() { using var s = new StructDisp(1); s.Set(2); return s.Value; }",
+        "if (Value == 1) throw new System.InvalidOperationException();",
+        "[DoesNotThrow]",
+        "Refuted"
+    )]
+    [TestCase(
+        "public static int M(StructDisp[] arr) { Contract.Requires(arr != null && arr.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); foreach (var s in arr) { s.Set(2); return s.Value; } return 0; }",
+        "",
+        "",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M(StructDisp[] arr) { Contract.Requires(arr != null && arr.Length > 0 && arr[0].Value == 1); Contract.Ensures(Contract.Result<int>() == 2); foreach (var s in arr) { s.Set(2); return s.Value; } return 0; }",
+        "",
+        "",
+        "Refuted"
+    )]
+    [TestCase(
+        "public static int M(System.Collections.Generic.List<StructDisp> list) { Contract.Requires(list != null && list.Count > 0); Contract.Ensures(Contract.Result<int>() == 1); foreach (var s in list) { s.Set(2); return s.Value; } return 0; }",
+        "",
+        "",
+        "Proven"
+    )]
+    public async Task UsingAndForEachStructMutationsAreSound(
+        string member,
+        string disposeBody,
+        string attribute,
+        string forbiddenOutcome
+    )
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(disposeBody);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(forbiddenOutcome);
+
+        var source = $$"""
+            using SharpProof.Attributes;
+            public struct StructDisp : System.IDisposable
+            {
+                public int Value;
+                public StructDisp(int v) { Value = v; }
+                public void Set(int v) { Value = v; }
+                public void Dispose() { {{disposeBody}} }
+            }
+            public static class C
+            {
+                {{attribute}}
+                {{member}}
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(
+            response.RunStatus,
+            Is.EqualTo(WorkerRunStatus.Complete),
+            response.FailureReason + ": " + string.Join("; ", response.Errors.Select(static error => error.ToString()))
+        );
+        var claim = response.Manifest.Claims.Single(claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
+        var result = response.ClaimResults.Single(r => r.ClaimId == claim.ClaimId);
+        Assert.That(result.Outcome.ToString(), Is.Not.EqualTo(forbiddenOutcome), $"{result.Outcome} ({result.Reason})");
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member, string callable = "C.M")
     {
         ArgumentNullException.ThrowIfNull(member);
