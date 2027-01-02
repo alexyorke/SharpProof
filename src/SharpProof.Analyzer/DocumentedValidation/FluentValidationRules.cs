@@ -107,7 +107,7 @@ internal static class FluentValidationRules
     private static FluentRules ReadValidator(Compilation compilation, INamedTypeSymbol validator)
     {
         var rules = new Dictionary<string, DeclaredValidation>(StringComparer.Ordinal);
-        var unknown = HasUnknownBase(validator);
+        var unknown = HasUnknownBase(validator) || validator.InstanceConstructors.Length > 1;
         foreach (var reference in validator.DeclaringSyntaxReferences)
         {
             var read = false;
