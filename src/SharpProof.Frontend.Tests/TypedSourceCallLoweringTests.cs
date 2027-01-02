@@ -2432,11 +2432,11 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
-    [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return n; } return Read(ref x);", true)]
-    [TestCase("int Read(out int n) { decimal? d = 2m; d++; n = 1; return n; } return Read(out x);", true)]
-    [TestCase("int Read(in int n) { decimal? d = 2m; d++; return n; } return Read(in x);", true)]
-    [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return x; } return Read(ref x);", false)]
-    [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return N; } return Read(ref x);", false)]
+    [TestCase("int Read(ref int n) { nint? d = 2; d++; n++; return n; } return Read(ref x);", true)]
+    [TestCase("int Read(out int n) { nint? d = 2; d++; n = 1; return n; } return Read(out x);", true)]
+    [TestCase("int Read(in int n) { nint? d = 2; d++; return n; } return Read(in x);", true)]
+    [TestCase("int Read(ref int n) { nint? d = 2; d++; n++; return x; } return Read(ref x);", false)]
+    [TestCase("int Read(ref int n) { nint? d = 2; d++; n++; return N; } return Read(ref x);", false)]
     [TestCase("int Other() => N; int Read(ref int n) => n + Other(); return Read(ref x);", false)]
     [TestCase("int Read(ref int n, ref int m) => n + m; return Read(ref x, ref x);", true)]
     public async Task OpaqueLocalReferenceCallsRequireAnIndependentFrame(string body, bool admitted)
@@ -4382,7 +4382,7 @@ public sealed class TypedSourceCallLoweringTests
 
         using var subject = TypedProgramSubject.Create(
             member
-                + " static int Read(ref State state) => state.Value++; static void Write(System.Span<byte> s, out int n) { n = s[0]; decimal? z = 2m; z++; }",
+                + " static int Read(ref State state) => state.Value++; static void Write(System.Span<byte> s, out int n) { n = s[0]; nint? z = 2; z++; }",
             "public ref struct State { public int Value; } public interface I { int Read(ref State state); }"
         );
 
