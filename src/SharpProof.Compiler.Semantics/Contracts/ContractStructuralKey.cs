@@ -187,8 +187,15 @@ internal static class ContractStructuralKey
             case IBinaryOperation binary:
                 builder.Append(' ').Append(binary.OperatorKind).Append(binary.IsChecked ? " checked" : string.Empty);
                 break;
+            case ITupleBinaryOperation tupleBinary:
+                builder.Append(' ').Append(tupleBinary.OperatorKind);
+                break;
             case IUnaryOperation unary:
                 builder.Append(' ').Append(unary.OperatorKind).Append(unary.IsChecked ? " checked" : string.Empty);
+                break;
+            case IRangeOperation range:
+                builder.Append(range.LeftOperand != null ? " from" : " open")
+                    .Append(range.RightOperand != null ? " to" : " open");
                 break;
             case IMemberReferenceOperation member:
                 var dispatch = member is IMethodReferenceOperation { IsVirtual: true } ||
@@ -201,6 +208,15 @@ internal static class ContractStructuralKey
                 break;
             case IObjectCreationOperation { Constructor: { } constructor }:
                 AppendMember(builder, constructor, containingType);
+                break;
+            case ITypeParameterObjectCreationOperation { Type: { } typeParameter }:
+                AppendType(builder, typeParameter, containingType);
+                break;
+            case IArrayCreationOperation { Type: { } arrayType }:
+                AppendType(builder, arrayType, containingType);
+                break;
+            case IDelegateCreationOperation { Type: { } delegateType }:
+                AppendType(builder, delegateType, containingType);
                 break;
             case IArgumentOperation argument:
                 builder.Append(" to ").Append(argument.Parameter?.Ordinal);

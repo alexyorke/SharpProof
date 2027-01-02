@@ -536,4 +536,77 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
         Assert.That(diagnostics.Any(diagnostic => diagnostic.Id == "AD0001"), Is.False);
         Assert.That(diagnostics.Count(diagnostic => diagnostic.Id == "SP0024"), Is.EqualTo(expected));
     }
+
+    [TestCase("(a, b) != (0, 0)", "(a, b) == (0, 0)", 1)]
+    [TestCase("(a, b) != (0, 0)", "(a, b) != (0, 0)", 0)]
+    [TestCase("x.GetType() == new int[0].GetType()", "x.GetType() == new string[0].GetType()", 1)]
+    [TestCase("x.GetType() == new int[0].GetType()", "x.GetType() == new int[0].GetType()", 0)]
+    [TestCase("Equals(x, new System.Func<int, bool>(Check))", "Equals(x, new System.Predicate<int>(Check))", 1)]
+    [TestCase("Equals(x, new System.Func<int, bool>(Check))", "Equals(x, new System.Func<int, bool>(Check))", 0)]
+    [TestCase("s[..a] == \"ab\"", "s[a..] == \"ab\"", 1)]
+    [TestCase("s[..a] == \"ab\"", "s[..a] == \"ab\"", 0)]
+    public async Task OverrideRequiresRejectsCollidingDistinctOperations(string inherited, string local, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Base {
+                public static bool Check(int value) => value > 0;
+                public virtual void Run(int a, int b, object x, string s) {
+                    Contract.Requires({{inherited}});
+                }
+            }
+            public class Derived : Base {
+                public override void Run(int a, int b, object x, string s) {
+                    Contract.Requires({{local}});
+                }
+            }
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
+        Assert.That(diagnostics.Any(diagnostic => diagnostic.Id == "AD0001"), Is.False);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+        if (expected != 0)
+        {
+            AnalyzerTestHost.AssertMessageContains(diagnostics.Single(), "not visible through base or interface dispatch");
+        }
+    }
+
+    [TestCase("Equals(x, new T())", "Equals(x, new U())", 1)]
+    [TestCase("Equals(x, new T())", "Equals(x, new T())", 0)]
+    public async Task OverrideRequiresRejectsCollidingTypeParameterObjectCreations(string inherited, string local, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Base {
+                public virtual void Run<T, U>(object x) where T : new() where U : new() {
+                    Contract.Requires({{inherited}});
+                }
+            }
+            public class Derived : Base {
+                public override void Run<T, U>(object x) {
+                    Contract.Requires({{local}});
+                }
+            }
+            """,
+            "contracts",
+            ["SP0024"]
+        );
+
+        Assert.That(diagnostics.Any(diagnostic => diagnostic.Id == "AD0001"), Is.False);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+        if (expected != 0)
+        {
+            AnalyzerTestHost.AssertMessageContains(diagnostics.Single(), "not visible through base or interface dispatch");
+        }
+    }
 }
