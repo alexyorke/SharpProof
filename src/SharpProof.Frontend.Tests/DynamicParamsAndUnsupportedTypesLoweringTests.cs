@@ -304,6 +304,42 @@ public sealed class DynamicParamsAndUnsupportedTypesLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
+    [TestCase("(TargetNullable, int) Target((int?, int) pair) => pair;", "op_Implicit", false)]
+    [TestCase("(SmallNullable, int) Target((int?, int) pair) => checked(((SmallNullable, int))pair);", "op_Explicit", true)]
+    [TestCase("(byte?, int) Target((NullableOut, int) pair) => checked(((byte?, int))pair);", "op_Implicit", true)]
+    public void TupleElementUserConversionsWithNullableToNullableStepsLower(string member, string operatorName, bool expectsOverflow)
+    {
+        const string declarations =
+            "public readonly struct TargetNullable { public static implicit operator TargetNullable(long? value) => default; } " +
+            "public readonly struct SmallNullable { public static explicit operator SmallNullable(byte? value) => default; } " +
+            "public readonly struct NullableOut { public static implicit operator int?(NullableOut value) => default; }";
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowered = Lower(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var order = IrBlockOrder.TryCreateAcyclicOrder(lowered.Program, static _ => true, out var failure);
+        Assert.That(failure, Is.EqualTo(IrAcyclicOrderFailure.None));
+        var instructions = order.SelectMany(id => lowered.Program.GetBlock(id).Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain(operatorName));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Select(static item => item.ExceptionKind), Does.Contain(IrExceptionKind.Unknown));
+        var hasOverflow = instructions.OfType<IrBranchInstruction>().Any(branch =>
+            lowered.Program.GetBlock(branch.WhenTrue).Terminator is IrThrowInstruction { ExceptionKind: IrExceptionKind.Overflow });
+        Assert.That(hasOverflow, Is.EqualTo(expectsOverflow));
+        if (expectsOverflow)
+        {
+            var overflowBranch = instructions.OfType<IrBranchInstruction>().Single(branch =>
+                lowered.Program.GetBlock(branch.WhenTrue).Terminator is IrThrowInstruction { ExceptionKind: IrExceptionKind.Overflow });
+            var callIndex = Array.IndexOf(instructions, call);
+            var overflowIndex = Array.IndexOf(instructions, overflowBranch);
+            var callBeforeOverflow = member.Contains("SmallNullable", StringComparison.Ordinal);
+            Assert.That(overflowIndex, callBeforeOverflow ? Is.LessThan(callIndex) : Is.GreaterThan(callIndex));
+        }
+        using var noOpaque = TypedProgramSubject.Create(member, declarations);
+        Assert.That(noOpaque.LowerSourceCalls().IsExact, Is.False);
+    }
+
     [TestCase("object[] Target(string[] items) => items;")]
     [TestCase("BaseItem[] Target(DerivedItem[] items) => items;")]
     [TestCase("dynamic[] Target(string[] items) => items;")]
