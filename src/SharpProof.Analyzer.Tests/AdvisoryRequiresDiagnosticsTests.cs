@@ -133,4 +133,30 @@ public sealed class AdvisoryRequiresDiagnosticsTests
             message == null ? Is.Empty : Is.EqualTo([message])
         );
     }
+
+    // The body fails to lower (cell.Value on a ref struct parameter), so the
+    // outcome falls back to precondition reachability. Reachability is the
+    // session's transitive check, the same predicate that gates entry above:
+    // a call reached only through an intermediate method still counts.
+    [TestCase("cell.Value = 1; return Via(1);", true)]
+    [TestCase("cell.Value = 1; return Need(1);", true)]
+    [TestCase("cell.Value = 1; return 0;", false)]
+    public async Task UnlowerableBodiesKeepTransitivePreconditionReachability(string body, bool expectedUnknown)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var factory = new RecordingSessionFactory();
+        _ = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public struct Cell { public int Value; } "
+                + "public static class C { "
+                + "static int Need(int v) { Contract.Requires(v > 0); return v; } "
+                + "static int Via(int v) => Need(v); "
+                + "public static int Target(ref Cell cell) { " + body + " } }",
+            "contracts",
+            ["SP0027"],
+            new SharpProofAnalyzer(factory));
+
+        Assert.That(
+            factory.Outcomes["Target"],
+            Is.EqualTo(expectedUnknown ? AnalyzerSemanticOutcome.Unknown : AnalyzerSemanticOutcome.NotApplicable));
+    }
 }
