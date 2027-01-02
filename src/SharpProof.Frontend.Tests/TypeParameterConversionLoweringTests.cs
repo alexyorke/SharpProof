@@ -33,6 +33,23 @@ public sealed class TypeParameterConversionLoweringTests
         );
     }
 
+    [Test]
+    public void BoundInterfaceCastLowersWithoutOpaqueCallsWithInvalidCastFault()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.IDisposable Target(System.IO.MemoryStream value) => Cast<System.IDisposable>(value); "
+                + "static T Cast<T>(object value) where T : class => (T)value;"
+        );
+        var lowering = subject.LowerSourceCalls();
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(
+            instructions.OfType<IrThrowInstruction>().Any(static instruction => instruction.ExceptionKind == IrExceptionKind.InvalidCast),
+            Is.True
+        );
+    }
+
     [TestCase("int[]")]
     [TestCase("string[]")]
     [TestCase("int[][]")]
