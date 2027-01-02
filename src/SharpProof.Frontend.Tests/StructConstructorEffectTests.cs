@@ -184,7 +184,7 @@ public sealed class StructConstructorEffectTests
         var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true, admitsReferences: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
-        var write = instructions.OfType<IrWriteInstruction>().Single();
+        var write = instructions.OfType<IrWriteInstruction>().Single(static w => w.Region != IrWriteRegion.Local);
         var chained = instructions.OfType<IrCallInstruction>().Single();
         Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Field).Or.EqualTo(IrWriteRegion.Static));
         Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(chained.Member).Name), Does.Contain("Holder"));
@@ -235,17 +235,59 @@ public sealed class StructConstructorEffectTests
         Assert.That(Lower(new IrFactory(), constructor, graph!, opaqueCalls: false, admitsReferences: true).IsExact, Is.False);
     }
 
-    [Test]
-    public async Task ChainedConstructorInvalidatesForwardedRefParameterAfterOpaqueCall()
-    {
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", """
-            public struct Holder
+    [TestCase("""
+        public struct Holder
+        {
+            private readonly System.DateTimeOffset stamp;
+            public Holder(ref int source) : this(ref source, 0) { }
+            private Holder(ref int source, int tag) { source = 99; }
+        }
+        """)]
+    [TestCase("""
+        public struct Holder
+        {
+            private readonly System.DateTimeOffset stamp;
+            public Holder(in int source) : this(in source, 0) { }
+            private Holder(in int source, int tag) { System.Runtime.CompilerServices.Unsafe.AsRef(in source) = 99; }
+        }
+        """)]
+    [TestCase("""
+        public struct Holder
+        {
+            private readonly System.DateTimeOffset stamp;
+            public Holder(ref readonly int source) : this(in source, 0) { }
+            private Holder(ref readonly int source, int tag) { System.Runtime.CompilerServices.Unsafe.AsRef(in source) = 99; }
+        }
+        """)]
+    [TestCase("""
+        public readonly ref struct Holder
+        {
+            private readonly ref readonly int slot;
+            private readonly ref int other;
+            public Holder(ref readonly int source)
+                : this(in source, ref System.Runtime.CompilerServices.Unsafe.NullRef<int>()) { }
+            private Holder(ref readonly int source, ref int second)
             {
-                private readonly System.DateTimeOffset stamp;
-                public Holder(ref int source) : this(ref source, 0) { }
-                private Holder(ref int source, int tag) { source = 99; }
+                slot = ref source;
+                other = ref second;
+                System.Runtime.CompilerServices.Unsafe.AsRef(in source) = 99;
             }
-            """);
+        }
+        """)]
+    [TestCase("""
+        public readonly ref struct Holder
+        {
+            private readonly ref int slot;
+            private readonly ref int other;
+            public Holder(ref int source)
+                : this(ref source, ref System.Runtime.CompilerServices.Unsafe.NullRef<int>()) { }
+            private Holder(ref int source, ref int second) { slot = ref source; other = ref second; source = 99; }
+        }
+        """)]
+    public async Task ChainedConstructorInvalidatesForwardedByRefParameterAfterOpaqueCall(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
         var (constructor, graph) = await ConstructorGraph(subject, "Holder");
         var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true, admitsReferences: true);
 
@@ -254,9 +296,11 @@ public sealed class StructConstructorEffectTests
         var callIndex = Array.FindIndex(instructions, static instruction => instruction is IrCallInstruction);
         var sourceVar = lowered.Variables.Single(static binding => binding.Symbol.Name == "source").Variable;
         Assert.That(callIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(
-            instructions.Skip(callIndex + 1).OfType<IrAssignInstruction>().Any(assign => assign.Target == sourceVar),
-            Is.True);
+        var afterCall = instructions.Skip(callIndex + 1).ToArray();
+        Assert.That(afterCall.OfType<IrAssignInstruction>().Any(assign => assign.Target == sourceVar), Is.True,
+            "Forwarded parameter 'source' was NOT invalidated after opaque chained ctor call.");
+        Assert.That(afterCall.OfType<IrWriteInstruction>().Any(static write => write.Region == IrWriteRegion.Local), Is.True,
+            "ForgetOutputs did not emit IrWriteRegion.Local for the forwarded by-ref parameter.");
     }
 
     [TestCase("""
