@@ -169,17 +169,25 @@ internal sealed partial class ResourceBoundsAnalysis
     }
 
     private static bool Primitive(ITypeSymbol? type)
-        => type is { IsReferenceType: false } && Storage(type) != ResourceStorageKind.Unspecified;
+        => type is { IsReferenceType: false } && TryStorage(type, out _);
+
+    private static bool TryStorage(ITypeSymbol type, out ResourceStorageKind storage)
+    {
+        type = ArgumentNullGuard.NotNull(type, nameof(type));
+        storage = type.IsReferenceType ? ResourceStorageKind.Reference
+            : ResourceStorageKinds.Primitive(CSharpOperationSemantics.ScalarSpecialType(type), includeFloatingPoint: true);
+        return storage != ResourceStorageKind.Unspecified;
+    }
 
     private static ResourceStorageKind Storage(ITypeSymbol type)
     {
-        type = ArgumentNullGuard.NotNull(type, nameof(type));
-        return type.IsReferenceType ? ResourceStorageKind.Reference
-            : ResourceStorageKinds.Primitive(CSharpOperationSemantics.ScalarSpecialType(type), includeFloatingPoint: true);
+        if (type.IsReferenceType || !TryStorage(type, out var storage))
+        { throw new InvalidOperationException("Unsupported primitive array storage."); }
+        return storage;
     }
 
     private static bool SupportedType(ITypeSymbol type)
-        => Storage(type) != ResourceStorageKind.Unspecified;
+        => TryStorage(type, out _);
 
     private static bool IsCounterInteger(SpecialType type)
     {
@@ -304,7 +312,7 @@ internal sealed partial class ResourceBoundsAnalysis
                 var size = Size(array, charged: true);
                 if (size is null)
                 { return Unknown("UnsupportedAllocationSize"); }
-                var allocation = ResourceProgram.TypedArray(ResourceAllocationShape.Array(Storage(type.ElementType), size.Expression), size.Lower);
+                var allocation = ResourceProgram.TypedArray(ResourceAllocationShape.Array(type.ElementType.IsReferenceType ? ResourceStorageKind.Reference : Storage(type.ElementType), size.Expression), size.Lower);
                 result = new Cost(Bound.Zero, Bound.One, size, allocation).Add(Sequence(array.Initializer?.ElementValues ?? [], depth));
                 break;
             case ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } discarded:

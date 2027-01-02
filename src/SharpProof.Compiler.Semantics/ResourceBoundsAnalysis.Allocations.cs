@@ -73,7 +73,7 @@ internal sealed partial class ResourceBoundsAnalysis
             if (slot is not null && (member is IFieldSymbol { IsFixedSizeBuffer: true } || !SupportedType(slot)))
             { return Unknown("UnsupportedManagedFieldStorage"); }
             if (slot is not null)
-            { fields.Add(Storage(slot)); }
+            { fields.Add(slot.IsReferenceType ? ResourceStorageKind.Reference : Storage(slot)); }
 
             // Visit each source initializer once, through the property for a
             // backing field. Accessor bodies run only when the member is used.

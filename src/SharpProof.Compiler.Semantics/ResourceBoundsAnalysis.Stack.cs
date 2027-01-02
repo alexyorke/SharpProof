@@ -51,7 +51,7 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             if (parameter.RefKind != RefKind.None || !SupportedType(parameter.Type))
             { return null; }
-            variables.Add(Storage(parameter.Type));
+            variables.Add(parameter.Type.IsReferenceType ? ResourceStorageKind.Reference : Storage(parameter.Type));
         }
         var pending = new Stack<IOperation>();
         if (body != null)
@@ -70,7 +70,7 @@ internal sealed partial class ResourceBoundsAnalysis
             {
                 if (variable.Symbol.RefKind != RefKind.None || !SupportedType(variable.Symbol.Type))
                 { return null; }
-                variables.Add(Storage(variable.Symbol.Type));
+                variables.Add(variable.Symbol.Type.IsReferenceType ? ResourceStorageKind.Reference : Storage(variable.Symbol.Type));
             }
             if (variables.Count > ResourceActivationShape.MaximumVariables)
             { return null; }
