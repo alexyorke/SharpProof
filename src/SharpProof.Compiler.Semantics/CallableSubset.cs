@@ -14,7 +14,7 @@ internal static class CallableSubset
             !ContainsUnsafeSyntax(declaration) && declaration is not TypeDeclarationSyntax &&
             method.MethodKind is MethodKind.Ordinary or MethodKind.AnonymousFunction or MethodKind.Constructor or
                 MethodKind.StaticConstructor or MethodKind.PropertyGet or MethodKind.PropertySet or
-                MethodKind.ExplicitInterfaceImplementation;
+                MethodKind.ExplicitInterfaceImplementation or MethodKind.UserDefinedOperator or MethodKind.Conversion;
     }
 
     private static bool IsUnsupportedType(ITypeSymbol type, bool allowRefLike = false)
