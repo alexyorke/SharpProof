@@ -66,11 +66,16 @@ public static partial class Inference
             { throw new ArgumentNullException(nameof(named)); }
             if (mapping is null)
             { throw new ArgumentNullException(nameof(mapping)); }
+            // Evaluate all type arguments against the incoming mapping so cyclic or
+            // swapped substitutions (e.g. Pair<B, A>) cannot read overwritten entries.
+            var updates = new List<(ITypeParameterSymbol Parameter, HmType Argument)>();
             for (var owner = named; owner is not null; owner = owner.ContainingType)
             {
                 for (var i = 0; i < owner.TypeArguments.Length; i++)
-                { mapping[owner.OriginalDefinition.TypeParameters[i]] = CSharpTypes.Rigid(owner.TypeArguments[i], mapping); }
+                { updates.Add((owner.OriginalDefinition.TypeParameters[i], CSharpTypes.Rigid(owner.TypeArguments[i], mapping))); }
             }
+            foreach (var update in updates)
+            { mapping[update.Parameter] = update.Argument; }
         }
 
         private HmType EnumerationElement(CommonForEachStatementSyntax loop, ForEachStatementInfo info)
@@ -125,7 +130,8 @@ public static partial class Inference
                 }
                 BindEnumeratorConstraints(loop, info.GetEnumeratorMethod, info.GetEnumeratorMethod.ReturnType, declaredReturn, shape, mapping);
             }
-            AddNamedArguments(returned, mapping);
+            var enumeratorMapping = new Dictionary<ITypeParameterSymbol, HmType>(mapping, SymbolEqualityComparer.Default);
+            AddNamedArguments(returned, enumeratorMapping);
             INamedTypeSymbol? ancestor = returned.OriginalDefinition;
             while (ancestor is not null && !SymbolEqualityComparer.Default.Equals(ancestor.OriginalDefinition, info.CurrentProperty.ContainingType.OriginalDefinition))
             { ancestor = ancestor.BaseType; }
@@ -139,17 +145,23 @@ public static partial class Inference
             }
             if (ancestor is null)
             { Anchor(loop.Expression); return CSharpTypes.Rigid(info.ElementType); }
-            AddNamedArguments(ancestor, mapping);
+            AddNamedArguments(ancestor, enumeratorMapping);
             if (info.IsAsynchronous)
             {
                 if (info.MoveNextMethod is not null)
-                { if (rigidReturn) { AddNamedArguments(info.MoveNextMethod.ContainingType, mapping); } else { MapEnumerationOwner(returned, info.MoveNextMethod.ContainingType, mapping); } }
-                BindImplicitAwait(loop, info.MoveNextMethod, mapping, true);
+                {
+                    var moveNextMapping = new Dictionary<ITypeParameterSymbol, HmType>(mapping, SymbolEqualityComparer.Default);
+                    if (rigidReturn) { AddNamedArguments(info.MoveNextMethod.ContainingType, moveNextMapping); } else { MapEnumerationOwner(returned, info.MoveNextMethod.ContainingType, moveNextMapping); }
+                    BindImplicitAwait(loop, info.MoveNextMethod, moveNextMapping, true);
+                }
                 if (info.DisposeMethod is not null)
-                { if (rigidReturn) { AddNamedArguments(info.DisposeMethod.ContainingType, mapping); } else { MapEnumerationOwner(returned, info.DisposeMethod.ContainingType, mapping); } }
-                BindImplicitAwait(loop, info.DisposeMethod, mapping, false);
+                {
+                    var disposeMapping = new Dictionary<ITypeParameterSymbol, HmType>(mapping, SymbolEqualityComparer.Default);
+                    if (rigidReturn) { AddNamedArguments(info.DisposeMethod.ContainingType, disposeMapping); } else { MapEnumerationOwner(returned, info.DisposeMethod.ContainingType, disposeMapping); }
+                    BindImplicitAwait(loop, info.DisposeMethod, disposeMapping, false);
+                }
             }
-            var current = CSharpTypes.Rigid(info.CurrentProperty.OriginalDefinition.Type, mapping);
+            var current = CSharpTypes.Rigid(info.CurrentProperty.OriginalDefinition.Type, enumeratorMapping);
             if (!info.CurrentConversion.IsIdentity)
             {
                 HmType.Unify(current, CSharpTypes.Rigid(info.CurrentProperty.Type));
