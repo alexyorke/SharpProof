@@ -155,14 +155,10 @@ internal static class NUnitExporter
 
         var method = methods[0];
         var symbol = method.Symbol;
-        if (!symbol.IsStatic || symbol.IsGenericMethod || symbol.IsAsync || symbol.DeclaredAccessibility != Accessibility.Public || !IsScalar(symbol.ReturnType) || symbol.Parameters.Any(static parameter =>
+        if (!IsScalar(symbol.ReturnType) || symbol.Parameters.Any(static parameter =>
         {
             global::SharpProof.Internal.InputValidation.Require(parameter, nameof(parameter));
             return parameter.RefKind != RefKind.None || !IsScalar(parameter.Type);
-        }) || ContainingTypes(symbol.ContainingType).Any(static type =>
-        {
-            global::SharpProof.Internal.InputValidation.Require(type, nameof(type));
-            return type.IsGenericType || type.DeclaredAccessibility != Accessibility.Public;
         }))
         {
             throw new InvalidOperationException("Export supports public nongeneric synchronous static methods on public nongeneric types with Boolean/integral inputs and return values.");
@@ -453,15 +449,6 @@ internal static class NUnitExporter
         }
     }
 
-    private static IEnumerable<INamedTypeSymbol> ContainingTypes(INamedTypeSymbol type)
-    {
-        global::SharpProof.Internal.InputValidation.Require(type, nameof(type));
-        for (INamedTypeSymbol? current = type; current != null; current = current.ContainingType)
-        {
-            yield return current;
-        }
-    }
-
     internal static bool IsScalar(ITypeSymbol type)
     {
         global::SharpProof.Internal.InputValidation.Require(type, nameof(type));
@@ -739,6 +726,8 @@ internal static class NUnitExporter
         {
             switch (operation)
             {
+                case { ConstantValue.HasValue: true, Kind: not OperationKind.Invalid, Type: { } type } when IsScalar(type):
+                    return Constant(operation.ConstantValue.Value!, type);
                 case IParameterReferenceOperation parameter when SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, _method):
                     if (_unobservableParameters.Contains(parameter.Parameter))
                     {
@@ -746,12 +735,6 @@ internal static class NUnitExporter
                     }
 
                     return "_argument" + parameter.Parameter.Ordinal.ToString(CultureInfo.InvariantCulture);
-                case ILiteralOperation literal when literal.ConstantValue.HasValue && literal.Type != null && IsScalar(literal.Type):
-                    return Constant(literal.ConstantValue.Value!, literal.Type);
-                case IDefaultValueOperation { Type: { } type } when IsScalar(type):
-                    return "default(" + ScalarTypeName(type) + ")";
-                case IFieldReferenceOperation field when field.Field.HasConstantValue && IsScalar(field.Field.Type):
-                    return Constant(field.Field.ConstantValue!, field.Field.Type);
                 case IConversionOperation conversion when conversion.OperatorMethod == null && conversion.Type != null && IsScalar(conversion.Type):
                     return (conversion.IsChecked ? "checked" : "unchecked") + "((" + ScalarTypeName(conversion.Type) + ")(" + Translate(conversion.Operand) + "))";
                 case IBinaryOperation binary when binary.OperatorMethod == null && binary.Syntax is BinaryExpressionSyntax syntax && binary.Type != null && IsScalar(binary.Type) && !binary.IsLifted:

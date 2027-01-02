@@ -57,6 +57,10 @@ public sealed class ExporterRegressionTests
     [TestCase("~Contract.Result<int>() == -value")]
     [TestCase("Contract.Result<int>() == (value > 0 ? 1 : 2)")]
     [TestCase("Contract.Result<int>() == Marker")]
+    [TestCase("Contract.Result<int>() > LocalLimit")]
+    [TestCase("Contract.Result<int>() >= sizeof(int)")]
+    [TestCase("Contract.Result<int>() == (int)MarkerEnum.Three")]
+    [TestCase("Contract.Result<int>() >= 0 && nameof(value) == \"value\"")]
     [TestCase("Contract.Result<int>() != default(int)")]
     [TestCase("Contract.Result<int>() != default")]
     [TestCase("Contract.Result<int>() == Contract.Old(value)")]
@@ -87,8 +91,10 @@ public sealed class ExporterRegressionTests
     [TestCase("System.Math.Abs(value) > 0", "")]
     [TestCase("Property > value", "")]
     [TestCase("StaticValue > value", "")]
+    [TestCase("localValue > value", "")]
     [TestCase("Contract.Old(value + 1) > 0", "")]
-    [TestCase("nameof(value) == \"value\"", "")]
+    [TestCase("nameof(value).Length > 0", "")]
+    [TestCase("string.Equals(nameof(value), \"value\")", "")]
     public void UnsupportedPostconditionOperationsFailBeforeWritingATest(string condition, string mutation)
     {
         ArgumentException.ThrowIfNullOrEmpty(condition);
@@ -101,6 +107,13 @@ public sealed class ExporterRegressionTests
             })
         );
         Assert.That(error!.Message, Does.Contain("does not support operation").And.Contain("No test was written"));
+    }
+
+    [Test]
+    public void ConstantFoldedBooleanPostconditionsEvaluateToScalarConstants()
+    {
+        Assert.That(Rewrite("nameof(value) == \"value\"", ""), Is.EqualTo("true"));
+        Assert.That(Rewrite("Contract.Result<int>() == (int)MarkerEnum.Three", ""), Is.EqualTo("unchecked(_sharpProofResult == (int)(3L))"));
     }
 
     [Test]
@@ -381,15 +394,18 @@ public sealed class ExporterRegressionTests
             using SharpProof.Attributes;
             public static class Api
             {
+                public enum MarkerEnum { Zero = 0, Three = 3 }
                 public const int Limit = 3;
                 public const char Marker = 'z';
                 private static int Property => 1;
                 private static int StaticValue = 1;
                 public static int Run(int value)
                 {
+                    const int LocalLimit = 3;
+                    int localValue = 3;
                     Contract.Ensures({{condition}});
                     {{mutation}}
-                    return value;
+                    return value + LocalLimit - localValue;
                 }
 
                 private static void Mutate(ref int value) { value++; }
@@ -418,7 +434,7 @@ public sealed class ExporterRegressionTests
             });
         var model = compilation.GetSemanticModel(tree);
         var symbol = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
-        var ensures = (InvocationExpressionSyntax)((ExpressionStatementSyntax)method.Body!.Statements[0]).Expression;
+        var ensures = (InvocationExpressionSyntax)method.Body!.Statements.OfType<ExpressionStatementSyntax>().First().Expression;
         return new NUnitExporter.ScalarContractRewriter(model, symbol).Rewrite(ensures.ArgumentList.Arguments[0].Expression);
     }
 }
