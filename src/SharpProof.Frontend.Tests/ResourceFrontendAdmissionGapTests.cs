@@ -61,6 +61,44 @@ public sealed class ResourceFrontendAdmissionGapTests
         );
     }
 
+    [TestCase(SpecialType.System_Boolean, true, 1)]
+    [TestCase(SpecialType.System_Byte, true, 1)]
+    [TestCase(SpecialType.System_SByte, true, 1)]
+    [TestCase(SpecialType.System_Char, true, 2)]
+    [TestCase(SpecialType.System_Int16, true, 2)]
+    [TestCase(SpecialType.System_UInt16, true, 2)]
+    [TestCase(SpecialType.System_Int32, true, 3)]
+    [TestCase(SpecialType.System_UInt32, true, 3)]
+    [TestCase(SpecialType.System_Int64, true, 4)]
+    [TestCase(SpecialType.System_UInt64, true, 4)]
+    [TestCase(SpecialType.System_IntPtr, true, 6)]
+    [TestCase(SpecialType.System_UIntPtr, true, 6)]
+    [TestCase(SpecialType.System_Single, true, 3)]
+    [TestCase(SpecialType.System_Single, false, 0)]
+    [TestCase(SpecialType.System_Double, true, 4)]
+    [TestCase(SpecialType.System_Double, false, 0)]
+    [TestCase(SpecialType.System_Decimal, true, 0)]
+    public void PrimitiveStorageKindsFollowScalarWidths(SpecialType type, bool includeFloatingPoint, int expected)
+    {
+        Assert.That((int)ResourceStorageKinds.Primitive(type, includeFloatingPoint), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void NativeIntegerFieldsCompleteTheObjectStorageModel()
+    {
+        var type = Compile("public sealed class Payload { public nint P; public nuint Q; public int R; }")
+            .GetTypeByMetadataName("Payload")!;
+
+        Assert.That(
+            CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken)!.Value,
+            Is.EqualTo(new[] { ResourceStorageKind.NativeInteger, ResourceStorageKind.NativeInteger, ResourceStorageKind.Word32 })
+        );
+
+        var decimalType = Compile("public sealed class Payload { public decimal D; }").GetTypeByMetadataName("Payload")!;
+
+        Assert.That(CSharpOperationSemantics.CompleteObjectStorage(decimalType, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
     [TestCase(0, true)]
     [TestCase(1, false)]
     public void ObjectFieldLimitIsAtomicAtTheLastCompleteStorageShape(int additionalFields, bool admitted)
