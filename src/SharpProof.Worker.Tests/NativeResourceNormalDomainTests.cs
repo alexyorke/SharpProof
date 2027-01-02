@@ -90,7 +90,7 @@ internal sealed class NativeResourceNormalDomainTests
         var definitions = new Dictionary<IrVarId, IrTerm> { [left] = factory.Integer(2), [right] = factory.Integer(3) };
         var term = factory.Binary(operation, factory.Variable(left), factory.Variable(right));
         var method = typeof(NativeResourceNormalDomain).GetMethod(
-            "Boolean",
+            "EvaluateBoolean",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static
         );
 
@@ -105,6 +105,7 @@ internal sealed class NativeResourceNormalDomainTests
             ResourceExpression.MaximumNodes,
             TestContext.CurrentContext.CancellationToken,
             0,
+            null,
         ];
 
         Assert.That(method!.Invoke(null, arguments), Is.Null);
@@ -379,9 +380,9 @@ internal sealed class NativeResourceNormalDomainTests
     }
 
     [TestCase(4096, "ResourceNormalDomainBudgetExceeded")]
-    [TestCase(4094, "ResourceNormalDomainBudgetExceeded")]
-    [TestCase(4092, "ResourceNormalDomainTermUnsupported")]
-    public void OneSharedBudgetCoversClausesRegionsInstructionsAndReturnTerms(int clauses, string expected)
+    [TestCase(4095, "ResourceNormalDomainBudgetExceeded")]
+    [TestCase(4093, "ResourceNormalDomainTermUnsupported")]
+    public void OneSharedBudgetCoversClausesInstructionsAndReturnTerms(int clauses, string expected)
     {
         ArgumentNullException.ThrowIfNull(expected);
 
@@ -577,6 +578,27 @@ internal sealed class NativeResourceNormalDomainTests
         builder.Assign(entry, factory.CreateOperation(), y, factory.Integer(2));
         builder.Assign(entry, factory.CreateOperation(), x, factory.Variable(y));
         builder.Return(entry, factory.CreateOperation(), factory.Binary(IrBinaryOperator.Divide, factory.Integer(7), factory.Variable(x)));
+
+        Assert.That(Check(builder.Build()), Is.Null);
+    }
+
+    [Test]
+    public void InitializedArrayAllocationCompletesNormally()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var type = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var target = factory.CreateVariable("array", type);
+        builder.Allocate(
+            entry,
+            factory.CreateOperation(),
+            type,
+            target,
+            factory.Integer(2),
+            [factory.Integer(1), factory.Integer(2)]
+        );
+        builder.Return(entry, factory.CreateOperation(), factory.Integer(7));
 
         Assert.That(Check(builder.Build()), Is.Null);
     }

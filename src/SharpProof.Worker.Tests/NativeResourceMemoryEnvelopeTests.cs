@@ -667,4 +667,47 @@ internal sealed partial class NativeResourceContractTests
 
         Assert.That(NativeResourceMemoryEnvelope.Admits(owner, TestContext.CurrentContext.CancellationToken), Is.False);
     }
+
+    [Test]
+    public async Task InitializedArrayLifetimeUsesCumulativeEnvelope()
+    {
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.PeakAuxiliaryBytes,47)] public static int[] Target() => new int[3]{1,2,3}; }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
+        Assert.That(result.ProofCore, Does.Contain("resource-memory-envelope:" + NativeResourceMemoryEnvelope.ModelId));
+    }
+
+    [Test]
+    public async Task InitializedArrayWithBorrowedParameterRemainsUnknown()
+    {
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound((ResourceMetric)5,31,nameof(n),4)] public static int[] Target(int n, int[] input) => new int[2]{input[0],1}; }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(
+            result.ProofCore.Any(static item => item.StartsWith("resource-memory-envelope:", StringComparison.Ordinal)),
+            Is.False
+        );
+    }
 }
