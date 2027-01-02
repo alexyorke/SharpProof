@@ -73,17 +73,20 @@ internal static class MethodEquivalenceEngine
         var sameException = factory.Binary(
             IrBinaryOperator.OrElse,
             factory.Unary(IrUnaryOperator.Not, bothExceptional),
-            factory.Binary(IrBinaryOperator.Equal, product.Left.ExceptionKind, product.Right.ExceptionKind));
-
-        var bothHaveAmbiguousExplicitThrows =
-            product.Left.HasExplicitOrUnknownThrow && product.Right.HasExplicitOrUnknownThrow;
-
-        var equivalenceGoal = bothHaveAmbiguousExplicitThrows
-            ? factory.Binary(IrBinaryOperator.AndAlso, sameNormal, sameResult)
-            : factory.Binary(
+            factory.Binary(
                 IrBinaryOperator.AndAlso,
-                sameNormal,
-                factory.Binary(IrBinaryOperator.AndAlso, sameResult, sameException));
+                factory.Binary(IrBinaryOperator.Equal, product.Left.ExceptionKind, product.Right.ExceptionKind),
+                factory.Unary(
+                    IrUnaryOperator.Not,
+                    factory.Binary(
+                        IrBinaryOperator.OrElse,
+                        factory.Binary(IrBinaryOperator.Equal, product.Left.ExceptionKind, factory.Integer((int)IrExceptionKind.Explicit)),
+                        factory.Binary(IrBinaryOperator.Equal, product.Left.ExceptionKind, factory.Integer((int)IrExceptionKind.Unknown))))));
+
+        var equivalenceGoal = factory.Binary(
+            IrBinaryOperator.AndAlso,
+            sameNormal,
+            factory.Binary(IrBinaryOperator.AndAlso, sameResult, sameException));
 
         var query = new VerificationQuery(
             factory,
@@ -109,40 +112,6 @@ internal static class MethodEquivalenceEngine
                     cancellationToken);
 
             case ProvenOutcome:
-                if (bothHaveAmbiguousExplicitThrows)
-                {
-                    var noAmbiguousThrow = factory.Unary(
-                        IrUnaryOperator.Not,
-                        factory.Binary(
-                            IrBinaryOperator.AndAlso,
-                            bothExceptional,
-                            factory.Binary(
-                                IrBinaryOperator.OrElse,
-                                factory.Binary(
-                                    IrBinaryOperator.OrElse,
-                                    factory.Binary(IrBinaryOperator.Equal, product.Left.ExceptionKind, factory.Integer((int)IrExceptionKind.Explicit)),
-                                    factory.Binary(IrBinaryOperator.Equal, product.Left.ExceptionKind, factory.Integer((int)IrExceptionKind.Unknown))),
-                                factory.Binary(
-                                    IrBinaryOperator.OrElse,
-                                    factory.Binary(IrBinaryOperator.Equal, product.Right.ExceptionKind, factory.Integer((int)IrExceptionKind.Explicit)),
-                                    factory.Binary(IrBinaryOperator.Equal, product.Right.ExceptionKind, factory.Integer((int)IrExceptionKind.Unknown))))));
-
-                    var explicitCheck = new VerificationQuery(
-                        factory,
-                        combinedAssumptions,
-                        new Goal(factory, noAmbiguousThrow, ProofDiagnosticKind.Postcondition, new SourceLocationId(2)),
-                        product.SharedInputs)
-                    {
-                        RequireModel = false
-                    };
-                    var explicitOutcome = await kernel.VerifyAsync(explicitCheck, cancellationToken).ConfigureAwait(false);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (explicitOutcome is not ProvenOutcome)
-                    {
-                        return MethodEquivalenceResult.Unknown(AbstentionReason.UnsupportedEncoding, session.ConsumedResourceCount);
-                    }
-                }
-
                 return MethodEquivalenceResult.Equivalent(session.ConsumedResourceCount);
 
             default:
@@ -227,7 +196,14 @@ internal static class MethodEquivalenceEngine
 
         if (!OutcomesDiverge(leftOutcome!, rightOutcome!))
         {
-            return MethodEquivalenceResult.Unknown(AbstentionReason.CounterexampleReplayFailed, consumedRlimit);
+            var reason =
+                leftOutcome!.Kind == MethodExecutionOutcomeKind.Exception &&
+                rightOutcome!.Kind == MethodExecutionOutcomeKind.Exception &&
+                leftOutcome.ExceptionKind is IrExceptionKind.Explicit or IrExceptionKind.Unknown &&
+                rightOutcome.ExceptionKind is IrExceptionKind.Explicit or IrExceptionKind.Unknown
+                    ? AbstentionReason.UnsupportedEncoding
+                    : AbstentionReason.CounterexampleReplayFailed;
+            return MethodEquivalenceResult.Unknown(reason, consumedRlimit);
         }
 
         return MethodEquivalenceResult.NotEquivalent(
