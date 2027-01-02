@@ -33,6 +33,12 @@ public sealed class UnknownCollectionExpressionTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); int?[] a = [x, null]; return 1; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); (int, int)[] a = [(1, 2)]; return 1; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Ctx a = []; return 1; }")]
+    [TestCase(
+        "public static int M(string[] parts) { Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Specialized.StringCollection a = [.. parts, \"end\"]; return 1; }"
+    )]
+    [TestCase(
+        "public static int M(System.Text.Json.Nodes.JsonArray other) { Contract.Ensures(Contract.Result<int>() == 1); System.Text.Json.Nodes.JsonArray a = [.. other, 2]; return 1; }"
+    )]
     public async Task AClaimThatDoesNotDependOnTheCollectionIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -83,6 +89,18 @@ public sealed class UnknownCollectionExpressionTests
     [TestCase("[EnforcePure] public static int M() { Ctx a = []; return 1; }")]
     [TestCase("[DoesNotThrow] public static int M() { Ctx a = []; return 1; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Guarded a = []; return 1; }")]
+    [TestCase(
+        "[EnforcePure] public static int M(string[] parts) { System.Collections.Specialized.StringCollection a = [.. parts, \"end\"]; return 1; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(System.Text.Json.Nodes.JsonArray other) { System.Text.Json.Nodes.JsonArray a = [.. other, 2]; return 1; }"
+    )]
+    [TestCase(
+        "public static int M(string[] parts) { Contract.Ensures(Contract.Result<int>() == 0); System.Collections.Specialized.StringCollection a = [.. parts]; return a.Count; }"
+    )]
+    [TestCase(
+        "public static int M(System.Text.Json.Nodes.JsonArray other) { Contract.Ensures(Contract.Result<int>() == 1); System.Text.Json.Nodes.JsonArray a = [.. other, 2]; return a.Count; }"
+    )]
     public async Task NothingIsProvenAboutWhatItHoldsReadsOrRuns(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
