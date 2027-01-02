@@ -13,6 +13,7 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class SourceCallImportBudgetSweepTests
 {
     [TestCase(false)]

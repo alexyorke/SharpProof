@@ -9,6 +9,7 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class StaticFieldLoweringTests
 {
     private const string ExtraTypes =

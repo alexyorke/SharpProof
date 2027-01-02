@@ -8,6 +8,7 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class BeforeFieldInitAndExplicitInitializerTests
 {
     private const string SharedDeclarations = """
@@ -379,7 +380,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, SharedDeclarations);
+        var subject = LoweringOnlySubject.Create(member, SharedDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
         {
             AdmitsUnknownInitializerCalls = true,
@@ -392,7 +393,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     }
 
     // Callees tagged by name or parameter carry a precondition; every other callee is prepared as is.
-    private static FrontendProgramLoweringResult LowerWithTaggedPreconditions(TypedProgramSubject subject, TotalLoweringContext context)
+    private static FrontendProgramLoweringResult LowerWithTaggedPreconditions(LoweringOnlySubject subject, TotalLoweringContext context)
     {
         return RoslynProgramLowering.LowerCandidate(
             subject.Graph,
@@ -470,7 +471,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             }
             """;
 
-        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, declarations, admitsUnknownCalls: true, combineTrees: true);
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
@@ -533,7 +534,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             }
             """;
 
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             member + " static int Local(int x) => x; static int Local(System.DateTime x) => 1;" +
                 " static int LocalNullable(int? x) => x ?? 0; static void Clear(ref int? x) => x = 0;",
             declarations, admitsUnknownCalls: true);
@@ -588,7 +589,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
                 }
             }
             """;
-        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, declarations, admitsUnknownCalls: true, combineTrees: true);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (!admitted)
@@ -622,7 +623,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             """;
         var member = "int Target(Cache cache, Key key) { System.ArgumentNullException.ThrowIfNull(cache); "
             + "return key == Default ? cache.Value : 0; } " + property;
-        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, declarations, admitsUnknownCalls: true, combineTrees: true);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         Assert.That(lowered.HasUncheckedStaticInitializer, Is.EqualTo(admitted));
@@ -643,7 +644,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
                 public override (int, int) GetRecordSize(long address) => (recordSize, recordSize);
             }
             """;
-        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, declarations, admitsUnknownCalls: true, combineTrees: true);
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
@@ -679,7 +680,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             }
             """;
 
-        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, declarations, admitsUnknownCalls: true, combineTrees: true);
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.HasUncheckedStaticInitializer, Is.EqualTo(guarded));
@@ -738,7 +739,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             }
             """;
 
-        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, declarations, admitsUnknownCalls: true, combineTrees: true);
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
@@ -809,7 +810,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             }
             """;
 
-        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, declarations, admitsUnknownCalls: true, combineTrees: true);
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
@@ -1072,7 +1073,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, StaticDeclarations);
+        var subject = LoweringOnlySubject.Create(member, StaticDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
         var lowered = RoslynProgramLowering.LowerCandidate(
             subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
@@ -1153,7 +1154,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
 
         foreach (var admitUnknownInitializers in new[] { true, false })
         {
-            using var subject = TypedProgramSubject.Create(member, StaticDeclarations);
+            var subject = LoweringOnlySubject.Create(member, StaticDeclarations);
             var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
             {
                 AdmitsUnknownInitializerCalls = admitUnknownInitializers,
@@ -1201,7 +1202,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             """;
         foreach (var permit in new[] { false, true })
         {
-            using var subject = TypedProgramSubject.Create($"object Target() => {expression};", declarations);
+            var subject = LoweringOnlySubject.Create($"object Target() => {expression};", declarations);
             var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = permit };
             var lowered = LowerWithTaggedPreconditions(subject, context);
             Assert.That(lowered.IsExact, Is.EqualTo(permit && admitted), lowered.Classification.Abstention.ToString());
@@ -1243,7 +1244,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
                 static readonly int Seed = System.Console.Read();
             }
             """;
-        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, declarations, admitsUnknownCalls: true, combineTrees: true);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
         Assert.That(result.SourceInitializationEffectsComplete, Is.False);
@@ -1260,7 +1261,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             Assert.That(stores.All(write => write.Field == stores[0].Field), Is.True);
         }
 
-        using var disabled = TypedProgramSubject.Create(member, declarations);
+        var disabled = LoweringOnlySubject.Create(member, declarations);
         Assert.That(disabled.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
@@ -1317,14 +1318,14 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     {
         ArgumentNullException.ThrowIfNull(members);
         var type = "public class Item { static readonly int Seed = System.Console.Read(); " + members + " }";
-        using var subject = TypedProgramSubject.Create("object Target(bool flag) => flag ? new Item() : null;", type, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create("object Target(bool flag) => flag ? new Item() : null;", type, admitsUnknownCalls: true);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
     [Test]
     public void StaticFactoryAllocatesAndInitializesWithoutAStaticRead()
     {
-        using var subject = TypedProgramSubject.Create("Factory Target(int x) => Factory.Create(x);", StaticDeclarations);
+        var subject = LoweringOnlySubject.Create("Factory Target(int x) => Factory.Create(x);", StaticDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
         var lowered = RoslynProgramLowering.LowerCandidate(
             subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
@@ -1502,7 +1503,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, SharedDeclarations);
+        var subject = LoweringOnlySubject.Create(member, SharedDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
         {
             AdmitsUnknownInitializerCalls = true,
@@ -1548,7 +1549,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, SharedDeclarations);
+        var subject = LoweringOnlySubject.Create(member, SharedDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
         {
             AdmitsUnknownInitializerCalls = true,
@@ -1574,7 +1575,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, SharedDeclarations);
+        var subject = LoweringOnlySubject.Create(member, SharedDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = false };
         var lowered = LowerWithTaggedPreconditions(subject, context);
 
@@ -1822,7 +1823,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             }
             """;
 
-        using var subject = TypedProgramSubject.Create(member, declarations);
+        var subject = LoweringOnlySubject.Create(member, declarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
         {
             AdmitsUnknownInitializerCalls = true,
@@ -1974,7 +1975,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             }
             """;
 
-        using var subject = TypedProgramSubject.Create(member, SharedDeclarations + "\n" + declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, SharedDeclarations + "\n" + declarations, admitsUnknownCalls: true);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
         {
             AdmitsUnknownInitializerCalls = true,
@@ -2062,7 +2063,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             }
             """;
 
-        using var subject = TypedProgramSubject.Create(member, SharedDeclarations + "\n" + declarations, admitsUnknownCalls: true);
+        var subject = LoweringOnlySubject.Create(member, SharedDeclarations + "\n" + declarations, admitsUnknownCalls: true);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
         {
             AdmitsUnknownInitializerCalls = true,
