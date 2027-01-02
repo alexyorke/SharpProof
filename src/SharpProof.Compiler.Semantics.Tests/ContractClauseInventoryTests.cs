@@ -565,6 +565,94 @@ public sealed class ContractClauseInventoryTests
         }
     }
 
+    [Test]
+    public void ConstructorInitializerDetectsRejectedContractApiUsageAndIntrinsicTokens()
+    {
+        var rejectedBaseCompilation = CreateCompilation(
+            """
+            namespace SharpProof.Attributes {
+                public static class Contract {
+                    public static int Requires(bool condition) => 0;
+                }
+            }
+            public class Base {
+                public Base(int value) { }
+            }
+            public class Derived : Base {
+                public Derived(int value) : base(SharpProof.Attributes.Contract.Requires(value > 0)) { }
+            }
+            """,
+            includeSharpProofReference: false
+        );
+        var rejectedBaseCtor = rejectedBaseCompilation
+            .GetTypeByMetadataName("Derived")!
+            .InstanceConstructors
+            .Single();
+        var rejectedBaseInventory = new ContractClauseInventoryBuilder(rejectedBaseCompilation).Create(rejectedBaseCtor);
+        Assert.That(rejectedBaseInventory.HasRejectedContractApiUsage, Is.True);
+
+        var rejectedThisCompilation = CreateCompilation(
+            """
+            namespace SharpProof.Attributes {
+                public static class Contract {
+                    public static int Requires(bool condition) => 0;
+                }
+            }
+            public class Target {
+                public Target(int value) : this(SharpProof.Attributes.Contract.Requires(value > 0), 0) { }
+                public Target(int value, int other) { }
+            }
+            """,
+            includeSharpProofReference: false
+        );
+        var rejectedThisCtor = rejectedThisCompilation
+            .GetTypeByMetadataName("Target")!
+            .InstanceConstructors
+            .Single(static ctor => ctor.Parameters.Length == 1);
+        var rejectedThisInventory = new ContractClauseInventoryBuilder(rejectedThisCompilation).Create(rejectedThisCtor);
+        Assert.That(rejectedThisInventory.HasRejectedContractApiUsage, Is.True);
+
+        var intrinsicCompilation = CreateCompilation(
+            """
+            using SharpProof.Attributes;
+            public class Base {
+                public Base(int value) { }
+            }
+            public class Derived : Base {
+                public Derived(int value) : base(Contract.Old(value)) { }
+            }
+            """,
+            includeSharpProofReference: true
+        );
+        var intrinsicCtor = intrinsicCompilation
+            .GetTypeByMetadataName("Derived")!
+            .InstanceConstructors
+            .Single();
+        var intrinsicInventory = new ContractClauseInventoryBuilder(intrinsicCompilation).Create(intrinsicCtor);
+        Assert.That(intrinsicInventory.HasFastEmptyOwnedBody(intrinsicCtor, out _), Is.False);
+
+        var cleanCompilation = CreateCompilation(
+            """
+            using SharpProof.Attributes;
+            public class Base {
+                public Base(int value) { }
+            }
+            public class Derived : Base {
+                public Derived(int value) : base(value + 1) { }
+            }
+            """,
+            includeSharpProofReference: true
+        );
+        var cleanCtor = cleanCompilation
+            .GetTypeByMetadataName("Derived")!
+            .InstanceConstructors
+            .Single();
+        var cleanInventory = new ContractClauseInventoryBuilder(cleanCompilation).Create(cleanCtor);
+        Assert.That(cleanInventory.HasRejectedContractApiUsage, Is.False);
+        Assert.That(cleanInventory.Clauses, Is.Empty);
+        Assert.That(cleanInventory.HasFastEmptyOwnedBody(cleanCtor, out _), Is.True);
+    }
+
     private static ContractClauseInventory CreateInventory(
         string source,
         string typeName,
