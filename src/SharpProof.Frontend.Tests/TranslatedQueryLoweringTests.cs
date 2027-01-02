@@ -182,6 +182,38 @@ public sealed class TranslatedQueryLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(expected), lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("if (pick) hook(() => word); else word = \"other\";", true)]
+    [TestCase("if (pick) word = \"other\"; else hook(() => word);", true)]
+    [TestCase("if (pick) { hook(() => word); word = \"later\"; } else word = \"other\";", false)]
+    [TestCase("if (pick) hook(() => word); else word = \"other\"; word = \"later\";", false)]
+    [TestCase("if (pick) hook(() => word = \"later\"); else word = \"other\";", false)]
+    [TestCase("while (pick) { if (word != null) hook(() => word); else word = \"other\"; pick = false; }", false)]
+    public void OnlySeparateBranchesCanExposeAndReassignAStringLocal(string body, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "string Target(string input, bool pick, System.Action<System.Func<string>> hook) { string word = input; " + body + " return word; }"
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(expected), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("if (pick) { hook(() => word); await System.Threading.Tasks.Task.Yield(); } else word = \"other\";", true)]
+    [TestCase("if (pick) { hook(() => word); word = \"later\"; } else word = \"other\";", false)]
+    public void AsyncMethodAllowsSeparateStringCaptureAndAssignmentBranches(string body, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(string word, bool pick, System.Action<System.Func<string>> hook) { " + body + " return word; }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(expected), lowered.Classification.Abstention.ToString());
+    }
+
     [Test]
     public async Task QueryWritingCapturedReferenceReadAfterExposureIsRefused()
     {
