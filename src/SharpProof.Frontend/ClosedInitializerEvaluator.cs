@@ -851,14 +851,18 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     }
 
 
+    private Run? StaticOwner(IFieldSymbol field)
+    {
+        if (!IsInitializedOnly(field))
+        { return null; }
+        var type = field.ContainingType.OriginalDefinition;
+        return SymbolEqualityComparer.Default.Equals(Current.Type, type) ? Current : Initialize(type);
+    }
+
     private bool ReadStatic(IFieldSymbol field, out object? value)
     {
         value = null;
-        if (IsThreadStatic(field))
-        { return false; }
-        var type = field.ContainingType.OriginalDefinition;
-        var owner = SymbolEqualityComparer.Default.Equals(Current.Type, type) ? Current : field.IsReadOnly ? Initialize(type) : null;
-        if (owner == null)
+        if (StaticOwner(field) is not { } owner)
         { return false; }
         if (TryReadFieldValue(owner.Statics, field, out value))
         { return true; }
@@ -925,6 +929,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))?.OriginalDefinition;
     }
 
+    private static bool IsInitializedOnly(IFieldSymbol field)
+    {
+        return field is { IsStatic: true, IsConst: false, IsReadOnly: true, IsVolatile: false } &&
+            !IsThreadStatic(field);
+    }
+
     private bool Target(IOperation target, Frame frame, out (object? Owner, ISymbol? Symbol, int Index) place)
     {
         place = default;
@@ -961,8 +971,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         if (field.IsStatic)
         {
             place = (Current, field, 0);
-            return !IsThreadStatic(field) &&
-                SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, Current.Type);
+            return SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, Current.Type) &&
+                (IsInitializedOnly(field) || field.AssociatedSymbol is IPropertySymbol { SetMethod: null });
         }
 
         if (instance == null || !Evaluate(instance, frame, out var receiver))

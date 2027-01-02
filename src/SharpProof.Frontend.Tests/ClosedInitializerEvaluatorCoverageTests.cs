@@ -568,7 +568,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["param-array-store"] = InitializationEffect.FreshValues,
         ["param-compound"] = InitializationEffect.None,
         ["param-store"] = InitializationEffect.None,
-        ["property-getter-static"] = InitializationEffect.None,
+        ["property-getter-static"] = InitializationEffect.Effectful,
         ["property-index"] = InitializationEffect.Effectful,
         ["property-setter"] = InitializationEffect.Effectful,
         ["property-struct"] = InitializationEffect.Effectful,
@@ -1143,22 +1143,22 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     }
 
     [Test]
-    public void OwnMutableStaticFieldAndAutoPropertyAreEvaluatedDuringInitialization()
+    public void OwnMutableStaticFieldAndAutoPropertyRemainEffectful()
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var (compilation, type) = Compile(
             "static int Counter; static readonly int A = Next(); static readonly int B = Next(); static int Next() => ++Counter;"
         );
-        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.None));
-        Assert.That(TypeInitialization.InitializedStatic(compilation, Field(type, "A"), token)?.Value.Scalar, Is.EqualTo(1));
-        Assert.That(TypeInitialization.InitializedStatic(compilation, Field(type, "B"), token)?.Value.Scalar, Is.EqualTo(2));
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.Effectful));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, Field(type, "A"), token), Is.Null);
+        Assert.That(TypeInitialization.InitializedStatic(compilation, Field(type, "B"), token), Is.Null);
         Assert.That(TypeInitialization.InitializedStatic(compilation, Field(type, "Counter"), token), Is.Null);
 
         var (propCompilation, propType) = Compile(
             "public static int Value { get; set; } = Compute(); public static readonly int Doubled; static int Compute() => 3; static C() { Value += 2; Doubled = Value * 2; }"
         );
-        Assert.That(TypeInitialization.Classify(propCompilation, propType, token), Is.EqualTo(InitializationEffect.None));
-        Assert.That(TypeInitialization.InitializedStatic(propCompilation, Field(propType, "Doubled"), token)?.Value.Scalar, Is.EqualTo(10));
+        Assert.That(TypeInitialization.Classify(propCompilation, propType, token), Is.EqualTo(InitializationEffect.Effectful));
+        Assert.That(TypeInitialization.InitializedStatic(propCompilation, Field(propType, "Doubled"), token), Is.Null);
     }
 
     [TestCase("static class D { public static int Count = 1; } static readonly int Done = D.Count;")]

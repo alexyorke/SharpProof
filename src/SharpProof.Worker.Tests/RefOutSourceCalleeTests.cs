@@ -232,6 +232,7 @@ public sealed class RefOutSourceCalleeTests
 
     [TestCase("private static int F; public static ref readonly int M() { Contract.Ensures(Contract.Result<int>() == 0); return ref F; }")]
     [TestCase("public static ref int[][] M(ref int[][] x) { Contract.Ensures(Contract.Result<int[][]>() == null); return ref x; }")]
+    [TestCase("private static int F; static C() { F++; } [EnforcePure] public static ref readonly int M() => ref F;")]
     [TestCase(
         "private static int F; static C() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F;"
     )]
@@ -245,16 +246,6 @@ public sealed class RefOutSourceCalleeTests
         var result = await ResultAsync(member);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
-    }
-
-    [TestCase("private static int F; static C() { F++; } [EnforcePure] public static ref readonly int M() => ref F;")]
-    public async Task OwnMutableStaticInitializerRefReadonlyIsPure(string member)
-    {
-        ArgumentNullException.ThrowIfNull(member);
-
-        var result = await ResultAsync(member);
-
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [Test]

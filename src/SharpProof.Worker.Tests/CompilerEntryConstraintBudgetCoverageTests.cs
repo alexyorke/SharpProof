@@ -28,7 +28,7 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
     [TestCase("long-loop", 1, 0, false)]
     [TestCase("value-work", 1, 1, false)]
     [TestCase("value-work", 2046, 1, false)]
-    [TestCase("value-work", 2047, 1, true)]
+    [TestCase("value-work", 2047, 0, false)]
     [TestCase("type-work", 1, 1, false)]
     [TestCase("type-work", 1362, 0, false)]
     public async Task ActualSourceTraversalRetainsOnlyCompleteEntryExceptionConstraints(
