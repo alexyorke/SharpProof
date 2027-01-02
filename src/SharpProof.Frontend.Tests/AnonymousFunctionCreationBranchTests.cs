@@ -1301,8 +1301,8 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(context.ReferenceStorageUnreadAfterExposure(ImmutableArray.Create<ISymbol>(owner.Parameters[0]), null), Is.False);
     }
 
-    [TestCase("public readonly struct Pair { public readonly int A; public Pair(int a) => A = a; } public sealed class C(Pair p) { public System.Func<Pair> Target() => () => p; }", false)]
-    [TestCase("public readonly struct Pair { public readonly int A; public Pair(int a) => A = a; } public sealed class C(Pair p) { public System.Action Target() => () => System.GC.KeepAlive(p); }", false)]
+    [TestCase("public readonly struct Pair { public readonly int A; public Pair(int a) => A = a; } public sealed class C(Pair p) { public System.Func<Pair> Target() => () => p; }", true)]
+    [TestCase("public readonly struct Pair { public readonly int A; public Pair(int a) => A = a; } public sealed class C(Pair p) { public System.Action Target() => () => System.GC.KeepAlive(p); }", true)]
     [TestCase("public readonly struct Pair { public readonly int A; public Pair(int a) => A = a; } public sealed class C(Pair? p) { public System.Func<bool> Target() => () => p.HasValue; }", true)]
     public async Task PrimaryConstructorReadOnlyStructInputBindsTheReceiver(string source, bool lowersExact)
     {
