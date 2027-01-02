@@ -48,15 +48,15 @@ public sealed class SynchronizedAndGenericCatchVerificationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase("[AllowedCapabilities(SharpProofCapability.Synchronization)] [MethodImpl(MethodImplOptions.Synchronized)] public static int M() => 1;")]
-    [TestCase("[EnforcePure] [MethodImpl(MethodImplOptions.Synchronized)] public int M() => 1;")]
-    [TestCase("[MethodImpl(MethodImplOptions.Synchronized)] public int Other() => 1; [EnforcePure] public static int M() => 1;")]
-    public async Task ClaimsOnUnloadableValueTypesAreUnknown(string members)
+    [TestCase("[AllowedCapabilities(SharpProofCapability.Synchronization)] [MethodImpl(MethodImplOptions.Synchronized)] public static int M() => 1;", nameof(WorkerClaimReason.UnsupportedContract))]
+    [TestCase("[EnforcePure] [MethodImpl(MethodImplOptions.Synchronized)] public int M() => 1;", nameof(WorkerClaimReason.UnsupportedBody))]
+    [TestCase("[MethodImpl(MethodImplOptions.Synchronized)] public int Other() => 1; [EnforcePure] public static int M() => 1;", nameof(WorkerClaimReason.UnsupportedBody))]
+    public async Task ClaimsOnUnloadableValueTypesAreUnknown(string members, string expectedReason)
     {
         var result = await ResultAsync(Preamble + "\npublic struct S { " + members + " }", TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+        Assert.That(result.Reason.ToString(), Is.EqualTo(expectedReason));
     }
 
     [TestCase(

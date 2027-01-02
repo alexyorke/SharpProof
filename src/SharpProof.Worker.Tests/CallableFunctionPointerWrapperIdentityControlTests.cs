@@ -295,7 +295,7 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
                 prepared.Select(static entry => entry.Entry.CallableId),
                 Is.EqualTo(decoded.Manifest.Callables.Select(static entry => entry.CallableId))
             );
-            Assert.That(prepared.All(static entry => entry.FailureReason == WorkerClaimReason.UnsupportedCallable), Is.True);
+            Assert.That(prepared.All(static entry => entry.FailureReason == WorkerClaimReason.None), Is.True);
         }
         foreach (var entry in prepared)
         {

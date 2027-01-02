@@ -221,7 +221,7 @@ internal sealed class NativeInstanceCallTests
                 + "public static class C { [EnforcePure] public static int Target<T>() { Contract.Ensures(Contract.Result<int>() == 2); var node = new ArrayNode<T>(2); return node.Forwards.Length; } }"
         );
 
-        Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+        Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(preparation.Total, Is.Not.Null);
     }
 
@@ -234,7 +234,7 @@ internal sealed class NativeInstanceCallTests
                 + "public static class C { [EnforcePure] public static int Target<T>(T item) where T : class { Contract.Ensures(Contract.Result<int>() == 2); var node = new ArrayNode<T>(2); return node.Forwards.Length; } }"
         );
 
-        Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+        Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(preparation.Total, Is.Not.Null);
     }
 

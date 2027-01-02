@@ -349,34 +349,15 @@ internal sealed partial class ClaimManifestBuilder(
             return null;
         }
 
-        var analyzerSelection = selection;
-        var analyzerContractsSelected =
-            ContractsEnabled &&
-            (analyzerSelection &
-             ContractSelectionFeatures.Contracts) != 0;
-        var analyzerEffectsSelected =
-            EffectsEnabled &&
-            (analyzerSelection &
-             ContractSelectionFeatures.Effects) != 0;
-        var selectedSubset = !(analyzerContractsSelected || analyzerEffectsSelected) ||
-            (seed.Method.IsAbstract || seed.Method.IsExtern) && analyzerEffectsSelected && !analyzerContractsSelected &&
-                _effectSession.ResolveEffectContract(seed.Method).Kind == EffectContractResolutionKind.Valid ||
-            seed.Declaration != null && seed.Model != null && CallableSubset.IsSupported(seed.Method, seed.Declaration,
-                allowOutParameter: true, allowAsync: true, allowRefLikeInputs: !analyzerEffectsSelected) ||
-            analyzerEffectsSelected && postconditions.IsEmpty && seed.Declaration is MethodDeclarationSyntax addressDeclaration &&
-                seed.Model is { } addressModel && (SourceBodyGraphs.IsReadOnlyFieldAddress(seed.Method, addressDeclaration, addressModel, cancellationToken) ||
-                    SourceBodyGraphs.IsAdmittedReferenceReturn(seed.Method)) ||
-            analyzerEffectsSelected && seed.Method.IsAsync &&
-                ResourceForkJoinPlan.TryCreate(seed.Method, _compilation, cancellationToken) is { ConfiguredAwait: true };
         var supported =
-            seed.Declaration is
-                MethodDeclarationSyntax or
-                ConstructorDeclarationSyntax &&
+            seed.Declaration is BaseMethodDeclarationSyntax &&
+            seed.Model != null &&
             target.MethodKind is
                 MethodKind.Ordinary or
                 MethodKind.Constructor or
-                MethodKind.ExplicitInterfaceImplementation &&
-            selectedSubset;
+                MethodKind.ExplicitInterfaceImplementation or
+                MethodKind.UserDefinedOperator or
+                MethodKind.Conversion;
         var location = CallableLocation(target, seed.Declaration);
         var effects = EffectsEnabled
             ? CreateEffectClaims(
