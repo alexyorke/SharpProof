@@ -5,7 +5,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? InlineArrayRead(IInlineArrayAccessOperation access, IrBlockId block, int depth)
     {
         if (!AllowOpaqueCalls || RootBody?.Invoke() != true || InConstructionInitializer?.Invoke() == true ||
-            !(CSharpOperationSemantics.IsScalar(access.Type) || CSharpOperationSemantics.IsFloatingPoint(access.Type)) ||
+            !CSharpOperationSemantics.IsValueDomain(access.Type) ||
             !IsValueUse(access) || access.Parent is IFlowCaptureOperation capture &&
                 (_context.IsStoreTargetCapture(capture.Id) || _context.IsCompoundTargetCapture(capture.Id)))
         { return null; }
