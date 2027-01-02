@@ -10,6 +10,10 @@ public sealed class RefOutSourceCalleeTests
         using SharpProof.Attributes;
         [System.Runtime.CompilerServices.InlineArray(4)]
         public struct InlineFour { private int first; }
+        [System.Runtime.CompilerServices.InlineArray(4)]
+        public struct StringFour { private string first; }
+        [System.Runtime.CompilerServices.InlineArray(4)]
+        public struct InlineBuffer<T> { private T first; }
         public sealed class InlineHolder { public InlineFour Data; }
         public static class T
         {
@@ -104,6 +108,18 @@ public sealed class RefOutSourceCalleeTests
         "[DoesNotThrow] public static int M(InlineHolder owner, int i) { Contract.Requires(owner != null && i >= 0 && i < 4); return owner.Data[i]; }"
     )]
     [TestCase("private static InlineFour data; [DoesNotThrow] public static int M() => data[0];")]
+    [TestCase(
+        "[DoesNotThrow] public static string M(ref StringFour buffer, int i) { Contract.Requires(i >= 0 && i < 4); return buffer[i]; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref StringFour buffer, int i) { Contract.Requires(i >= 0 && i < 4); return buffer[i]?.Length ?? 0; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static T M<T>(ref InlineBuffer<T> buffer, int i) { Contract.Requires(i >= 0 && i < 4); return buffer[i]; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int? M(ref InlineBuffer<int?> buffer, int i) { Contract.Requires(i >= 0 && i < 4); return buffer[i]; }"
+    )]
     public async Task ReferenceArgumentsAreModeled(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -124,6 +140,16 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("[DoesNotThrow] public static int M(InlineHolder owner) { Contract.Requires(owner == null); return owner.Data[0]; }")]
     [TestCase("[EnforcePure] public static void M(InlineHolder owner) { Contract.Requires(owner != null); owner.Data[0] = 7; }")]
     [TestCase("private static InlineFour data; [EnforcePure] public static int M() => data[0];")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref StringFour buffer, int i) { Contract.Requires(i >= 0 && i < 4); return buffer[i].Length; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(ref StringFour buffer, int i) { Contract.Requires(i == 4); return buffer[i]; }"
+    )]
+    [TestCase("private static StringFour strings; [EnforcePure] public static string M() => strings[0];")]
+    [TestCase(
+        "[DoesNotThrow] public static T M<T>(ref InlineBuffer<T> buffer, int i) { Contract.Requires(i < 0); return buffer[i]; }"
+    )]
     public async Task WrongClaimsAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
