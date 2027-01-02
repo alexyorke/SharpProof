@@ -411,8 +411,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             (assignment.Target as IFieldReferenceOperation ?? _context.CapturedField(assignment.Target)) is not { } target ||
             !IsWritableStructField(target) || Reject(operation, depth) != FrontendAbstention.None ||
             !AllowOpaqueCalls || _context.Target is not { MethodKind: MethodKind.Ordinary, IsAsync: false, IsReadOnly: false } ||
-            target.Field.ContainingType is not { IsGenericType: false, IsRefLikeType: false } ||
-            target.Field.Type is not INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false } ||
+            target.Field.ContainingType.IsRefLikeType ||
+            target.Field.Type is not INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false } ||
             !SymbolEqualityComparer.Default.Equals(target.Field.ContainingType, _context.Target.ContainingType) ||
             !(IsUnmodeledStructThis(target.Instance) || IsImplicitThis(target.Instance) && _context.Receiver != null && !_context.CopiesReceiver) ||
             RootBody?.Invoke() != true || !CSharpOperationSemantics.HasIndependentFieldStorage(target.Field))
