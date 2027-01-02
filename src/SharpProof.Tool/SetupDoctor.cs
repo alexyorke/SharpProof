@@ -226,7 +226,7 @@ internal static class SetupDoctor
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (current.FullName != directory && string.Equals(current.FullName, home, StringComparison.OrdinalIgnoreCase))
-            { return candidate ?? directory; }
+            { return candidate == Path.GetDirectoryName(directory) ? candidate : directory; }
             var composeFiles = ComposeNames.Count(name => File.Exists(Path.Combine(current.FullName, name)));
             if (composeFiles > 1)
             { throw new InvalidOperationException("Multiple compose files make workspace inspection ambiguous."); }
