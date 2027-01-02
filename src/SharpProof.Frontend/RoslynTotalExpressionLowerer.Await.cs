@@ -11,73 +11,53 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (ShadowCallSkeleton || !_context.Target.IsAsync || operation.Type == null)
         { return null; }
         var awaited = WithoutConfigureAwait(operation.Operation);
-        if (awaited.Type?.TypeKind == TypeKind.Dynamic)
-        {
-            return LowerDynamicDispatchAwait(operation, block, depth);
-        }
-        if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsAdmittedReferenceReturnType(operation.Type))
+        var isDynamic = awaited.Type?.TypeKind == TypeKind.Dynamic;
+        if (isDynamic && !AllowOpaqueCalls ||
+            operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsAdmittedReferenceReturnType(operation.Type))
         { return null; }
-        if (RoslynVersionCompatibility.CheckDispatch(operation.Operation, _context.Compilation) == CompilerSupport.Unsupported)
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
-        if (awaited != operation.Operation &&
-            RoslynVersionCompatibility.CheckDispatch(awaited, _context.Compilation) == CompilerSupport.Unsupported)
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
-        if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
-        { return completed; }
-        // A custom task's GetResult can differ from its builder's SetResult type.
-        // An iterator's awaiter belongs to the returned sequence, outside its body.
-        if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
-            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target) && !TotalLoweringContext.IsAsyncIterator(target))
+        if (!isDynamic)
         {
-            var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
-            if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
-            { return inlined; }
+            if (RoslynVersionCompatibility.CheckDispatch(operation.Operation, _context.Compilation) == CompilerSupport.Unsupported ||
+                awaited != operation.Operation && RoslynVersionCompatibility.CheckDispatch(awaited, _context.Compilation) == CompilerSupport.Unsupported)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+            if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
+            { return completed; }
+            // A custom task's GetResult can differ from its builder's SetResult type.
+            // An iterator's awaiter belongs to the returned sequence, outside its body.
+            if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
+                !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target) && !TotalLoweringContext.IsAsyncIterator(target))
+            {
+                var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
+                if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
+                { return inlined; }
+            }
         }
-        if (!AllowOpaqueCalls || awaited.Type == null || !CSharpOperationSemantics.IsValueDomain(awaited.Type))
+        else
+        {
+            if (awaited is IConversionOperation { IsTryCast: false, OperatorMethod: null, Conversion: { IsUserDefined: false, IsIdentity: true } or { IsUserDefined: false, IsReference: true } } cast)
+            { awaited = cast.Operand; }
+            // Unqualified dynamic calls on `this` also search inherited static members at runtime.
+            for (var current = awaited as IDynamicInvocationOperation; current != null;
+                current = (current.Operation as IDynamicMemberReferenceOperation)?.Instance as IDynamicInvocationOperation)
+            {
+                if (current.Operation is IDynamicMemberReferenceOperation
+                    { Instance: IInstanceReferenceOperation { IsImplicit: true, Type: INamedTypeSymbol owner } } member)
+                {
+                    var statics = new List<ISymbol>();
+                    for (var type = owner; type != null; type = type.BaseType)
+                    { statics.AddRange(type.GetMembers(member.MemberName).Where(static candidate => candidate.IsStatic)); }
+                    if (statics.Count > 0 && !CanBindDynamically(owner, statics, MethodKind.Ordinary))
+                    { return null; }
+                }
+            }
+        }
+        if (!AllowOpaqueCalls || awaited.Type == null || !CSharpOperationSemantics.IsValueDomainOrDynamic(awaited.Type))
         { return null; }
         if (LowerAwaitedExactValue(operation, awaited, block, depth, out var value) is { } approximate)
         { return approximate; }
         return EmitUnknownAwait(operation, value.Value,
-            operation.Type.SpecialType == SpecialType.System_Void ? null : operation.Type, value.Continuation);
-    }
-
-    private TotalBodyValue? LowerDynamicDispatchAwait(IAwaitOperation operation, IrBlockId block, int depth)
-    {
-        // Reflection returns object. An explicit dynamic cast preserves that value,
-        // but the runtime binder can run arbitrary code while obtaining the awaiter.
-        if (AllowOpaqueCalls && operation.Operation is IConversionOperation
-            {
-                IsImplicit: false, IsTryCast: false, OperatorMethod: null, Conversion.IsIdentity: true,
-                Operand: IInvocationOperation { TargetMethod: { Name: "Invoke", IsStatic: false } reflectionMethod } invocation
-            } && CSharpOperationSemantics.IsBoundFrameworkType(reflectionMethod.ContainingType, "System.Reflection.MethodBase", _context.Compilation) &&
-            reflectionMethod.GetDocumentationCommentId() == "M:System.Reflection.MethodBase.Invoke(System.Object,System.Object[])")
-        {
-            if (LowerAwaitedExactValue(operation, invocation, block, depth, out var value) is { } approximate)
-            { return approximate; }
-            return EmitUnknownAwait(operation, value.Value, operation.Type, value.Continuation);
-        }
-        if (!AllowOpaqueCalls || operation.Operation is not IDynamicInvocationOperation call)
-        { return null; }
-        // Unqualified dynamic calls on `this` also search inherited static members at runtime.
-        for (var current = call; current != null;
-            current = (current.Operation as IDynamicMemberReferenceOperation)?.Instance as IDynamicInvocationOperation)
-        {
-            if (current.Operation is IDynamicMemberReferenceOperation
-                { Instance: IInstanceReferenceOperation { IsImplicit: true, Type: INamedTypeSymbol owner } } member)
-            {
-                var statics = new List<ISymbol>();
-                for (var type = owner; type != null; type = type.BaseType)
-                { statics.AddRange(type.GetMembers(member.MemberName).Where(static candidate => candidate.IsStatic)); }
-                if (statics.Count > 0 && !CanBindDynamically(owner, statics, MethodKind.Ordinary))
-                { return null; }
-            }
-        }
-        if (LowerDynamicInvocation(call, block, depth) is not { } dispatched)
-        { return null; }
-        if (!dispatched.Classification.IsExact)
-        { return Approximate(operation, dispatched.Continuation, dispatched.Classification.Abstention); }
-        return EmitUnknownAwait(operation, dispatched.Value,
-            operation.Parent is IExpressionStatementOperation ? null : operation.Type, dispatched.Continuation);
+            operation.Type.SpecialType == SpecialType.System_Void || isDynamic && operation.Parent is IExpressionStatementOperation
+                ? null : operation.Type, value.Continuation);
     }
 
     private TotalBodyValue? LowerAwaitedExactValue(IOperation operation, IOperation valueOperation, IrBlockId block, int depth, out TotalBodyValue value)
