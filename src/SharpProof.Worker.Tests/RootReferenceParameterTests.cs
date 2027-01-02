@@ -69,6 +69,8 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static object M(ref dynamic x, object value) { x = value; return x; }")]
     [TestCase("[DoesNotThrow] public static object M(ref dynamic x) => x;")]
     [TestCase("[DoesNotThrow] public static void M(in dynamic x) { }")]
+    [TestCase("[DoesNotThrow] public static object M(in dynamic x) => x;")]
+    [TestCase("[DoesNotThrow] public static object M(ref readonly dynamic x) => x;")]
     [TestCase("[DoesNotThrow] public static void M(out int[][] x) { x = null; }")]
     [TestCase("[DoesNotThrow] public static void M(out int[][] x, int[][] value) { x = value; }")]
     [TestCase("[DoesNotThrow] public static int M(ref int[][] x) { x = new int[2][]; return x.Length; }")]
@@ -140,6 +142,7 @@ public sealed class RootReferenceParameterTests
             + "if (cells != null && cells.Length > 0) cells[0] = null; return x.Value.Number; }"
     )]
     [TestCase("[EnforcePure] public static void M(ref int? x) { x++; }")]
+    [TestCase("[EnforcePure] public static void M(ref dynamic x) { x.Run(); }")]
     public async Task ModeledReferenceStoresAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -170,6 +173,9 @@ public sealed class RootReferenceParameterTests
     [TestCase("[EnforcePure] public static void M(out dynamic[] x) { x = null; }")]
     [TestCase("[DoesNotThrow] public static int M(ref int[][] a, out int[][] b) { a = new int[1][]; b = null; return a.Length; }")]
     [TestCase("[DoesNotThrow] public static int M(ref object other, out dynamic x) { other = new object(); x = null; return other.GetHashCode(); }")]
+    [TestCase("[EnforcePure] public static void M(ref dynamic x, object value) { x = value; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref object other, ref dynamic x) { other = new object(); x = null; return other.GetHashCode(); }")]
+    [TestCase("[DoesNotThrow] public static int M(in dynamic x, ref object y) { if (x == null) return 0; y = null; return 1 / (x == null ? 0 : 1); }")]
     [TestCase("[EnforcePure] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
     public async Task ModeledOutStoresAreNotProven(string member)
     {

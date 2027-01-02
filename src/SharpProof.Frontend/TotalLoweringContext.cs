@@ -504,8 +504,7 @@ internal sealed partial class TotalLoweringContext
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
-            (CSharpOperationSemantics.IsValueDomainOrDynamic(binding.Parameter.Type) ||
-                IsAdmittedArrayParameter(binding.Parameter) ||
+            (CSharpOperationSemantics.IsAdmittedReferenceReturnType(binding.Parameter.Type) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
         (ProjectsReferenceReturn || ReturnedType() is not { } returned || (Target.RefKind == RefKind.None
             ? CSharpOperationSemantics.IsAdmittedReferenceReturnType(returned)
@@ -515,22 +514,6 @@ internal sealed partial class TotalLoweringContext
     {
         return Target.RefKind == RefKind.None && CSharpOperationSemantics.IsAdmittedArray(type) &&
             SymbolEqualityComparer.Default.Equals(type, ReturnedType());
-    }
-
-    internal bool IsWritableArrayReference(IParameterSymbol parameter)
-    {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
-            (IsWritableRootReference(parameter) || WritesBackReferences && OwnsParameter(parameter) &&
-                parameter.RefKind is RefKind.Ref or RefKind.Out);
-    }
-
-    internal bool IsAdmittedArrayParameter(IParameterSymbol parameter)
-    {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
-            (parameter.RefKind == RefKind.None || IsCallerStorageReference(parameter) || IsReadOnlyReference(parameter) ||
-                IsWritableArrayReference(parameter) || ForgetsReferenceOutputs && parameter.RefKind.IsReadOnlyParameter());
     }
 
     internal bool AdmitsOutParameters { get; set; }
@@ -543,7 +526,7 @@ internal sealed partial class TotalLoweringContext
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return parameter.Type.TypeKind == TypeKind.Dynamic &&
-            (IsWritableRootReference(parameter) || parameter.RefKind == RefKind.Ref && IsSharedReference(parameter));
+            (IsCallerStorageReference(parameter) || IsReadOnlyReference(parameter) || HasPrivateOutputSlot(parameter));
     }
 
     internal bool IsWritableRootReference(IParameterSymbol parameter)
@@ -552,8 +535,7 @@ internal sealed partial class TotalLoweringContext
         return (AdmitsReferenceParameters || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction) &&
             !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
-            (CSharpOperationSemantics.IsValueDomainOrDynamic(parameter.Type) ||
-                CSharpOperationSemantics.IsAdmittedArray(parameter.Type));
+            CSharpOperationSemantics.IsAdmittedReferenceReturnType(parameter.Type);
     }
 
     internal bool WritesBackReferences { get; set; }
@@ -635,8 +617,7 @@ internal sealed partial class TotalLoweringContext
         if (parameter.RefKind != RefKind.Ref && !readOnly || Target.DeclaringSyntaxReferences.Length != 1 ||
             !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) &&
             !CSharpOperationSemantics.IsPointerType(parameter.Type) &&
-            !(root && (CSharpOperationSemantics.IsAdmittedArray(parameter.Type) ||
-                readOnly && CSharpOperationSemantics.IsValueDomainOrDynamic(parameter.Type))))
+            !(root && CSharpOperationSemantics.IsAdmittedReferenceReturnType(parameter.Type)))
         { return false; }
         var name = parameter.Name;
         bool Names(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? expression)
