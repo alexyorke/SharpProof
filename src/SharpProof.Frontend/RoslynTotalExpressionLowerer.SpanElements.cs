@@ -89,8 +89,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var parent = current.Parent;
         if (!IsValueUse(current) ||
             parent is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } ||
-            parent is IFlowCaptureOperation capture && _context.IsStoreTargetCapture(capture.Id) &&
-                !(element is IPropertyReferenceOperation span && IsAdmittedSpanElement(span)))
+            parent is IFlowCaptureOperation capture &&
+                (_context.IsReferenceReturnCapture(capture.Id) ||
+                    _context.IsStoreTargetCapture(capture.Id) && !(element is IPropertyReferenceOperation span && IsAdmittedSpanElement(span)) ||
+                    _context.IsCompoundTargetCapture(capture.Id) && !(element is IPropertyReferenceOperation compound && (IsAdmittedSpanElement(compound) || IsAdmittedSpanEnumeratorCurrent(compound)))))
         { return false; }
         if (element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
             CSharpOperationSemantics.IsFloatingPoint(element.Type))
