@@ -8,19 +8,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
 {
     internal static (IOperation Receiver, IOperation Argument)? SliceInputs(IOperation? access, Compilation? compilation)
     {
-        return access switch
+        var inputs = access switch
         {
-            IImplicitIndexerReferenceOperation { Instance.Type.SpecialType: SpecialType.System_String, Argument: IRangeOperation range } text =>
-                (text.Instance, range),
-            IArrayElementReferenceOperation
-            {
-                Indices.Length: 1
-            } array when CSharpOperationSemantics.IsVectorValue(array.ArrayReference.Type) &&
-                SymbolEqualityComparer.Default.Equals(array.ArrayReference.Type, array.Type) &&
-                CSharpOperationSemantics.IsBoundFrameworkType(array.Indices[0].Type, "System.Range", compilation ?? array.SemanticModel?.Compilation) =>
-                (array.ArrayReference, array.Indices[0]),
-            _ => null
+            IImplicitIndexerReferenceOperation { Instance.Type.SpecialType: SpecialType.System_String } text =>
+                (Receiver: text.Instance, Argument: text.Argument),
+            IArrayElementReferenceOperation { Indices.Length: 1 } array
+                when CSharpOperationSemantics.IsVectorValue(array.ArrayReference.Type) &&
+                    SymbolEqualityComparer.Default.Equals(array.ArrayReference.Type, array.Type) =>
+                (Receiver: array.ArrayReference, Argument: array.Indices[0]),
+            _ => default
         };
+        return inputs.Receiver != null &&
+            CSharpOperationSemantics.IsBoundFrameworkType(inputs.Argument.Type, "System.Range", compilation ?? access!.SemanticModel?.Compilation)
+            ? inputs : null;
     }
 
     private TotalBodyValue? LowerSlice(IOperation access, IrBlockId block, int depth)
@@ -34,8 +34,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var left = RangeBound(range?.LeftOperand);
         var right = RangeBound(range?.RightOperand);
         var known = range != null && (range.LeftOperand == null || left != null) && (range.RightOperand == null || right != null);
-        if (!known && array == null)
-        { return null; }
 
         var receiver = LowerBodyValue(inputs.Receiver, block, depth + 1);
         if (!receiver.Classification.IsExact)
@@ -80,12 +78,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
             [new(array == null ? IrExceptionKind.NullReference : IrExceptionKind.Unknown, isNull),
                 new(IrExceptionKind.ArgumentOutOfRange, outside)], FrontendSubsetClassification.Exact), block).Continuation;
-        if (access is IImplicitIndexerReferenceOperation text)
+        if (access is IImplicitIndexerReferenceOperation text && known)
         {
             var value = SliceAllocation(text, text.IndexerSymbol, receiver.Value, start, end, block);
             return Capture(access, new(value, block, FrontendSubsetClassification.Exact));
         }
-        AllocationMayHappen(access, block, "array-slice");
+        AllocationMayHappen(access, block, array == null ? "string-slice" : "array-slice");
         return Capture(access, new(NonNullReference(access, _context.Type(access.Type), block), block, FrontendSubsetClassification.Exact));
     }
 
