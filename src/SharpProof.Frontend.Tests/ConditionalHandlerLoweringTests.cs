@@ -48,6 +48,17 @@ public sealed class ConditionalHandlerLoweringTests
             """bool Target(System.Span<char> buffer) { _ = new System.MemoryExtensions.TryWriteInterpolatedStringHandler(1, 1, buffer, out bool success); return success; }""");
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        var output = subject.Context.Variables.Single(binding => binding.Symbol.Name == "success").Variable;
+        var write = instructions.OfType<IrAssignInstruction>().Single(item =>
+            item.Id.Value > call.Id.Value && item.Target == output);
+        Assert.That(write.Value, Is.InstanceOf<IrVariableTerm>());
+        var temporary = ((IrVariableTerm)write.Value).Variable;
+        Assert.That(instructions.OfType<IrHavocInstruction>().Any(item =>
+            item.Id.Value > call.Id.Value && item.Id.Value < write.Id.Value && item.Variables.Contains(temporary)), Is.True);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(item =>
+            item.Id.Value > call.Id.Value && item.Region == IrWriteRegion.Local), Is.True);
     }
 }
