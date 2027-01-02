@@ -449,30 +449,29 @@ public sealed class TypedProgramLoweringTests
 
 internal sealed class TypedProgramSubject : IDisposable
 {
-    private readonly AssemblyLoadContext _assemblyContext;
-    private readonly MethodInfo _method;
+    private static readonly CSharpCompilation s_defaultBaseRelease = CreateBaseCompilation(OptimizationLevel.Release);
+    private static readonly CSharpCompilation s_defaultBaseDebug = CreateBaseCompilation(OptimizationLevel.Debug);
+
+    private readonly object _runtimeLock = new();
+    private AssemblyLoadContext? _assemblyContext;
+    private MethodInfo? _method;
+    private bool _disposed;
 
     private TypedProgramSubject(
         string source,
         Compilation compilation,
         ControlFlowGraph graph,
-        TotalLoweringContext context,
-        AssemblyLoadContext assemblyContext,
-        MethodInfo method
+        TotalLoweringContext context
     )
     {
-        ArgumentNullException.ThrowIfNull(assemblyContext);
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(source);
         Source = source;
         Compilation = compilation;
         Graph = graph;
         Context = context;
-        _assemblyContext = assemblyContext;
-        _method = method;
     }
 
     internal string Source { get; }
@@ -480,6 +479,16 @@ internal sealed class TypedProgramSubject : IDisposable
     internal ControlFlowGraph Graph { get; }
     internal TotalLoweringContext Context { get; }
     internal IrFactory Factory => Context.Factory;
+
+    private static CSharpCompilation CreateBaseCompilation(OptimizationLevel optimization)
+    {
+        return CSharpCompilation.Create(
+            "TypedSubject",
+            [],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)
+        );
+    }
 
     internal static TypedProgramSubject Create(
         string members,
@@ -500,12 +509,22 @@ internal sealed class TypedProgramSubject : IDisposable
             new CSharpParseOptions(languageVersion, preprocessorSymbols: preprocessorSymbols),
             "typed.cs"
         );
-        var compilation = CSharpCompilation.Create(
-            "TypedSubject",
-            [tree],
-            references ?? TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)
-        );
+        var baseCompilation = references is null
+            ? optimization switch
+            {
+                OptimizationLevel.Release => s_defaultBaseRelease,
+                OptimizationLevel.Debug => s_defaultBaseDebug,
+                _ => null,
+            }
+            : null;
+        var compilation = baseCompilation is not null
+            ? baseCompilation.AddSyntaxTrees(tree)
+            : CSharpCompilation.Create(
+                "TypedSubject",
+                [tree],
+                references ?? TestMetadataReferences.Platform,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)
+            );
         CompilationAssert.NoErrors(compilation);
         var syntax = tree.GetRoot()
             .DescendantNodes()
@@ -517,19 +536,11 @@ internal sealed class TypedProgramSubject : IDisposable
             AdmitsAsync = admitsAsync,
             AdmitsUnknownInitializerCalls = admitsUnknownCalls,
         };
-        using var stream = new MemoryStream();
-        var emitted = compilation.Emit(stream);
-        CompilationAssert.EmitSucceeded(emitted);
-        var assemblyContext = new AssemblyLoadContext("TypedSubject", isCollectible: true);
-        stream.Position = 0;
-        var assembly = assemblyContext.LoadFromStream(stream);
         return new(
             source,
             compilation,
             ControlFlowGraph.Create(syntax, model)!,
-            context,
-            assemblyContext,
-            assembly.GetType("Subject")!.GetMethod("Target")!
+            context
         );
     }
 
@@ -627,6 +638,42 @@ internal sealed class TypedProgramSubject : IDisposable
             : Factory.CreateIntegerValue(type, Convert.ToInt64(value, CultureInfo.InvariantCulture));
     }
 
+    private MethodInfo GetMethod()
+    {
+        var method = Volatile.Read(ref _method);
+        if (method is not null)
+        {
+            return method;
+        }
+
+        lock (_runtimeLock)
+        {
+            if (_method is not null)
+            {
+                return _method;
+            }
+
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            using var stream = new MemoryStream();
+            var emitted = Compilation.Emit(stream);
+            CompilationAssert.EmitSucceeded(emitted);
+            var assemblyContext = new AssemblyLoadContext("TypedSubject", isCollectible: true);
+            try
+            {
+                stream.Position = 0;
+                var assembly = assemblyContext.LoadFromStream(stream);
+                _method = assembly.GetType("Subject")!.GetMethod("Target")!;
+                _assemblyContext = assemblyContext;
+                return _method;
+            }
+            catch
+            {
+                assemblyContext.Unload();
+                throw;
+            }
+        }
+    }
+
     internal object? Invoke(ImmutableArray<object> arguments)
     {
         if (arguments.IsDefault)
@@ -635,7 +682,7 @@ internal sealed class TypedProgramSubject : IDisposable
         }
         try
         {
-            return _method.Invoke(null, arguments.ToArray());
+            return GetMethod().Invoke(null, arguments.ToArray());
         }
         catch (TargetInvocationException exception)
         {
@@ -645,6 +692,20 @@ internal sealed class TypedProgramSubject : IDisposable
 
     public void Dispose()
     {
-        _assemblyContext.Unload();
+        AssemblyLoadContext? assemblyContext;
+        lock (_runtimeLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            assemblyContext = _assemblyContext;
+            _assemblyContext = null;
+            _method = null;
+        }
+
+        assemblyContext?.Unload();
     }
 }
