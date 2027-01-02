@@ -818,6 +818,52 @@ public sealed class AnonymousFunctionCreationBranchTests
     }
 
     [Test]
+    public async Task ReadonlyRefOwnerParameterStillAllowsAnImmediateReturn()
+    {
+        var (compilation, tree) = Compile(
+            "public static class C { public static System.Func<int> Target(in int n) { var copy = n; return () => copy; } }"
+        );
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(static item => item.Identifier.ValueText == "Target");
+        var creation = compilation
+            .GetSemanticModel(tree)
+            .GetOperation(method.Body!)!
+            .DescendantsAndSelf()
+            .OfType<IDelegateCreationOperation>()
+            .Single();
+
+        Assert.That(
+            AnonymousFunctionCreation.IsUnexposedImmediateReturn(creation, await MethodOfAsync(compilation, tree, "Target"), null, Token),
+            Is.True
+        );
+    }
+
+    [Test]
+    public async Task WritableRefOwnerParameterRejectsAnImmediateReturn()
+    {
+        var (compilation, tree) = Compile(
+            "public static class C { public static System.Func<int> Target(ref int n) { var copy = n; return () => copy; } }"
+        );
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(static item => item.Identifier.ValueText == "Target");
+        var creation = compilation
+            .GetSemanticModel(tree)
+            .GetOperation(method.Body!)!
+            .DescendantsAndSelf()
+            .OfType<IDelegateCreationOperation>()
+            .Single();
+
+        Assert.That(
+            AnonymousFunctionCreation.IsUnexposedImmediateReturn(creation, await MethodOfAsync(compilation, tree, "Target"), null, Token),
+            Is.False
+        );
+    }
+
+    [Test]
     public async Task ReferenceStorageIsRejectedWithoutACompilation()
     {
         var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.GC.KeepAlive(s); } }");

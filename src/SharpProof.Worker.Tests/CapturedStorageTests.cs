@@ -130,6 +130,32 @@ public sealed class CapturedStorageTests
         Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
+    [Test]
+    public async Task AReadonlyRefArgumentToACapturedCellVerifies()
+    {
+        var result = await ResultAsync(
+            "public struct Counter { public int Value; } "
+            + "static void Touch(in Counter c) { } "
+            + "public static bool M(int n, System.Action<System.Func<int>> sink) { Contract.Ensures(Contract.Result<bool>()); "
+            + "int x = n; var c = new Counter { Value = n }; sink(() => c.Value); Touch(in c); return x == n; }"
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task AWritableRefArgumentToACapturedCellDoesNotVerify()
+    {
+        var result = await ResultAsync(
+            "public struct Counter { public int Value; } "
+            + "static void Touch(ref Counter c) { } "
+            + "public static bool M(int n, System.Action<System.Func<int>> sink) { Contract.Ensures(Contract.Result<bool>()); "
+            + "int x = n; var c = new Counter { Value = n }; sink(() => c.Value); Touch(ref c); return x == n; }"
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         using var project = await ShadowTestProject.CreateAsync(Helpers + member + " }\n");
