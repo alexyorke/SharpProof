@@ -1896,62 +1896,51 @@ public static partial class Inference
             { throw new ArgumentNullException(nameof(identifier)); }
             if (captured is null)
             { throw new ArgumentNullException(nameof(captured)); }
-            if (identifier.Ancestors().OfType<AnonymousFunctionExpressionSyntax>().FirstOrDefault() is not { } lambda
-                || lambda.Body is not IdentifierNameSyntax body || !ReferenceEquals(body, identifier)
+            if (captured.RefKind != RefKind.None
+                || identifier.Ancestors().OfType<AnonymousFunctionExpressionSyntax>().FirstOrDefault() is not { } lambda
+                || lambda.Body is not ExpressionSyntax body || !ReferenceEquals(StorageExpression(body), identifier)
                 || lambda.Parent is not EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax callbackVariable }
                 || callbackVariable.Ancestors().OfType<LocalDeclarationStatementSyntax>().FirstOrDefault() is not { Parent: BlockSyntax block } callbackStatement
-                || block.Parent is not MethodDeclarationSyntax
                 || model.GetDeclaredSymbol(callbackVariable, cancellationToken) is not ILocalSymbol callback)
             { return false; }
-            var references = block.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name =>
+            bool IsSymbol(SyntaxNode node, ISymbol target) =>
+                node is IdentifierNameSyntax name && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, target);
+            bool MutatesOrAliases(SyntaxNode root, ISymbol target, int beforePos = int.MaxValue)
             {
-                if (name is null)
-                { throw new ArgumentNullException(nameof(name)); }
-                return SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, callback);
-            }).ToArray();
+                foreach (var node in root.DescendantNodesAndSelf())
+                {
+                    if (node.SpanStart >= beforePos)
+                    { continue; }
+                    if (node is AssignmentExpressionSyntax assignment && assignment.Left.DescendantNodesAndSelf().Any(part => IsSymbol(part, target))
+                        || node is ArgumentSyntax argument && argument.RefKindKeyword != default && IsSymbol(StorageExpression(argument.Expression), target)
+                        || node is RefExpressionSyntax reference && IsSymbol(StorageExpression(reference.Expression), target)
+                        || node is PrefixUnaryExpressionSyntax prefix && prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression && IsSymbol(StorageExpression(prefix.Operand), target)
+                        || node is PostfixUnaryExpressionSyntax postfix && postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression && IsSymbol(StorageExpression(postfix.Operand), target))
+                    { return true; }
+                }
+                return false;
+            }
+            var references = block.DescendantNodes().Where(node => IsSymbol(node, callback)).ToArray();
             if (references.Length != 1 || references[0].Parent is not InvocationExpressionSyntax invocation
                 || !ReferenceEquals(invocation.Expression, references[0]))
             { return false; }
-            var invokeStatement = block.Statements.FirstOrDefault(statement =>
-            {
-                if (statement is null)
-                { throw new ArgumentNullException(nameof(statement)); }
-                return statement.Span.Contains(invocation.Span);
-            });
-            if (invokeStatement is not ExpressionStatementSyntax
-                { Expression: AssignmentExpressionSyntax { Left: IdentifierNameSyntax destination, Right: InvocationExpressionSyntax wrapper } }
-                || invokeStatement.SpanStart <= callbackStatement.SpanStart
-                || model.GetSymbolInfo(destination, cancellationToken).Symbol is not ILocalSymbol { RefKind: not RefKind.None }
-                || wrapper.ArgumentList.Arguments.Count != 1
-                || !ReferenceEquals(wrapper.ArgumentList.Arguments[0].Expression, invocation)
-                || model.GetOperation(wrapper, cancellationToken) is not IInvocationOperation { Instance: null })
+            var invokeStatement = block.Statements.FirstOrDefault(statement => statement.Span.Contains(invocation.Span));
+            if (invokeStatement is null || invokeStatement.SpanStart <= callbackStatement.SpanStart
+                || invocation.Ancestors().TakeWhile(node => !ReferenceEquals(node, invokeStatement)).Any(node =>
+                    node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax
+                        or ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax))
             { return false; }
             var between = block.Statements.Where(statement =>
-            {
-                if (statement is null)
-                { throw new ArgumentNullException(nameof(statement)); }
-                return statement.SpanStart > callbackStatement.SpanStart && statement.SpanStart < invokeStatement.SpanStart;
-            }).ToArray();
-            var writes = between.OfType<ExpressionStatementSyntax>().Select(statement =>
-            {
-                if (statement is null)
-                { throw new ArgumentNullException(nameof(statement)); }
-                return statement.Expression;
-            }).OfType<AssignmentExpressionSyntax>().Where(assignment =>
-            {
-                if (assignment is null)
-                { throw new ArgumentNullException(nameof(assignment)); }
-                return assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
-                    && SymbolEqualityComparer.Default.Equals(
-                        model.GetSymbolInfo(StorageExpression(assignment.Left), cancellationToken).Symbol, captured);
-            }).ToArray();
+                statement.SpanStart > callbackStatement.SpanStart && statement.SpanStart < invokeStatement.SpanStart).ToArray();
+            var writes = between.OfType<ExpressionStatementSyntax>().Select(statement => statement.Expression)
+                .OfType<AssignmentExpressionSyntax>().Where(assignment =>
+                    assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && IsSymbol(StorageExpression(assignment.Left), captured)).ToArray();
             if (writes.Length != 1 || writes[0].Right is not IdentifierNameSyntax replacement
-                || model.GetSymbolInfo(replacement, cancellationToken).Symbol is not IParameterSymbol parameter
+                || model.GetSymbolInfo(replacement, cancellationToken).Symbol is not IParameterSymbol { RefKind: RefKind.None } parameter
+                || !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, captured.ContainingSymbol)
                 || parameter.Type.NullableAnnotation == NullableAnnotation.Annotated
                 || parameter.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
-                || between.Length == 0 || !ReferenceEquals(between[0], writes[0].Parent))
-            { return false; }
-            if (!environment.TryGetValue(parameter, out var parameterShape))
+                || !environment.TryGetValue(parameter, out var parameterShape))
             { return false; }
             var effectiveInput = ApplyInputNullability(parameter, parameterShape).Root;
             if (effectiveInput.Name is CSharpTypes.NullableParameter or CSharpTypes.NullableReference or CSharpTypes.NullableValue
@@ -1960,60 +1949,21 @@ public static partial class Inference
                 || nullableReadFlow.TryGetValue(replacement.Span, out var replacementFlow)
                     && replacementFlow == NullableFlowState.MaybeNull)
             { return false; }
-            if (block.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Any())
+            var scope = block.Ancestors().FirstOrDefault(node => node is MethodDeclarationSyntax or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax) ?? block;
+            if (captured.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is not { } capturedSite
+                || !scope.Span.Contains(capturedSite.Span))
             { return false; }
-            if (block.DescendantNodes().OfType<ArgumentSyntax>().Any(argument =>
+            foreach (var node in scope.DescendantNodes())
             {
-                if (argument is null)
-                { throw new ArgumentNullException(nameof(argument)); }
-                return argument.SpanStart < writes[0].SpanStart && argument.RefKindKeyword != default
-                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(StorageExpression(argument.Expression), cancellationToken).Symbol, parameter);
-            }) || block.DescendantNodes().OfType<RefExpressionSyntax>().Any(reference =>
-            {
-                if (reference is null)
-                { throw new ArgumentNullException(nameof(reference)); }
-                return reference.SpanStart < writes[0].SpanStart
-                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(StorageExpression(reference.Expression), cancellationToken).Symbol, parameter);
-            }) || block.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(assignment =>
-            {
-                if (assignment is null)
-                { throw new ArgumentNullException(nameof(assignment)); }
-                return assignment.SpanStart < writes[0].SpanStart
-                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(StorageExpression(assignment.Left), cancellationToken).Symbol, parameter);
-            }))
-            { return false; }
-            foreach (var statement in between)
-            {
-                if (statement.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any())
-                { return false; }
-                if (ReferenceEquals(statement, writes[0].Parent))
-                { continue; }
-                if (statement is not LocalDeclarationStatementSyntax referenceStatement
-                    || referenceStatement.Declaration.Type is not RefTypeSyntax
-                    || referenceStatement.Declaration.Variables.Count != 1
-                    || referenceStatement.Declaration.Variables[0].Initializer?.Value is not RefExpressionSyntax)
-                { return false; }
-                var usesCapture = statement.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name =>
-                {
-                    if (name is null)
-                    { throw new ArgumentNullException(nameof(name)); }
-                    return SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, captured);
-                });
-                if (usesCapture && !ReferenceEquals(statement, writes[0].Parent))
+                if (node is LabeledStatementSyntax or GotoStatementSyntax
+                    || node is RefExpressionSyntax reference && IsSymbol(StorageExpression(reference.Expression), captured)
+                    || node is LocalFunctionStatementSyntax local && (local.DescendantNodes().Any(part => IsSymbol(part, captured)) || MutatesOrAliases(local, parameter))
+                    || node is AnonymousFunctionExpressionSyntax other && !ReferenceEquals(other, lambda) && (other.DescendantNodes().Any(part => IsSymbol(part, captured)) || MutatesOrAliases(other, parameter)))
                 { return false; }
             }
-            return !block.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Where(other =>
-            {
-                if (other is null)
-                { throw new ArgumentNullException(nameof(other)); }
-                return !ReferenceEquals(other, lambda);
-            }).Any(other =>
-            {
-                if (other is null)
-                { throw new ArgumentNullException(nameof(other)); }
-                return other.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name is not null
-                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, captured));
-            });
+            return !MutatesOrAliases(scope, parameter, writes[0].SpanStart)
+                && !MutatesOrAliases(invokeStatement, captured)
+                && !between.Any(statement => !ReferenceEquals(statement, writes[0].Parent) && MutatesOrAliases(statement, captured));
         }
 
         private HmType DefaultStoredValue(ISymbol symbol, HmType type, bool onlyCapturedWrites = false)
