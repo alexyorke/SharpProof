@@ -149,11 +149,6 @@ internal static class CompilerTotalCallableLowerer
         }
         if (lowering == null)
         { return null; }
-        if (target.Method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) && !binding.Clauses.IsEmpty &&
-            (graph == null || !IsMemoryFree(graph.OriginalOperation, compilation) ||
-                binding.Clauses.Any(clause => !ReadsOnlyParameters(clause.Value, context) ||
-                    !ReadsOnlyParameters(clause.SafeCondition, context))))
-        { return null; }
         cancellationToken.ThrowIfCancellationRequested();
         if (reportDiagnostic != null && !lowering.Abstentions.IsDefaultOrEmpty)
         {
@@ -240,50 +235,11 @@ internal static class CompilerTotalCallableLowerer
         };
     }
 
-    private static bool ReadsOnlyParameters(IrTerm term, TotalLoweringContext context)
-    {
-        term = RepositoryParameterGuard.NotNull(term, nameof(term));
-        if (IrTraversal.Any(term, static node => node is not (IrBooleanTerm or IrIntegerTerm or IrNullTerm or IrVariableTerm or
-            IrUnaryTerm or IrBinaryTerm or IrConditionalTerm or IrCastTerm)))
-        { return false; }
-        var allowed = new HashSet<IrVarId>(context.Inputs.SelectMany(static input => new[] { input.Entry, input.Current, input.PreState })
-            .Concat(context.Parameters.SelectMany(static parameter => new[] { parameter.Entry, parameter.Current, parameter.PreState })));
-        if (context.Result is { } result)
-        { allowed.Add(result); }
-        return IrTraversal.CollectVariables(term).All(allowed.Contains);
-    }
-
     private static bool IsAsyncEffectClaim(WorkerEffectContractKind kind)
     {
         return kind is WorkerEffectContractKind.EnforcePure or WorkerEffectContractKind.ZeroAllocations or
             WorkerEffectContractKind.AllowedCapabilities or WorkerEffectContractKind.EffectContract or
             WorkerEffectContractKind.DoesNotThrow or WorkerEffectContractKind.AllowedExceptions;
-    }
-
-    private static bool IsMemoryFree(IOperation body, CSharpCompilation compilation)
-    {
-        var contract = ContractApiIdentityResolver.ForCompilation(compilation).Contract;
-        var pending = new Stack<IOperation>();
-        pending.Push(body);
-        while (pending.Count != 0)
-        {
-            var operation = pending.Pop();
-            if (operation is IInvocationOperation invocation && contract != null &&
-                SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, contract))
-            { continue; }
-            if (operation is IFieldReferenceOperation { Field.IsConst: false } ||
-                operation.Kind is not (OperationKind.MethodBody or OperationKind.Block or OperationKind.ExpressionStatement or
-                    OperationKind.VariableDeclarationGroup or OperationKind.VariableDeclaration or OperationKind.VariableDeclarator or
-                    OperationKind.VariableInitializer or OperationKind.SimpleAssignment or OperationKind.CompoundAssignment or
-                    OperationKind.Increment or OperationKind.Decrement or OperationKind.Binary or OperationKind.Unary or
-                    OperationKind.Conversion or OperationKind.Literal or OperationKind.LocalReference or OperationKind.ParameterReference or
-                    OperationKind.FieldReference or OperationKind.Conditional or OperationKind.Return or OperationKind.Branch or
-                    OperationKind.Labeled or OperationKind.Loop or OperationKind.Parenthesized or OperationKind.Empty))
-            { return false; }
-            foreach (var child in operation.ChildOperations)
-            { pending.Push(child); }
-        }
-        return true;
     }
 
     private static void RequireCapturedTrees(CSharpCompilation compilation, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees)
