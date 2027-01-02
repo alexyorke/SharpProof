@@ -8,18 +8,14 @@ internal sealed class MethodEquivalenceSideEncoding
         bool hasPrecondition,
         IrTerm normalCompletion,
         IrTerm? returnValue,
-        IrTerm exceptionReach,
-        IrTerm exceptionKind,
-        bool hasExplicitOrUnknownThrow)
+        IrTerm exceptionKind)
     {
         Facts = facts;
         Precondition = precondition;
         HasPrecondition = hasPrecondition;
         NormalCompletion = normalCompletion;
         ReturnValue = returnValue;
-        ExceptionReach = exceptionReach;
         ExceptionKind = exceptionKind;
-        HasExplicitOrUnknownThrow = hasExplicitOrUnknownThrow;
     }
 
     internal ImmutableArray<Assumption> Facts { get; }
@@ -27,9 +23,7 @@ internal sealed class MethodEquivalenceSideEncoding
     internal bool HasPrecondition { get; }
     internal IrTerm NormalCompletion { get; }
     internal IrTerm? ReturnValue { get; }
-    internal IrTerm ExceptionReach { get; }
     internal IrTerm ExceptionKind { get; }
-    internal bool HasExplicitOrUnknownThrow { get; }
 }
 
 internal sealed class MethodEquivalenceProductPlan
@@ -241,7 +235,6 @@ internal sealed class MethodEquivalenceProductBuilder
 
         var returns = new List<(IrTerm Reach, IrTerm? Value)>();
         var exceptions = new List<(IrTerm Reach, IrTerm Kind)>();
-        var hasExplicitOrUnknownThrow = false;
 
         for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
         {
@@ -334,11 +327,6 @@ internal sealed class MethodEquivalenceProductBuilder
                         break;
 
                     case IrThrowInstruction thrown:
-                        if (thrown.ExceptionKind is IrExceptionKind.Explicit or IrExceptionKind.Unknown)
-                        {
-                            hasExplicitOrUnknownThrow = true;
-                        }
-
                         var kindCode = _productFactory.Integer((int)thrown.ExceptionKind);
                         AddEdge(prefix, incoming, thrown.Target, reach, state, kindCode, facts, sideOp);
                         break;
@@ -405,17 +393,12 @@ internal sealed class MethodEquivalenceProductBuilder
             returnTerm = resultVar;
         }
 
-        IrTerm exceptionDisjunction = _productFactory.Boolean(false);
         var exceptionKindVar = Fresh(prefix + ":exc_kind", _productFactory.IntegerType);
         foreach (var exc in exceptions)
         {
             Spend();
-            exceptionDisjunction = Or(exceptionDisjunction, exc.Reach);
             AddFact(facts, Implies(exc.Reach, Equal(exceptionKindVar, exc.Kind)), sideOp);
         }
-
-        var exceptionReach = Fresh(prefix + ":exc_reach", _productFactory.BooleanType);
-        AddFact(facts, Equal(exceptionReach, exceptionDisjunction), sideOp);
 
         encoding = new MethodEquivalenceSideEncoding(
             facts.ToImmutable(),
@@ -423,9 +406,7 @@ internal sealed class MethodEquivalenceProductBuilder
             !input.Requires.IsEmpty,
             normalCompletion,
             returnTerm,
-            exceptionReach,
-            exceptionKindVar,
-            hasExplicitOrUnknownThrow);
+            exceptionKindVar);
         return true;
     }
 
