@@ -15,6 +15,12 @@ namespace SharpProof.Gates.Test;
 [Parallelizable(ParallelScope.Children)]
 internal sealed class NativeEffectOracleGateTests
 {
+    private static readonly string SharedRoot = RepositoryLayout.FindRoot();
+    private static readonly Lazy<Task<OpenSourceCorpusDocument>> SharedCorpus = new(
+        () => OpenSourceCorpusCatalog.LoadAsync(SharedRoot, CancellationToken.None),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static Task<OpenSourceCorpusDocument> LoadSharedCorpusAsync() => SharedCorpus.Value;
     [Test]
     public async Task RecursiveSourceSummariesAreObservedWithoutPublishingProofs()
     {
@@ -93,10 +99,9 @@ internal sealed class NativeEffectOracleGateTests
     [Test]
     public async Task PinnedUniverseIsExhaustivelyComparedWithoutOracleContradictions()
     {
-        var root = RepositoryLayout.FindRoot();
-        var report = await NativeEffectOracleGate.RunAsync(root, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var loaded = await LoadSharedCorpusAsync();
+        var report = await NativeEffectOracleGate.RunAsync(SharedRoot, loaded, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
-        var loaded = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
         Assert.That(report.UniverseMethodCount, Is.EqualTo(loaded.Methods.Length));
         Assert.That(report.CheckedMethodCount, Is.EqualTo(report.UniverseMethodCount));
         Assert.That(report.Exhaustive, Is.True);
@@ -280,14 +285,14 @@ internal sealed class NativeEffectOracleGateTests
     [Test]
     public async Task PinnedAllocationUniverseIsExhaustivelyMeasured()
     {
-        var root = RepositoryLayout.FindRoot();
+        var loaded = await LoadSharedCorpusAsync();
         var report = await NativeEffectOracleGate.RunAsync(
-            root,
+            SharedRoot,
+            loaded,
             allocations: true,
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
-        var loaded = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
         Assert.That(report.ContractKind, Is.EqualTo("ZeroAllocations"));
         Assert.That(report.CheckedMethodCount, Is.EqualTo(loaded.Methods.Length));
         Assert.That(report.Exhaustive, Is.True);
@@ -520,14 +525,14 @@ internal sealed class NativeEffectOracleGateTests
     [Test]
     public async Task PinnedPurityUniverseIncludesEveryMethod()
     {
-        var root = RepositoryLayout.FindRoot();
+        var loaded = await LoadSharedCorpusAsync();
         var report = await NativeEffectOracleGate.RunAsync(
-            root,
+            SharedRoot,
+            loaded,
             purity: true,
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
-        var loaded = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
         Assert.That(report.CheckedMethodCount, Is.EqualTo(loaded.Methods.Length));
         Assert.That(report.Exhaustive, Is.True);
         Assert.That(

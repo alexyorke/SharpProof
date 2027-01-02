@@ -13,6 +13,44 @@ namespace SharpProof.Gates.Test;
 [Parallelizable(ParallelScope.Children)]
 public sealed class CorpusGateTests
 {
+    private static readonly string SharedRoot = RepositoryLayout.FindRoot();
+    private static readonly Lazy<Task<OpenSourceCorpusDocument>> SharedCorpus = new(
+        () => OpenSourceCorpusCatalog.LoadAsync(SharedRoot, CancellationToken.None),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<Task<string>> SharedCorpusJson = new(
+        async () => JsonSerializer.Serialize(await SharedCorpus.Value.ConfigureAwait(false)),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static Task<OpenSourceCorpusDocument> LoadSharedCorpusAsync() => SharedCorpus.Value;
+
+    private static readonly Lazy<Task> SharedRoundTripValidation = new(
+        async () =>
+        {
+            var document = await SharedCorpus.Value.ConfigureAwait(false);
+            var serialized = await SharedCorpusJson.Value.ConfigureAwait(false);
+            using var temporary = new TempDirectory("SharpProof.Gates.Test-catalog-roundtrip-");
+            var corpus = Path.Combine(temporary.FullName, "tests/SharpProof.Gates", "Corpus");
+            Directory.CreateDirectory(corpus);
+            foreach (
+                var copied in document.Sources.SelectMany(static source =>
+                    source.NoticeFiles.Select(static notice => notice.File).Prepend(source.LicenseFile)
+                )
+            )
+            {
+                var destination = Path.Combine(corpus, copied);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(Path.Combine(SharedRoot, "tests/SharpProof.Gates", "Corpus", copied), destination);
+            }
+            var manifestPath = Path.Combine(corpus, "oss-methods.json");
+            await File.WriteAllTextAsync(manifestPath, serialized, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(
+                JsonSerializer.Serialize(await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, CancellationToken.None).ConfigureAwait(false)),
+                Is.EqualTo(serialized)
+            );
+        },
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static Task EnsureSharedRoundTripValidatedAsync() => SharedRoundTripValidation.Value;
     [Test]
     [NonParallelizable]
     public async Task ResourceCallbackCorrectionRetainsPinnedGreatestCommonDivisorSource()
@@ -220,106 +258,112 @@ public sealed class CorpusGateTests
         {
             Assert.That(seed.Select(static item => item.Variant), Is.EquivalentTo(Enum.GetValues<CorpusVariant>()), seed.Key);
         }
-        var rows = ImmutableArray.CreateBuilder<(string Seed, string Outcome, string Reason)>();
-        foreach (var item in cases)
-        {
-            var compilation = AnalyzerGateHost.CreateCompilation(item.Source, "ShadowCorpus_" + item.SeedId);
-            var census = CorpusGate.CensusContractCalls(compilation);
-            using (Assert.EnterMultipleScope())
+        var rows = new (string Seed, string Outcome, string Reason)[cases.Length];
+        var maxConcurrency = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        await Parallel.ForAsync(
+            0,
+            cases.Length,
+            new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = TestContext.CurrentContext.CancellationToken },
+            async (index, ct) =>
             {
-                Assert.That(census.PublicOwners, Is.EqualTo(1), item.Id);
-                Assert.That(census.PotentialCalls, Is.EqualTo(1), item.Id);
-                Assert.That(census.BoundRequires, Is.EqualTo(1), item.Id);
-                Assert.That(census.Complete, Is.True, item.Id);
-                Assert.That(census.Unpublished, Is.True, item.Id);
-                Assert.That(census.ManifestUnchanged, Is.True, item.Id);
-                Assert.That(census.Failures, Is.Empty, item.Id);
-            }
-            var originalManifest = System.Text.Json.JsonSerializer.Serialize(
-                new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build().Manifest
-            );
-            var batch = SharpProof.CompilerCollector.CompilerTotalCallableLowerer.PrepareShadowCallers(
-                compilation,
-                SharpProof.Worker.Protocol.WorkerFeatureSet.All,
-                SharpProof
-                    .CompilerCollector.CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken)
-                    .ToImmutableArray(),
-                null,
-                SharpProof.CompilerCollector.CompilerSpecificationPackProvider.ResolveConfiguration([]),
-                TestContext.CurrentContext.CancellationToken
-            );
-            Assert.That(
-                System.Text.Json.JsonSerializer.Serialize(
+                var item = cases[index];
+                var compilation = AnalyzerGateHost.CreateCompilation(item.Source, "ShadowCorpus_" + item.SeedId);
+                var census = CorpusGate.CensusContractCalls(compilation);
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(census.PublicOwners, Is.EqualTo(1), item.Id);
+                    Assert.That(census.PotentialCalls, Is.EqualTo(1), item.Id);
+                    Assert.That(census.BoundRequires, Is.EqualTo(1), item.Id);
+                    Assert.That(census.Complete, Is.True, item.Id);
+                    Assert.That(census.Unpublished, Is.True, item.Id);
+                    Assert.That(census.ManifestUnchanged, Is.True, item.Id);
+                    Assert.That(census.Failures, Is.Empty, item.Id);
+                }
+                var originalManifest = System.Text.Json.JsonSerializer.Serialize(
                     new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build().Manifest
-                ),
-                Is.EqualTo(originalManifest),
-                item.Id
-            );
-            Assert.That(batch.Gaps, Is.Empty, item.Id);
-            Assert.That(batch.Callers, Has.Length.EqualTo(1), item.Id);
-            var body = batch.Callers.Single().Body;
-            Assert.That(body.Clauses, Is.Empty, item.Id);
-            Assert.That(body.IsBodyAbstraction, Is.False, item.Id);
-            Assert.That(body.ValidEffectClaimIds, Is.Empty, item.Id);
-            Assert.That(body.ExceptionConstraints, Is.Empty, item.Id);
-            Assert.That(body.CallPreconditions, Has.Length.EqualTo(1), item.Id);
-            var encoded = SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.Encode(body)!;
-            var detached = SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.DecodeShadowBody(
-                body.CallableId,
-                encoded,
-                TestContext.CurrentContext.CancellationToken
-            );
-            Assert.That(detached.Body.Program.Factory, Is.Not.SameAs(body.Program.Factory), item.Id);
-            var coverage = CorpusGate.MatchNativeContractCalls(compilation, [detached.Body], TestContext.CurrentContext.CancellationToken);
-            Assert.That(coverage.Expected, Is.EqualTo(1), item.Id);
-            Assert.That(coverage.Matched, Is.EqualTo(1), item.Id);
-            Assert.That(coverage.Failures, Is.Empty, item.Id);
-            var nativeClause = detached.Body.CallPreconditions.Single();
-            var marker = detached
-                .Body.Program.Blocks.SelectMany(static block => block.Instructions)
-                .Single(instruction => instruction.Id == nativeClause.Instruction);
-            var callSpan = detached.Body.Program.Factory.GetOperationInfo(marker.Operation).SourceSpan!;
-            var clauseSpan = detached.Body.Program.Factory.GetOperationInfo(nativeClause.ClauseSite).SourceSpan!;
-            var nativeKey = new ContractCoverageKey(
-                body.CallableId,
-                nativeClause.CalleeIdentity,
-                nativeClause.ClauseOrdinal,
-                new(callSpan.Document, callSpan.Start, callSpan.Length),
-                new(clauseSpan.Document, clauseSpan.Start, clauseSpan.Length)
-            );
-            Assert.That(coverage.Matched, Is.EqualTo(1), nativeKey.ToString());
-            var candidate = SharpProof.Worker.PassiveCallableArtifactAdapter.EnrollShadow(detached);
-            Assert.That(
-                SharpProof.Worker.PassiveCallableVcBuilder.TryBuild(
-                    candidate,
-                    out var plan,
-                    out var reason,
-                    cancellationToken: TestContext.CurrentContext.CancellationToken
-                ),
-                Is.True,
-                item.Id + ":" + reason
-            );
-            using var solver = new SharpProof.Worker.PassiveCallableSolver(plan!);
-            var result = await solver.VerifyCallPreconditionAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
-            Assert.That(result.Reason, Is.EqualTo(SharpProof.Worker.Protocol.WorkerClaimReason.None), item.Id);
-            var outcome = result.Outcome switch
-            {
-                SharpProof.Smt.ProvenOutcome => "Proven",
-                SharpProof.Smt.RefutedOutcome => "Refuted",
-                _ => "Unknown",
-            };
-            rows.Add((item.SeedId, outcome, result.Reason.ToString()));
-            var expected = item.SeedId is "C01" or "C03" or "C09" ? "Proven" : "Refuted";
-            Assert.That(outcome, Is.EqualTo(expected), item.Id + ":" + result.Reason);
-            if (outcome == "Refuted")
-            {
-                var replay = plan!.ReplayCallPrecondition(0, result.EntryModel, TestContext.CurrentContext.CancellationToken);
-                Assert.That(replay, Is.Not.Null, item.Id);
-                Assert.That(result.CallPreconditionWitness, Is.EqualTo(replay), item.Id);
-            }
-            var legacy = await CorpusGate.ObserveCaseAsync(item, TestContext.CurrentContext.CancellationToken);
-            Assert.That(legacy.ToCanonicalLine(), Is.EqualTo(frozen[item.Id]), item.Id + ": legacy changed");
-        }
+                );
+                var batch = SharpProof.CompilerCollector.CompilerTotalCallableLowerer.PrepareShadowCallers(
+                    compilation,
+                    SharpProof.Worker.Protocol.WorkerFeatureSet.All,
+                    SharpProof
+                        .CompilerCollector.CompilerCompilationCapture.CaptureTrees(compilation, ct)
+                        .ToImmutableArray(),
+                    null,
+                    SharpProof.CompilerCollector.CompilerSpecificationPackProvider.ResolveConfiguration([]),
+                    ct
+                );
+                Assert.That(
+                    System.Text.Json.JsonSerializer.Serialize(
+                        new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build().Manifest
+                    ),
+                    Is.EqualTo(originalManifest),
+                    item.Id
+                );
+                Assert.That(batch.Gaps, Is.Empty, item.Id);
+                Assert.That(batch.Callers, Has.Length.EqualTo(1), item.Id);
+                var body = batch.Callers.Single().Body;
+                Assert.That(body.Clauses, Is.Empty, item.Id);
+                Assert.That(body.IsBodyAbstraction, Is.False, item.Id);
+                Assert.That(body.ValidEffectClaimIds, Is.Empty, item.Id);
+                Assert.That(body.ExceptionConstraints, Is.Empty, item.Id);
+                Assert.That(body.CallPreconditions, Has.Length.EqualTo(1), item.Id);
+                var encoded = SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.Encode(body)!;
+                var detached = SharpProof.CompilerArtifact.CompilerTotalCallableArtifactCodec.DecodeShadowBody(
+                    body.CallableId,
+                    encoded,
+                    ct
+                );
+                Assert.That(detached.Body.Program.Factory, Is.Not.SameAs(body.Program.Factory), item.Id);
+                var coverage = CorpusGate.MatchNativeContractCalls(compilation, [detached.Body], ct);
+                Assert.That(coverage.Expected, Is.EqualTo(1), item.Id);
+                Assert.That(coverage.Matched, Is.EqualTo(1), item.Id);
+                Assert.That(coverage.Failures, Is.Empty, item.Id);
+                var nativeClause = detached.Body.CallPreconditions.Single();
+                var marker = detached
+                    .Body.Program.Blocks.SelectMany(static block => block.Instructions)
+                    .Single(instruction => instruction.Id == nativeClause.Instruction);
+                var callSpan = detached.Body.Program.Factory.GetOperationInfo(marker.Operation).SourceSpan!;
+                var clauseSpan = detached.Body.Program.Factory.GetOperationInfo(nativeClause.ClauseSite).SourceSpan!;
+                var nativeKey = new ContractCoverageKey(
+                    body.CallableId,
+                    nativeClause.CalleeIdentity,
+                    nativeClause.ClauseOrdinal,
+                    new(callSpan.Document, callSpan.Start, callSpan.Length),
+                    new(clauseSpan.Document, clauseSpan.Start, clauseSpan.Length)
+                );
+                Assert.That(coverage.Matched, Is.EqualTo(1), nativeKey.ToString());
+                var candidate = SharpProof.Worker.PassiveCallableArtifactAdapter.EnrollShadow(detached);
+                Assert.That(
+                    SharpProof.Worker.PassiveCallableVcBuilder.TryBuild(
+                        candidate,
+                        out var plan,
+                        out var reason,
+                        cancellationToken: ct
+                    ),
+                    Is.True,
+                    item.Id + ":" + reason
+                );
+                using var solver = new SharpProof.Worker.PassiveCallableSolver(plan!);
+                var result = await solver.VerifyCallPreconditionAsync(0, cancellationToken: ct);
+                Assert.That(result.Reason, Is.EqualTo(SharpProof.Worker.Protocol.WorkerClaimReason.None), item.Id);
+                var outcome = result.Outcome switch
+                {
+                    SharpProof.Smt.ProvenOutcome => "Proven",
+                    SharpProof.Smt.RefutedOutcome => "Refuted",
+                    _ => "Unknown",
+                };
+                rows[index] = (item.SeedId, outcome, result.Reason.ToString());
+                var expected = item.SeedId is "C01" or "C03" or "C09" ? "Proven" : "Refuted";
+                Assert.That(outcome, Is.EqualTo(expected), item.Id + ":" + result.Reason);
+                if (outcome == "Refuted")
+                {
+                    var replay = plan!.ReplayCallPrecondition(0, result.EntryModel, ct);
+                    Assert.That(replay, Is.Not.Null, item.Id);
+                    Assert.That(result.CallPreconditionWitness, Is.EqualTo(replay), item.Id);
+                }
+                var legacy = await CorpusGate.ObserveCaseAsync(item, ct);
+                Assert.That(legacy.ToCanonicalLine(), Is.EqualTo(frozen[item.Id]), item.Id + ": legacy changed");
+            });
 
         Assert.That(rows.Count(static row => row.Outcome == "Proven"), Is.EqualTo(30));
         Assert.That(rows.Count(static row => row.Outcome == "Refuted"), Is.EqualTo(70));
@@ -462,8 +506,7 @@ public sealed class CorpusGateTests
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var repository = RepositoryLayout.FindRoot();
-        var document = await OpenSourceCorpusCatalog.LoadAsync(repository, TestContext.CurrentContext.CancellationToken);
+        var document = await LoadSharedCorpusAsync();
         using var temporary = new TempDirectory("SharpProof.Gates.Test-catalog-");
         var corpus = Path.Combine(temporary.FullName, "tests/SharpProof.Gates", "Corpus");
         Directory.CreateDirectory(corpus);
@@ -475,15 +518,10 @@ public sealed class CorpusGateTests
         {
             var destination = Path.Combine(corpus, copied);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(Path.Combine(repository, "tests/SharpProof.Gates", "Corpus", copied), destination);
+            File.Copy(Path.Combine(SharedRoot, "tests/SharpProof.Gates", "Corpus", copied), destination);
         }
         var manifestPath = Path.Combine(corpus, "oss-methods.json");
-        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
-
-        Assert.That(
-            JsonSerializer.Serialize(await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)),
-            Is.EqualTo(JsonSerializer.Serialize(document))
-        );
+        await EnsureSharedRoundTripValidatedAsync();
 
         var sourceEntry = document.Sources[0];
         var file = document.Files[0];
@@ -1060,7 +1098,7 @@ public sealed class CorpusGateTests
     public async Task OpenSourceManifestHasPinnedLicensedProvenance()
     {
         var root = RepositoryLayout.FindRoot();
-        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
+        var document = await LoadSharedCorpusAsync();
         var configuration = await OpenSourceCorpusImporter.LoadSourcesAsync(root, TestContext.CurrentContext.CancellationToken);
         var gateSources = configuration.Sources.Where(static source => !source.CensusOnly).ToImmutableArray();
 
@@ -1125,7 +1163,7 @@ public sealed class CorpusGateTests
 
         Assert.That(result.Failures, Is.Empty, string.Join(Environment.NewLine, result.Failures));
 
-        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
+        var document = await LoadSharedCorpusAsync();
         var syntheticCases = CorpusCatalog.CreateSyntheticCases();
         var supportedOpenSource = document.Methods.Count(static method => method.Support == CorpusSupport.Supported);
 
