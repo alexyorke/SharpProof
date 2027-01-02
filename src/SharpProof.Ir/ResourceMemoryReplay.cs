@@ -79,12 +79,13 @@ internal sealed class ResourceMemoryReplay
             {
                 if (++reads > ResourceMemoryTrace.MaximumEvents)
                 { return Unknown("MemoryReplayBudgetExceeded"); }
-                if (!ReadVariables(term, _program.Factory, lastUse, index, 0))
+                if (!ResourceMemoryProgram.ReadVariables(term, _program.Factory, lastUse, index))
                 { return Unknown("MemoryReplayValueUnsupported"); }
             }
         }
         var factory = _program.Factory;
         var identities = new List<IrValue>();
+        var runtimeTypes = new Dictionary<int, IrTypeId>();
         var slots = new Dictionary<IrVarId, int>();
         var actualValues = new Dictionary<IrVarId, IrValue>();
         var referenceValues = new Dictionary<IrVarId, int>();
@@ -117,76 +118,35 @@ internal sealed class ResourceMemoryReplay
                     if (value.String.Length == 0)
                     {
                         referenceValues[textTarget] = ResourceMemoryProgram.EmptyStringIdentity;
-                        events.Add(new(ResourceMemoryEventKind.BindRoot, 0, Slot(textTarget, slots), ResourceMemoryProgram.EmptyStringIdentity));
+                        events.Add(new(ResourceMemoryEventKind.BindRoot, 0, ResourceMemoryProgram.Slot(textTarget, slots), ResourceMemoryProgram.EmptyStringIdentity));
                         liveRoots.Add(textTarget);
                         break;
                     }
                     if (Find(value, identities) != 0)
                     { return Unknown("MemoryReplayStringAllocationUnsupported"); }
                     identities.Add(value);
+                    runtimeTypes[identities.Count] = factory.StringType;
                     referenceValues[textTarget] = identities.Count;
-                    events.Add(new(ResourceMemoryEventKind.Allocate, identities.Count, Slot(textTarget, slots), 0, textLower, textUpper));
+                    events.Add(new(ResourceMemoryEventKind.Allocate, identities.Count, ResourceMemoryProgram.Slot(textTarget, slots), 0, textLower, textUpper));
                     liveRoots.Add(textTarget);
                     break;
                 case IrAllocationInstruction objectAllocation when objectAllocation.Length == null:
                     if (objectAllocation.Target is not { } objectTarget || value is not { Kind: IrValueKind.Reference } ||
                         objectAllocation.AllocatedType != value.Type || Find(value, identities) != 0 || !objectAllocation.InitialValues.IsEmpty)
                     { return Unknown("MemoryReplayAllocationUnsupported"); }
-                    ResourceAllocationShape objectShape;
-                    IrMemberId? capturedField = null;
-                    var frameCaptures = ImmutableArray<IrMemberId>.Empty;
-                    if (factory.TryGetClosureFrameType(objectAllocation.AllocatedType, out var frameStorage))
-                    {
-                        if (!IrClosureFrameSite.Matches(factory, objectAllocation))
-                        { return Unknown("MemoryReplayClosureCaptureIncomplete"); }
-                        var captures = ImmutableArray.CreateBuilder<IrMemberId>();
-                        for (var frameSlot = 0; frameSlot < frameStorage.Length; frameSlot++)
-                        {
-                            if (!IrClosureFrameSite.TryGetCapture(factory, objectAllocation,
-                                index + frameSlot + 1 < _observed.Count ? _observed[index + frameSlot + 1].Instruction : null,
-                                frameSlot, frameStorage[frameSlot], out var capture))
-                            { return Unknown("MemoryReplayClosureCaptureIncomplete"); }
-                            captures.Add(capture);
-                        }
-                        frameCaptures = captures.ToImmutable();
-                        objectShape = ResourceAllocationShape.Object(frameStorage);
-                    }
-                    else if (IrStaticDelegateAllocationSite.Matches(factory, objectAllocation))
-                    { objectShape = ResourceAllocationShape.Delegate(); }
-                    else if (IrDelegateCaptureSite.Matches(factory, objectAllocation))
-                    {
-                        if (!IrDelegateCaptureSite.TryGetCapture(factory, objectAllocation,
-                            index + 1 < _observed.Count ? _observed[index + 1].Instruction : null, out var capture))
-                        { return Unknown("MemoryReplayDelegateCaptureIncomplete"); }
-                        objectShape = ResourceAllocationShape.Delegate();
-                        capturedField = capture;
-                    }
-                    else if (objectAllocation.AllocatedType == factory.ObjectType)
-                    { objectShape = ResourceAllocationShape.Object([]); }
-                    else if (factory.TryGetObjectStorageType(objectAllocation.AllocatedType, out var fields))
-                    { objectShape = ResourceAllocationShape.Object(fields); }
-                    else
-                    { return Unknown("MemoryReplayObjectStorageUnavailable"); }
-                    var objectFootprint = ResourceRuntimeLayout.Bound(objectShape, layout, cancellation);
-                    if (objectFootprint.Bounds is not { Lower.Constant: { } objectLower, Upper.Constant: { } objectUpper })
-                    { return Unknown(objectFootprint.UnknownReason ?? "MemoryReplayAllocationUnsupported"); }
+                    var objectFailure = ResourceMemoryProgram.TryBoundObjectAllocation(
+                        factory, objectAllocation,
+                        offset => index + offset < _observed.Count ? _observed[index + offset].Instruction : null,
+                        identities.Count + 1, layout, "MemoryReplay", pendingCaptures, frames, pendingFrameCaptures, updatableFrameCaptures,
+                        out var objectLower, out var objectUpper, cancellation);
+                    if (objectFailure != null)
+                    { return Unknown(objectFailure); }
                     identities.Add(value);
+                    runtimeTypes[identities.Count] = objectAllocation.AllocatedType;
                     actualValues[objectTarget] = value;
                     referenceValues[objectTarget] = identities.Count;
                     objects.Add(identities.Count);
-                    if (capturedField is { } requiredCapture)
-                    { pendingCaptures.Add(identities.Count, requiredCapture); }
-                    if (!frameCaptures.IsEmpty)
-                    {
-                        frames.Add(identities.Count);
-                        foreach (var capture in frameCaptures)
-                        {
-                            pendingFrameCaptures.Add((identities.Count, capture));
-                            if (IrClosureFrameSite.AllowsCaptureUpdates(factory, objectAllocation))
-                            { updatableFrameCaptures.Add((identities.Count, capture)); }
-                        }
-                    }
-                    events.Add(new(ResourceMemoryEventKind.Allocate, identities.Count, Slot(objectTarget, slots), 0, objectLower, objectUpper));
+                    events.Add(new(ResourceMemoryEventKind.Allocate, identities.Count, ResourceMemoryProgram.Slot(objectTarget, slots), 0, objectLower, objectUpper));
                     liveRoots.Add(objectTarget);
                     break;
                 case IrAllocationInstruction allocation:
@@ -194,27 +154,17 @@ internal sealed class ResourceMemoryReplay
                         allocation.AllocatedType != value.Type ||
                         allocation.Length is IrIntegerTerm extent && extent.Integer.NumericValue != value.Elements.Length ||
                         !allocation.InitialValues.IsEmpty ||
-                        factory.GetTypeInfo(value.Type).ElementType is not { } element || Find(value, identities) != 0)
-                    { return Unknown("MemoryReplayAllocationUnsupported"); }
-                    var type = factory.GetTypeInfo(element);
-                    var storage = type.Kind == IrTypeKind.Boolean ? ResourceStorageKind.Byte : type.Kind == IrTypeKind.Integer ? type.Width switch
-                    {
-                        8 => ResourceStorageKind.Byte,
-                        16 => ResourceStorageKind.Word16,
-                        32 => ResourceStorageKind.Word32,
-                        64 => ResourceStorageKind.Word64,
-                        _ => ResourceStorageKind.Unspecified
-                    } : ResourceStorageKind.Unspecified;
-                    if (storage == ResourceStorageKind.Unspecified)
+                        !ResourceMemoryProgram.TryArrayStorage(factory, value.Type, out var storage) || Find(value, identities) != 0)
                     { return Unknown("MemoryReplayAllocationUnsupported"); }
                     var footprint = ResourceRuntimeLayout.Bound(ResourceAllocationShape.Array(storage,
                         ResourceExpression.Literal(value.Elements.Length)), layout, cancellation);
                     if (footprint.Bounds is not { Lower.Constant: { } lower, Upper.Constant: { } upper })
                     { return Unknown(footprint.UnknownReason ?? "MemoryReplayAllocationUnsupported"); }
                     identities.Add(value);
+                    runtimeTypes[identities.Count] = allocation.AllocatedType;
                     actualValues[target] = value;
                     referenceValues[target] = identities.Count;
-                    events.Add(new(ResourceMemoryEventKind.Allocate, identities.Count, Slot(target, slots), 0, lower, upper));
+                    events.Add(new(ResourceMemoryEventKind.Allocate, identities.Count, ResourceMemoryProgram.Slot(target, slots), 0, lower, upper));
                     liveRoots.Add(target);
                     break;
                 case IrAssignInstruction assigned:
@@ -228,10 +178,10 @@ internal sealed class ResourceMemoryReplay
                         if (value.Kind != IrValueKind.Null && identity == 0)
                         { return Unknown("MemoryReplayBorrowedReference"); }
                         if (!ResourceMemoryProgram.TryReference(assigned.Value, factory, referenceValues, out var expected,
-                            fields: referenceFields, ownedObjects: objects, referenceCasts: true) || identity != expected)
+                            fields: referenceFields, ownedObjects: objects, runtimeTypes: runtimeTypes) || identity != expected)
                         { return Unknown("MemoryReplayValueUnsupported"); }
                         referenceValues[assigned.Target] = identity;
-                        events.Add(new(ResourceMemoryEventKind.BindRoot, 0, Slot(assigned.Target, slots), identity));
+                        events.Add(new(ResourceMemoryEventKind.BindRoot, 0, ResourceMemoryProgram.Slot(assigned.Target, slots), identity));
                         liveRoots.Add(assigned.Target);
                     }
                     actualValues[assigned.Target] = value;
@@ -245,9 +195,7 @@ internal sealed class ResourceMemoryReplay
                     if (!objects.Contains(receiver) || member.IsStatic || !member.ParameterTypes.IsEmpty || value.Type != member.ReturnType ||
                         !ObservedKindMatches(factory.GetTypeInfo(member.ReturnType).Kind, value.Kind))
                     { return Unknown("MemoryReplayFieldStoreUnsupported"); }
-                    var frameCapture = frames.Contains(receiver);
-                    if ((frameCapture || IrClosureFrameSite.IsCaptureField(factory, field)) &&
-                        !pendingFrameCaptures.Remove((receiver, field)) && !updatableFrameCaptures.Contains((receiver, field)))
+                    if (!ResourceMemoryProgram.AllowCaptureFieldStore(factory, receiver, field, frames, pendingFrameCaptures, updatableFrameCaptures))
                     { return Unknown("MemoryReplayClosureCaptureUnsupported"); }
                     if (value.Kind is IrValueKind.Reference or IrValueKind.Sequence or IrValueKind.String or IrValueKind.Null)
                     {
@@ -255,20 +203,12 @@ internal sealed class ResourceMemoryReplay
                         if (value.Kind != IrValueKind.Null && child == 0)
                         { return Unknown("MemoryReplayBorrowedReference"); }
                         if (stored.Value == null || !ResourceMemoryProgram.TryReference(stored.Value, factory, referenceValues, out var expectedChild,
-                            fields: referenceFields, ownedObjects: objects, referenceCasts: true) || child != expectedChild)
+                            fields: referenceFields, ownedObjects: objects, runtimeTypes: runtimeTypes) || child != expectedChild)
                         { return Unknown("MemoryReplayFieldStoreUnsupported"); }
-                        if (frameCapture && child == receiver)
-                        { return Unknown("MemoryReplayClosureCaptureUnsupported"); }
-                        if (IrDelegateCaptureSite.IsTargetField(factory, field))
-                        {
-                            if (child == 0 || child == receiver || !pendingCaptures.TryGetValue(receiver, out var required) || required != field)
-                            { return Unknown("MemoryReplayDelegateCaptureUnsupported"); }
-                            pendingCaptures.Remove(receiver);
-                        }
-                        if (!fieldSlots.TryGetValue(field, out var fieldSlot))
-                        { fieldSlot = fieldSlots.Count; fieldSlots.Add(field, fieldSlot); }
+                        if (!ResourceMemoryProgram.ValidateReferenceFieldStore(factory, receiver, field, child, frames, pendingCaptures, out var storeFailure))
+                        { return Unknown("MemoryReplay" + storeFailure); }
                         referenceFields[(receiver, field)] = child;
-                        events.Add(new(ResourceMemoryEventKind.StoreReference, receiver, fieldSlot, child));
+                        events.Add(new(ResourceMemoryEventKind.StoreReference, receiver, ResourceMemoryProgram.Slot(field, fieldSlots), child));
                     }
                     break;
                 case IrGotoInstruction or IrBranchInstruction or IrWriteInstruction { Region: IrWriteRegion.Local, IsStore: false }:
@@ -324,28 +264,6 @@ internal sealed class ResourceMemoryReplay
         return null;
     }
 
-    private static bool ReadVariables(IrTerm term, IrFactory factory, Dictionary<IrVarId, int> lastUse, int index, int depth)
-    {
-        term = ArgumentNullGuard.NotNull(term, nameof(term));
-        factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
-        lastUse = ArgumentNullGuard.NotNull(lastUse, nameof(lastUse));
-        if (depth > 32)
-        { return false; }
-        if (term is IrVariableTerm variable)
-        { lastUse[variable.Variable] = index; return true; }
-        if (term is IrCastTerm cast)
-        { return ReadVariables(cast.Operand, factory, lastUse, index, depth + 1); }
-        if (term is IrUnaryTerm unary)
-        { return ReadVariables(unary.Operand, factory, lastUse, index, depth + 1); }
-        if (term is IrBinaryTerm binary)
-        { return ReadVariables(binary.Left, factory, lastUse, index, depth + 1) && ReadVariables(binary.Right, factory, lastUse, index, depth + 1); }
-        if (term is IrOpaqueTerm { Receiver: { } owner, Arguments.IsEmpty: true } && IrFieldSites.IsFieldRead(factory, term))
-        { return ReadVariables(owner, factory, lastUse, index, depth + 1); }
-        if (term is IrStringTerm text && factory.GetString(text.Value).Length == 0)
-        { return true; }
-        return term is IrIntegerTerm or IrBooleanTerm or IrNullTerm;
-    }
-
     private static int Find(IrValue value, List<IrValue> identities)
     {
         value = ArgumentNullGuard.NotNull(value, nameof(value));
@@ -365,15 +283,6 @@ internal sealed class ResourceMemoryReplay
             { return index + 1; }
         }
         return 0;
-    }
-
-    private static int Slot(IrVarId variable, Dictionary<IrVarId, int> slots)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));
-        slots = ArgumentNullGuard.NotNull(slots, nameof(slots));
-        if (!slots.TryGetValue(variable, out var slot))
-        { slot = slots.Count; slots.Add(variable, slot); }
-        return slot;
     }
 
     private static ResourceMemoryCheck Unknown(string reason)
