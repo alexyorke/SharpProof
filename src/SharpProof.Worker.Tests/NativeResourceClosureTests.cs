@@ -498,7 +498,27 @@ internal sealed partial class NativeResourceContractTests
         }
     }
 
-    [TestCase("System.Func<int,System.Func<int>>", "return k => {System.Func<int> sibling=()=>k; return () => n;};")]
+    [Test]
+    public async Task DeferredSiblingCaptureScopeProvesExactRootFrameBound()
+    {
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.AllocatedBytes,96)] public static System.Func<int,System.Func<int>> Target(int n) "
+            + "{ return k => {System.Func<int> sibling=()=>k; return () => n;}; } }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo("96"));
+    }
+
     [TestCase("System.Func<int,System.Func<int>>", "return k => () => k;")]
     [TestCase("System.Func<int,System.Func<int>>", "return k => () => n+(++k);")]
     [TestCase("System.Func<System.Func<int>>", "return () => {int k=n; return () => ++k;};")]

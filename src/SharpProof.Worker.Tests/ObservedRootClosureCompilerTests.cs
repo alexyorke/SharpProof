@@ -44,6 +44,83 @@ public sealed class ObservedRootClosureCompilerTests
         }
     }
 
+    [TestCase(false, "both-deferred")]
+    [TestCase(true, "both-deferred")]
+    [TestCase(false, "one-root-one-deferred")]
+    [TestCase(true, "one-root-one-deferred")]
+    [TestCase(false, "separate-scopes")]
+    [TestCase(true, "separate-scopes")]
+    [TestCase(false, "root-only-child-under-deferred")]
+    [TestCase(true, "root-only-child-under-deferred")]
+    public async Task DeferredSiblingTreesMatchEmittedRootFrameFields(bool release, string shape)
+    {
+        var (resultType, body, expectedCaches) = shape switch
+        {
+            "both-deferred" => (
+                "System.Func<System.Action>",
+                "=>()=>{int later=0;System.Action first=()=>System.GC.KeepAlive(value+later);System.Action second=()=>System.GC.KeepAlive(value+later);return first;};",
+                0
+            ),
+            "one-root-one-deferred" => (
+                "System.Func<int>",
+                "=>()=>{int later=0;System.Func<int> first=()=>value;System.Func<int> second=()=>value+later;return first()+second();};",
+                1
+            ),
+            "separate-scopes" => (
+                "System.Func<int>",
+                "=>()=>{System.Func<int> first=()=>{int a=0;return((System.Func<int>)(()=>value+a))();};System.Func<int> second=()=>{int b=0;return((System.Func<int>)(()=>value+b))();};return first()+second();};",
+                2
+            ),
+            "root-only-child-under-deferred" => (
+                "System.Func<int>",
+                "=>()=>{int later=0;System.Func<int> outer=()=>{System.Func<int> inner=()=>value;return inner()+later;};return outer();};",
+                1
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var source = "public static class Subject { public static " + resultType + " Target(int value) " + body + " }";
+        var compilation = TestCompilation.Create("SiblingClosureCompiler", [("Subject.cs", source)]);
+        compilation = compilation.WithOptions(
+            compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug)
+        );
+        var tree = compilation.SyntaxTrees.Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
+        var methodSymbol = (IMethodSymbol)CompilationModelProvider.GetSemanticModel(compilation, tree).GetDeclaredSymbol(declaration)!;
+        var plan = RootParameterClosurePlan.TryCreate(methodSymbol, compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(plan, Is.Not.Null);
+        Assert.That(plan!.Fields.Length, Is.EqualTo(1 + expectedCaches));
+
+        using var image = new MemoryStream();
+        Assert.That(compilation.Emit(image).Success, Is.True);
+        image.Position = 0;
+        var runtime = new AssemblyLoadContext("SiblingClosureCompiler", isCollectible: true);
+        try
+        {
+            var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
+            var bytes = method.GetMethodBody()!.GetILAsByteArray()!;
+            var first = 0;
+            while (bytes[first] == 0)
+            {
+                first++;
+            }
+            Assert.That(bytes[first], Is.EqualTo(0x73));
+            var token = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(first + 1, 4));
+            var constructor = method.Module.ResolveMethod(token)!;
+            var fields = constructor.DeclaringType!.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.That(fields.Length, Is.EqualTo(plan.Fields.Length));
+            Assert.That(fields.Count(static field => field.FieldType == typeof(int)), Is.EqualTo(1));
+            Assert.That(fields.Count(static field => field.FieldType.IsSubclassOf(typeof(Delegate))), Is.EqualTo(expectedCaches));
+        }
+        finally
+        {
+            runtime.Unload();
+        }
+    }
+
     [TestCase(false, "return")]
     [TestCase(true, "return")]
     [TestCase(false, "zero-loop")]
