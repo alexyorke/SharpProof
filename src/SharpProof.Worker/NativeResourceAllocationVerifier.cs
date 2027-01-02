@@ -5,7 +5,8 @@ internal sealed record NativeResourceAllocationCheck(ResourceExpression? Conditi
 internal static class NativeResourceAllocationVerifier
 {
     internal static NativeResourceAllocationCheck Verify(ResourceProgram program, string callableId,
-        CompilerTotalCallablePreparation owner, ResourceRuntimeLayoutContext layout, CancellationToken cancellation)
+        CompilerTotalCallablePreparation owner, ResourceRuntimeLayoutContext layout, CancellationToken cancellation,
+        Func<ResourceMetadataReference, bool>? bindMetadata = null)
     {
         program = ArgumentNullGuard.NotNull(program, nameof(program));
         callableId = ArgumentNullGuard.NotNull(callableId, nameof(callableId));
@@ -18,7 +19,7 @@ internal static class NativeResourceAllocationVerifier
                 ResourceExpression.Zero), layout, cancellation);
             if (!contextCheck.Verified)
             { return new(null, contextCheck.UnknownReason); }
-            var semantics = NativeResourceProgramVerifier.Verify(program, callableId, owner, cancellation);
+            var semantics = NativeResourceProgramVerifier.Verify(program, callableId, owner, bindMetadata, cancellation);
             if (!semantics.Verified)
             { return new(null, semantics.UnknownReason); }
             return new(Visit(program, layout, cancellation), null);
@@ -37,6 +38,7 @@ internal static class NativeResourceAllocationVerifier
         switch (program.Kind)
         {
             case ResourceProgramKind.Zero:
+            case ResourceProgramKind.MetadataCall:
                 return ResourceExpression.Zero;
             case ResourceProgramKind.Activation:
             case ResourceProgramKind.UpperEnvelope:

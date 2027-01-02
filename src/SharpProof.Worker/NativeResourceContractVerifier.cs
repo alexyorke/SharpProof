@@ -153,7 +153,7 @@ internal static class NativeResourceContractVerifier
                 var costs = NativeResourceProgramVerifier.Verify(_target.ResourceProgram, _target.Entry.CallableId, owner, envelopeMetadata.Bind, _cancellation);
                 if (!costs.Verified)
                 { return Unknown(costs.UnknownReason ?? "ResourceProofUnavailable", WorkerClaimReason.UnsupportedBody); }
-                var allocation = NativeResourceAllocationVerifier.Verify(_target.ResourceProgram, _target.Entry.CallableId, owner, context, _cancellation);
+                var allocation = NativeResourceAllocationVerifier.Verify(_target.ResourceProgram, _target.Entry.CallableId, owner, context, _cancellation, envelopeMetadata.Bind);
                 if (allocation.ConditionalUpperBound is not { } cumulativeUpper)
                 { return Unknown(allocation.UnknownReason ?? "ResourceAllocationProofUnavailable", WorkerClaimReason.UnsupportedBody); }
                 var scalarOutput = owner.Result is not { } output ||
@@ -208,7 +208,7 @@ internal static class NativeResourceContractVerifier
                 if (context is null)
                 { return Unknown("ResourceLayoutAssumptionsNotBound", WorkerClaimReason.UnsupportedBody); }
                 expectedLayout = context;
-                var allocation = NativeResourceAllocationVerifier.Verify(_target.ResourceProgram, _target.Entry.CallableId, owner, context, _cancellation);
+                var allocation = NativeResourceAllocationVerifier.Verify(_target.ResourceProgram, _target.Entry.CallableId, owner, context, _cancellation, metadata.Bind);
                 if (allocation.ConditionalUpperBound is not { } allocationUpper)
                 { return Unknown(allocation.UnknownReason ?? "ResourceAllocationProofUnavailable", WorkerClaimReason.UnsupportedBody); }
                 bytes = allocationUpper;

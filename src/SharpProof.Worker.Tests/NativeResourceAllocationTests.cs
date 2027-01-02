@@ -153,6 +153,33 @@ public sealed class NativeResourceAllocationTests
         Assert.That(result.UnknownReason, Is.EqualTo("ResourceMetadataAssumptionsNotBound"));
     }
 
+    [Test]
+    public void MetadataCallWithBinderPricesZeroBytes()
+    {
+        var program = ResourceProgram.Sequence(
+            ResourceProgram.MetadataCall(new ResourceMetadataReference("reviewed", "digest", "assembly")),
+            Array(ResourceStorageKind.Byte, 1));
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        var bound = NativeResourceAllocationVerifier.Verify(program, "owned", Owner(), Layout(), cancellation, _ => true);
+        var unbound = NativeResourceAllocationVerifier.Verify(program, "owned", Owner(), Layout(), cancellation);
+
+        Assert.That(bound.UnknownReason, Is.Null);
+        Assert.That(bound.ConditionalUpperBound!.Constant, Is.EqualTo(new BigInteger(32)));
+        Assert.That(unbound.ConditionalUpperBound, Is.Null);
+        Assert.That(unbound.UnknownReason, Is.EqualTo("ResourceMetadataAssumptionsNotBound"));
+    }
+
+    [Test]
+    public void MetadataBoundaryStaysUnboundWithBinder()
+    {
+        var program = ResourceProgram.Sequence(Array(ResourceStorageKind.Byte, 1), ResourceProgram.MetadataBoundary);
+        var result = NativeResourceAllocationVerifier.Verify(
+            program, "owned", Owner(), Layout(), TestContext.CurrentContext.CancellationToken, _ => true);
+
+        Assert.That(result.ConditionalUpperBound, Is.Null);
+        Assert.That(result.UnknownReason, Is.EqualTo("ResourceMetadataAssumptionsNotBound"));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void LayoutExpressionBudgetHasASupportedNeighborAndNoPartialByteBound(bool exhausted)
