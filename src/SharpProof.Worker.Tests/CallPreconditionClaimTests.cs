@@ -1868,4 +1868,34 @@ public sealed class CallPreconditionClaimTests
 
         Assert.That(result.Outcome.ToString(), Is.EqualTo(expected));
     }
+
+    [TestCase("NeedPositive(-1)", "Refuted", TestName = "ViolatingCallRefuted")]
+    [TestCase("NeedPositive(1)", "Proven", TestName = "SatisfiedCallProven")]
+    public async Task DeepSyntaxChainDoesNotDropUnrelatedPreconditionCalls(string call, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(expected);
+
+        var deep = string.Join(" + ", Enumerable.Repeat("a", 135));
+        var source = $$"""
+            using SharpProof.Attributes;
+            public static class Repro {
+                public static int NeedPositive(int x) { Contract.Requires(x > 0); return x; }
+                public static int Deep(int a) => {{deep}};
+                public static int Caller() => {{call}};
+            }
+            """;
+
+        var (discovery, _) = Census(source);
+        var response = await VerifyAsync(source);
+        var (claim, result) = SingleCallClaim(response, "Repro.Caller");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(discovery.PreconditionCallSites, Has.Length.EqualTo(1));
+            Assert.That(discovery.ContractCallers.Any(static caller => caller.Method.Name == "Caller"), Is.True);
+            Assert.That(source.Substring(claim.Location.Start, claim.Location.Length), Is.EqualTo(call));
+            Assert.That(result.Outcome.ToString(), Is.EqualTo(expected));
+        }
+    }
 }

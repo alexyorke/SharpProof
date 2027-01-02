@@ -21,9 +21,7 @@ internal sealed partial class ClaimManifestBuilder
         foreach (var tree in _compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var remainingNodes = int.MaxValue;
-            if (!TryCollectPotentialSyntax(tree.GetRoot(cancellationToken), ref remainingNodes, out var nodes, maximumNodes: int.MaxValue))
-            { continue; }
+            var nodes = tree.GetRoot(cancellationToken).DescendantNodesAndSelf();
             SemanticModel? model = null;
             var walked = new HashSet<SyntaxNode>();
             foreach (var node in nodes)
