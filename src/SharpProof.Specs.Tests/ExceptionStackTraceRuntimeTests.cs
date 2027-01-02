@@ -1119,11 +1119,13 @@ internal sealed class ExceptionStackTraceRuntimeTests
 
         var traceField = typeof(Exception).GetField("_stackTrace", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var resolverField = typeof(Exception).GetField("_dynamicMethods", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ExceptionDispatchInfo? warmDispatch = null;
         for (var index = 0; index < 64; index++)
         {
             var warm = new InvalidOperationException("raw-trace-control");
             CaptureRawTrace(0, warm);
-            ConsumeRestoredDispatch(ExceptionDispatchInfo.Capture(warm));
+            warmDispatch = ExceptionDispatchInfo.Capture(warm);
+            ConsumeRestoredDispatch(warmDispatch);
         }
         var exception = new InvalidOperationException("raw-trace-control");
         CaptureRawTrace(3, exception);
@@ -1134,6 +1136,10 @@ internal sealed class ExceptionStackTraceRuntimeTests
         var completion = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
+            // Warm this thread's restore path first: the closed budget models
+            // steady-state raw-trace buffer copies, not first-touch lazy/JIT
+            // allocations that a fresh thread attributes to its first restore.
+            ConsumeRestoredDispatch(warmDispatch!);
             var before = GC.GetAllocatedBytesForCurrentThread();
             ConsumeRestoredDispatch(dispatch);
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;

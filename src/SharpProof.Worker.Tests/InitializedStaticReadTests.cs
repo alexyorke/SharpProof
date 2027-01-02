@@ -26,6 +26,13 @@ public sealed class InitializedStaticReadTests
             private static int Create() { System.Console.WriteLine(); return 1; }
         }
         public sealed class Box { public int Value; }
+        public static class Deferred
+        {
+            public static int P { get; } = Create();
+            public static int Q { get; } = Create() + 1;
+            public static int Touch(int n) { return n; }
+            private static int Create() { System.Console.WriteLine(); return 5; }
+        }
         public static class ThreadSlots
         {
             [System.ThreadStatic] public static readonly int Value = 1;
@@ -71,6 +78,15 @@ public sealed class InitializedStaticReadTests
     [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return ThreadSlots.Value == 1 ? x : x; }"
     )]
+    [TestCase(
+        "public static int M(Box b, int n) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); var v = b.Value; _ = v > 0 && n > 0 ? Deferred.P : 0; return 1; }"
+    )]
+    [TestCase(
+        "public static int M(Box b, int n) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); var v = b.Value; _ = v > 0 && n > 0 ? 0 : Deferred.P; return 1; }"
+    )]
+    [TestCase(
+        "public static int M(Box b, int n) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); var v = b.Value; _ = v > 0 ? (n > 0 ? Deferred.P : 0) : 0; return 1; }"
+    )]
     public async Task AdmittedInitializerStaticsAreRead(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -100,6 +116,18 @@ public sealed class InitializedStaticReadTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return LoudFieldsOnly.Count; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return ThreadSlots.Value; }")]
     [TestCase("[EnforcePure] public static int M() => ThreadSlots.Value;")]
+    [TestCase(
+        "public static int M(Box b, int n) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); var v = b.Value; _ = v > 0 && n > 0 ? Deferred.P : Deferred.Q; return 1; }"
+    )]
+    [TestCase(
+        "public static int M(Box b, int n) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); var v = b.Value; var x = v > 0 && n > 0 ? Deferred.P : 0; _ = Deferred.P; return x == x ? 1 : 1; }"
+    )]
+    [TestCase(
+        "public static int M(Box b, int n) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); var v = b.Value; _ = v > 0 && n > 0 ? Deferred.P : Deferred.Touch(v); return 1; }"
+    )]
+    [TestCase(
+        "public static int M(Box b, int n) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); var v = b.Value; _ = v > 0 && Deferred.Touch(v) > 0 ? Deferred.P : 0; return 1; }"
+    )]
     public async Task TheReadStaysConservative(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
