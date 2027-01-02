@@ -10,7 +10,8 @@ internal static class EffectClaimDeclarations
         var ownAttributes = ContractSelectionInventory.GetCallableAttributes(method).ToImmutableArray();
         var companionAttributes = session.Attributes.GetCompanionEffectAttributes(session.ResolveCompanionMember(method));
         var attributes = ownAttributes.AddRange(companionAttributes);
-        var summaryContracts = Select(attributes, session.Attributes.EffectContract);
+        var sources = (ImmutableArray<AttributeData>[])[ownAttributes, companionAttributes];
+        var summaryContracts = attributes.Where(attribute => ContractSelectionInventory.Is(attribute, session.Attributes.EffectContract)).ToImmutableArray();
         cancellationToken.ThrowIfCancellationRequested();
         var contract = summaryContracts.IsDefaultOrEmpty
             ? new EffectContractResolution(EffectContractResolutionKind.Missing, EffectSummary.Bottom)
@@ -20,27 +21,34 @@ internal static class EffectClaimDeclarations
         var trusted = bodyless && contract.Kind == EffectContractResolutionKind.Valid && declared.IsComplete;
         var throws = contract.Summary.Throws;
         var evaluations = ImmutableArray.CreateBuilder<EffectClaimDeclaration>(6);
-        Add(Select(attributes, session.Attributes.EnforcePure), EffectEvaluationContractKind.EnforcePure, EffectClaimConstraint.Empty,
+        Add(attributes.Where(attribute => ContractSelectionInventory.Is(attribute, session.Attributes.EnforcePure)).ToImmutableArray(), EffectEvaluationContractKind.EnforcePure, EffectClaimConstraint.Empty,
             established: EffectContractMappings.IsObservablePure(contract.Summary));
-        Add(Select(attributes, session.Attributes.ZeroAllocations), EffectEvaluationContractKind.ZeroAllocations, EffectClaimConstraint.Empty,
+        Add(attributes.Where(attribute => ContractSelectionInventory.Is(attribute, session.Attributes.ZeroAllocations)).ToImmutableArray(), EffectEvaluationContractKind.ZeroAllocations, EffectClaimConstraint.Empty,
             established: (declared.Effects & EffectContractKind.Allocates) == 0);
-        var capabilitiesAttributes = Select(attributes, session.Attributes.AllowedCapabilities);
-        var capabilities = EffectContractArguments.DecodeCapabilities(capabilitiesAttributes, static (_, _, _) => { });
-        Add(capabilitiesAttributes, EffectEvaluationContractKind.AllowedCapabilities,
-            new EffectClaimConstraint(EffectContractKind.None, capabilities.Value, []), capabilities.IsValid,
-            (declared.Capabilities & ~capabilities.Value) == 0);
-        Add(Select(attributes, session.Attributes.DoesNotThrow), EffectEvaluationContractKind.DoesNotThrow, EffectClaimConstraint.Empty,
+        // A trusted boundary is one declaration: decode own+companion together. Otherwise each source declares alone, so a companion allowance never widens the target's own.
+        foreach (var declaration in trusted ? (ImmutableArray<AttributeData>[])[attributes] : sources)
+        {
+            var capabilitiesAttributes = declaration.Where(attribute => ContractSelectionInventory.Is(attribute, session.Attributes.AllowedCapabilities)).ToImmutableArray();
+            var capabilities = EffectContractArguments.DecodeCapabilities(capabilitiesAttributes, static (_, _, _) => { });
+            Add(capabilitiesAttributes, EffectEvaluationContractKind.AllowedCapabilities,
+                new EffectClaimConstraint(EffectContractKind.None, capabilities.Value, []), capabilities.IsValid,
+                (declared.Capabilities & ~capabilities.Value) == 0);
+        }
+        Add(attributes.Where(attribute => ContractSelectionInventory.Is(attribute, session.Attributes.DoesNotThrow)).ToImmutableArray(), EffectEvaluationContractKind.DoesNotThrow, EffectClaimConstraint.Empty,
             established: throws.IsEmpty);
-        var allowedExceptions = Select(attributes, session.Attributes.AllowedExceptions);
-        var exceptions = EffectContractArguments.DecodeAllowedExceptions(allowedExceptions, session.Compilation, static (_, _, _) => { });
-        Add(allowedExceptions, EffectEvaluationContractKind.AllowedExceptions,
-            new EffectClaimConstraint(EffectContractKind.None, EffectContractCapabilityKind.None, exceptions.Types), exceptions.IsValid,
-            !throws.IncludesUnknown && throws.Types.All(type => exceptions.Types.Any(allowed => EffectTypeFacts.IsDerivedFrom(
-                type ?? throw new ArgumentNullException(nameof(type)), allowed ?? throw new ArgumentNullException(nameof(allowed))))));
+        foreach (var declaration in trusted ? (ImmutableArray<AttributeData>[])[attributes] : sources)
+        {
+            var allowedExceptions = declaration.Where(attribute => ContractSelectionInventory.Is(attribute, session.Attributes.AllowedExceptions)).ToImmutableArray();
+            var exceptions = EffectContractArguments.DecodeAllowedExceptions(allowedExceptions, session.Compilation, static (_, _, _) => { });
+            Add(allowedExceptions, EffectEvaluationContractKind.AllowedExceptions,
+                new EffectClaimConstraint(EffectContractKind.None, EffectContractCapabilityKind.None, exceptions.Types), exceptions.IsValid,
+                !throws.IncludesUnknown && throws.Types.All(type => exceptions.Types.Any(allowed => EffectTypeFacts.IsDerivedFrom(
+                    type ?? throw new ArgumentNullException(nameof(type)), allowed ?? throw new ArgumentNullException(nameof(allowed))))));
+        }
         Add(summaryContracts, EffectEvaluationContractKind.EffectContract,
             new EffectClaimConstraint(declared.Effects, declared.Capabilities, contract.Summary.Throws.Types),
             contract.Kind != EffectContractResolutionKind.Invalid, true);
-        foreach (var attribute in Select(attributes, session.Attributes.ResourceUpperBound))
+        foreach (var attribute in attributes.Where(attribute => ContractSelectionInventory.Is(attribute, session.Attributes.ResourceUpperBound)))
         {
             var resource = ResourceUpperBoundContract.Decode(method, attribute);
             var constraint = EffectClaimConstraint.Empty with
@@ -68,12 +76,5 @@ internal static class EffectClaimDeclarations
             evaluations.Add(new EffectClaimDeclaration(kind, selected, outcome, reason, certainty,
                 trusted ? "trusted-boundary" : "native", constraint));
         }
-    }
-    private static ImmutableArray<AttributeData> Select(
-        ImmutableArray<AttributeData> attributes, INamedTypeSymbol? expected)
-    {
-        RepositoryParameterGuard.RequireInitialized(attributes.IsDefault, nameof(attributes), "Array must be initialized.");
-        return [.. attributes.Where(attribute => ContractSelectionInventory.Is(
-            attribute ?? throw new ArgumentNullException(nameof(attribute)), expected))];
     }
 }
