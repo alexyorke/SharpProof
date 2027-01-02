@@ -271,6 +271,21 @@ internal sealed class TypeInitializationCoverageTests
         "sealed class Self { private readonly Self _next = new Self(); }",
         false
     )]
+    [TestCase(
+        "private static readonly SealedWithEvent R = new SealedWithEvent(1);",
+        "public sealed class SealedWithEvent { private readonly int _x; public event System.Action? E; public SealedWithEvent(int x) => _x = x; }",
+        false
+    )]
+    [TestCase(
+        "private static readonly SealedImmutable R = new SealedImmutable(1);",
+        "public sealed class SealedImmutable { private readonly int _x; public SealedImmutable(int x) => _x = x; }",
+        true
+    )]
+    [TestCase(
+        "private static readonly SealedWithStaticEvent R = new SealedWithStaticEvent(1);",
+        "public sealed class SealedWithStaticEvent { private readonly int _x; public static event System.Action? S; public SealedWithStaticEvent(int x) => _x = x; }",
+        true
+    )]
     public void UnifiedValueEvaluationClassifiesImmutableStaticsSoundly(string members, string types, bool expected)
     {
         var token = TestContext.CurrentContext.CancellationToken;
