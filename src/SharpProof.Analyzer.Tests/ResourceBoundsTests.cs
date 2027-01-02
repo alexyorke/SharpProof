@@ -295,4 +295,70 @@ public sealed partial class ResourceBoundsTests
         Assert.That((int)allocation!.Storage, Is.EqualTo(storage));
         Assert.That(allocation.Extent.Constant, Is.EqualTo(new System.Numerics.BigInteger(3)));
     }
+
+    [TestCase("const int Size = 4; var a = new int[Size];", "0", "1", "4")]
+    [TestCase("var a = new int[2 + 3];", "0", "1", "5")]
+    [TestCase("const int Limit = 4; for (int i = 0; i < Limit; i++) { var a = new int[2]; }", "4", "4", "8")]
+    [TestCase("for (int i = 0; i < 2 * 3; i++) { var a = new int[2]; }", "6", "6", "12")]
+    [TestCase("const int Limit = -5; for (int i = 0; i < Limit; i++) { var a = new int[3]; }", "0", "0", "0")]
+    [TestCase("for (long i = 0; i < -1L; i++) { }", "0", "0", "0")]
+    [TestCase("const int Start = 5; const int End = 2; int x = Start; while (x > End) { x--; }", "3", "0", "0")]
+    public void ConstantIntegerExpressionsDetermineSizesAndLoopBounds(
+        string body, string loops, string arrays, string elements)
+    {
+        var result = Analyze(body);
+
+        Assert.That(result.Proven, Is.True, result.UnknownReason);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Bounds!.LoopIterations.Text, Is.EqualTo(loops));
+            Assert.That(result.Bounds.Arrays.Text, Is.EqualTo(arrays));
+            Assert.That(result.Bounds.Elements.Text, Is.EqualTo(elements));
+            Assert.That(result.UnknownReason, Is.Null);
+        }
+    }
+
+    [Test]
+    public void ConstantFieldFromTypeWithStaticConstructorDoesNotBlockBounds()
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation(
+            "public static class Config { static Config() { } public const int Size = 4; } "
+                + "public static class C { public static void M() { var a = new int[Config.Size]; } }",
+            []
+        );
+        CompilationAssert.NoErrors(compilation);
+        var tree = compilation.SyntaxTrees.Single();
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static m => m.Identifier.ValueText == "M");
+        var model = compilation.GetSemanticModel(tree);
+        var result = ResourceBoundsAnalysis.Analyze(
+            (IMethodSymbol)model.GetDeclaredSymbol(method)!,
+            model.GetOperation(method.Body!),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.Proven, Is.True, result.UnknownReason);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Bounds!.Arrays.Text, Is.EqualTo("1"));
+            Assert.That(result.Bounds.Elements.Text, Is.EqualTo("4"));
+        }
+    }
+
+    [TestCase("int k = 4; var a = new int[k];", "UnsupportedAllocationSize")]
+    [TestCase("for (int i = 0; i < n + 1; i++) { var a = new int[2]; }", "UnsupportedLoopBound")]
+    [TestCase("for (int i = 0; i < (n > 0 ? 4 : 2); i++) { var a = new int[2]; }", "UnsupportedLoopBound")]
+    [TestCase("const int Limit = 2147483647; for (int i = 0; i < Limit; i += 2) { }", "LoopCounterMayOverflow")]
+    [TestCase("const int Limit = 2; for (int i = 0; i < Limit; i++) { i = 0; }", "UnstableInputOrCounter")]
+    public void NonConstantAndUnsafeConstantBoundsRemainRejected(string body, string reason)
+    {
+        var result = Analyze(body);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Proven, Is.False);
+            Assert.That(result.Bounds, Is.Null);
+            Assert.That(result.UnknownReason, Is.EqualTo(reason));
+        }
+    }
 }

@@ -254,10 +254,9 @@ internal sealed partial class ResourceBoundsAnalysis
                 if (IsCounterInteger(variable.Symbol.Type.SpecialType) &&
                     variable.Initializer is { } progressInitializer)
                 {
-                    var constant = IntegerConstant(progressInitializer.Value);
-                    if (constant is { } exact)
+                    if (IntegerConstant(progressInitializer.Value) is { } exact)
                     { _localInitialConstants[variable.Symbol] = exact; }
-                    var progress = constant is { } integer ? Bound.NonNegativeNumber(integer) : Size(progressInitializer.Value, charged: true);
+                    var progress = Size(progressInitializer.Value, charged: true);
                     if (progress is not null)
                     { _localProgress[variable.Symbol] = progress; }
                 }
@@ -430,15 +429,8 @@ internal sealed partial class ResourceBoundsAnalysis
     private Bound? Size(IOperation operation, bool charged = false)
     {
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
-        return operation switch
+        return IntegerConstant(operation) is { } integer ? Bound.NonNegativeNumber(integer) : operation switch
         {
-            ILiteralOperation { ConstantValue: { HasValue: true, Value: int value } } => Bound.NonNegativeNumber(value),
-            ILiteralOperation { ConstantValue: { HasValue: true, Value: long value } } => Bound.NonNegativeNumber(value),
-            IUnaryOperation
-            {
-                OperatorKind: UnaryOperatorKind.Minus, OperatorMethod: null,
-                Operand: ILiteralOperation, ConstantValue: { HasValue: true, Value: int value }
-            } => Bound.NonNegativeNumber(value),
             IParameterReferenceOperation parameter when _argumentBounds.TryGetValue(parameter.Parameter, out var argument) => argument,
             IParameterReferenceOperation { Parameter: { Type: IArrayTypeSymbol } arrayParameter } =>
                 Bound.Parameter(arrayParameter, ResourceInputKind.ArrayLength),
