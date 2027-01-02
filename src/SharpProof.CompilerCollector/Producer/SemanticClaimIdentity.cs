@@ -793,9 +793,19 @@ internal static partial class SemanticClaimIdentity
         switch (value)
         {
             case string text:
-                writer.Add(Utf16WellFormedness.IsWellFormed(text)
-                    ? text
-                    : "ill-formed-utf16");
+                if (Utf16WellFormedness.IsWellFormed(text))
+                {
+                    writer.Add(true).Add(text);
+                }
+                else
+                {
+                    writer.Add(false).Add(text.Length);
+                    foreach (var codeUnit in text)
+                    {
+                        writer.Add((int)codeUnit);
+                    }
+                }
+
                 break;
             case char codeUnit when char.IsSurrogate(codeUnit):
                 writer.Add((int)codeUnit);

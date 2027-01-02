@@ -76,6 +76,28 @@ public sealed class CompilerPatternIdentityCollisionTests
         }
     }
 
+    [Test]
+    public async Task IllFormedUtf16StringPredicatesHaveDistinctFingerprintsAndMatchIdenticalLiterals()
+    {
+        var highSurrogate0 = await CapturePredicateAsync("public static void Root(string s) { Contract.Ensures(s == \"\\uD800\"); }");
+        var highSurrogate0Renamed = await CapturePredicateAsync("public static void Root(string value) { Contract.Ensures(value == \"\\uD800\"); }");
+        var highSurrogate1 = await CapturePredicateAsync("public static void Root(string s) { Contract.Ensures(s == \"\\uD801\"); }");
+        var sentinelLiteral = await CapturePredicateAsync("public static void Root(string s) { Contract.Ensures(s == \"ill-formed-utf16\"); }");
+        var sentinelLiteralRenamed = await CapturePredicateAsync("public static void Root(string value) { Contract.Ensures(value == \"ill-formed-utf16\"); }");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(highSurrogate0Renamed, Is.EqualTo(highSurrogate0));
+            Assert.That(sentinelLiteralRenamed, Is.EqualTo(sentinelLiteral));
+            Assert.That(highSurrogate1.Fingerprint, Is.Not.EqualTo(highSurrogate0.Fingerprint));
+            Assert.That(highSurrogate1.ClaimId, Is.Not.EqualTo(highSurrogate0.ClaimId));
+            Assert.That(sentinelLiteral.Fingerprint, Is.Not.EqualTo(highSurrogate0.Fingerprint));
+            Assert.That(sentinelLiteral.ClaimId, Is.Not.EqualTo(highSurrogate0.ClaimId));
+            Assert.That(sentinelLiteral.Fingerprint, Is.Not.EqualTo(highSurrogate1.Fingerprint));
+            Assert.That(sentinelLiteral.ClaimId, Is.Not.EqualTo(highSurrogate1.ClaimId));
+        }
+    }
+
     private static async Task<(string Fingerprint, string ClaimId)> CapturePredicateAsync(string methodSource, bool allowUnsafe = false)
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
