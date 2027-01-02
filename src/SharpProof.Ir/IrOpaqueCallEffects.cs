@@ -200,8 +200,14 @@ internal static class IrOpaqueCallSite
 
     internal static IrOpaqueCallEffects WithCapabilities(IrOpaqueCallEffects effects, int capabilities)
     {
+        if ((capabilities & ~CapabilityMask) != 0)
+        {
+            return IrOpaqueCallEffects.All | IrOpaqueCallEffects.ReadsAmbient |
+                IrOpaqueCallEffects.DeclaredCapabilities |
+                (IrOpaqueCallEffects)(CapabilityMask << CapabilityShift);
+        }
         return (effects & (IrOpaqueCallEffects.All | IrOpaqueCallEffects.ReadsAmbient)) | IrOpaqueCallEffects.DeclaredCapabilities |
-            (IrOpaqueCallEffects)((capabilities & CapabilityMask) << CapabilityShift);
+            (IrOpaqueCallEffects)(capabilities << CapabilityShift);
     }
 
     internal static bool IsObservablyImpure(IrOpaqueCallEffects effects)
