@@ -386,11 +386,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private bool IsCountableSpread(ITypeSymbol? type)
     {
         return type is IArrayTypeSymbol { IsSZArray: true } ||
-            type is INamedTypeSymbol named && (named.OriginalDefinition.SpecialType is
-                SpecialType.System_String or SpecialType.System_Collections_Generic_ICollection_T or
-                SpecialType.System_Collections_Generic_IList_T or SpecialType.System_Collections_Generic_IReadOnlyCollection_T or
-                SpecialType.System_Collections_Generic_IReadOnlyList_T ||
-                IsFrameworkSpan(named) || CSharpOperationSemantics.IsFrameworkSequenceType(named));
+            type is INamedTypeSymbol named && (named.SpecialType == SpecialType.System_String ||
+                IsFrameworkSpan(named) ||
+                CSharpOperationSemantics.ImplementsFrameworkGenericInterface(named, "ICollection`1", 1) ||
+                CSharpOperationSemantics.ImplementsFrameworkGenericInterface(named, "IReadOnlyCollection`1", 1));
     }
 
     private static bool IsPlainRead(IOperation operation)
