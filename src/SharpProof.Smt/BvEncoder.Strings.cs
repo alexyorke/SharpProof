@@ -8,8 +8,11 @@ internal sealed partial class BvEncoder
     private bool _initializingText;
     private int _literalTextCount;
     private int _concatenationTextCount;
+    private int _aliasTextCount;
     private readonly HashSet<uint> _textLinked = [];
+    private readonly HashSet<uint> _textAliasValues = [];
     private readonly List<(Expr Value, Expr Left, Expr Right)> _concatenations = [];
+    private readonly List<(Expr Value, Expr Content)> _textAliases = [];
 
     private Expr EncodeStringEquals(Expr left, Expr right, SmtQueryResourceMeter meter)
     {
@@ -59,6 +62,12 @@ internal sealed partial class BvEncoder
                 AddConcatenationText(_concatenations[_concatenationTextCount], meter);
                 _concatenationTextCount++;
             }
+            while (_aliasTextCount < _textAliases.Count)
+            {
+                var alias = _textAliases[_aliasTextCount];
+                AddReferenceFact(owner.Own(context.MkEq(Text(alias.Value, meter), Text(alias.Content, meter))));
+                _aliasTextCount++;
+            }
         }
         finally
         { _initializingText = false; }
@@ -77,6 +86,14 @@ internal sealed partial class BvEncoder
         var sum = LengthSum(left, right, meter);
         AddReferenceFact(owner.Own(context.MkImplies(ConcatenationFits(sum),
             owner.Own(context.MkEq(EncodeLength(value, meter), sum)))));
+        if (_text != null)
+        { EnsureText(meter); }
+    }
+
+    private void RegisterTextAlias(Expr value, Expr content, SmtQueryResourceMeter meter)
+    {
+        if (_textAliasValues.Add(value.Id))
+        { _textAliases.Add((value, content)); }
         if (_text != null)
         { EnsureText(meter); }
     }

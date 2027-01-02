@@ -30,6 +30,7 @@ public sealed class StringAllocationIdentityTests
         Claim
             + "var last = (object)a; var same = true; for (var i = 0; i < 2; i++) { object next = a + b; same = i == 0 || next == last; last = next; } return same;"
     )]
+    [TestCase(Claim + "object boxed = a + b; " + Abstracted + "return a != \"x\" || b != \"y\" || boxed != (object)\"xy\";")]
     public async Task SeparateEvaluationsProveNothingAboutIdentity(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -43,6 +44,8 @@ public sealed class StringAllocationIdentityTests
     [TestCase(Claim + "var s = a + b; var u = a + b; " + Abstracted + "return s == u;")]
     [TestCase(Claim + "var s = a + b; object boxed = s; var u = a + b; " + Abstracted + "return s == u && s.Length == u.Length;")]
     [TestCase(Claim + "var s = a + b; object boxed = s; " + Abstracted + "return s == a + b;")]
+    [TestCase(Claim + "object boxed = a + b; " + Abstracted + "return a != \"x\" || b != \"y\" || boxed != (object)\"xz\";")]
+    [TestCase(Claim + "object boxed = a + b; " + Abstracted + "return a != \"x\" || b != \"y\" || (object)\"xz\" != boxed;")]
     public async Task ACopyIsTheSameObjectAndEqualTextStaysProven(string body)
     {
         ArgumentNullException.ThrowIfNull(body);

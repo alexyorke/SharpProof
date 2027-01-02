@@ -51,4 +51,142 @@ public sealed class StringCastEncodingTests
 
         Assert.That(outcome, Is.Not.TypeOf<ProvenOutcome>(), outcome.ToString());
     }
+
+    [Test]
+    public async Task ConcatenationRoundTrippedThroughObjectPreservesText()
+    {
+        var factory = new IrFactory();
+        var a = factory.CreateVariable("a", factory.StringType);
+        var b = factory.CreateVariable("b", factory.StringType);
+        var concat = factory.StringConcatEvaluation(factory.Variable(a), factory.Variable(b));
+        var roundTripped = factory.Cast(factory.StringType, factory.Cast(factory.ObjectType, concat));
+        var claim = factory.Binary(IrBinaryOperator.StringEquals, roundTripped, concat);
+        var query = new VerificationQuery(
+            factory,
+            [
+                new(
+                    factory,
+                    factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(a), factory.Null(factory.StringType)),
+                    new LoweredJustification(factory.CreateOperation())
+                ),
+                new(
+                    factory,
+                    factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(b), factory.Null(factory.StringType)),
+                    new LoweredJustification(factory.CreateOperation())
+                ),
+            ],
+            new Goal(factory, claim, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
+            [a, b]
+        );
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+
+        var outcome = await new ProofKernel(session).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(outcome, Is.TypeOf<ProvenOutcome>(), outcome.ToString());
+    }
+
+    [Test]
+    public async Task ConcatenationRoundTrippedThroughObjectPreservesLiteralTextAndRefutesMismatch()
+    {
+        var factory = new IrFactory();
+        var a = factory.CreateVariable("a", factory.StringType);
+        var b = factory.CreateVariable("b", factory.StringType);
+        var concat = factory.StringConcatEvaluation(factory.Variable(a), factory.Variable(b));
+        var roundTripped = factory.Cast(factory.StringType, factory.Cast(factory.ObjectType, concat));
+        Assumption[] assumptions =
+        [
+            new(
+                factory,
+                factory.Binary(IrBinaryOperator.StringEquals, factory.Variable(a), factory.String("x")),
+                new LoweredJustification(factory.CreateOperation())
+            ),
+            new(
+                factory,
+                factory.Binary(IrBinaryOperator.StringEquals, factory.Variable(b), factory.String("y")),
+                new LoweredJustification(factory.CreateOperation())
+            ),
+        ];
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+
+        var matching = await new ProofKernel(session).VerifyAsync(
+            new VerificationQuery(
+                factory,
+                [.. assumptions],
+                new Goal(
+                    factory,
+                    factory.Binary(IrBinaryOperator.StringEquals, roundTripped, factory.String("xy")),
+                    ProofDiagnosticKind.Postcondition,
+                    new SourceLocationId(0)
+                ),
+                [a, b]
+            ),
+            TestContext.CurrentContext.CancellationToken
+        );
+        var mismatching = await new ProofKernel(session).VerifyAsync(
+            new VerificationQuery(
+                factory,
+                [.. assumptions],
+                new Goal(
+                    factory,
+                    factory.Binary(IrBinaryOperator.StringEquals, roundTripped, factory.String("xz")),
+                    ProofDiagnosticKind.Postcondition,
+                    new SourceLocationId(0)
+                ),
+                [a, b]
+            ),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(matching, Is.TypeOf<ProvenOutcome>(), matching.ToString());
+        Assert.That(mismatching, Is.Not.TypeOf<ProvenOutcome>(), mismatching.ToString());
+    }
+
+    [Test]
+    public async Task SeparateConcatenationObjectsPreserveTextWithoutProvingIdentity()
+    {
+        var factory = new IrFactory();
+        var a = factory.CreateVariable("a", factory.StringType);
+        var b = factory.CreateVariable("b", factory.StringType);
+        var first = factory.Cast(factory.ObjectType, factory.StringConcatEvaluation(factory.Variable(a), factory.Variable(b)));
+        var second = factory.Cast(factory.ObjectType, factory.StringConcatEvaluation(factory.Variable(a), factory.Variable(b)));
+        Assumption[] assumptions =
+        [
+            new(
+                factory,
+                factory.Binary(IrBinaryOperator.StringEquals, factory.Variable(a), factory.String("x")),
+                new LoweredJustification(factory.CreateOperation())
+            ),
+            new(
+                factory,
+                factory.Binary(IrBinaryOperator.StringEquals, factory.Variable(b), factory.String("y")),
+                new LoweredJustification(factory.CreateOperation())
+            ),
+        ];
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+
+        Task<ProofOutcome> CheckAsync(IrTerm claim) =>
+            new ProofKernel(session).VerifyAsync(
+                new VerificationQuery(
+                    factory,
+                    [.. assumptions],
+                    new Goal(factory, claim, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
+                    [a, b]
+                ),
+                TestContext.CurrentContext.CancellationToken
+            );
+
+        var sameObject = await CheckAsync(factory.Binary(IrBinaryOperator.Equal, first, second));
+        var distinctObject = await CheckAsync(factory.Binary(IrBinaryOperator.NotEqual, first, second));
+        var distinctFromWrongLiteral = await CheckAsync(
+            factory.Binary(IrBinaryOperator.NotEqual, first, factory.Cast(factory.ObjectType, factory.String("xz")))
+        );
+        var distinctFromSameLiteral = await CheckAsync(
+            factory.Binary(IrBinaryOperator.NotEqual, first, factory.Cast(factory.ObjectType, factory.String("xy")))
+        );
+
+        Assert.That(sameObject, Is.Not.TypeOf<ProvenOutcome>(), sameObject.ToString());
+        Assert.That(distinctObject, Is.Not.TypeOf<ProvenOutcome>(), distinctObject.ToString());
+        Assert.That(distinctFromWrongLiteral, Is.TypeOf<ProvenOutcome>(), distinctFromWrongLiteral.ToString());
+        Assert.That(distinctFromSameLiteral, Is.Not.TypeOf<ProvenOutcome>(), distinctFromSameLiteral.ToString());
+    }
 }
