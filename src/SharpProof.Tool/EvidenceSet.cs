@@ -25,7 +25,8 @@ internal sealed class EvidenceSet
         ArgumentException.ThrowIfNullOrWhiteSpace(resultPath);
         var directory = Path.GetDirectoryName(Path.GetFullPath(resultPath))!;
         if (requestPath == null && manifestPath == null &&
-            !(File.Exists(Path.Combine(directory, "request.json")) && File.Exists(Path.Combine(directory, "compiler-manifest.json"))))
+            !File.Exists(Path.Combine(directory, "request.json")) &&
+            !File.Exists(Path.Combine(directory, "compiler-manifest.json")))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var response = WorkerProtocolJson.DeserializeResponse(await ReadBoundedAsync(resultPath, WorkerProtocolJson.MaximumJsonBytes, cancellationToken).ConfigureAwait(false))
