@@ -447,6 +447,94 @@ public sealed class RefOutSourceCallSoundnessTests
             ["StaleOutIndex", "StaleRefIndex", "StaleMissingRoot", "StaleEmptyRoot", "StaleOwner"]);
     }
 
+    [Test]
+    public async Task RecursiveInAndExplicitIndexerCallsPreserveStorageSoundness()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public sealed class ExplicitIndexer
+            {
+                public static int Shared;
+                static ExplicitIndexer() { Shared = System.Environment.TickCount; }
+                public int this[in int index] => index + Shared;
+            }
+            public static class Subject
+            {
+                static int Rec(int n, in int x)
+                {
+                    if (n <= 0) return x;
+                    ExplicitIndexer.Shared = 0;
+                    return Rec(n - 1, in x);
+                }
+
+                public static int RecursiveInKeepsUnrelatedLocal(int n)
+                {
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    int keep = 7;
+                    int x = 0;
+                    Rec(n, in x);
+                    return keep;
+                }
+                public static int RecursiveInFilterKeepsUnrelatedLocal(int n)
+                {
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    int keep = 7;
+                    int x = 0;
+                    try { Rec(n, in x); }
+                    catch (System.Exception) when (x == 7) { return keep; }
+                    return keep;
+                }
+                public static int ExplicitIndexerKeepsUnrelatedLocal(ExplicitIndexer box)
+                {
+                    Contract.Requires(box != null);
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    int keep = 7;
+                    int idx = 0;
+                    _ = box[in idx];
+                    return keep;
+                }
+
+                public static int StaleInParamAfterRecursion(int n, in int x)
+                {
+                    Contract.Requires(x == 7);
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    if (n <= 0) return x;
+                    StaleInParamAfterRecursion(n - 1, in x);
+                    return x;
+                }
+                public static int StaleInParamAfterFilter(int n, in int x)
+                {
+                    Contract.Requires(x == 7);
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    try { Rec(n, in x); }
+                    catch (System.Exception) when (x == 7) { return x; }
+                    return x;
+                }
+                public static int StaleLocalAfterExplicitIndexer(ExplicitIndexer box)
+                {
+                    Contract.Requires(box != null);
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    int x = 7;
+                    _ = box[in x];
+                    return x;
+                }
+                public static int StaleStaticAfterExplicitIndexer(ExplicitIndexer box)
+                {
+                    Contract.Requires(box != null);
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    ExplicitIndexer.Shared = 7;
+                    int x = 0;
+                    _ = box[in x];
+                    return ExplicitIndexer.Shared;
+                }
+            }
+            """;
+
+        await AssertPostconditions(source,
+            ["RecursiveInKeepsUnrelatedLocal", "RecursiveInFilterKeepsUnrelatedLocal", "ExplicitIndexerKeepsUnrelatedLocal"],
+            ["StaleInParamAfterRecursion", "StaleInParamAfterFilter", "StaleLocalAfterExplicitIndexer", "StaleStaticAfterExplicitIndexer"]);
+    }
+
     private static async Task AssertPostconditions(string source, string[] proven, string[] stale)
     {
         using var project = await ShadowTestProject.CreateAsync(source);
