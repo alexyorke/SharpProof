@@ -35,13 +35,8 @@ internal static class ClosedContractAttributeBinding
                 continue;
             }
 
-            if (!validation.IsValid ||
-                attribute.ApplicationSyntaxReference?.GetSyntax() is not { } syntax)
-            {
-                return new([], ContractBindingFailure.InvalidClosedAttribute);
-            }
-            var value = getValue();
-            if (value == null)
+            if (!validation.IsValid || !HasValidClosedConstructor(attribute, validation) ||
+                attribute.ApplicationSyntaxReference?.GetSyntax() is not { } syntax || getValue() is not { } value)
             {
                 return new([], ContractBindingFailure.InvalidClosedAttribute);
             }
@@ -84,18 +79,7 @@ internal static class ClosedContractAttributeBinding
                 var validation = ClosedContractAttributeValidator.Validate(attribute, type, refKind, symbols);
                 if (!validation.IsRecognized)
                 { continue; }
-                var constructor = attribute.AttributeConstructor;
-                var expectedArguments = validation.Kind == ClosedContractAttributeKind.InRange ? 2 : 0;
-                if (!validation.IsValid || !kinds.Add(validation.Kind))
-                { return new([], ContractBindingFailure.InvalidClosedAttribute); }
-                if (constructor == null ||
-                    constructor.MethodKind != MethodKind.Constructor || constructor.IsStatic ||
-                    !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, attribute.AttributeClass) ||
-                    constructor.Parameters.Length != expectedArguments ||
-                    constructor.Parameters.Any(static constructorParameter => constructorParameter.RefKind != RefKind.None ||
-                        constructorParameter.Type.SpecialType != SpecialType.System_Int64) ||
-                    attribute.ConstructorArguments.Length != expectedArguments || attribute.NamedArguments.Length != 0 ||
-                    attribute.ConstructorArguments.Any(static argument => argument.Kind == TypedConstantKind.Error))
+                if (!validation.IsValid || !kinds.Add(validation.Kind) || !HasValidClosedConstructor(attribute, validation))
                 { return new([], ContractBindingFailure.InvalidClosedAttribute); }
                 var value = site.CreateValue();
                 var condition = validation.CreateTotalPredicate(factory, value, factory.GetTypeInfo(value.Type));
@@ -107,6 +91,19 @@ internal static class ClosedContractAttributeBinding
         return new(clauses.ToImmutable(), ContractBindingFailure.None);
     }
 
+    private static bool HasValidClosedConstructor(AttributeData attribute, ClosedContractAttributeValidation validation)
+    {
+        var expectedArguments = validation.Kind == ClosedContractAttributeKind.InRange ? 2 : 0;
+        var constructor = attribute.AttributeConstructor;
+        return constructor is not null &&
+            constructor.MethodKind == MethodKind.Constructor && !constructor.IsStatic &&
+            SymbolEqualityComparer.Default.Equals(constructor.ContainingType, attribute.AttributeClass) &&
+            constructor.Parameters.Length == expectedArguments &&
+            constructor.Parameters.All(static constructorParameter => constructorParameter.RefKind == RefKind.None && constructorParameter.Type.SpecialType == SpecialType.System_Int64) &&
+            attribute.ConstructorArguments.Length == expectedArguments && attribute.NamedArguments.Length == 0 &&
+            attribute.ConstructorArguments.All(static argument => argument.Kind != TypedConstantKind.Error);
+    }
+
     internal static string FormatDiagnosticText(
         AttributeData attribute,
         ClosedContractAttributeValidation validation,
@@ -116,21 +113,15 @@ internal static class ClosedContractAttributeBinding
 
         attribute = RepositoryParameterGuard.NotNull(attribute, nameof(attribute));
         var syntax = attribute.ApplicationSyntaxReference?.GetSyntax();
-        if (syntax != null)
-        {
-            if ((long)syntax.Span.Length + valueName.Length + 3 > MaximumDiagnosticConditionLength)
-            {
-                return "[condition exceeds the display limit]";
-            }
-            return "[" + syntax + "] " + valueName;
-        }
-        var attributeText = validation.Kind == ClosedContractAttributeKind.InRange
-            ? "[InRange(" + validation.Minimum.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", " +
-                validation.Maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")]"
-            : validation.AttributeName;
-        return (long)attributeText.Length + valueName.Length + 1 > MaximumDiagnosticConditionLength
+        var text = syntax != null
+            ? "[" + syntax + "]"
+            : validation.Kind == ClosedContractAttributeKind.InRange
+                ? "[InRange(" + validation.Minimum.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", " +
+                    validation.Maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")]"
+                : validation.AttributeName;
+        return (long)text.Length + valueName.Length + 1 > MaximumDiagnosticConditionLength
             ? "[condition exceeds the display limit]"
-            : attributeText + " " + valueName;
+            : text + " " + valueName;
     }
 }
 
