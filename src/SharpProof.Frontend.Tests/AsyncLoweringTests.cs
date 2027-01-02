@@ -169,16 +169,6 @@ public sealed class AsyncLoweringTests
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task").And.Contain("async-fault"));
     }
 
-    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value;")]
-    public void DynamicResultRejectsUnsupportedOperations(string member)
-    {
-        ArgumentNullException.ThrowIfNull(member);
-
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
-
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
-    }
-
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => await Read(value); static async System.Threading.Tasks.Task<dynamic> Read(object value) => value;")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(string text) => await Read(text).ConfigureAwait(false); static async System.Threading.Tasks.ValueTask<dynamic> Read(string x) => x;")]
     [TestCase("async System.Threading.Tasks.Task<int> Target() => (await Read())?.Length ?? 0; static async System.Threading.Tasks.ValueTask<int[][]> Read() => null;")]
@@ -663,10 +653,12 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("async System.Threading.Tasks.Task<object> Target(dynamic value) => await value;", true)]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value;", true)]
     [TestCase("async System.Threading.Tasks.Task<object> Target(object value) => await (dynamic)value;", true)]
     [TestCase("async System.Threading.Tasks.Task<object> Target(Fake method) => await (dynamic)method.Invoke(null, null);", true)]
-    [TestCase("async System.Threading.Tasks.Task<object> Target(System.Reflection.MethodInfo method) => await (dynamic)method.Invoke(null, null);", false)]
-    public void AReflectionAwaitRequiresTheFrameworkMethodAndOpaqueCalls(string member, bool opaque)
+    [TestCase("async System.Threading.Tasks.Task Target(dynamic value) { await value; }", false)]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value.Task;", true)]
+    public void DynamicValueAwaitsKeepUnknownAwaitEffects(string member, bool returnsValue)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(
@@ -674,7 +666,28 @@ public sealed class AsyncLoweringTests
             "public sealed class Fake { public object Invoke(object receiver, object[] args) => null; }",
             admitsAsync: true
         );
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: opaque).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var awaited = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
+            .Single(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:await");
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, awaited.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(
+            subject.Factory.GetMemberInfo(awaited.Member).ReturnType,
+            Is.EqualTo(returnsValue ? subject.Factory.ObjectType : subject.Factory.BooleanType)
+        );
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<object> Target(dynamic value) => await value;")]
+    [TestCase("async System.Threading.Tasks.Task<object> Target(object value) => await (dynamic)value;")]
+    [TestCase("async System.Threading.Tasks.Task<object> Target(System.Reflection.MethodInfo method) => await (dynamic)method.Invoke(null, null);")]
+    public void DynamicAwaitRequiresOpaqueCalls(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value.Read();", true)]
