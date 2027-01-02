@@ -57,6 +57,12 @@ public sealed class BclGuardRecognitionTests
         "public static int NonWhiteSpace(string? s) { Contract.Ensures(Contract.Result<int>() > 0); System.ArgumentException.ThrowIfNullOrWhiteSpace(s); return s.Length; }"
     )]
     [TestCase(
+        "public enum Level { Low, Medium, High } public static Level Expected(Level x, Level expected) { Contract.Ensures(Contract.Result<Level>() == expected); System.ArgumentOutOfRangeException.ThrowIfNotEqual(x, expected); return x; }"
+    )]
+    [TestCase(
+        "public enum Level { Low, Medium, High } public static Level NotForbidden(Level x, Level forbidden) { Contract.Ensures(Contract.Result<Level>() != forbidden); System.ArgumentOutOfRangeException.ThrowIfEqual(x, forbidden); return x; }"
+    )]
+    [TestCase(
         "public static bool NotDisposed(bool disposed) { Contract.Ensures(!Contract.Result<bool>()); System.ObjectDisposedException.ThrowIf(disposed, typeof(C)); return disposed; }"
     )]
     [TestCase(
@@ -79,6 +85,9 @@ public sealed class BclGuardRecognitionTests
     )]
     [TestCase(
         "public static bool BrokenDisposed(bool disposed) { Contract.Ensures(Contract.Result<bool>()); System.ObjectDisposedException.ThrowIf(disposed, typeof(C)); return disposed; }"
+    )]
+    [TestCase(
+        "public enum Level { Low, Medium, High } public static Level BrokenEnum(Level x, Level expected) { Contract.Ensures(Contract.Result<Level>() != expected); System.ArgumentOutOfRangeException.ThrowIfNotEqual(x, expected); return x; }"
     )]
     [TestCase(
         "public static string? BrokenNull(string? actual, string? expected) { Contract.Ensures(Contract.Result<string?>() != null); System.ArgumentOutOfRangeException.ThrowIfNotEqual(actual, expected); return actual; }"

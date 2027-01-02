@@ -47,58 +47,47 @@ internal sealed partial class RoslynTotalProgramLowerer
         var values = bound.MoveToImmutable();
         if (preconditions != null)
         { RecordMetadataCallPreconditions(invocation, preconditions, values, block); }
-        var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         var factory = _context.Factory;
+        var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
+        var nullException = core.GetTypeByMetadataName("System.ArgumentNullException")!;
+        var argumentException = core.GetTypeByMetadataName("System.ArgumentException")!;
+        var checks = ImmutableArray.CreateBuilder<(IrTerm Condition, INamedTypeSymbol ExceptionType)>();
         switch (guardKind)
         {
-            case BclGuardKind.ThrowIfNull:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.Equal, values[0], factory.Null(values[0].Type)),
-                    core.GetTypeByMetadataName("System.ArgumentNullException")!, block);
-                break;
             case BclGuardKind.ValueComparison:
                 var left = values[0];
                 var right = values.Length == 2 ? factory.Integer(left.Type, 0) : values[1];
                 var negate = comparison == IrBinaryOperator.NotEqual;
                 var relation = negate ? IrBinaryOperator.Equal : comparison;
                 var failure = factory.Binary(left.Type == factory.StringType ? IrBinaryOperator.StringEquals : relation, left, right);
-                if (negate)
-                { failure = factory.Unary(IrUnaryOperator.Not, failure); }
-                block = EmitBclGuardThrow(invocation, values, failure, method.ContainingType, block);
+                checks.Add((negate ? factory.Unary(IrUnaryOperator.Not, failure) : failure, method.ContainingType));
                 break;
-            case BclGuardKind.ThrowIfNullOrEmpty:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.Equal, values[0], factory.Null(values[0].Type)),
-                    core.GetTypeByMetadataName("System.ArgumentNullException")!, block);
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.Equal, factory.Length(values[0]), factory.Integer(0)),
-                    core.GetTypeByMetadataName("System.ArgumentException")!, block);
-                break;
-            case BclGuardKind.ThrowIfNullOrWhiteSpace:
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.Equal, values[0], factory.Null(values[0].Type)),
-                    core.GetTypeByMetadataName("System.ArgumentNullException")!, block);
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Binary(IrBinaryOperator.Equal, factory.Length(values[0]), factory.Integer(0)),
-                    core.GetTypeByMetadataName("System.ArgumentException")!, block);
-                if (invocation.Arguments.First(static arg => arg.Parameter?.Ordinal == 0).Value.ConstantValue is { HasValue: true, Value: string literal })
-                {
-                    block = EmitBclGuardThrow(invocation, values, factory.Boolean(string.IsNullOrWhiteSpace(literal)),
-                        core.GetTypeByMetadataName("System.ArgumentException")!, block);
-                    break;
-                }
-                var allWhiteSpace = _context.Temporary(factory.BooleanType);
-                _builder.Havoc(block, _context.Site(invocation), IrHavocKind.Variables, IrHavocOrigin.Approximation, allWhiteSpace);
-                block = EmitBclGuardThrow(invocation, values,
-                    factory.Variable(allWhiteSpace),
-                    core.GetTypeByMetadataName("System.ArgumentException")!, block);
+            case BclGuardKind.ObjectDisposedThrowIf:
+                checks.Add((values[0], core.GetTypeByMetadataName("System.ObjectDisposedException")!));
                 break;
             default:
-                block = EmitBclGuardThrow(invocation, values,
-                    values[0],
-                    core.GetTypeByMetadataName("System.ObjectDisposedException")!, block);
+                checks.Add((factory.Binary(IrBinaryOperator.Equal, values[0], factory.Null(values[0].Type)), nullException));
+                if (guardKind != BclGuardKind.ThrowIfNull)
+                {
+                    checks.Add((factory.Binary(IrBinaryOperator.Equal, factory.Length(values[0]), factory.Integer(0)), argumentException));
+                    if (guardKind == BclGuardKind.ThrowIfNullOrWhiteSpace)
+                    {
+                        IrTerm whiteSpace;
+                        if (invocation.Arguments.First(static arg => arg.Parameter?.Ordinal == 0).Value.ConstantValue is { HasValue: true, Value: string literal })
+                        { whiteSpace = factory.Boolean(string.IsNullOrWhiteSpace(literal)); }
+                        else
+                        {
+                            var allWhiteSpace = _context.Temporary(factory.BooleanType);
+                            _builder.Havoc(block, _context.Site(invocation), IrHavocKind.Variables, IrHavocOrigin.Approximation, allWhiteSpace);
+                            whiteSpace = factory.Variable(allWhiteSpace);
+                        }
+                        checks.Add((whiteSpace, argumentException));
+                    }
+                }
                 break;
         }
+        foreach (var (condition, exceptionType) in checks)
+        { block = EmitBclGuardThrow(invocation, values, condition, exceptionType, block); }
 
         return new(factory.Boolean(false), block, FrontendSubsetClassification.Exact);
     }
@@ -140,8 +129,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             var equality = method.Parameters.Length == 3 && relation is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual;
             if (relation is not { } operation ||
                 method.Parameters.Take(method.Parameters.Length - 1).Any(parameter => !SymbolEqualityComparer.Default.Equals(parameter.Type, type)) ||
-                !CSharpOperationSemantics.IsComparisonIntegerType(type) &&
-                    !(equality && type.SpecialType is SpecialType.System_Boolean or SpecialType.System_String))
+                !(CSharpOperationSemantics.IsScalar(type) && (equality || type.SpecialType != SpecialType.System_Boolean) ||
+                    equality && type.SpecialType == SpecialType.System_String))
             { return null; }
             comparison = operation;
             return BclGuardKind.ValueComparison;
