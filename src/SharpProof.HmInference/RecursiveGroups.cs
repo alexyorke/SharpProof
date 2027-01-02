@@ -108,8 +108,6 @@ public static partial class Inference
         { return null; }
         if (members.Any(item => item.Symbol.ContainingType.GetMembers(item.Symbol.Name)
                 .OfType<IMethodSymbol>().Count() != 1)
-            || !members.All(member => SafeCoreBody(member.Method,
-                member.Symbol, members, model, cancellationToken))
             || !OnlyDirectReferences(compilation, members, cancellationToken)
             || compilation.GetDiagnostics(cancellationToken).Any(d /* SPINT001: all values valid - Compiler diagnostics are nonnull values. */ =>
                 IsCompilationError(d)))
@@ -164,12 +162,12 @@ public static partial class Inference
 
         var changedRoot = changedTree.GetRoot(cancellationToken);
         var changedModel = changed.GetSemanticModel(changedTree);
-        var changedSymbols = markers.Select(marker /* SPINT001: all values valid - Markers were just constructed from group members. */ =>
-        {
-            var node = changedRoot.GetAnnotatedNodes(marker).OfType<MethodDeclarationSyntax>().Single();
-            return changedModel.GetDeclaredSymbol(node, cancellationToken)!;
-        }).ToArray();
-        if (!PreservesGroupBindings(compilation, changed, members, changedSymbols, originalTree, changedTree, cancellationToken))
+        var changedMethods = markers.Select(marker /* SPINT001: all values valid - Markers were just constructed from group members. */ =>
+            changedRoot.GetAnnotatedNodes(marker).OfType<MethodDeclarationSyntax>().Single()).ToArray();
+        var changedSymbols = changedMethods.Select(node /* SPINT001: all values valid - Markers resolved to member declarations. */ =>
+            changedModel.GetDeclaredSymbol(node, cancellationToken)!).ToArray();
+        if (!new Session(model, cancellationToken).PreservesGroupBindings(
+            compilation, changed, members, changedMethods, changedSymbols, originalTree, changedTree))
         { return null; }
 
         var groupInfo = new RecursiveGroupInfo(originalTree, members[0].Method.SpanStart,
@@ -202,127 +200,6 @@ public static partial class Inference
                 parameter.RefKind == RefKind.None && !parameter.IsOptional && !parameter.IsParams);
     }
 
-    // Admit a small statement calculus whose every path returns. A block may
-    // contain only returns or if/else returns over the safe expression calculus.
-    private static bool SafeCoreBody(MethodDeclarationSyntax method, IMethodSymbol owner,
-        (MethodDeclarationSyntax Method, IMethodSymbol Symbol)[] members,
-        SemanticModel model, CancellationToken cancellationToken)
-    {
-        if (method is null)
-        { throw new ArgumentNullException(nameof(method)); }
-        if (owner is null)
-        { throw new ArgumentNullException(nameof(owner)); }
-        if (members is null)
-        { throw new ArgumentNullException(nameof(members)); }
-        if (model is null)
-        { throw new ArgumentNullException(nameof(model)); }
-        return method.ExpressionBody is { } arrow
-            ? SafeCoreExpression(arrow.Expression, owner, members, model, cancellationToken)
-            : method.Body is { } block
-                && SafeCoreStatements(block.Statements, owner, members, model, cancellationToken);
-    }
-
-    private static bool SafeCoreStatements(IEnumerable<StatementSyntax> statements, IMethodSymbol owner,
-        (MethodDeclarationSyntax Method, IMethodSymbol Symbol)[] members,
-        SemanticModel model, CancellationToken cancellationToken)
-    {
-        if (statements is null)
-        { throw new ArgumentNullException(nameof(statements)); }
-        if (owner is null)
-        { throw new ArgumentNullException(nameof(owner)); }
-        if (members is null)
-        { throw new ArgumentNullException(nameof(members)); }
-        if (model is null)
-        { throw new ArgumentNullException(nameof(model)); }
-        var returned = false;
-        foreach (var statement in statements)
-        {
-            if (returned)
-            { return false; }
-            switch (statement)
-            {
-                case ReturnStatementSyntax { Expression: { } value }:
-                    if (!SafeCoreExpression(value, owner, members, model, cancellationToken))
-                    { return false; }
-                    returned = true;
-                    break;
-                case IfStatementSyntax conditional:
-                    if (!SafeCoreExpression(conditional.Condition, owner, members, model, cancellationToken)
-                        || !SafeCoreBranch(conditional.Statement, owner, members, model, cancellationToken)
-                        || conditional.Else is { } alternate
-                            && !SafeCoreBranch(alternate.Statement, owner, members, model, cancellationToken))
-                    { return false; }
-                    returned = conditional.Else is not null;
-                    break;
-                default:
-                    return false;
-            }
-        }
-        return returned;
-    }
-
-    private static bool SafeCoreBranch(StatementSyntax statement, IMethodSymbol owner,
-        (MethodDeclarationSyntax Method, IMethodSymbol Symbol)[] members,
-        SemanticModel model, CancellationToken cancellationToken)
-    {
-        if (statement is null)
-        { throw new ArgumentNullException(nameof(statement)); }
-        if (owner is null)
-        { throw new ArgumentNullException(nameof(owner)); }
-        if (members is null)
-        { throw new ArgumentNullException(nameof(members)); }
-        if (model is null)
-        { throw new ArgumentNullException(nameof(model)); }
-        return statement is BlockSyntax block
-            ? SafeCoreStatements(block.Statements, owner, members, model, cancellationToken)
-            : SafeCoreStatements(SyntaxFactory.SingletonList(statement), owner, members, model, cancellationToken);
-    }
-
-    // Until the group's protocol and operator checks share the ordinary
-    // candidate validator, admit only the side-effect-free expression calculus:
-    // parameter reads, literals, conditionals and direct calls within the SCC.
-    private static bool SafeCoreExpression(ExpressionSyntax expression, IMethodSymbol owner,
-        (MethodDeclarationSyntax Method, IMethodSymbol Symbol)[] members,
-        SemanticModel model, CancellationToken cancellationToken)
-    {
-        if (expression is null)
-        { throw new ArgumentNullException(nameof(expression)); }
-        if (owner is null)
-        { throw new ArgumentNullException(nameof(owner)); }
-        if (members is null)
-        { throw new ArgumentNullException(nameof(members)); }
-        if (model is null)
-        { throw new ArgumentNullException(nameof(model)); }
-        switch (expression)
-        {
-            case IdentifierNameSyntax identifier:
-                return model.GetSymbolInfo(identifier, cancellationToken).Symbol is IParameterSymbol parameter
-                    && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, owner);
-            case LiteralExpressionSyntax literal:
-                return literal.IsKind(SyntaxKind.NumericLiteralExpression)
-                    || literal.IsKind(SyntaxKind.TrueLiteralExpression)
-                    || literal.IsKind(SyntaxKind.FalseLiteralExpression)
-                    || literal.IsKind(SyntaxKind.StringLiteralExpression)
-                    || literal.IsKind(SyntaxKind.CharacterLiteralExpression);
-            case ParenthesizedExpressionSyntax parenthesized:
-                return SafeCoreExpression(parenthesized.Expression, owner, members, model, cancellationToken);
-            case ConditionalExpressionSyntax conditional:
-                return SafeCoreExpression(conditional.Condition, owner, members, model, cancellationToken)
-                    && SafeCoreExpression(conditional.WhenTrue, owner, members, model, cancellationToken)
-                    && SafeCoreExpression(conditional.WhenFalse, owner, members, model, cancellationToken);
-            case InvocationExpressionSyntax invocation:
-                var called = DirectStaticTarget(invocation, model, cancellationToken);
-                return called is not null
-                    && SymbolEqualityComparer.Default.Equals(called.ContainingType, owner.ContainingType)
-                    && members.Any(member => SymbolEqualityComparer.Default.Equals(
-                        member.Symbol.OriginalDefinition, called.OriginalDefinition))
-                    && invocation.ArgumentList.Arguments.All(argument =>
-                        argument.NameColon is null && argument.RefKindKeyword == default
-                        && SafeCoreExpression(argument.Expression, owner, members, model, cancellationToken));
-            default:
-                return false;
-        }
-    }
     private static IMethodSymbol[] DirectTargets(
         MethodDeclarationSyntax method, SemanticModel model, CancellationToken cancellationToken)
     {
@@ -395,56 +272,147 @@ public static partial class Inference
         return true;
     }
 
-    private static bool PreservesGroupBindings(
-        CSharpCompilation before, CSharpCompilation after,
-        (MethodDeclarationSyntax Method, IMethodSymbol Symbol)[] members,
-        IMethodSymbol[] changedSymbols, SyntaxTree oldTree, SyntaxTree newTree,
-        CancellationToken cancellationToken)
+    private sealed partial class Session
     {
-        foreach (var tree in before.SyntaxTrees)
+        internal bool PreservesGroupBindings(
+            CSharpCompilation before, CSharpCompilation after,
+            (MethodDeclarationSyntax Method, IMethodSymbol Symbol)[] members,
+            MethodDeclarationSyntax[] changedMethods, IMethodSymbol[] changedSymbols,
+            SyntaxTree oldTree, SyntaxTree newTree)
         {
-            var replacement = tree == oldTree ? newTree : tree;
-            var oldRoot = tree.GetRoot(cancellationToken);
-            var newRoot = replacement.GetRoot(cancellationToken);
-            var oldCalls = oldRoot.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
-            var newCalls = newRoot.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
-            if (oldCalls.Length != newCalls.Length)
-            { return false; }
-            var oldModel = before.GetSemanticModel(tree);
-            var newModel = after.GetSemanticModel(replacement);
-            for (var i = 0; i < oldCalls.Length; i++)
+            var changedModel = after.GetSemanticModel(newTree);
+            foreach (var tree in before.SyntaxTrees)
             {
-                var oldOperation = oldModel.GetOperation(oldCalls[i], cancellationToken);
-                var newOperation = newModel.GetOperation(newCalls[i], cancellationToken);
-                if (oldOperation is INameOfOperation oldNameof && newOperation is INameOfOperation newNameof)
-                {
-                    if (!oldNameof.ConstantValue.HasValue || !newNameof.ConstantValue.HasValue
-                        || !Equals(oldNameof.ConstantValue.Value, newNameof.ConstantValue.Value)
-                        || !SymbolEqualityComparer.Default.Equals(oldNameof.Type, newNameof.Type))
-                    { return false; }
-                    continue;
-                }
-                var oldTarget = (oldOperation as IInvocationOperation)?.TargetMethod;
-                var newTarget = (newOperation as IInvocationOperation)?.TargetMethod;
-                if (oldTarget is null || newTarget is null)
+                var replacement = tree == oldTree ? newTree : tree;
+                var oldRoot = tree.GetRoot(cancellationToken);
+                var newRoot = replacement.GetRoot(cancellationToken);
+                var oldModel = before.GetSemanticModel(tree);
+                var newModel = after.GetSemanticModel(replacement);
+                if (!PreservesCallerInfoArguments(oldRoot, oldModel, newRoot, newModel, cancellationToken)
+                    || !PreservesPinningBindings(oldRoot, newRoot, oldModel, newModel, changedMethods[0], newTree)
+                    || !PreservesForEachBindings(oldRoot, newRoot, oldModel, newModel, changedMethods[0], newTree)
+                    || !PreservesCollectionBindings(oldRoot, newRoot, oldModel, newModel)
+                    || !PreservesMemberBindings(oldRoot, newRoot, oldModel, newModel)
+                    || !PreservesPatternBindings(oldRoot, newRoot, oldModel, newModel, changedMethods[0], newTree)
+                    || !PreservesQueryBindings(oldRoot, newRoot, oldModel, newModel, changedMethods[0], newTree)
+                    || !PreservesDeconstructionBindings(oldRoot, newRoot, oldModel, newModel, changedMethods[0], newTree)
+                    || !PreservesResourceBindings(oldRoot, newRoot, oldModel, newModel, changedMethods[0], newTree)
+                    || !PreservesInterpolationBindings(oldRoot, newRoot, oldModel, newModel, changedMethods[0], newTree)
+                    || !PreservesDynamicBindings(oldRoot, newRoot, oldModel, newModel, members[0].Symbol, changedSymbols[0])
+                    || !PreservesUserOperations(oldRoot, newRoot, oldModel, newModel))
                 { return false; }
-                var memberIndex = Array.FindIndex(members, item =>
-                    SymbolEqualityComparer.Default.Equals(item.Symbol.OriginalDefinition, oldTarget.OriginalDefinition));
-                if (memberIndex >= 0)
+
+                var oldCalls = oldRoot.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
+                var newCalls = newRoot.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
+                if (oldCalls.Length != newCalls.Length)
+                { return false; }
+                for (var i = 0; i < oldCalls.Length; i++)
                 {
-                    if (!SymbolEqualityComparer.Default.Equals(changedSymbols[memberIndex], newTarget.OriginalDefinition))
+                    var oldOperation = oldModel.GetOperation(oldCalls[i], cancellationToken);
+                    var newOperation = newModel.GetOperation(newCalls[i], cancellationToken);
+                    if (oldOperation is INameOfOperation oldNameof && newOperation is INameOfOperation newNameof)
+                    {
+                        if (!oldNameof.ConstantValue.HasValue || !newNameof.ConstantValue.HasValue
+                            || !Equals(oldNameof.ConstantValue.Value, newNameof.ConstantValue.Value)
+                            || !SymbolEqualityComparer.Default.Equals(oldNameof.Type, newNameof.Type))
+                        { return false; }
+                        continue;
+                    }
+                    var oldTarget = (oldOperation as IInvocationOperation)?.TargetMethod;
+                    var newTarget = (newOperation as IInvocationOperation)?.TargetMethod;
+                    if (oldTarget is null || newTarget is null)
                     { return false; }
                     var insideGroup = tree == oldTree && members.Any(item => item.Method.Span.Contains(oldCalls[i].Span));
-                    if (!insideGroup && !SameInstantiatedSignature(oldTarget, newTarget))
+                    var memberIndex = Array.FindIndex(members, item =>
+                        SymbolEqualityComparer.Default.Equals(item.Symbol.OriginalDefinition, oldTarget.OriginalDefinition));
+                    if (memberIndex >= 0)
+                    {
+                        if (!SymbolEqualityComparer.Default.Equals(changedSymbols[memberIndex], newTarget.OriginalDefinition)
+                            || !insideGroup && !SameInstantiatedSignature(oldTarget, newTarget))
+                        { return false; }
+                    }
+                    else if ((oldTarget.ReducedFrom ?? oldTarget).OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)
+                            != (newTarget.ReducedFrom ?? newTarget).OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)
+                        || !insideGroup && !SameInstantiatedSignature(oldTarget, newTarget))
                     { return false; }
                 }
-                else if (oldTarget.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)
-                        != newTarget.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)
-                    || !SameInstantiatedSignature(oldTarget, newTarget))
+
+                var oldAwaits = oldRoot.DescendantNodes().OfType<AwaitExpressionSyntax>().ToArray();
+                var newAwaits = newRoot.DescendantNodes().OfType<AwaitExpressionSyntax>().ToArray();
+                if (oldAwaits.Length != newAwaits.Length)
+                { return false; }
+                for (var i = 0; i < oldAwaits.Length; i++)
+                {
+                    var oldAwait = oldModel.GetAwaitExpressionInfo(oldAwaits[i]);
+                    var newAwait = newModel.GetAwaitExpressionInfo(newAwaits[i]);
+                    if (!SameAwaitMethod(oldAwait.GetAwaiterMethod, newAwait.GetAwaiterMethod, changedMethods[0], newTree)
+                        || !SameAwaitMethod(oldAwait.GetResultMethod, newAwait.GetResultMethod, changedMethods[0], newTree)
+                        || ProtocolMember(oldAwait.IsCompletedProperty) != ProtocolMember(newAwait.IsCompletedProperty)
+                        || oldAwait.IsDynamic != newAwait.IsDynamic)
+                    { return false; }
+                }
+
+                var oldGroups = MethodGroups(oldRoot, oldModel);
+                var newGroups = MethodGroups(newRoot, newModel);
+                if (oldGroups.Length != newGroups.Length)
+                { return false; }
+                for (var i = 0; i < oldGroups.Length; i++)
+                {
+                    var oldMethod = (oldModel.GetOperation(oldGroups[i], cancellationToken) as IMethodReferenceOperation)?.Method
+                        ?? oldModel.GetSymbolInfo(oldGroups[i], cancellationToken).Symbol as IMethodSymbol;
+                    var newMethod = (newModel.GetOperation(newGroups[i], cancellationToken) as IMethodReferenceOperation)?.Method
+                        ?? newModel.GetSymbolInfo(newGroups[i], cancellationToken).Symbol as IMethodSymbol;
+                    if (oldMethod is null || newMethod is null
+                        || ProtocolMember(oldMethod.ReducedFrom ?? oldMethod) != ProtocolMember(newMethod.ReducedFrom ?? newMethod))
+                    { return false; }
+                }
+
+                var oldCreations = oldRoot.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>().ToArray();
+                var newCreations = newRoot.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>().ToArray();
+                if (oldCreations.Length != newCreations.Length)
+                { return false; }
+                for (var i = 0; i < oldCreations.Length; i++)
+                {
+                    if (oldModel.GetSymbolInfo(oldCreations[i], cancellationToken).Symbol?.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)
+                        != newModel.GetSymbolInfo(newCreations[i], cancellationToken).Symbol?.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat))
+                    { return false; }
+                }
+            }
+
+            try
+            {
+                var hasPinning = false;
+                var hasInterpolation = false;
+                var hasResource = false;
+                for (var i = 0; i < members.Length; i++)
+                {
+                    var oldMethod = members[i].Method;
+                    var oldInitializers = CollectionElements(oldMethod);
+                    var newInitializers = CollectionElements(changedMethods[i]);
+                    if (oldInitializers.Length != newInitializers.Length)
+                    { return false; }
+                    for (var j = 0; j < oldInitializers.Length; j++)
+                    {
+                        if (ProtocolMember(model.GetCollectionInitializerSymbolInfo(oldInitializers[j], cancellationToken).Symbol)
+                            != ProtocolMember(changedModel.GetCollectionInitializerSymbolInfo(newInitializers[j], cancellationToken).Symbol))
+                        { return false; }
+                    }
+                    if (HasNestedAsyncBuilder(oldMethod) && ValidateBuilderEmission(oldMethod, changedMethods[i], changedModel) is not null)
+                    { return false; }
+                    hasPinning |= oldMethod.DescendantNodes().OfType<FixedStatementSyntax>().Any();
+                    hasInterpolation |= oldMethod.DescendantNodes().OfType<InterpolatedStringExpressionSyntax>()
+                        .Any(node => InterpolationHandler(model.GetOperation(node, cancellationToken)) is not null);
+                    hasResource |= oldMethod.DescendantNodes().Any(node => node is UsingStatementSyntax or LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 });
+                }
+                if (hasPinning && ValidateProtocolEmission(changedModel, "pinning") is not null
+                    || hasInterpolation && ValidateProtocolEmission(changedModel, "interpolation-handler") is not null
+                    || hasResource && ValidateProtocolEmission(changedModel, "resource-disposal") is not null)
                 { return false; }
             }
+            catch (InferenceException)
+            { return false; }
+            return true;
         }
-        return true;
     }
 
     private static bool SameInstantiatedSignature(IMethodSymbol before, IMethodSymbol after)

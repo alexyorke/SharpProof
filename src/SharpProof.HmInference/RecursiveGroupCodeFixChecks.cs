@@ -334,11 +334,57 @@ internal static class RecursiveGroupCodeFixChecks
             }
             """);
         var effectDiagnostics = await Diagnostics(effectDocument, cancellationToken).ConfigureAwait(false);
-        if (effectDiagnostics.Any(d /* SPINT001: all values valid - Analyzer diagnostics are nonnull values. */ =>
-            awaitableMethodName(d, effectDocument, cancellationToken) is "First" or "Second"))
-        { throw new InvalidOperationException("Effectful block condition produced a group IDE action."); }
-        Program.Log.Info("PASS RecursiveBlockIDEEffectfulConditionRejected");
-        return 14;
+        var effectMembers = effectDiagnostics.Where(d /* SPINT001: all values valid - Analyzer diagnostics are nonnull values. */ =>
+            awaitableMethodName(d, effectDocument, cancellationToken) is "First" or "Second").ToArray();
+        if (effectMembers.Length != 2)
+        { throw new InvalidOperationException("Effectful block condition over bool did not produce both group IDE diagnostics."); }
+        actions.Clear();
+        await provider.RegisterCodeFixesAsync(new CodeFixContext(effectDocument, effectMembers[0],
+            (action /* SPINT001: all values valid - Code fix registration supplies a nonnull action. */, _) => actions.Add(action), cancellationToken)).ConfigureAwait(false);
+        if (actions.Count != 1)
+        { throw new InvalidOperationException("Expected one atomic IDE action for effectful block condition pair."); }
+        var effectFixed = (await ChangedSolution(actions.Single(), cancellationToken).ConfigureAwait(false))
+            .GetDocument(effectDocument.Id)!;
+        var effectRoot = (await effectFixed.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
+        if (effectRoot.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Count(method /* SPINT001: all values valid - Syntax descendants are nonnull method nodes. */ =>
+                method.Identifier.ValueText is "First" or "Second" && method.TypeParameterList is not null) != 2)
+        { throw new InvalidOperationException("IDE action missed a member of effectful block condition pair."); }
+        var effectOwner = effectRoot.DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+        var effectTested = effectFixed.WithSyntaxRoot(effectRoot.ReplaceNode(effectOwner, effectOwner.AddMembers(
+            SyntaxFactory.ParseMemberDeclaration("public static int ExistingCaller() => First(17, true);")!,
+            SyntaxFactory.ParseMemberDeclaration("public static string NewCaller() => Second(\"text\", true);")!)));
+        using var effectImage = new MemoryStream();
+        if (!(await effectTested.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!
+            .Emit(effectImage, cancellationToken: cancellationToken).Success)
+        { throw new InvalidOperationException("Effectful block condition IDE fix failed emission."); }
+        var effectType = System.Reflection.Assembly.Load(effectImage.ToArray()).GetType("BlockEffectPair")!;
+        var callsField = effectType.GetField("Calls")!;
+        callsField.SetValue(null, 0);
+        if (!Equals(effectType.GetMethod("ExistingCaller")!.Invoke(null, null), 17)
+            || !Equals(callsField.GetValue(null), 2))
+        { throw new InvalidOperationException("Effectful block condition IDE fix changed original call count."); }
+        callsField.SetValue(null, 0);
+        if (!Equals(effectType.GetMethod("NewCaller")!.Invoke(null, null), "text")
+            || !Equals(callsField.GetValue(null), 2))
+        { throw new InvalidOperationException("Effectful block condition IDE fix failed string domain runtime check."); }
+        Program.Log.Info("PASS RecursiveBlockIDEEffectfulConditionGeneralized");
+
+        var concreteDocument = project.AddDocument("BlockConcrete.cs", """
+            public static class BlockConcretePair
+            {
+                public static int First(int value, bool again)
+                { if (again) return Second(System.Math.Abs(value), false); return value; }
+                public static int Second(int value, bool again)
+                { if (again) return First(value, false); return value; }
+            }
+            """);
+        var concreteDiagnostics = await Diagnostics(concreteDocument, cancellationToken).ConfigureAwait(false);
+        if (concreteDiagnostics.Any(d /* SPINT001: all values valid - Analyzer diagnostics are nonnull values. */ =>
+            awaitableMethodName(d, concreteDocument, cancellationToken) is "First" or "Second"))
+        { throw new InvalidOperationException("Concrete helper-constrained block pair produced a group IDE action."); }
+        Program.Log.Info("PASS RecursiveBlockIDEConcreteHelperRejected");
+        return 15;
     }
 
     private static string awaitableMethodName(
