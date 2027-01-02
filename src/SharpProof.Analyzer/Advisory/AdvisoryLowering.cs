@@ -57,26 +57,21 @@ internal static class AdvisoryLowering
         {
             AdmitsAnonymousFunction = anonymous,
             AdmitsAsync = anonymous,
-            AdmitsReferenceParameters = !anonymous && (method.ReturnsByRef || method.ReturnsByRefReadonly)
+            AdmitsReferenceParameters = true
         };
-        if (method is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
-            !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken))
-        { context.ModelReceiver(); }
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        if (method.ReturnsByRef || method.ReturnsByRefReadonly)
-        {
-            if (method.ReturnsByRefReadonly)
-            { context.ProjectReadOnlyFieldAddress(declaration, model, cancellationToken); }
-            if (!context.ProjectsReadOnlyFieldAddress)
-            { context.ProjectReferenceReturn(); }
-        }
+        context.ProjectReadOnlyFieldAddress(declaration, model, cancellationToken);
+        if (!context.ProjectsReadOnlyFieldAddress)
+        { context.ProjectReferenceReturn(); }
         FrontendProgramLoweringResult? lowering;
         ImmutableArray<BoundTotalContractClause> clauses = [];
         if (TotalBodyLowering.AutoAccessor(declaration) is { } autoAccessor)
         { lowering = RoslynProgramLowering.LowerAutoAccessor(context, autoAccessor); }
         else
         {
-            if (declaration is ConstructorDeclarationSyntax && CSharpOperationSemantics.ChainsToThis(method, cancellationToken))
+            if (method is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
+                !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken) ||
+                declaration is ConstructorDeclarationSyntax && CSharpOperationSemantics.ChainsToThis(method, cancellationToken))
             { context.ModelReceiver(); }
             var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context,
                 cancellationToken: cancellationToken);

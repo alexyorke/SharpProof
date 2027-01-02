@@ -4,10 +4,10 @@
   "minimumSupportedOpenSourceMethods": 109,
   "maximumTotalUnknown": 427,
   "maximumByReason": {
-    "SP0002": 328,
+    "SP0002": 336,
     "SP0016": 18,
     "SP0045": 9,
     "SP0046": 9,
-    "SP0047": 59
+    "SP0047": 51
   }
 }
