@@ -257,7 +257,7 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
     {
         var source = factory.GetTypeInfo(cast.Operand.Type);
         var target = factory.GetTypeInfo(cast.Type);
-        if (cast.Type != factory.StringType && source.Kind == IrTypeKind.String)
+        if (cast.Type == factory.ObjectType && source.Kind == IrTypeKind.String)
         { return EncodeStringObject(cast.Operand, meter); }
         if (cast.Type == factory.ObjectType && IsReference(source) ||
             source.Kind == IrTypeKind.Reference && target.Kind is IrTypeKind.Reference or IrTypeKind.String)
