@@ -204,7 +204,7 @@ internal static class TotalBodyLowering
     private static bool HasParameterContracts(IMethodSymbol method)
     {
         return method.Parameters.SelectMany(parameter => parameter.GetAttributes()).Any(attribute =>
-            attribute.AttributeClass?.ContainingNamespace is { Name: "Attributes", ContainingNamespace: { Name: "SharpProof", ContainingNamespace.IsGlobalNamespace: true } });
+            MetadataTypeName.IsNamespace(attribute.AttributeClass?.ContainingNamespace, ContractApiMetadata.AttributesNamespace));
     }
 
     private static IrOpaqueCallEffects ContractEffects(EffectProjection declared)

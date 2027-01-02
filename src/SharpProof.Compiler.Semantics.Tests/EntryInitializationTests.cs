@@ -37,16 +37,53 @@ public sealed class EntryInitializationTests
         );
     }
 
+    [TestCase(
+        "namespace Other { public sealed class ModuleInitializerAttribute : System.Attribute { } } "
+            + "public static class Startup { [Other.ModuleInitializer] public static void Run() { } } "
+            + "public static class Subject { public static int Target(int x) => x + 1; }"
+    )]
+    [TestCase(
+        "namespace System.Runtime.CompilerServices { public static class Wrapper { "
+            + "public sealed class ModuleInitializerAttribute : System.Attribute { } } } "
+            + "public static class Startup { [System.Runtime.CompilerServices.Wrapper.ModuleInitializer] public static void Run() { } } "
+            + "public static class Subject { public static int Target(int x) => x + 1; }"
+    )]
+    public void ALookalikeAttributeIsNotAModuleInitializer(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var compilation = TestCompilation.Create("EntryInitialization", source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var subject = compilation.GetTypeByMetadataName("Subject")!;
+
+        CompilationAssert.NoErrors(compilation);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(EntryInitialization.ModuleInitializers(compilation, token), Is.Empty);
+            Assert.That(EntryInitialization.FindEffectGap(compilation, subject, token), Is.EqualTo(EntryInitializationGap.None));
+        }
+    }
+
     [Test]
-    public void ALookalikeAttributeIsNotAModuleInitializer()
+    public void ADeclaredModuleInitializerBlocksEntryEffectGap()
     {
         var compilation = TestCompilation.Create(
             "EntryInitialization",
-            "namespace Other { public sealed class ModuleInitializerAttribute : System.Attribute { } } "
-                + "public static class Startup { [Other.ModuleInitializer] public static void Run() { } }"
+            "public static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] public static void Run() { } } "
+                + "public static class Subject { public static int Target(int x) => x + 1; }"
         );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var subject = compilation.GetTypeByMetadataName("Subject")!;
 
-        Assert.That(EntryInitialization.ModuleInitializers(compilation, TestContext.CurrentContext.CancellationToken), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(EntryInitialization.ModuleInitializers(compilation, token).Length, Is.EqualTo(1));
+            Assert.That(
+                EntryInitialization.FindEffectGap(compilation, subject, token),
+                Is.EqualTo(EntryInitializationGap.ModuleInitializer)
+            );
+        }
     }
 
     [TestCase(false)]

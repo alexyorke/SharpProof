@@ -109,9 +109,7 @@ internal static class ContractForSymbolMatcher
             {
                 continue;
             }
-            if (!SymbolEqualityComparer.Default.Equals(
-                    attribute.AttributeClass?.OriginalDefinition,
-                    contractFor.OriginalDefinition))
+            if (!ContractApiMetadata.IsAttribute(attribute, contractFor))
             {
                 continue;
             }
@@ -730,19 +728,10 @@ internal static class ContractForSymbolMatcher
         {
 
             RepositoryParameterGuard.RequireInitialized(modifiers.IsDefault, nameof(modifiers), "Array must be initialized.");
-            return modifiers.Where(static modifier => modifier.IsOptional || !IsCompilerInAttribute(modifier.Modifier))
+            return modifiers.Where(static modifier =>
+                    modifier.IsOptional || !MetadataTypeName.Matches(modifier.Modifier, "System.Runtime.InteropServices.InAttribute"))
                 .ToImmutableArray();
         }
-    }
-
-    private static bool IsCompilerInAttribute(INamedTypeSymbol type)
-    {
-        return type.ContainingType == null &&
-               string.Equals(type.MetadataName, "InAttribute", StringComparison.Ordinal) &&
-               type.ContainingNamespace is { Name: "InteropServices" } interopServices &&
-               interopServices.ContainingNamespace is { Name: "Runtime" } runtime &&
-               runtime.ContainingNamespace is { Name: "System" } system &&
-               system.ContainingNamespace is { IsGlobalNamespace: true };
     }
 
     private static bool TypeParameterListsMatch(

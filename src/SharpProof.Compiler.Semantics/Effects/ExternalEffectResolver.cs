@@ -136,7 +136,7 @@ internal sealed class ExternalEffectResolver
         for (var index = 0; index < attributes.Length; index++)
         {
             var attribute = attributes[index];
-            if (!IsAttribute(attribute, _effectContractAttribute))
+            if (!ContractApiMetadata.IsAttribute(attribute, _effectContractAttribute))
             {
                 continue;
             }
@@ -398,12 +398,6 @@ internal sealed class ExternalEffectResolver
         }
 
         return regions;
-    }
-
-    private static bool IsAttribute(AttributeData attribute, INamedTypeSymbol? attributeType)
-    {
-        return attributeType != null &&
-        SymbolEqualityComparer.Default.Equals(attribute.AttributeClass?.OriginalDefinition, attributeType.OriginalDefinition);
     }
 
     private bool IsException(INamedTypeSymbol type)
