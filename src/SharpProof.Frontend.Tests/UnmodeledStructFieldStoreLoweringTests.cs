@@ -181,6 +181,75 @@ public sealed class UnmodeledStructFieldStoreLoweringTests
     }
 
     [TestCase("public struct Box<T> { public double Weight; public Cell Current; public void Set(Cell c) { Current = c; } }", "Box`1")]
+    [TestCase("public struct Box { public double Weight; public Cell<int> Current; public void Set(Cell<int> c) { Current = c; } }", "Box")]
+    [TestCase("public struct Box<T> { public double Weight; public Cell<T> Current; public void Set(Cell<T> c) { Current = c; } }", "Box`1")]
+    public async Task GenericStructFieldStoresRecordAnObservableFieldWrite(string declaration, string typeName)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(typeName);
+        var (context, lowered) = await LowerMethodAsync(
+            "public struct Cell { public int Value; } public struct Cell<T> { public T Value; } " + declaration,
+            typeName,
+            "Set"
+        );
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var write = lowered.Program.Blocks.SelectMany(block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .Single(write => IrWriteSites.IsObservable(context.Factory, write));
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Field));
+        Assert.That(write.IsFieldStore, Is.False);
+    }
+
+    [Test]
+    public async Task GenericStructFieldStoreDoesNotPublishWriteWhenValueThrows()
+    {
+        var (context, lowered) = await LowerMethodAsync(
+            """
+            public struct Cell { public int Value; }
+            public struct Box<T>
+            {
+                public double Weight;
+                public Cell Current;
+                public void Set(bool fail) { Current = fail ? throw null! : default; }
+            }
+            """,
+            "Box`1",
+            "Set"
+        );
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = context.Factory;
+        foreach (var fail in new[] { false, true })
+        {
+            var writes = new List<IrWriteInstruction>();
+            var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(
+                context.Parameters.Single().Entry,
+                factory.CreateBooleanValue(fail)
+            );
+            var replay = new IrProgramInterpreter(factory).Execute(
+                lowered.Program,
+                inputs,
+                1000,
+                new IrProgramReplayOptions(static _ => null) { WriteObserver = writes.Add },
+                TestContext.CurrentContext.CancellationToken
+            );
+            Assert.That(replay.Status, Is.EqualTo(fail ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(writes.Count(write => IrWriteSites.IsObservable(factory, write)), Is.EqualTo(fail ? 0 : 1));
+        }
+    }
+
+    [TestCase("public struct Box<T> { public double Weight; public Cell Current; public void Set(Cell c) { Current = __refvalue(__makeref(c), Cell); } }", "Box`1")]
+    [TestCase("""
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+        public struct Box<T>
+        {
+            [System.Runtime.InteropServices.FieldOffset(0)] public Cell Current;
+            [System.Runtime.InteropServices.FieldOffset(0)] public int Bits;
+            public void Set(Cell c) { Current = c; }
+        }
+        """, "Box`1")]
+    [TestCase("public ref struct Box { public System.Span<int> Current; public void Set(System.Span<int> c) { Current = c; } }", "Box")]
     [TestCase("public struct Box { public double Weight; public Cell Current; public void Set(Cell c) { Current = __refvalue(__makeref(c), Cell); } }", "Box")]
     [TestCase("""
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
