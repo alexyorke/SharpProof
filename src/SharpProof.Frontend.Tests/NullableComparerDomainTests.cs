@@ -140,4 +140,135 @@ public sealed class NullableComparerDomainTests
             Assert.That(context.ConcreteArray(property.Instance!), Is.Null);
         }
     }
+
+    [TestCase("System.Collections.Generic.Comparer<int> seed = null; var c = seed ?? System.Collections.Generic.Comparer<int>.Default;", true, false)]
+    [TestCase("System.Collections.Generic.Comparer<int> c; c = (System.Collections.Generic.Comparer<int>)null ?? System.Collections.Generic.Comparer<int>.Default;", true, true)]
+    [TestCase("var c = choose ? System.Collections.Generic.Comparer<int>.Default : System.Collections.Generic.Comparer<int>.Default;", true, true)]
+    [TestCase("System.Collections.Generic.Comparer<int> c; c = choose ? System.Collections.Generic.Comparer<int>.Default : System.Collections.Generic.Comparer<int>.Default;", true, true)]
+    [TestCase("var c = choose ? System.Collections.Generic.Comparer<int>.Default : null;", true, false)]
+    [TestCase("System.Collections.Generic.Comparer<int> seed = null; var c = seed ?? (System.Collections.Generic.Comparer<int>)null;", true, false)]
+    [TestCase("var c = choose ? System.Collections.Generic.Comparer<int>.Default : System.Collections.Generic.Comparer<int>.Create((a, b) => 42);", false, false)]
+    [TestCase("System.Collections.Generic.Comparer<int> seed = null; var c = seed ?? System.Collections.Generic.Comparer<int>.Create((a, b) => 42);", false, false)]
+    public async Task CombinatorComparerOriginsPreserveNonNullAndRejectCustomBranches(string setup, bool expectedKnown, bool expectedNonNull)
+    {
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Probe { public static int Target(bool choose, int x, int y) { "
+                + setup
+                + " return c.Compare(x, y); } }"
+        );
+        var compilation = CSharpCompilation.Create(
+            "CombinatorComparerOrigins",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model)!;
+        context.TrackDefaultComparers(graph);
+        var invocation = graph.Blocks
+            .SelectMany(static block => block.Operations.Concat(block.BranchValue == null ? [] : ImmutableArray.Create(block.BranchValue)))
+            .SelectMany(static op => op.DescendantsAndSelf())
+            .OfType<IInvocationOperation>()
+            .Last(static inv => inv.TargetMethod.Name == "Compare");
+        Assert.That(context.IsNullableDefaultIntegerComparer(invocation.Instance!), Is.EqualTo(expectedKnown));
+        Assert.That(context.IsDefaultIntegerComparer(invocation.Instance!), Is.EqualTo(expectedNonNull));
+    }
+
+    [Test]
+    public async Task NullableParameterCoalesceAssignDoesNotUpgradeEntryReadToNonNull()
+    {
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Probe { public static int Target(System.Collections.Generic.Comparer<int> comparer, int x, int y) { "
+                + "var before = comparer; comparer ??= System.Collections.Generic.Comparer<int>.Default; return before.Compare(x, y); } }"
+        );
+        var compilation = CSharpCompilation.Create(
+            "NullableParamCoalesceAssign",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
+        context.SpecializeNullableDefaultComparerParameter(context.Parameters[0].Parameter);
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model)!;
+        context.TrackDefaultComparers(graph);
+        var invocation = graph.Blocks
+            .SelectMany(static block => block.Operations.Concat(block.BranchValue == null ? [] : ImmutableArray.Create(block.BranchValue)))
+            .SelectMany(static op => op.DescendantsAndSelf())
+            .OfType<IInvocationOperation>()
+            .Single(static inv => inv.TargetMethod.Name == "Compare");
+        Assert.That(context.IsNullableDefaultIntegerComparer(invocation.Instance!), Is.True);
+        Assert.That(context.IsDefaultIntegerComparer(invocation.Instance!), Is.False);
+    }
+
+    [TestCase("System.Collections.Generic.IList<int> alias; alias = choose ? values : other;", true)]
+    [TestCase("System.Collections.Generic.IList<int> alias; alias = values ?? other;", true)]
+    [TestCase("System.Collections.Generic.IList<int> a = values; System.Collections.Generic.IList<int> b = other; System.Collections.Generic.IList<int> alias; alias = choose ? a : b;", true)]
+    [TestCase("System.Collections.Generic.IList<int> a = values; System.Collections.Generic.IList<int> b = other; System.Collections.Generic.IList<int> alias; alias = a ?? b;", true)]
+    [TestCase("System.Collections.Generic.IList<int> alias; alias = choose ? values : unknown;", false)]
+    [TestCase("System.Collections.Generic.IList<int> alias; alias = values ?? unknown;", false)]
+    [TestCase("System.Collections.Generic.IList<int> a = values; System.Collections.Generic.IList<int> alias; alias = choose ? a : unknown;", false)]
+    [TestCase("System.Collections.Generic.IList<int> a = values; System.Collections.Generic.IList<int> alias; alias = a ?? unknown;", false)]
+    public async Task CombinatorArrayAssignmentsTrackMatchingArraysAndRejectUnknownBranches(string setup, bool expected)
+    {
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Probe { public static int Target(int[] values, int[] other, System.Collections.Generic.IList<int> unknown, bool choose) { "
+                + setup
+                + " return alias.Count; } }"
+        );
+        var compilation = CSharpCompilation.Create(
+            "CombinatorArrayAssignments",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model)!;
+        context.TrackArrayReceivers(graph);
+        var property = graph.Blocks
+            .SelectMany(static block => block.Operations.Concat(block.BranchValue == null ? [] : ImmutableArray.Create(block.BranchValue)))
+            .SelectMany(static op => op.DescendantsAndSelf())
+            .OfType<IPropertyReferenceOperation>()
+            .Single(static prop => prop.Property.Name == "Count");
+        Assert.That(context.ConcreteArray(property.Instance!) != null, Is.EqualTo(expected));
+        if (expected)
+        {
+            var lowered = RoslynProgramLowering.LowerCandidate(graph, new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!));
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + "; " + setup);
+            var idxTree = CSharpSyntaxTree.ParseText(
+                "public static class Probe { public static int Target(int[] values, int[] other, System.Collections.Generic.IList<int> unknown, bool choose) { "
+                    + setup
+                    + " return alias[0]; } }"
+            );
+            var idxComp = CSharpCompilation.Create("CombinatorArrayIdx", [idxTree], TestMetadataReferences.Platform, new(OutputKind.DynamicallyLinkedLibrary));
+            var idxModel = idxComp.GetSemanticModel(idxTree);
+            var idxSyntax = (await idxTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+            var idxLowered = RoslynProgramLowering.LowerCandidate(
+                Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(idxSyntax, idxModel)!,
+                new TotalLoweringContext(new IrFactory(), idxModel.GetDeclaredSymbol(idxSyntax)!),
+                static _ => true,
+                null,
+                default,
+                opaqueCalls: true,
+                pinElementReads: true);
+            Assert.That(idxLowered.IsExact, Is.True, idxLowered.Classification.Abstention + "; idx; " + setup);
+        }
+    }
 }
