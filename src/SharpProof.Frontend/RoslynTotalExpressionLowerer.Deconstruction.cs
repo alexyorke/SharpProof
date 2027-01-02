@@ -121,9 +121,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 ArrayReference: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
                     ILocalReferenceOperation { Local.RefKind: RefKind.None }
-            } access => CSharpOperationSemantics.IsModeledVectorElementAccess(access) &&
-                (CSharpOperationSemantics.IsScalar(type) || type is ITypeParameterSymbol { AllowsRefLikeType: false } or
-                    { TypeKind: TypeKind.Class or TypeKind.Delegate, SpecialType: not SpecialType.System_Object }),
+            } access => CSharpOperationSemantics.IsModeledVectorElementAccess(access),
             _ => false
         };
         if (!supported)
