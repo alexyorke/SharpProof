@@ -305,10 +305,11 @@ internal static class DeveloperCommands
 
 internal sealed class CommandOptions
 {
-    private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
-    internal static CommandOptions Parse(string[] args)
+    private readonly Dictionary<string, List<string>> _values = new(StringComparer.Ordinal);
+    internal static CommandOptions Parse(string[] args, params string[] repeatable)
     {
         ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(repeatable);
         var options = new CommandOptions();
         for (var index = 1; index < args.Length; index++)
         {
@@ -342,7 +343,8 @@ internal sealed class CommandOptions
             }
 
             var value = "true";
-            var isSwitch = key is "fail-on-regression" or "apply" or "only-failures" or "no-restore";
+            var isSwitch = key is "fail-on-regression" or "apply" or "only-failures" or "no-restore"
+                or "allow-remote" or "allow-writes" or "trust-exception-messages";
             if (isSwitch)
             {
                 if (inlineValue != null)
@@ -369,9 +371,17 @@ internal sealed class CommandOptions
                 value = args[index];
             }
 
-            if (!options._values.TryAdd(key, value))
+            if (options._values.TryGetValue(key, out var existing))
             {
-                throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_DuplicateOption), key));
+                if (!repeatable.Contains(key, StringComparer.Ordinal))
+                {
+                    throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_DuplicateOption), key));
+                }
+                existing.Add(value);
+            }
+            else
+            {
+                options._values.Add(key, [value]);
             }
         }
 
@@ -449,7 +459,13 @@ internal sealed class CommandOptions
     internal string? Get(string key)
     {
         global::SharpProof.Internal.InputValidation.Require(key, nameof(key));
-        return _values.TryGetValue(key, out var value) ? value : null;
+        return _values.TryGetValue(key, out var values) ? values[0] : null;
+    }
+
+    internal IReadOnlyList<string> GetAll(string key)
+    {
+        global::SharpProof.Internal.InputValidation.Require(key, nameof(key));
+        return _values.TryGetValue(key, out var values) ? values : [];
     }
 
     internal bool Has(string key)
