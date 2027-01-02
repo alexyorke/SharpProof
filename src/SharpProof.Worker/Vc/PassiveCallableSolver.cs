@@ -83,32 +83,9 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
     internal Task<PassiveCallableCheckResult> VerifyPurityAsync(CancellationToken cancellationToken)
     { return VerifySitesAsync(allocations: false, cancellationToken); }
 
-    internal async Task<PassiveCallableCheckResult> VerifyCapabilitiesAsync(bool synchronizationAllowed,
+    internal Task<PassiveCallableCheckResult> VerifyCapabilitiesAsync(bool synchronizationAllowed,
         Func<IrOpaqueCallEffects, bool> callViolates, CancellationToken cancellationToken)
-    {
-        ArgumentNullGuard.NotNull(callViolates, nameof(callViolates));
-        if (_plan.HasBodyAbstraction)
-        { return new(null, WorkerClaimReason.UnsupportedBody, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
-        var proof = await VerifyAsync(_plan.CapabilityQuery(synchronizationAllowed, callViolates, proofOnly: synchronizationAllowed), null, cancellationToken).ConfigureAwait(false);
-        if (proof.Outcome is ProvenOutcome)
-        { return proof; }
-        if (synchronizationAllowed)
-        { return new(null, WorkerClaimReason.UnsupportedBody, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
-        var search = _plan.LoopSearch ?? _plan;
-        var witness = _plan.LoopSearch == null ? proof
-            : await VerifyAsync(search.CapabilityQuery(synchronizationAllowed, callViolates), null, cancellationToken, search).ConfigureAwait(false);
-        if (witness.Outcome is not RefutedOutcome)
-        {
-            return await ProveWithInvariantsAsync(witness, plan => plan.CapabilityQuery(synchronizationAllowed, callViolates, proofOnly: true), cancellationToken)
-                .ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
-        }
-        OperationId? site = null;
-        _plan.ReplayEffects(witness.EntryModel, cancellationToken, lockPrefixObserver: (instruction, approximation) =>
-        { System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction)); if (!approximation) { site ??= instruction.Operation; } });
-        cancellationToken.ThrowIfCancellationRequested();
-        return site != null ? witness with { LockWitness = site } :
-            new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
-    }
+    { return VerifyEffectSitesAsync(static (_, _) => false, false, !synchronizationAllowed, callViolates, cancellationToken); }
 
     internal async Task<PassiveCallableCheckResult> VerifyEffectSitesAsync(Func<IrWriteRegion, bool, bool> writeViolates, bool readsViolate,
         bool locksViolate, Func<IrOpaqueCallEffects, bool> callViolates, CancellationToken cancellationToken)
