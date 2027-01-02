@@ -7,7 +7,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class UnexpandedSourceCalleeTests
 {
-    private const string Opaque = "decimal? z = 2m; z++; ";
+    private const string Opaque = "nint? z = 2; z++; ";
 
     [TestCase("", "public static int N; static void H() { N++; _ }", "int a = N; H(); return N == a;")]
     [TestCase(
@@ -249,12 +249,12 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("", "int? x = 1; Reset(ref x); return !x.HasValue;", "Proven")]
     [TestCase(
         "",
-        "Cell x = default; void Update(ref Cell c) { decimal? d = 2m; d++; c = new Cell(1); } Update(ref x); return x.Value == 0;",
+        "Cell x = default; void Update(ref Cell c) { nint? d = 2; d++; c = new Cell(1); } Update(ref x); return x.Value == 0;",
         "Unknown"
     )]
     [TestCase(
         "",
-        "Cell x = default; var copy = x; void Update(ref Cell c) { decimal? d = 2m; d++; c = new Cell(1); } Update(ref x); return copy.Value == 0;",
+        "Cell x = default; var copy = x; void Update(ref Cell c) { nint? d = 2; d++; c = new Cell(1); } Update(ref x); return copy.Value == 0;",
         "Proven"
     )]
     [TestCase(

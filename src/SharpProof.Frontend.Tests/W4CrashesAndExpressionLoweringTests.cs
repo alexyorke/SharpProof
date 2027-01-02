@@ -710,13 +710,13 @@ public sealed class W4CrashesAndExpressionLoweringTests
     }
 
     [TestCase(
-        "async System.Threading.Tasks.Task Target(System.Func<decimal?, System.Threading.Tasks.Task> f, decimal? x) { await f(x++); }"
+        "async System.Threading.Tasks.Task Target(System.Func<decimal?, System.Threading.Tasks.Task> f, decimal? x) { await f(x++); }", true
     )]
     [TestCase(
         "async System.Threading.Tasks.Task Target(System.Func<nint, System.Threading.Tasks.Task> f, nint x) { await f(x + 1); }", true
     )]
     [TestCase(
-        "async System.Threading.Tasks.Task<decimal?> Target(decimal? x) { return await System.Threading.Tasks.Task.FromResult(x++); }"
+        "async System.Threading.Tasks.Task<decimal?> Target(decimal? x) { return await System.Threading.Tasks.Task.FromResult(x++); }", true
     )]
     [TestCase(
         "async System.Threading.Tasks.Task<nint> Target(nint x) { return await System.Threading.Tasks.Task.FromResult(x + 1); }", true
