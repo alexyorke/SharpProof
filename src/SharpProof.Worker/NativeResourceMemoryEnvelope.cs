@@ -10,30 +10,20 @@ internal static class NativeResourceMemoryEnvelope
         cancellation.ThrowIfCancellationRequested();
         var program = owner.Program;
         var factory = program.Factory;
-        if (owner.IsBodyAbstraction || !owner.EffectsCompleteAtEntry || owner.HasReceiver ||
+        if (owner.IsBodyAbstraction || !owner.EffectsCompleteAtEntry ||
             program.Blocks.Length > ResourceMemoryTrace.MaximumEvents / 4)
         { return false; }
-        foreach (var parameter in owner.Parameters)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (!Scalar(factory, factory.GetVariableInfo(parameter.Entry).Type))
-            { return false; }
-        }
         var remaining = ResourceExpression.MaximumNodes;
-        var origins = ReferenceDefinitions(program, ref remaining, cancellation);
-        foreach (var block in program.Blocks)
+        var inSets = new Dictionary<IrBlockId, HashSet<IrVarId>> { [program.Entry] = [] };
+        var worklist = new Stack<IrBlockId>();
+        var queued = new HashSet<IrBlockId> { program.Entry };
+        worklist.Push(program.Entry);
+        while (worklist.Count != 0)
         {
             cancellation.ThrowIfCancellationRequested();
-            var references = new HashSet<IrVarId>();
-            foreach (var origin in origins)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                foreach (var definition in origin.Value)
-                {
-                    if (definition != block.Id && Dominates(program, definition, block.Id, ref remaining, cancellation))
-                    { references.Add(origin.Key); break; }
-                }
-            }
+            var block = program.GetBlock(worklist.Pop());
+            queued.Remove(block.Id);
+            var references = new HashSet<IrVarId>(inSets[block.Id]);
             foreach (var instruction in block.Instructions)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -82,62 +72,31 @@ internal static class NativeResourceMemoryEnvelope
                 else if (instruction is IrAssignInstruction assigned && Reference(factory, assigned.Value.Type))
                 { references.Add(assigned.Target); }
             }
+            var successors = IrInstructionFacts.TryGetSuccessors(block.Terminator)!.Value;
+            Propagate(successors.First, references, inSets, worklist, queued);
+            Propagate(successors.Second, references, inSets, worklist, queued);
         }
         return true;
     }
 
-    private static Dictionary<IrVarId, HashSet<IrBlockId>> ReferenceDefinitions(IrProgram program, ref int remaining, CancellationToken cancellation)
+    private static void Propagate(IrBlockId? target, HashSet<IrVarId> references,
+        Dictionary<IrBlockId, HashSet<IrVarId>> inSets, Stack<IrBlockId> worklist, HashSet<IrBlockId> queued)
     {
-        program = ArgumentNullGuard.NotNull(program, nameof(program));
-        var definitions = new Dictionary<IrVarId, HashSet<IrBlockId>>();
-        foreach (var block in program.Blocks)
+        if (target is not { } id)
+        { return; }
+        if (!inSets.TryGetValue(id, out var existing))
         {
-            foreach (var instruction in block.Instructions)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                if (--remaining < 0)
-                { return definitions; }
-                IrVarId? target = instruction switch
-                {
-                    IrAllocationInstruction allocation => allocation.Target,
-                    IrAssignInstruction assignment when Reference(program.Factory, program.Factory.GetVariableInfo(assignment.Target).Type) => assignment.Target,
-                    _ => null
-                };
-                if (target is not { } variable)
-                { continue; }
-                if (!definitions.TryGetValue(variable, out var blocks))
-                { definitions.Add(variable, blocks = []); }
-                blocks.Add(block.Id);
-            }
+            inSets.Add(id, [.. references]);
+            worklist.Push(id);
+            queued.Add(id);
         }
-        return definitions;
-    }
-
-    private static bool Dominates(IrProgram program, IrBlockId origin, IrBlockId use, ref int remaining, CancellationToken cancellation)
-    {
-        program = ArgumentNullGuard.NotNull(program, nameof(program));
-        RepositoryParameterGuard.ThrowIfInvalid(origin.IsDefault, nameof(origin));
-        RepositoryParameterGuard.ThrowIfInvalid(use.IsDefault, nameof(use));
-        var pending = new Stack<IrBlockId>();
-        var visited = new HashSet<IrBlockId>();
-        pending.Push(program.Entry);
-        while (pending.Count != 0)
+        else if (existing.Count != 0)
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (--remaining < 0)
-            { return false; }
-            var block = pending.Pop();
-            if (block == origin || !visited.Add(block))
-            { continue; }
-            if (block == use)
-            { return false; }
-            var successors = IrInstructionFacts.TryGetSuccessors(program.GetBlock(block).Terminator)!.Value;
-            if (successors.First is { } first)
-            { pending.Push(first); }
-            if (successors.Second is { } second)
-            { pending.Push(second); }
+            var count = existing.Count;
+            existing.IntersectWith(references);
+            if (existing.Count != count && queued.Add(id))
+            { worklist.Push(id); }
         }
-        return true;
     }
 
     private static bool Closed(IrTerm root, IrFactory factory, HashSet<IrVarId> references,
