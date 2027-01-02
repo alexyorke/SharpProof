@@ -711,6 +711,55 @@ public sealed class MethodEquivalenceTests
     }
 
     [Test]
+    public async Task EmptyModuleInitializerDoesNotBlockEquivalence()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            using System.Runtime.CompilerServices;
+            public static class Bootstrap {
+                [ModuleInitializer] internal static void Init() { }
+            }
+            public static class Subject {
+                [EquivalentTo("dbl")]
+                public static int DoubleAdd(int x) => unchecked(x + x);
+                [EquivalentTo("dbl")]
+                public static int DoubleMul(int x) => unchecked(x * 2);
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Result.Reason.ToString());
+        Assert.That(claim.Result.Reason, Is.EqualTo(WorkerClaimReason.None));
+    }
+
+    [Test]
+    public async Task EffectfulModuleInitializerBlocksEquivalence()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            using System.Runtime.CompilerServices;
+            public static class Bootstrap {
+                public static int Counter;
+                [ModuleInitializer] internal static void Init() { Counter = 1; }
+            }
+            public static class Subject {
+                [EquivalentTo("dbl")]
+                public static int DoubleAdd(int x) => unchecked(x + x);
+                [EquivalentTo("dbl")]
+                public static int DoubleMul(int x) => unchecked(x * 2);
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var claim = SingleEquivalenceClaim(response);
+
+        Assert.That(claim.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Result.Reason.ToString());
+        Assert.That(claim.Result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
+    [Test]
     public async Task RefutedEquivalenceProducesSarifAndCachesIdentically()
     {
         const string source = """
