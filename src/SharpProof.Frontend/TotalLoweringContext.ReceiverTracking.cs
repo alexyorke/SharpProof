@@ -29,16 +29,22 @@ internal sealed partial class TotalLoweringContext
 
     internal void TrackDefaultComparers(ControlFlowGraph graph)
     {
-        TrackReceiverOrigins(graph, _defaultComparers is { Count: > 0 } || _entryNullableDefaultComparers is { Count: > 0 } || TrackingBases(graph).Comparers,
+        if (_entryNullableDefaultComparers is { } nullable)
+        {
+            var comparers = _defaultComparers ??= new(SymbolEqualityComparer.Default);
+            foreach (var parameter in nullable)
+            {
+                if (!comparers.ContainsKey(parameter)) { comparers[parameter] = false; }
+            }
+        }
+        TrackReceiverOrigins(graph, _defaultComparers is { Count: > 0 } || TrackingBases(graph).Comparers,
             ref _defaultComparers, ref _defaultComparerCaptures, local => IsIntegerComparerType(local.Type),
             (operation, depth) => DefaultComparerOrigin(operation, depth) is { } nonNull ? (true, nonNull) : default,
             static conversion => !conversion.IsTryCast && (conversion.Conversion.IsIdentity || conversion.Conversion is { IsReference: true, IsImplicit: true }),
             null,
             static (left, right, isCoalesce) => (true, isCoalesce ? left || right : left && right),
-            parameter => TryGetStoredValue(_defaultComparers, parameter, out var nonNull) ? (true, nonNull)
-                : _entryNullableDefaultComparers?.Contains(parameter, SymbolEqualityComparer.Default) == true ? (true, false) : default,
-            followParameterWrites: true,
-            extraSymbols: _entryNullableDefaultComparers);
+            parameter => TryGetStoredValue(_defaultComparers, parameter, out var nonNull) ? (true, nonNull) : default,
+            followParameterWrites: true);
     }
 
     private void TrackReceiverOrigins<T>(
@@ -53,7 +59,6 @@ internal sealed partial class TotalLoweringContext
         Func<T, T, bool, (bool Ok, T Value)> combine,
         Func<IParameterSymbol, (bool Ok, T Value)> entryParameter,
         bool followParameterWrites = false,
-        List<ISymbol>? extraSymbols = null,
         Func<IMethodSymbol, bool>? isIndexerStateMember = null)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
@@ -72,15 +77,16 @@ internal sealed partial class TotalLoweringContext
             foreach (var symbol in excluded)
             { symbolMap.Remove(symbol); }
         }
-        if (extraSymbols != null)
-        {
-            foreach (var symbol in extraSymbols)
-            { Record(symbol, ResolveSymbol(symbol, 0)); }
-        }
         foreach (var key in inventory.DefinitionOrder)
         {
             if (key is ILocalSymbol { RefKind: RefKind.None } local && tracksLocal(local))
-            { Record(local, ResolveSymbol(local, 0)); }
+            {
+                var result = ResolveSymbol(local, 0);
+                if (result.Ok)
+                { (symbolMap ??= new(SymbolEqualityComparer.Default))[local] = result.Value; }
+                else if (followParameterWrites)
+                { symbolMap?.Remove(local); }
+            }
         }
         foreach (var key in inventory.CaptureOrder)
         {
@@ -89,14 +95,6 @@ internal sealed partial class TotalLoweringContext
         }
         symbols = symbolMap;
         captureMap = trackedCaptures;
-
-        void Record(ISymbol symbol, (bool Ok, T Value) result)
-        {
-            if (result.Ok)
-            { (symbolMap ??= new(SymbolEqualityComparer.Default))[symbol] = result.Value; }
-            else if (followParameterWrites)
-            { symbolMap?.Remove(symbol); }
-        }
 
         (bool Ok, T Value) ResolveSymbol(ISymbol symbol, int depth)
         {
@@ -183,7 +181,7 @@ internal sealed partial class TotalLoweringContext
     // Source parameters, locals and flow captures share the same storage inventory.
     // Publishing a collection can invalidate its contents without rebinding its receiver.
     internal ReceiverDefinitionInventory CollectReceiverDefinitions(IEnumerable<IOperation> operations,
-        bool identityOnly = true, Func<IMethodSymbol, bool>? isIndexerStateMember = null)
+        Func<IMethodSymbol, bool>? isIndexerStateMember = null)
     {
         operations = RepositoryParameterGuard.NotNull(operations, nameof(operations));
         var inventory = new ReceiverDefinitionInventory();
@@ -205,14 +203,11 @@ internal sealed partial class TotalLoweringContext
                     AddDefinition(target, assignment is ISimpleAssignmentOperation { IsRef: false } or ICoalesceAssignmentOperation
                         ? assignment.Value : assignment);
                 }
-                else if (!identityOnly && assignment.Target is not IFlowCaptureReferenceOperation &&
-                    !CSharpOperationSemantics.IsScalar(assignment.Value.Type))
-                { ExcludeDeep(assignment.Value); }
             }
             if (operation is IFlowCaptureOperation capture)
             { AddCapture(capture.Id, capture.Value); }
             if (operation is IArgumentOperation argument && !CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
-                (!identityOnly || argument.Parameter?.RefKind != RefKind.None))
+                argument.Parameter?.RefKind != RefKind.None)
             { ExcludeDeep(argument.Value); }
             if (IsDynamicReferenceArgument(operation))
             { ExcludeDeep(operation); }
@@ -225,7 +220,7 @@ internal sealed partial class TotalLoweringContext
             if (operation is IDeconstructionAssignmentOperation deconstruction)
             {
                 ExcludeDeep(deconstruction.Target);
-                if (!identityOnly || deconstruction.Value.Type?.IsTupleType != true)
+                if (deconstruction.Value.Type?.IsTupleType != true)
                 { ExcludeDeep(deconstruction.Value); }
             }
             if (operation is IAnonymousFunctionOperation ||
@@ -306,7 +301,7 @@ internal sealed partial class TotalLoweringContext
             (conversion.Conversion.IsIdentity || conversion.Conversion is { IsReference: true, IsImplicit: true }))
         { return DefaultComparerOrigin(conversion.Operand, depth + 1); }
         if (CSharpOperationSemantics.DefaultComparerElement(operation) is { } element &&
-            CSharpOperationSemantics.IsComparisonIntegerType(SpecializeReceiverElement(element)))
+            CSharpOperationSemantics.IsComparisonIntegerType(SpecializeSourceType(element)))
         { return true; }
         if (Symbol(operation) is { } symbol && TryGetStoredValue(_defaultComparers, symbol, out var nonNull))
         { return nonNull; }
@@ -331,7 +326,7 @@ internal sealed partial class TotalLoweringContext
     {
         return type is INamedTypeSymbol { TypeArguments.Length: 1 } named &&
             CSharpOperationSemantics.IsFrameworkComparerType(named) &&
-            CSharpOperationSemantics.IsComparisonIntegerType(SpecializeReceiverElement(named.TypeArguments[0]));
+            CSharpOperationSemantics.IsComparisonIntegerType(SpecializeSourceType(named.TypeArguments[0]));
     }
 
     internal void SpecializeNullableDefaultComparerParameter(IParameterSymbol parameter)
@@ -381,12 +376,6 @@ internal sealed partial class TotalLoweringContext
             array.AllInterfaces.Contains(target, SymbolEqualityComparer.Default);
     }
 
-    private static INamedTypeSymbol SameMember(INamedTypeSymbol owner, INamedTypeSymbol member)
-    {
-        return owner.GetTypeMembers(member.Name, member.Arity).Single(candidate =>
-            SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, member.OriginalDefinition));
-    }
-
     internal ITypeSymbol? SpecializeSourceType(ITypeSymbol? type)
     { return SubstituteSourceType(type, runtimeIdentity: false); }
 
@@ -430,7 +419,8 @@ internal sealed partial class TotalLoweringContext
                 if (named.ContainingType is { } owner && Substitute(owner, depth + 1) is INamedTypeSymbol actualOwner &&
                     !SymbolEqualityComparer.Default.Equals(owner, actualOwner))
                 {
-                    definition = SameMember(actualOwner, named);
+                    definition = actualOwner.GetTypeMembers(named.Name, named.Arity).Single(candidate =>
+                        SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, named.OriginalDefinition));
                 }
                 var typeArguments = named.TypeArguments;
                 ITypeSymbol[]? substituted = null;
@@ -455,9 +445,6 @@ internal sealed partial class TotalLoweringContext
             return value;
         }
     }
-
-    private ITypeSymbol? SpecializeReceiverElement(ITypeSymbol? type)
-    { return SpecializeSourceType(type); }
 
     private ITypeSymbol? SpecializeReceiverElementCore(ITypeSymbol? type)
     {
@@ -484,19 +471,17 @@ internal sealed partial class TotalLoweringContext
         return type;
     }
     internal ITypeSymbol? KnownScalarType(ITypeSymbol? type)
-    {
-        if (type == null)
-        { return null; }
-        var known = SpecializeReceiverElement(type);
-        return CSharpOperationSemantics.IsScalar(known) ? known : null;
-    }
+    { return Known(type, valueDomain: false); }
 
     internal ITypeSymbol? KnownValueType(ITypeSymbol? type)
+    { return Known(type, valueDomain: true); }
+
+    private ITypeSymbol? Known(ITypeSymbol? type, bool valueDomain)
     {
         if (type == null)
         { return null; }
-        var known = SpecializeReceiverElement(type);
-        return CSharpOperationSemantics.IsValueDomain(known) ? known : null;
+        var known = SpecializeSourceType(type);
+        return (valueDomain ? CSharpOperationSemantics.IsValueDomain(known) : CSharpOperationSemantics.IsScalar(known)) ? known : null;
     }
 
     internal ITypeSymbol? KnownSourceSpecialization(ITypeSymbol? type)
@@ -508,7 +493,7 @@ internal sealed partial class TotalLoweringContext
 
     internal bool SpecializesToNullDefault(ITypeSymbol? type)
     {
-        return type is ITypeParameterSymbol && SpecializeReceiverElement(type) is { } known &&
+        return type is ITypeParameterSymbol && SpecializeSourceType(type) is { } known &&
             !SymbolEqualityComparer.Default.Equals(known, type) &&
             (known.IsReferenceType || CompilerIdentityBridge.GetNullableUnderlyingType(known) != null ||
                 CSharpOperationSemantics.IsModeledStruct(known));
@@ -523,7 +508,7 @@ internal sealed partial class TotalLoweringContext
         if (!TryGetStoredValue(elements, parameter, out _))
         { (_receiverElementOrder ??= []).Add(parameter); }
         elements[parameter] = value;
-        _types.TypeSpecializer = SpecializeReceiverElement;
+        _types.TypeSpecializer = SpecializeSourceType;
         if (ReturnedType() is ITypeParameterSymbol returned && Result is { } result &&
             Factory.GetVariableInfo(result).Type != Type(returned))
         { Result = Factory.CreateVariable("result", Type(returned)); }
@@ -540,7 +525,7 @@ internal sealed partial class TotalLoweringContext
         }
         HasCallerSpecialization = true;
         (_receiverElements ??= new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default))[declared] = actual;
-        _types.TypeSpecializer = SpecializeReceiverElement;
+        _types.TypeSpecializer = SpecializeSourceType;
         var type = Type(actual);
         ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter.Type, declared) && Factory.GetVariableInfo(binding.Entry).Type != type
                 ? FreshParameterBinding(binding.Parameter, binding.Parameter.Ordinal, type) : binding);
@@ -591,29 +576,6 @@ internal sealed partial class TotalLoweringContext
         return receiver;
     }
 
-    internal void CertifySequenceUpcast(IrTypeId source, IrTypeId target)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(source.IsDefault, nameof(source));
-        RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
-        if (source == target || target == Factory.ObjectType || Factory.GetTypeInfo(target).Kind != IrTypeKind.Reference)
-        { return; }
-        var sourceKind = Factory.GetTypeInfo(source).Kind;
-        if (sourceKind == IrTypeKind.Sequence)
-        {
-            Factory.RegisterRuntimeType(source);
-            Factory.RegisterRuntimeConversion(source, target, converts: true);
-        }
-        else if (source != Factory.ObjectType && sourceKind == IrTypeKind.Reference)
-        {
-            foreach (var runtime in Factory.RuntimeTypes)
-            {
-                if (Factory.GetTypeInfo(runtime).Kind == IrTypeKind.Sequence &&
-                    Factory.TryGetRuntimeConversion(runtime, source, out var converts) && converts)
-                { Factory.RegisterRuntimeConversion(runtime, target, converts: true); }
-            }
-        }
-    }
-
     internal IrTerm BridgeValue(IrTerm value, IrTypeId type)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
@@ -634,7 +596,23 @@ internal sealed partial class TotalLoweringContext
             throw new FrontendLoweringRejectionException(FrontendAbstention.UnsupportedType);
         }
 
-        CertifySequenceUpcast(sourceType, type);
+        if (type != Factory.ObjectType && Factory.GetTypeInfo(type).Kind == IrTypeKind.Reference)
+        {
+            if (Factory.GetTypeInfo(sourceType).Kind == IrTypeKind.Sequence)
+            {
+                Factory.RegisterRuntimeType(sourceType);
+                Factory.RegisterRuntimeConversion(sourceType, type, converts: true);
+            }
+            else if (sourceType != Factory.ObjectType && Factory.GetTypeInfo(sourceType).Kind == IrTypeKind.Reference)
+            {
+                foreach (var runtime in Factory.RuntimeTypes)
+                {
+                    if (Factory.GetTypeInfo(runtime).Kind == IrTypeKind.Sequence &&
+                        Factory.TryGetRuntimeConversion(runtime, sourceType, out var converts) && converts)
+                    { Factory.RegisterRuntimeConversion(runtime, type, converts: true); }
+                }
+            }
+        }
         return Factory.Cast(type, value);
     }
 
