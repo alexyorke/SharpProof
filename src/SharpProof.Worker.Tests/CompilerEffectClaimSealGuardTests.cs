@@ -66,6 +66,72 @@ public sealed class CompilerEffectClaimSealGuardTests
         }
     }
 
+    [TestCase(nameof(WorkerEffectContractKind.EnforcePure))]
+    [TestCase(nameof(WorkerEffectContractKind.DoesNotThrow))]
+    [TestCase(nameof(WorkerEffectContractKind.EffectContract))]
+    public void ValidateAcceptsSealedNonResourceEffectClaim(string kindName)
+    {
+        var claim = CreateNonResourceClaim(Enum.Parse<WorkerEffectContractKind>(kindName));
+        CompilerEffectClaimArtifactCodec.Seal(claim);
+
+        Assert.That((Action)(() => CompilerEffectClaimArtifactCodec.Validate(claim)), Throws.Nothing);
+    }
+
+    [TestCase(nameof(WorkerEffectContractKind.EnforcePure))]
+    [TestCase(nameof(WorkerEffectContractKind.DoesNotThrow))]
+    [TestCase(nameof(WorkerEffectContractKind.EffectContract))]
+    public void ValidateRejectsForgedDigestAndTamperedFieldsForNonResourceEffectClaims(string kindName)
+    {
+        var kind = Enum.Parse<WorkerEffectContractKind>(kindName);
+        var valid = CreateNonResourceClaim(kind);
+        CompilerEffectClaimArtifactCodec.Seal(valid);
+        var incomplete = valid with
+        {
+            Reason = WorkerClaimReason.EffectSummaryIncomplete,
+            Certainty = WorkerEffectEvidenceCertainty.IncompleteMayEffectSummary,
+        };
+        CompilerEffectClaimArtifactCodec.Seal(incomplete);
+
+        var forgedDigest = CreateNonResourceClaim(kind) with
+        {
+            Outcome = WorkerClaimOutcome.Proven,
+            Reason = WorkerClaimReason.None,
+            Certainty = WorkerEffectEvidenceCertainty.TrustedCompleteBoundary,
+            EvidenceSha256 = new string('a', 64),
+        };
+        var tamperedOutcome = valid with
+        {
+            Outcome = WorkerClaimOutcome.Proven,
+            Reason = WorkerClaimReason.None,
+            Certainty = WorkerEffectEvidenceCertainty.TrustedCompleteBoundary,
+        };
+        var tamperedReason = valid with { Reason = WorkerClaimReason.EffectSummaryIncomplete };
+        var tamperedCertainty = incomplete with { Certainty = WorkerEffectEvidenceCertainty.TrustedCompleteBoundary };
+
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var tampered in new[] { forgedDigest, tamperedOutcome, tamperedReason, tamperedCertainty })
+            {
+                var error = Assert.Throws<InvalidDataException>(() => CompilerEffectClaimArtifactCodec.Validate(tampered));
+                Assert.That(error!.Message, Is.EqualTo("Compiler effect-claim evidence digest is invalid."));
+            }
+        }
+    }
+
+    private static CompilerEffectClaimArtifact CreateNonResourceClaim(WorkerEffectContractKind kind)
+    {
+        return new CompilerEffectClaimArtifact
+        {
+            ClaimId = $"seal-guard-{kind}",
+            ContractKind = kind,
+            Outcome = WorkerClaimOutcome.Unknown,
+            Reason = WorkerClaimReason.CounterexampleNotReplayable,
+            Certainty = WorkerEffectEvidenceCertainty.Unavailable,
+            Constraint = new CompilerEffectConstraintArtifact(),
+            Evidence = $"seal-guard-{kind}:evidence",
+        };
+    }
+
     private static CompilerEffectClaimArtifact CreateClaim()
     {
         return new CompilerEffectClaimArtifact

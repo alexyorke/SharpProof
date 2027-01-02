@@ -31,8 +31,8 @@ internal static class CompilerEffectClaimArtifactCodec
             (value.Outcome != WorkerClaimOutcome.Unknown || value.Certainty == WorkerEffectEvidenceCertainty.TrustedCompleteBoundary ||
              value.Reason is not (WorkerClaimReason.EffectSummaryIncomplete or WorkerClaimReason.UnsupportedContract)))
         { throw new InvalidDataException("A compiler resource declaration cannot carry a proof verdict or trusted cost summary."); }
-        if (value.ContractKind == WorkerEffectContractKind.ResourceUpperBound && value.EvidenceSha256 != ComputeSha256(value))
-        { throw new InvalidDataException("Resource claim evidence digest is invalid."); }
+        if (value.EvidenceSha256 != ComputeSha256(value))
+        { throw new InvalidDataException("Compiler effect-claim evidence digest is invalid."); }
     }
 
     private static bool HasValidConstraint(
