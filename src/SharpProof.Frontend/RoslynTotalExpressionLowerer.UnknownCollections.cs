@@ -41,10 +41,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (shape is UnknownCollectionShape.Compiler or UnknownCollectionShape.Class)
         { _builder!.Allocate(block, _context.Site(collection), type, target, CompilerCollectionLength(collection, block)); }
-        if (shape == UnknownCollectionShape.Class)
-        { block = CollectionStep(collection, "construct", [result], IrOpaqueCallEffects.All, block); }
-        else if (shape == UnknownCollectionShape.Struct && collection.ConstructMethod is { IsImplicitlyDeclared: false })
-        { block = CollectionStep(collection, "construct", [], IrOpaqueCallEffects.All, block); }
+        if (shape == UnknownCollectionShape.Class ||
+            shape == UnknownCollectionShape.Struct && collection.ConstructMethod is { IsImplicitlyDeclared: false })
+        { block = CollectionStep(collection, "construct", shape == UnknownCollectionShape.Class ? [result] : [], IrOpaqueCallEffects.All, block); }
         var hasSpread = false;
         for (var index = 0; index < collection.Elements.Length; index++)
         {
@@ -73,22 +72,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { block = CollectionStep(collection, "store", [result, value], IrOpaqueCallEffects.Writes, block); }
         }
         if (shape == UnknownCollectionShape.Builder)
-        {
-            block = CollectionStep(collection, "build", values.ToImmutable(), IrOpaqueCallEffects.All, block);
-            _builder!.Havoc(block, _context.Site(collection), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
-        }
+        { block = CollectionStep(collection, "build", values.ToImmutable(), IrOpaqueCallEffects.All, block); }
         else if (shape == UnknownCollectionShape.Span)
         {
             if (hasSpread)
             { block = CollectionStep(collection, "build", values.ToImmutable(), IrOpaqueCallEffects.All, block); }
             else if (values.Count != 0)
             { block = CollectionStep(collection, "span", values.ToImmutable(), IrOpaqueCallEffects.Allocates, block); }
-            _builder!.Havoc(block, _context.Site(collection), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
         }
-        else if (shape == UnknownCollectionShape.Struct)
-        {
-            _builder!.Havoc(block, _context.Site(collection), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
-        }
+        if (shape is UnknownCollectionShape.Builder or UnknownCollectionShape.Span or UnknownCollectionShape.Struct)
+        { _builder!.Havoc(block, _context.Site(collection), IrHavocKind.Variables, IrHavocOrigin.Approximation, target); }
         else if (collection.Type is IArrayTypeSymbol)
         {
             ElementWrite(block, _context.FreshWriteSite(collection), result);
@@ -222,7 +215,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 ? UnknownCollectionShape.Builder : null;
         }
         if (named.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
-            !construct.Parameters.All(static p => p.RefKind == RefKind.None && (p.IsOptional || p.IsParams)))
+            !construct.Parameters.All(static p => p.RefKind == RefKind.None && p.IsOptional))
         { return null; }
         if (named.TypeKind == TypeKind.Struct && isEmpty && construct.IsImplicitlyDeclared)
         { return UnknownCollectionShape.DefaultStruct; }
@@ -315,13 +308,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { continue; }
             effectBeforeLastSpread = effectAfterSpread;
             var type = spread.Operand.Type;
-            if (spread.ElementConversion.IsUserDefined || !IsFrameworkSequence(type))
+            if (spread.ElementConversion.IsUserDefined || type is null or { TypeKind: TypeKind.Dynamic })
             { return null; }
             lastSpread = index;
-            if (type?.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T or
+            if (type.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T or
                 SpecialType.System_Collections_IEnumerable)
             { eager = true; }
-            else if (!IsCountableSpread(type))
+            else if (!IsCountableSpread(type) || !IsFrameworkSequence(type))
             { uncertainLength = true; }
         }
         if (effectAfterSpread && shape == UnknownCollectionShape.Span && MayElideReadOnlySpan(collection))
