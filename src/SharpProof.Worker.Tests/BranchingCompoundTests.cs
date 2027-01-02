@@ -4,6 +4,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class BranchingCompoundTests
 {
     private const string Types = "using SharpProof.Attributes;\n";

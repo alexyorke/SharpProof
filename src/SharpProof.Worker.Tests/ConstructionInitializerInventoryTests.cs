@@ -7,6 +7,7 @@ namespace SharpProof.Worker.Test;
 // implicit or declared links of a constructor chain: at most one part may
 // depend on order, and constant stores to distinct fields commute with it.
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class ConstructionInitializerInventoryTests
 {
     private const string Types = """

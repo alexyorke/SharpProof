@@ -10,6 +10,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class MetadataCallPreconditionTests
 {
     private const string LibrarySource = """

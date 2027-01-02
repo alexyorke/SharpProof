@@ -12,6 +12,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CompilerOrdinarySourceBoundaryCoverageTests
 {
     [TestCase(1, true)]

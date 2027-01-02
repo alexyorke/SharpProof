@@ -10,6 +10,7 @@ using NUnit.Framework;
 namespace SharpProof.Worker.Test.LongFuzz;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class LongFuzzRuntimeCoverageRegressionTests
 {
     private static readonly ImmutableArray<int> SingleItem = [0];
