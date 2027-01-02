@@ -851,23 +851,25 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     }
 
 
-    private Run? StaticOwner(IFieldSymbol field)
-    {
-        if (!IsInitializedOnly(field))
-        { return null; }
-        var type = field.ContainingType.OriginalDefinition;
-        return SymbolEqualityComparer.Default.Equals(Current.Type, type) ? Current : Initialize(type);
-    }
-
     private bool ReadStatic(IFieldSymbol field, out object? value)
     {
         value = null;
-        if (StaticOwner(field) is not { } owner)
+        if (IsThreadStatic(field))
+        { return false; }
+        var type = field.ContainingType.OriginalDefinition;
+        var owner = SymbolEqualityComparer.Default.Equals(Current.Type, type) ? Current : field.IsReadOnly ? Initialize(type) : null;
+        if (owner == null)
         { return false; }
         if (TryReadFieldValue(owner.Statics, field, out value))
         { return true; }
         value = DefaultOf(field.Type, out var ok);
         return ok;
+    }
+
+    private static bool IsThreadStatic(IFieldSymbol field)
+    {
+        return CSharpOperationSemantics.HasThreadStaticAttribute(field) ||
+            field.AssociatedSymbol is IPropertySymbol property && CSharpOperationSemantics.HasThreadStaticAttribute(property);
     }
 
     private static bool TryReadFieldValue(Dictionary<IFieldSymbol, object?> fields, IFieldSymbol field, out object? value)
@@ -923,12 +925,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))?.OriginalDefinition;
     }
 
-    private static bool IsInitializedOnly(IFieldSymbol field)
-    {
-        return field is { IsStatic: true, IsConst: false, IsReadOnly: true, IsVolatile: false } &&
-            !CSharpOperationSemantics.HasThreadStaticAttribute(field);
-    }
-
     private bool Target(IOperation target, Frame frame, out (object? Owner, ISymbol? Symbol, int Index) place)
     {
         place = default;
@@ -965,8 +961,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         if (field.IsStatic)
         {
             place = (Current, field, 0);
-            return SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, Current.Type) &&
-                (IsInitializedOnly(field) || field.AssociatedSymbol is IPropertySymbol { SetMethod: null });
+            return !IsThreadStatic(field) &&
+                SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, Current.Type);
         }
 
         if (instance == null || !Evaluate(instance, frame, out var receiver))

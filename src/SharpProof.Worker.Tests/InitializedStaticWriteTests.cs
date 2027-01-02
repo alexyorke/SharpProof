@@ -92,7 +92,6 @@ public sealed class InitializedStaticWriteTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 3); Cache.Hits = x; return Cache.Count; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 0); return Tally.Hits; }")]
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); Tally.Hits = x; return Tally.Hits; }")]
-    [TestCase("public static int M(int x) { " + Bounded + "Seeded.Hits = x; return x + 1; }")]
     [TestCase("[DoesNotThrow] public static void M(int x) { Loud.Count = x; }")]
     [TestCase("[EnforcePure] public static void M(int x) { Loud.Count = x; }")]
     [TestCase("[ZeroAllocations] public static void M(int x) { Loud.Count = x; }")]
@@ -111,6 +110,16 @@ public sealed class InitializedStaticWriteTests
         var result = await ResultAsync(member);
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public static int M(int x) { " + Bounded + "Seeded.Hits = x; return x + 1; }")]
+    public async Task OwnStaticWriteInitializerProvesIndependentValueContract(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("[DoesNotThrow] public static void M() { Guarded.Count++; }")]
