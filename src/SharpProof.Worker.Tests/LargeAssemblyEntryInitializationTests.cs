@@ -48,7 +48,7 @@ internal sealed class LargeAssemblyEntryInitializationTests
         if (moduleInitializer)
         {
             source.Append(
-                "public static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] public static void Run() { } }"
+                "public static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] public static void Run() { System.Console.WriteLine(); } }"
             );
         }
         using var project = await WorkerTests.TestProject.CreateAsync(source.ToString());
