@@ -21,8 +21,7 @@ public sealed class FloatingArrayMutationAdmissionCoverageTests
 
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(result.IsExact, Is.False);
-        Assert.That(result.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedMutation));
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
         Assert.That(result.ConstructionLimitExceeded, Is.False);
     }
 }

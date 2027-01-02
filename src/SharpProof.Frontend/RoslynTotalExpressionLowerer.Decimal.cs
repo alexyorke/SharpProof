@@ -11,8 +11,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 binary.LeftOperand.Type!.SpecialType == SpecialType.System_Decimal
                     ? CSharpOperationSemantics.DecimalFaults(binary.OperatorKind, binary.RightOperand, binary.LeftOperand) : [],
             IUnaryOperation unary when CSharpOperationSemantics.IsFloatingUnary(unary) => [],
-            IIncrementOrDecrementOperation increment when CSharpOperationSemantics.IsFloatingIncrement(increment) =>
-                increment.Type!.SpecialType == SpecialType.System_Decimal ? [IrExceptionKind.Overflow] : [],
+            IIncrementOrDecrementOperation increment when CSharpOperationSemantics.FloatingIncrementType(increment, AllowOpaqueCalls) is { } type =>
+                type.SpecialType == SpecialType.System_Decimal ? [IrExceptionKind.Overflow] : [],
             ICompoundAssignmentOperation compound when CSharpOperationSemantics.FloatingCompoundType(compound, AllowOpaqueCalls) is { } type =>
                 type.SpecialType == SpecialType.System_Decimal
                     ? CSharpOperationSemantics.DecimalFaults(compound.OperatorKind, compound.Value) : [],
