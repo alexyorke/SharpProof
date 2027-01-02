@@ -175,9 +175,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                 compilationContext =>
                     {
                         compilationContext = RepositoryParameterGuard.ValidateInitialized(compilationContext, compilationContext.Compilation is null, nameof(compilationContext), "Value must be initialized.");
-                        AnalyzerFeaturePipeline.ReconcileSelectedSemicolonAccessors(
-                                               compilationContext,
-                                               session);
                         if (configuration.ContractsEnabled)
                         {
                             EquivalenceDiagnostics.ValidateCompilation(compilationContext, session);
