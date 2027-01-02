@@ -419,4 +419,65 @@ public sealed class ContractApiIdentityAnalyzerTests
 
         Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Does.Not.Contain("SP0047"));
     }
+
+    [Test]
+    public async Task PureLambdaUsingRejectedContractApiReportsRejection()
+    {
+        const string source = """
+            using System;
+            using SharpProof.Attributes;
+
+            namespace SharpProof.Attributes {
+                public static class Contract {
+                    public static void Requires(bool condition) { }
+                }
+            }
+
+            public static class Subject {
+                public static Func<int, int> Create() =>
+                    [EnforcePure] static (int value) => {
+                        SharpProof.Attributes.Contract.Requires(value > 0);
+                        return value;
+                    };
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            source,
+            mode: null,
+            enabledIds: ["SP0047"],
+            profile: "advisory",
+            features: "all"
+        );
+
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
+        Assert.That(
+            diagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture),
+            Does.Contain("ContractApiIdentityRejected")
+        );
+    }
+
+    [Test]
+    public async Task PureLambdaWithoutRejectedContractApiRemainsClean()
+    {
+        const string source = """
+            using System;
+            using SharpProof.Attributes;
+
+            public static class Subject {
+                public static Func<int, int> Create() =>
+                    [EnforcePure] static (int value) => value + 1;
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            source,
+            mode: null,
+            enabledIds: ["SP0047"],
+            profile: "advisory",
+            features: "all"
+        );
+
+        Assert.That(diagnostics, Is.Empty);
+    }
 }
