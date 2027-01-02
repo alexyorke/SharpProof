@@ -94,11 +94,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return sourceBinaryCall; }
         if (AllowOpaqueCalls && operation is IBinaryOperation
             {
-                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } liftedSourceBinary, IsLifted: true,
+                OperatorMethod: { } liftedBinaryMethod, IsLifted: true,
                 OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
             } liftedBinaryOperator &&
-            EmitLiftedSourceOperator(liftedBinaryOperator, liftedSourceBinary, [liftedBinaryOperator.LeftOperand, liftedBinaryOperator.RightOperand], block, depth) is { } liftedSourceBinaryCall)
-        { return liftedSourceBinaryCall; }
+            EmitLiftedOperator(liftedBinaryOperator, liftedBinaryMethod, [liftedBinaryOperator.LeftOperand, liftedBinaryOperator.RightOperand], block, depth) is { } liftedBinaryCall)
+        { return liftedBinaryCall; }
         if (SourceOperator != null && operation is IUnaryOperation
             {
                 OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceUnary, IsLifted: false
@@ -107,10 +107,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return sourceUnaryCall; }
         if (AllowOpaqueCalls && operation is IUnaryOperation
             {
-                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } liftedSourceUnary, IsLifted: true
+                OperatorMethod: { } liftedUnaryMethod, IsLifted: true
             } liftedUnaryOperator &&
-            EmitLiftedSourceOperator(liftedUnaryOperator, liftedSourceUnary, [liftedUnaryOperator.Operand], block, depth) is { } liftedSourceUnaryCall)
-        { return liftedSourceUnaryCall; }
+            EmitLiftedOperator(liftedUnaryOperator, liftedUnaryMethod, [liftedUnaryOperator.Operand], block, depth) is { } liftedUnaryCall)
+        { return liftedUnaryCall; }
         if (AllowOpaqueCalls && operation is IBinaryOperation
             {
                 IsLifted: false, Type.SpecialType: SpecialType.System_Boolean,
@@ -339,7 +339,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         if (method.DeclaringSyntaxReferences.IsEmpty)
         { return MetadataCallee?.Invoke(method) == null; }
-        return (TypeInitializationFree?.Invoke(method.ContainingType) == true || IsInitializedOwnType(method.ContainingType)) &&
+        return (TypeInitializationFree?.Invoke(method.ContainingType) == true ||
+                IsInitializedOwnType(method.ContainingType) ||
+                Calls?.HasNoNestedFieldInitialization(method.ContainingType) == true) &&
             HasNoPreconditions?.Invoke(method, _context) == true;
     }
 }

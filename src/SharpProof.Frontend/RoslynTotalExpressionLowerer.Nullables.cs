@@ -337,12 +337,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return LiftedNullCheck(nullCheck, block, depth);
             case IBinaryOperation { IsLifted: true, OperatorMethod: null } binary:
                 return LiftedBinary(binary, block, depth);
-            case IBinaryOperation { IsLifted: true, OperatorMethod: { } liftedOperator } liftedBinary when AllowOpaqueCalls:
-                return EmitLiftedMetadataOperator(liftedBinary, liftedOperator, [liftedBinary.LeftOperand, liftedBinary.RightOperand], block, depth);
             case IUnaryOperation { IsLifted: true, OperatorMethod: null } unary:
                 return LiftedUnary(unary, block, depth);
-            case IUnaryOperation { IsLifted: true, OperatorMethod: { } liftedUnaryOperator } liftedUnary when AllowOpaqueCalls:
-                return EmitLiftedMetadataOperator(liftedUnary, liftedUnaryOperator, [liftedUnary.Operand], block, depth);
             case IInvocationOperation { Instance: { } instance, Arguments.Length: <= 1 } member when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { } underlying && CSharpOperationSemantics.IsScalar(underlying) &&
                 member.TargetMethod.ContainingType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
@@ -641,15 +637,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var targetBase = liftedOutput ? targetNullable! : resultType;
         if (sourceBase.IsRefLikeType || targetBase.IsRefLikeType ||
             !CSharpOperationSemantics.IsValueDomain(sourceBase) || !CSharpOperationSemantics.IsValueDomain(targetBase) ||
-            !CSharpOperationSemantics.IsValueDomain(resultType))
-        { return null; }
-        if (method.DeclaringSyntaxReferences.IsEmpty)
-        {
-            if (MetadataCallee?.Invoke(method) != null)
-            { return null; }
-        }
-        else if ((TypeInitializationFree?.Invoke(method.ContainingType) != true && !IsInitializedOwnType(method.ContainingType)) ||
-            HasNoPreconditions?.Invoke(method, _context) != true)
+            !CSharpOperationSemantics.IsValueDomain(resultType) || !CanCallOpaqueUserOperator(method))
         { return null; }
         var parameter = method.Parameters[0];
         (int Ordinal, IrVarId? Local)? exposure = null;
@@ -685,62 +673,42 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ? OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All
             : IrOpaqueCallEffects.All;
         ImmutableArray<(int Ordinal, IrVarId? Local)> exposed = exposure is { } item ? [item] : default;
-        if (!liftedInput)
+        var resultIrType = _context.Type(resultType);
+        TotalBodyValue Invoke(IrTerm input, IrBlockId current)
         {
             var arg = exactInput
-                ? new TotalBodyValue(operand.Value, operand.Continuation, FrontendSubsetClassification.Exact)
-                : ApplyStandardConversion(operation, csharp!, operand.Value, sourceBase, paramType, isChecked, operand.Continuation);
+                ? new TotalBodyValue(input, current, FrontendSubsetClassification.Exact)
+                : ApplyStandardConversion(operation, csharp!, input, sourceBase, paramType, isChecked, current);
             if (!arg.Classification.IsExact)
             { return arg; }
-            var calledDirect = EmitOpaqueCall(operation, method, [arg.Value], arg.Continuation, null, effects, exposedOutputs: exposed);
-            var convertedDirect = exactOutput
-                ? calledDirect
-                : ApplyStandardConversion(operation, csharp!, calledDirect.Value, returnType, targetBase, isChecked, calledDirect.Continuation);
-            if (!convertedDirect.Classification.IsExact)
-            { return convertedDirect; }
-            return !liftedOutput ? convertedDirect
+            var called = EmitOpaqueCall(operation, method, [arg.Value], arg.Continuation, null, effects, exposedOutputs: exposed);
+            var converted = exactOutput
+                ? called
+                : ApplyStandardConversion(operation, csharp!, called.Value, returnType, targetBase, isChecked, called.Continuation);
+            if (!converted.Classification.IsExact)
+            { return converted; }
+            return !liftedOutput ? converted
                 : CSharpOperationSemantics.ModeledNullableUnderlying(resultType) != null
-                    ? WrapNullable(operation, resultType, convertedDirect.Value, convertedDirect.Continuation)
-                    : Capture(operation, new(Unknown(operation, convertedDirect.Continuation, _context.Type(resultType)),
-                        convertedDirect.Continuation, FrontendSubsetClassification.Exact));
+                    ? WrapNullable(operation, resultType, converted.Value, converted.Continuation)
+                    : Capture(operation, new(Unknown(operation, converted.Continuation, resultIrType),
+                        converted.Continuation, FrontendSubsetClassification.Exact));
         }
+        if (!liftedInput)
+        { return Invoke(operand.Value, operand.Continuation); }
         var parts = CSharpOperationSemantics.ModeledNullableUnderlying(operandType) != null
             ? ReferenceParts(operandType, operand.Value)
             : UnknownNullableParts(operation, sourceBase, operand.Continuation);
         var site = _context.Site(operation);
-        var resultIrType = _context.Type(resultType);
         var result = _context.Temporary(resultIrType);
         var present = _builder!.CreateBlock("nullable:conversion");
         var absent = _builder.CreateBlock("nullable:conversion-null");
         var join = _builder.CreateBlock("nullable:conversion-join");
         _builder.Branch(operand.Continuation, site, parts.HasValue, present, absent);
-        var argPresent = exactInput
-            ? new TotalBodyValue(parts.Value, present, FrontendSubsetClassification.Exact)
-            : ApplyStandardConversion(operation, csharp!, parts.Value, sourceBase, paramType, isChecked, present);
-        if (!argPresent.Classification.IsExact)
-        { return argPresent; }
-        var called = EmitOpaqueCall(operation, method, [argPresent.Value], argPresent.Continuation, null, effects);
-        var converted = exactOutput
-            ? called
-            : ApplyStandardConversion(operation, csharp!, called.Value, returnType, targetBase, isChecked, called.Continuation);
-        if (!converted.Classification.IsExact)
-        { return converted; }
-        if (liftedOutput && CSharpOperationSemantics.ModeledNullableUnderlying(resultType) != null)
-        {
-            var wrapped = WrapNullable(operation, resultType, converted.Value, converted.Continuation);
-            _builder.Assign(wrapped.Continuation, site, result, wrapped.Value);
-            _builder.Goto(wrapped.Continuation, site, join);
-        }
-        else if (liftedOutput)
-        {
-            _builder.Assign(converted.Continuation, site, result, Unknown(operation, converted.Continuation, resultIrType));
-            _builder.Goto(converted.Continuation, site, join);
-        }
-        else
-        {
-            _builder.Assign(converted.Continuation, site, result, _context.BridgeValue(converted.Value, resultIrType));
-            _builder.Goto(converted.Continuation, site, join);
-        }
+        var invoked = Invoke(parts.Value, present);
+        if (!invoked.Classification.IsExact)
+        { return invoked; }
+        _builder.Assign(invoked.Continuation, site, result, _context.BridgeValue(invoked.Value, resultIrType));
+        _builder.Goto(invoked.Continuation, site, join);
         if (unwrapGetter != null)
         {
             var fault = EmitOpaqueCall(operation, unwrapGetter, [], absent, null, IrOpaqueCallEffects.All).Continuation;
@@ -759,20 +727,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
     }
 
-    private TotalBodyValue? EmitLiftedMetadataOperator(IOperation operation, IMethodSymbol method,
-        ImmutableArray<IOperation> operands, IrBlockId block, int depth)
-    {
-        return EmitLiftedOperator(operation, method, operands, block, depth, allowSource: false);
-    }
-
-    private TotalBodyValue? EmitLiftedSourceOperator(IOperation operation, IMethodSymbol method,
-        ImmutableArray<IOperation> operands, IrBlockId block, int depth)
-    {
-        return EmitLiftedOperator(operation, method, operands, block, depth, allowSource: true);
-    }
-
     private TotalBodyValue? EmitLiftedOperator(IOperation operation, IMethodSymbol method,
-        ImmutableArray<IOperation> operands, IrBlockId block, int depth, bool allowSource)
+        ImmutableArray<IOperation> operands, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || ShadowCallSkeleton ||
@@ -783,17 +739,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             method.Parameters.Any(parameter => (parameter.RefKind != RefKind.None && !parameter.RefKind.IsReadOnlyParameter()) ||
                 parameter.Type.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
             method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
-            !CSharpOperationSemantics.IsValueDomain(operation.Type))
-        { return null; }
-        if (method.DeclaringSyntaxReferences.IsEmpty)
-        {
-            if (allowSource || MetadataCallee?.Invoke(method) != null)
-            { return null; }
-        }
-        else if (!allowSource ||
-            (TypeInitializationFree?.Invoke(method.ContainingType) != true && !IsInitializedOwnType(method.ContainingType) &&
-            Calls?.HasNoNestedFieldInitialization(method.ContainingType) != true) ||
-            HasNoPreconditions?.Invoke(method, _context) != true)
+            !CSharpOperationSemantics.IsValueDomain(operation.Type) ||
+            !CanCallOpaqueUserOperator(method))
         { return null; }
         foreach (var operand in operands)
         {
