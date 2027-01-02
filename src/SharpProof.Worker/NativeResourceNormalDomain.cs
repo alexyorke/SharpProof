@@ -32,20 +32,11 @@ internal static class NativeResourceNormalDomain
             if (ir.Factory.GetTypeInfo(ir.Factory.GetVariableInfo(parameter.Entry).Type).Kind == IrTypeKind.Integer)
             { nonnegative.Add(parameter.Entry); }
         }
-        var regions = new Stack<ResourceProgram>();
-        regions.Push(program);
-        while (regions.Count != 0)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (--remaining < 0)
-            { return "ResourceNormalDomainBudgetExceeded"; }
-            var region = regions.Pop();
-            if (region.Kind is not (ResourceProgramKind.Zero or ResourceProgramKind.AllocateArray or ResourceProgramKind.Sequence or ResourceProgramKind.Choice or ResourceProgramKind.Repeat or ResourceProgramKind.Activation or ResourceProgramKind.CreditLoop or ResourceProgramKind.BooleanDistribution) ||
-                region.Kind == ResourceProgramKind.Repeat && region.RepeatKind == ResourceRepeatKind.TailRecurrence)
-            { return "ResourceNormalDomainRegionUnsupported"; }
-            foreach (var child in region.Children)
-            { regions.Push(child); }
-        }
+        var root = program;
+        while (root.Kind == ResourceProgramKind.Activation && root.Children.Length == 1)
+        { root = root.Children[0]; }
+        if (root.Kind == ResourceProgramKind.UpperEnvelope)
+        { return "ResourceNormalDomainRegionUnsupported"; }
         var definitions = new Dictionary<IrVarId, IrTerm>();
         var locations = new Dictionary<IrVarId, (IrBlockId Block, int Index)>();
         var repeated = new HashSet<IrVarId>();
@@ -122,7 +113,7 @@ internal static class NativeResourceNormalDomain
                     case IrAssumeInstruction { Condition: IrBooleanTerm { Value: true } }:
                     case IrAssertInstruction { Condition: IrBooleanTerm { Value: true } }:
                         break;
-                    case IrAllocationInstruction { Length: { } extent, InitialValues.IsEmpty: true } allocation
+                    case IrAllocationInstruction { Length: { } extent } allocation
                         when Nonnegative(extent, ir.Factory, definitions, nonnegative, ref remaining, cancellation, 0, context) &&
                             ir.Factory.GetTypeInfo(allocation.AllocatedType) is { Kind: IrTypeKind.Sequence, ElementType: { } element } &&
                             BvEncoder.IsBooleanOrInteger(ir.Factory.GetTypeInfo(element)):
@@ -275,12 +266,6 @@ internal static class NativeResourceNormalDomain
         return term is IrVariableTerm variable && (nonnegative.Contains(variable.Variable) ||
             TryGetActiveDefinition(variable.Variable, context, definitions, ref remaining, cancellation, out var definition, out var site) &&
             Nonnegative(definition, factory, definitions, nonnegative, ref remaining, cancellation, depth + 1, context?.At(site)));
-    }
-
-    private static bool? Boolean(IrTerm term, IrFactory factory, Dictionary<IrVarId, IrTerm> definitions, HashSet<IrVarId> nonnegative,
-        ref int remaining, CancellationToken cancellation, int depth = 0)
-    {
-        return EvaluateBoolean(term, factory, definitions, nonnegative, ref remaining, cancellation, depth, null);
     }
 
     private static bool? EvaluateBoolean(IrTerm term, IrFactory factory, Dictionary<IrVarId, IrTerm> definitions, HashSet<IrVarId> nonnegative,

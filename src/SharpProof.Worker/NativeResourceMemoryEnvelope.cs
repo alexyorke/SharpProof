@@ -32,8 +32,7 @@ internal static class NativeResourceMemoryEnvelope
                 switch (instruction)
                 {
                     case IrAllocationInstruction allocation:
-                        if (allocation.Length == null || !allocation.InitialValues.IsEmpty ||
-                            !PrimitiveArray(factory, allocation.AllocatedType))
+                        if (allocation.Length == null || !PrimitiveArray(factory, allocation.AllocatedType))
                         { return false; }
                         break;
                     case IrAssignInstruction assignment:

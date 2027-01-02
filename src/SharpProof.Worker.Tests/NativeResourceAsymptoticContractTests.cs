@@ -13,6 +13,9 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("ArrayAllocations", "for(int i=0;i<n;i++) { var a=new int[1]; }", "Omega(n)", "Theta(n)")]
     [TestCase("AllocatedElements", "for(int i=0;i<n;i++) { var a=new int[2]; }", "Omega(n)", "Theta(n)")]
     [TestCase("AllocatedElements", "var a=new int[n];", "Omega(n)", "Theta(n)")]
+    [TestCase("LoopBodyEntries", "bool value = n > 0 && n < 100; for(int i=0;i<n;i++) {}", "Omega(n)", "Theta(n)")]
+    [TestCase("LoopBodyEntries", "bool value = n > 0 || n < 100; for(int i=0;i<n;i++) {}", "Omega(n)", "Theta(n)")]
+    [TestCase("LoopBodyEntries", "var a = new int[3]{1,2,3}; for(int i=0;i<n;i++) {}", "Omega(n)", "Theta(n)")]
     [TestCase("LoopBodyEntries", "for(int i=0;i<n;i++) { for(int j=0;j<i;j++) {} }", "Omega(n)", null)]
     public async Task NativeLowerAndTightGrowthRequireBothBoundsAndAnAdmittedDomain(
         string metric,
@@ -82,6 +85,10 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("for(int i=0;i<n;i++) { for(int j=0;j<n;j++) {} }", true)]
     [TestCase("for(int i=0;i<n;i++) { var a=new int[1]; }", true)]
     [TestCase("var a=new int[n];", true)]
+    [TestCase("bool value = n > 0 && n < 100; for(int i=0;i<n;i++) {}", true)]
+    [TestCase("bool value = n > 0 || n < 100; for(int i=0;i<n;i++) {}", true)]
+    [TestCase("var a = new int[3]{1,2,3}; for(int i=0;i<n;i++) {}", true)]
+    [TestCase("object boxed = n; for(int i=0;i<n;i++) {}", false)]
     [TestCase("if(n>0) return; for(int i=0;i<n;i++) {}", false)]
     [TestCase("var a=new int[1]; int value=a[n];", false)]
     [TestCase("int value=1/n;", false)]
