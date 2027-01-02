@@ -21,6 +21,8 @@ public sealed class VolatileFieldReadTests
             [System.ThreadStatic] public static volatile bool LocalFlag;
             public bool Stopped => Stop;
         }
+        public struct Pair { public volatile int V; }
+        public sealed class PairBox { public Pair P; }
         """;
 
     [TestCase("[DoesNotThrow] public static int M(Cell c) { Contract.Requires(c != null); return c.Shared; }", "Proven")]
@@ -90,6 +92,12 @@ public sealed class VolatileFieldReadTests
         "Refuted"
     )]
     [TestCase("[DoesNotThrow] public static void M(Cell c) { Contract.Requires(c != null); c.Shared++; }", "Unknown")]
+    [TestCase("[DoesNotThrow] public static int M(Pair p) { return p.V; }", "Proven")]
+    [TestCase("[DoesNotThrow] public static void M(Pair p) { p.V = 1; }", "Proven")]
+    [TestCase("[DoesNotThrow] public static int M(PairBox b) { Contract.Requires(b != null); return b.P.V; }", "Proven")]
+    [TestCase("[DoesNotThrow] public static int M(PairBox b) { return b.P.V; }", "Refuted")]
+    [TestCase("public static int M(Pair p) { Contract.Ensures(Contract.Result<int>() == 1); p.V = 1; return p.V; }", "Unknown")]
+    [TestCase("public static bool M(Pair p) { Contract.Ensures(Contract.Result<bool>()); return p.V == p.V; }", "Unknown")]
     public async Task AVolatileReadIsAFreshSynchronizedValue(string member, string outcome)
     {
         ArgumentNullException.ThrowIfNull(member);

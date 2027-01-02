@@ -5,15 +5,10 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsMonitorAttempt(IInvocationOperation invocation)
     {
         ArgumentNullGuard.NotNull(invocation, nameof(invocation));
-        return IsMonitorShape(invocation) &&
-            (SharesAssemblyWithObject(invocation) ||
-                IsFrameworkMonitorAssembly(invocation.TargetMethod.ContainingType.ContainingAssembly.Identity));
-    }
-
-    private static bool SharesAssemblyWithObject(IInvocationOperation invocation)
-    {
         var method = invocation.TargetMethod;
-        return SymbolEqualityComparer.Default.Equals(method.ContainingType.ContainingAssembly, method.Parameters[0].Type.ContainingAssembly);
+        return IsMonitorShape(invocation) &&
+            (SymbolEqualityComparer.Default.Equals(method.ContainingType.ContainingAssembly, method.Parameters[0].Type.ContainingAssembly) ||
+                MatchesFrameworkAssembly(method.ContainingType.ContainingAssembly.Identity, s_frameworkMonitorAssemblies));
     }
 
     private static bool IsMonitorShape(IInvocationOperation invocation)
@@ -30,11 +25,6 @@ internal static partial class CSharpOperationSemantics
                 method.Parameters.Length == 2 && invocation.Arguments.Length == 2 &&
                 method.Parameters[1].RefKind == RefKind.Ref && method.Parameters[1].Type.SpecialType == SpecialType.System_Boolean &&
                 invocation.Arguments[1].Value is ILocalReferenceOperation);
-    }
-
-    private static bool IsFrameworkMonitorAssembly(AssemblyIdentity identity)
-    {
-        return MatchesFrameworkAssembly(identity, s_frameworkMonitorAssemblies);
     }
 
     internal static bool IsFrameworkInterlocked(ITypeSymbol? type, Compilation? compilation)
