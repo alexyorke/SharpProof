@@ -504,12 +504,8 @@ internal sealed partial class TotalLoweringContext
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
-            (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) || IsDynamicOutput(binding.Parameter) ||
-                IsProjectedDynamicReference(binding.Parameter) ||
+            (CSharpOperationSemantics.IsValueDomainOrDynamic(binding.Parameter.Type) ||
                 IsAdmittedArrayParameter(binding.Parameter) ||
-                // A by-value dynamic slot stores an object in every callable. Operations
-                // that need the runtime binder still require their own lowering.
-                binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
         (ProjectsReferenceReturn || ReturnedType() is not { } returned || (Target.RefKind == RefKind.None
             ? CSharpOperationSemantics.IsAdmittedReferenceReturnType(returned)
@@ -537,11 +533,6 @@ internal sealed partial class TotalLoweringContext
                 IsWritableArrayReference(parameter) || ForgetsReferenceOutputs && parameter.RefKind.IsReadOnlyParameter());
     }
 
-    internal bool AdmitsDynamicCommand => Target is
-    {
-        IsAsync: true, MethodKind: MethodKind.Ordinary, ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
-    } && IsTaskType(task);
-
     internal bool AdmitsOutParameters { get; set; }
 
     internal bool AdmitsReferenceParameters { get; set; }
@@ -552,15 +543,7 @@ internal sealed partial class TotalLoweringContext
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return parameter.Type.TypeKind == TypeKind.Dynamic &&
-            (IsWritableRootReference(parameter) ||
-                parameter.RefKind == RefKind.Ref && IsProjectedDynamicReference(parameter) && IsSharedReference(parameter));
-    }
-
-    private bool IsProjectedDynamicReference(IParameterSymbol parameter)
-    {
-        return ProjectsReferenceReturn && Target.ReturnType.TypeKind == TypeKind.Dynamic &&
-            parameter.Type.TypeKind == TypeKind.Dynamic &&
-            (parameter.RefKind == RefKind.Ref || parameter.RefKind.IsReadOnlyParameter());
+            (IsWritableRootReference(parameter) || parameter.RefKind == RefKind.Ref && IsSharedReference(parameter));
     }
 
     internal bool IsWritableRootReference(IParameterSymbol parameter)
@@ -569,10 +552,8 @@ internal sealed partial class TotalLoweringContext
         return (AdmitsReferenceParameters || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction) &&
             !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
-            (CSharpOperationSemantics.IsScalar(parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(parameter.Type) ||
-                CSharpOperationSemantics.IsAdmittedArray(parameter.Type) ||
-                IsRootStructOrTypeParameter(parameter.Type) ||
-                parameter is { RefKind: RefKind.Out, Type.TypeKind: TypeKind.Dynamic } || IsProjectedDynamicReference(parameter));
+            (CSharpOperationSemantics.IsValueDomainOrDynamic(parameter.Type) ||
+                CSharpOperationSemantics.IsAdmittedArray(parameter.Type));
     }
 
     internal bool WritesBackReferences { get; set; }
@@ -655,7 +636,7 @@ internal sealed partial class TotalLoweringContext
             !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) &&
             !CSharpOperationSemantics.IsPointerType(parameter.Type) &&
             !(root && (CSharpOperationSemantics.IsAdmittedArray(parameter.Type) ||
-                readOnly && (IsRootStructOrTypeParameter(parameter.Type) || IsProjectedDynamicReference(parameter)))))
+                readOnly && CSharpOperationSemantics.IsValueDomainOrDynamic(parameter.Type))))
         { return false; }
         var name = parameter.Name;
         bool Names(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? expression)
@@ -682,13 +663,6 @@ internal sealed partial class TotalLoweringContext
             Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax reference => !(root && readOnly) && Names(reference.Expression),
             _ => false
         });
-    }
-
-    private static bool IsRootStructOrTypeParameter(ITypeSymbol type)
-    {
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type is ITypeParameterSymbol || CSharpOperationSemantics.IsPointerType(type) ||
-            type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type);
     }
 
     private IOperation? _lastOwnedBody;
