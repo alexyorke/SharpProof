@@ -33,6 +33,73 @@ public sealed class CompilerCallableLowererEdgeCaseRegressionTests
         }
     }
 
+    [Test]
+    public void ConfiguredAwaitForkJoinPreservesUnsupportedCallableFailureReason()
+    {
+        var (compilation, discovery) = CreateCompilation(
+            """
+            using System.Threading.Tasks;
+            using SharpProof.Attributes;
+            internal static class Subject {
+                [ResourceUpperBound(ResourceMetric.ArrayAllocations, 0)]
+                internal static async Task Verify(int value)
+                {
+                    await Task.WhenAll(Task.Run(() => Child(value)), Task.Run(() => Child(3))).ConfigureAwait(false);
+                }
+
+                private static void Child(int value)
+                {
+                }
+            }
+            """
+        );
+        var original = discovery.Targets.Values.Single(candidate => candidate.Method.MetadataName == "Verify");
+        var unsupported = original with { IsVerifierSupported = false };
+        var preparation = new CompilerCallableLowerer(compilation).Prepare(
+            unsupported,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(preparation.ForkJoinProjection, Is.Not.Null, preparation.ResourceUnknownReason ?? preparation.FailureReason.ToString());
+            Assert.That(preparation.ForkJoinProjection!.ConfiguredAwait, Is.True);
+            Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+            Assert.That(preparation.IsSuccess, Is.False);
+        }
+    }
+
+    [Test]
+    public void SupportedConfiguredAwaitForkJoinRemainsAdmitted()
+    {
+        var preparation = Prepare(
+            """
+            using System.Threading.Tasks;
+            using SharpProof.Attributes;
+            internal static class Subject {
+                [ResourceUpperBound(ResourceMetric.ArrayAllocations, 0)]
+                internal static async Task Verify(int value)
+                {
+                    await Task.WhenAll(Task.Run(() => Child(value)), Task.Run(() => Child(3))).ConfigureAwait(false);
+                }
+
+                private static void Child(int value)
+                {
+                }
+            }
+            """,
+            "Verify"
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(preparation.ForkJoinProjection, Is.Not.Null, preparation.ResourceUnknownReason ?? preparation.FailureReason.ToString());
+            Assert.That(preparation.ForkJoinProjection!.ConfiguredAwait, Is.True);
+            Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.None));
+            Assert.That(preparation.IsSuccess, Is.True);
+        }
+    }
+
     private static CompilerCallablePreparation Prepare(string source, string methodName)
     {
         ArgumentNullException.ThrowIfNull(methodName);
