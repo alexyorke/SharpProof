@@ -102,7 +102,7 @@ public sealed class BulkCoreApiTests
         {
             Assert.That(CallableSubset.IsSupported(plain, plainDeclaration), Is.True);
             Assert.That(CallableSubset.IsSupported(dynamicMethod, dynamicDeclaration), Is.False);
-            Assert.That(CallableSubset.IsSupported(refLikeMethod, refLikeDeclaration), Is.False);
+            Assert.That(CallableSubset.IsSupported(refLikeMethod, refLikeDeclaration), Is.True);
             Assert.That(CallableSubset.IsSupported(genericMethod, genericDeclaration), Is.False);
             Assert.That(CallableSubset.IsSupported(callbackInvoke, callbackDeclaration), Is.False);
         }

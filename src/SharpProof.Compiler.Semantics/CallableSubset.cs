@@ -2,44 +2,29 @@ namespace SharpProof.Compiler.Semantics;
 
 internal static class CallableSubset
 {
-    internal static bool IsSupported(IMethodSymbol method, SyntaxNode declaration, bool allowOutParameter = false, bool allowAsync = false,
-        bool allowRefLikeInputs = false)
+    internal static bool IsSupported(IMethodSymbol method, SyntaxNode declaration)
     {
         method = ArgumentNullGuard.NotNull(method, nameof(method));
         declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
-        var outParameters = allowOutParameter && HasOneScalarOutParameter(method) ? 1 : 0;
         return !CSharpOperationSemantics.HasSynchronizedValueTypeMember(method.ContainingType) &&
-            (!method.IsAsync || allowAsync && (TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true) || TotalLoweringContext.IsAsyncIterator(method))) && method.TypeParameters.Length == 0 && !method.ReturnsByRef && !method.ReturnsByRefReadonly &&
+            (!method.IsAsync || TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true) || TotalLoweringContext.IsAsyncIterator(method)) &&
+            method.TypeParameters.Length == 0 && !method.ReturnsByRef && !method.ReturnsByRefReadonly &&
             !IsUnsupportedType(method.ReturnType) &&
-            method.Parameters.Count(parameter => parameter.RefKind != RefKind.None && !IsForwardable(parameter)) == outParameters &&
-            !method.Parameters.Any(parameter => !IsForwardable(parameter) && IsUnsupportedType(parameter.Type)) &&
+            !method.Parameters.Any(static parameter => IsUnsupportedType(parameter.Type, allowRefLike: true)) &&
             !ContainsUnsafeSyntax(declaration) && declaration is not TypeDeclarationSyntax &&
             method.MethodKind is MethodKind.Ordinary or MethodKind.AnonymousFunction or MethodKind.Constructor or
                 MethodKind.StaticConstructor or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.ExplicitInterfaceImplementation;
-
-        bool IsForwardable(IParameterSymbol parameter)
-        {
-            return allowRefLikeInputs && parameter.ScopedKind == ScopedKind.None && parameter.RefKind is RefKind.None or RefKind.Ref &&
-                parameter.Type is INamedTypeSymbol { IsRefLikeType: true } type && !type.TypeArguments.Any(IsUnsupportedType);
-        }
     }
 
-    internal static bool HasOneScalarOutParameter(IMethodSymbol method)
-    {
-        method = ArgumentNullGuard.NotNull(method, nameof(method));
-        var references = method.Parameters.Where(static parameter => parameter.RefKind != RefKind.None).ToImmutableArray();
-        return references.Length == 1 && references[0].RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(references[0].Type);
-    }
-
-    private static bool IsUnsupportedType(ITypeSymbol type)
+    private static bool IsUnsupportedType(ITypeSymbol type, bool allowRefLike = false)
     {
         if (type.TypeKind is TypeKind.Dynamic or TypeKind.TypeParameter || CSharpOperationSemantics.IsPointerType(type))
         { return true; }
         if (type is IArrayTypeSymbol array)
         { return IsUnsupportedType(array.ElementType); }
         var named = (INamedTypeSymbol)type;
-        return named.IsRefLikeType || named.TypeArguments.Any(IsUnsupportedType);
+        return !allowRefLike && named.IsRefLikeType || named.TypeArguments.Any(static argument => IsUnsupportedType(argument));
     }
 
     private static bool ContainsUnsafeSyntax(SyntaxNode declaration)
