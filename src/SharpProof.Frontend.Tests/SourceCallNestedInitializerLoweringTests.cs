@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
@@ -88,5 +89,38 @@ public sealed class SourceCallNestedInitializerLoweringTests
         {
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(!expectedIncomplete));
         }
+    }
+
+    // An extension-block member's declaring type is the synthesized
+    // extension type nested in Guard. Admission is type-local to that type,
+    // but the call still takes an initializer unchecked: Guard's explicit
+    // constructor does run at runtime for such calls, so its effects must
+    // stay incomplete rather than be assumed away.
+    [Test]
+    public void ExtensionBlockMemberInExplicitClassLowersWithIncompleteInitializerEffects()
+    {
+        var subject = LoweringOnlySubject.Create(
+            "int Target(int x) => string.Id(x);",
+            """
+            public static class Side { public static int Hits; public static int Touch() { Hits++; return 1; } }
+            public static class Guard
+            {
+                static Guard() { Side.Touch(); }
+                extension(string) { public static int Id(int x) { return x; } }
+            }
+            """,
+            languageVersion: LanguageVersion.Preview,
+            admitsUnknownCalls: true);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
     }
 }
