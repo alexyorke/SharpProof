@@ -14,22 +14,22 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: ${{ matrix.lane }}
+  build-and-test:
+    name: build-and-test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: ${{ github.event_name == 'merge_group' || startsWith(github.head_ref, 'mergify/merge-queue/') }}
-      matrix:
-        lane:
-          - core-and-gates-tests
-          - worker-tests-1
-          - worker-tests-2
-          - package-tests
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check PR measurement table and net lines
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'mergify/merge-queue/')
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 eng/scripts/check-pr-coverage.py
       - name: Restore test container image cache
         id: docker-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -68,69 +68,7 @@ jobs:
           key: nuget-linux-${{ hashFiles('Directory.Packages.props', '**/packages.lock.json') }}
           restore-keys: |
             nuget-linux-
-      - name: Run ${{ matrix.lane }} in container
-        env:
-          WORKER_A: "FullyQualifiedName~.AdvisoryArgumentListTests.|FullyQualifiedName~.AggregateExceptionConstructorWorkflowTests.|FullyQualifiedName~.AnalyzerApiCoverageTests.|FullyQualifiedName~.AnalyzerCorePublicDriverAliasBoundaryTests.|FullyQualifiedName~.AnalyzerCorePublicDriverSharedTreeBoundaryTests.|FullyQualifiedName~.AnonymousFunctionReflectionReferenceTests.|FullyQualifiedName~.AnonymousFunctionStringMutationTests.|FullyQualifiedName~.AnonymousObjectCreationTests.|FullyQualifiedName~.ArrayClearOracleTests.|FullyQualifiedName~.AsyncIteratorCallTests.|FullyQualifiedName~.AwaitedValueTaskCalleeTests.|FullyQualifiedName~.BulkCollectorSpecificationConfigurationTests.|FullyQualifiedName~.BulkCollectorWireConversionBoundaryTests.|FullyQualifiedName~.BulkFrontendIlMetadataIdentityBoundaryTests.|FullyQualifiedName~.BulkMetadataDefaultWorkBoundaryTests.|FullyQualifiedName~.BulkWorkerAp\
-            iTests.|FullyQualifiedName~.CacheEvidenceOrderingControlTests.|FullyQualifiedName~.ClosedClassIdentityTests.|FullyQualifiedName~.CompanionApiCoverageTests.|FullyQualifiedName~.CompilerApiCoverageTests.|FullyQualifiedName~.CompilerArtifactNullElementAdmissionTests.|FullyQualifiedName~.CompilerCapturedImageTests.|FullyQualifiedName~.CompilerEffectClaimSealGuardTests.|FullyQualifiedName~.CompilerEvidenceValidationBoundaryTests.|FullyQualifiedName~.CompilerIlStreamFillTests.|FullyQualifiedName~.CompilerMetadataBodyAdmissionTests.|FullyQualifiedName~.CompilerRecursiveMayEffectUnionCoverageTests.|FullyQualifiedName~.ConcatenationIdentityCastAllocationTests.|FullyQualifiedName~.ConditionalMetadataRejectionAuditTests.|FullyQualifiedName~.ContainerContractTests.|FullyQualifiedName~.ContainerNativeLibrarySetupTests.|FullyQualifiedName~.ContractsCoverageBoundaryTests.|FullyQuali\
-            fiedName~.CoreRequiredInputTests.|FullyQualifiedName~.DictionaryKeyedLoopTests.|FullyQualifiedName~.DictionaryOpaqueCountOracleTests.|FullyQualifiedName~.DictionaryStateOracleTests.|FullyQualifiedName~.DiscardedDelegateAllocationTests.|FullyQualifiedName~.DynamicParamsAndUnsupportedTypesSoundnessTests.|FullyQualifiedName~.EffectSummaryFixpointTests.|FullyQualifiedName~.EmptyArrayCacheWrapperControls.|FullyQualifiedName~.EmptyIteratorAllocationAuditTests.|FullyQualifiedName~.ExplicitFilterThrowControlTests.|FullyQualifiedName~.ExpressionBodiedGetterWorkflowTests.|FullyQualifiedName~.FreshOwnershipEffectAuditTests.|FullyQualifiedName~.FrontendRequiredInputTests.|FullyQualifiedName~.GenericCollectionReplayTests.|FullyQualifiedName~.HashSetStateOracleTests.|FullyQualifiedName~.InitializedStaticReadTests.|FullyQualifiedName~.InstanceMethodGroupTests.|FullyQualifiedName~.In\
-            tegralConvertOracleTests.|FullyQualifiedName~.LateFieldFreshnessBoundaryTests.|FullyQualifiedName~.LateFieldFreshnessControlTests.|FullyQualifiedName~.ListStateOracleTests.|FullyQualifiedName~.LongFuzz.ContractClaimCheckedConstantCompileRegressionTests.|FullyQualifiedName~.LongFuzz.ContractClaimGeneratorEnsuresEqualityRegressionTests.|FullyQualifiedName~.LongFuzz.ControlFlowPurityWriteControlTests.|FullyQualifiedName~.LongFuzz.TypedFeatureLongFuzzTests.|FullyQualifiedName~.MacOsHostContractTests.|FullyQualifiedName~.MetadataIlShiftSemanticsTests.|FullyQualifiedName~.MetadataStackBoundaryInputCoverageTests.|FullyQualifiedName~.MetadataStructCreationTests.|FullyQualifiedName~.MetadataTestSubjectReferenceTests.|FullyQualifiedName~.MetadataZeroArgumentCallDepthApiTests.|FullyQualifiedName~.MethodEquivalenceTests.|FullyQualifiedName~.NativeArrayRangeWriteTests.|FullyQualif\
-            iedName~.NativeEffectEvidenceRegressionTests.|FullyQualifiedName~.NativeExceptionEffectTests.|FullyQualifiedName~.NativeExplicitThrowTests.|FullyQualifiedName~.NativeFieldGoalAdmissionTests.|FullyQualifiedName~.NativeFieldRefutationReplayTests.|FullyQualifiedName~.NativeLoopCallObligationTests.|FullyQualifiedName~.NativeMetadataNominalOwnerTests.|FullyQualifiedName~.NativeOpaqueTermAdmissionTests.|FullyQualifiedName~.NativeOwnedCallReachabilityTests.|FullyQualifiedName~.NativeReturnDomainAdmissionTests.|FullyQualifiedName~.NativeSequenceIndexAdmissionTests.|FullyQualifiedName~.NativeSpecifiedCallTests.|FullyQualifiedName~.NativeStandaloneEntrySessionTests.|FullyQualifiedName~.NativeTaskCarrierOwnershipGapTests.|FullyQualifiedName~.NativeTaskContextDispatchStorageTests.|FullyQualifiedName~.NativeTaskRuntimeAdmissionGapTests.|FullyQualifiedName~.NightlyRefutationRegress\
-            ionTests.|FullyQualifiedName~.NullableDefaultBoxingZeroControlAuditTests.|FullyQualifiedName~.OpaqueFloatingPointTests.|FullyQualifiedName~.OpaqueQueueValueOracleTests.|FullyQualifiedName~.OpaqueStackValueOracleTests.|FullyQualifiedName~.OptionalDefaultBoxingAuditTests.|FullyQualifiedName~.PassiveExceptionLoopTests.|FullyQualifiedName~.PassiveLoopCutterTests.|FullyQualifiedName~.PlainStringMutationProbeTests.|FullyQualifiedName~.PortableArrayRangeWriteTests.|FullyQualifiedName~.QueueEntryReplayTests.|FullyQualifiedName~.RefStructReadTests.|FullyQualifiedName~.ReferenceParameterBranchingStoreTests.|FullyQualifiedName~.ResourceBoundaryWorkerCoverageTests.|FullyQualifiedName~.ResourceCounterRefusalTests.|FullyQualifiedName~.RuntimePremiseCompilerCollectorCoverageTests.|FullyQualifiedName~.RuntimePremiseWorkerCoverageTests.|FullyQualifiedName~.ScalarExceptionInitializatio\
-            nReplayTests.|FullyQualifiedName~.SingleOperandConcatenationIdentityTests.|FullyQualifiedName~.SourceGraphShapeCoverageTests.|FullyQualifiedName~.SpanElementAndFloatingArithmeticTests.|FullyQualifiedName~.StateReadSiteTests.|FullyQualifiedName~.StaticPropertyOwnTypeReadTests.|FullyQualifiedName~.StringMemberAppendTests.|FullyQualifiedName~.SynchronizedBodiedGetterCallerPurityAuditTests.|FullyQualifiedName~.TestCompilationImmutableBoundaryTests.|FullyQualifiedName~.TotalClaimResultTests.|FullyQualifiedName~.TypeParameterConversionTests.|FullyQualifiedName~.UnusedDelegateEmissionAuditTests.|FullyQualifiedName~.Wave7CompanionAssumptionAuditTests.|FullyQualifiedName~.Wave8ExceptionInitializationBoundaryTests.|FullyQualifiedName~.Wave8ExceptionInitializationHiddenBoundaryTests.|FullyQualifiedName~.Wave8ExceptionInitializationStoreTests.|FullyQualifiedName~.WorkerCallPrecon\
-            ditionInputCoverageTests.|FullyQualifiedName~.WorkerCandidateOwnershipInputCoverageTests.|FullyQualifiedName~.WorkerResultAssemblerCoverageTests.|FullyQualifiedName~.WorkerResultAssemblerTests.|FullyQualifiedName~.WorkerVcArrayInitializerAfterLoopTests.|FullyQualifiedName~.WorkerVcAutoPropertyTests.|FullyQualifiedName~.WorkerVcCheckedArithmeticTests.|FullyQualifiedName~.WorkerVcFieldArrayFreshnessTests.|FullyQualifiedName~.WorkerVcFieldFreshnessControlTests.|FullyQualifiedName~.WorkerVcFieldTests.|FullyQualifiedName~.WorkerVcSourceAssumeTests.|FullyQualifiedName~.WorkerVcStringLiteralIdentityControlTests."
-          WORKER_B: "FullyQualifiedName~.ActualCompilerEntryOwnershipAdmissionTests.|FullyQualifiedName~.ActualMalformedResultProjectionTests.|FullyQualifiedName~.ActualNativeBackendLifecycleTests.|FullyQualifiedName~.ActualNativePolicyBackendAdmissionTests.|FullyQualifiedName~.AdmissionCompilerCollectorCoverageTests.|FullyQualifiedName~.AdvisoryClauseDisplayTests.|FullyQualifiedName~.AliasOnlyConditionalAttributeAuditTests.|FullyQualifiedName~.AnalyzerCorePublicDriverLanguageBoundaryTests.|FullyQualifiedName~.AnonymousFunctionReferenceExposureTests.|FullyQualifiedName~.AnonymousFunctionSharedStorageTests.|FullyQualifiedName~.AnonymousPrimaryStringAliasTests.|FullyQualifiedName~.AwaitedTaskCalleeTests.|FullyQualifiedName~.BclGuardRecognitionTests.|FullyQualifiedName~.BitwiseOperatorSemanticsTests.|FullyQualifiedName~.BoxElisionTests.|FullyQualifiedName~.BulkCoreApiTests.|FullyQualifiedNam\
-            e~.BulkFrontendIlWorkBoundaryTests.|FullyQualifiedName~.CalendarValueSpecificationTests.|FullyQualifiedName~.CallPreconditionClaimTests.|FullyQualifiedName~.CallableFunctionPointerWrapperIdentityAuditTests.|FullyQualifiedName~.CallableFunctionPointerWrapperIdentityControlTests.|FullyQualifiedName~.CallableVerificationPolicyRegressionTests.|FullyQualifiedName~.CalleeInitializationAuditTests.|FullyQualifiedName~.CapturedExplicitStoreTests.|FullyQualifiedName~.CapturedIndexerStoreTests.|FullyQualifiedName~.CapturedPropertyStoreTests.|FullyQualifiedName~.CoalesceCaptureAdmissionTests.|FullyQualifiedName~.CoalescedStoreTests.|FullyQualifiedName~.CompilerAdditionalTextNullContractTests.|FullyQualifiedName~.CompilerCallableLowererTests.|FullyQualifiedName~.CompilerDiagnosticAdmissionTests.|FullyQualifiedName~.CompilerDiagnosticSourceIdentityRegressionTests.|FullyQualifiedNam\
-            e~.CompilerDisjointInputAnalysisTests.|FullyQualifiedName~.CompilerOrdinaryControlAndAbstractionCoverageTests.|FullyQualifiedName~.CompilerOrdinarySourceBoundaryCoverageTests.|FullyQualifiedName~.CompilerOwnedMethodBodyGraphTests.|FullyQualifiedName~.CompilerReferenceStackMergeCoverageTests.|FullyQualifiedName~.CompilerRuntimeSymbolArtifactTests.|FullyQualifiedName~.CompilerSourceCollectionBoundaryCoverageTests.|FullyQualifiedName~.CompilerTotalCallRetirementTests.|FullyQualifiedName~.ConditionalAttributeCompilerAuthorityBoundaryTests.|FullyQualifiedName~.ConstructorReadOnlyStoreTests.|FullyQualifiedName~.ContractsCoverageTests.|FullyQualifiedName~.DefaultComparerValueArtifactTests.|FullyQualifiedName~.DefaultComparerValueOracleTests.|FullyQualifiedName~.DefaultLiteralTests.|FullyQualifiedName~.DiagnosticTransportLinuxPathWorkflowAuditTests.|FullyQualifiedName~.Discar\
-            dedDelegateReceiverTests.|FullyQualifiedName~.EmptyArrayAllocationMeasurementTests.|FullyQualifiedName~.EmptyArrayCacheControlTests.|FullyQualifiedName~.EmptyArrayCacheRuntimeControls.|FullyQualifiedName~.EmptyArrayCacheValueShadowTests.|FullyQualifiedName~.EmptyArrayCollectionExpressionTests.|FullyQualifiedName~.EmptyCollectionExpressionTests.|FullyQualifiedName~.EventAccessorBodyTests.|FullyQualifiedName~.EventOperationTests.|FullyQualifiedName~.ExceptionIdentityReplayTests.|FullyQualifiedName~.ExceptionInitializationReplayTests.|FullyQualifiedName~.ExceptionResourceLockReplayTests.|FullyQualifiedName~.ExplicitFilterThrowTests.|FullyQualifiedName~.ExplicitLayoutFieldAliasAuditTests.|FullyQualifiedName~.ExportedClauseImporterTests.|FullyQualifiedName~.ExpressionTreeConversionTests.|FullyQualifiedName~.ExtensionsValueTaskRootTests.|FullyQualifiedName~.FieldBackedPrope\
-            rtyTests.|FullyQualifiedName~.FilterBeforeCalleeFinallyTests.|FullyQualifiedName~.FloatingPredicateApproximationControlAuditTests.|FullyQualifiedName~.FreshOwnershipRuntimeControlTests.|FullyQualifiedName~.GenericAndStaticMethodGroupTests.|FullyQualifiedName~.GenericDelegateParameterCallTests.|FullyQualifiedName~.GenericImplicitTypeTestAllocationTests.|FullyQualifiedName~.GenericNullableTypeTestAllocationTests.|FullyQualifiedName~.GenericTestedTypeAllocationAuditTests.|FullyQualifiedName~.GenericTestedTypeFacetControlAuditTests.|FullyQualifiedName~.GenericValueSpecializationCallTests.|FullyQualifiedName~.GoldenHarnessTests.|FullyQualifiedName~.ImmutableStaticReadTests.|FullyQualifiedName~.InitializedStaticWriteTests.|FullyQualifiedName~.InterpolatedStringSpliceAllocationTests.|FullyQualifiedName~.InterpolationAndStringStaticWorkerTests.|FullyQualifiedName~.IteratorCal\
-            lTests.|FullyQualifiedName~.LargeAssemblyEntryInitializationTests.|FullyQualifiedName~.LauncherAndHelperRegressionTests.|FullyQualifiedName~.LinuxHostContractTests.|FullyQualifiedName~.ListRangeOracleTests.|FullyQualifiedName~.LocalFunctionWorkflowTests.|FullyQualifiedName~.LongFuzz.AnalyzerPipelineLongFuzzTests.|FullyQualifiedName~.LongFuzz.CompositionalLongFuzzTests.|FullyQualifiedName~.LongFuzz.ContractClaimUnaryMinCompileRegressionTests.|FullyQualifiedName~.LongFuzz.ContractMatrixLongFuzzTests.|FullyQualifiedName~.LongFuzz.ControlFlowGeneratorCompileRegressionTests.|FullyQualifiedName~.LongFuzz.ControlFlowPurityOracleRegressionTests.|FullyQualifiedName~.LongFuzz.GenericAttributeBindingLongFuzzPilotTests.|FullyQualifiedName~.LongFuzz.LongFuzzRefStateOracleTests.|FullyQualifiedName~.LongFuzz.TypedWidthLongFuzzTests.|FullyQualifiedName~.LoopRequiredInputTests.|FullyQ\
-            ualifiedName~.MetadataClauseOriginTests.|FullyQualifiedName~.MetadataOutArgumentTests.|FullyQualifiedName~.MetadataSourceNativeProducerControls.|FullyQualifiedName~.MultidimensionalArrayLengthTests.|FullyQualifiedName~.MutableStructValueTests.|FullyQualifiedName~.NativeBackendSemanticsAdmissionTests.|FullyQualifiedName~.NativeCallableKindTests.|FullyQualifiedName~.NativeConstructionWorkAdmissionTests.|FullyQualifiedName~.NativeEffectContractTests.|FullyQualifiedName~.NativeInstanceCallTests.|FullyQualifiedName~.NativeOpaqueCallTests.|FullyQualifiedName~.NativePayloadCacheTests.|FullyQualifiedName~.NativePurityEffectTests.|FullyQualifiedName~.NativeResourceAllocationTests.|FullyQualifiedName~.NativeResourceContractTests.|FullyQualifiedName~.NativeResourceProgramTests.|FullyQualifiedName~.NativeSequenceLocalAdmissionTests.|FullyQualifiedName~.NativeSnapshotOwnerShapeTes\
-            ts.|FullyQualifiedName~.NativeTaskCarrierAdmissionGapTests.|FullyQualifiedName~.NativeTaskRuntimeCostTests.|FullyQualifiedName~.NativeTaskRuntimePremiseTests.|FullyQualifiedName~.NativeTotalCandidateCoreTests.|FullyQualifiedName~.OpaqueListValueOracleTests.|FullyQualifiedName~.OwnedSpecTermDepthAdmissionTests.|FullyQualifiedName~.ParameterGuardContractTests.|FullyQualifiedName~.ParamsConstructorTests.|FullyQualifiedName~.PartialPropertyTests.|FullyQualifiedName~.PassiveCallableVcTests.|FullyQualifiedName~.PortableIrGraphCodecTests.|FullyQualifiedName~.PrimitiveArrayAliasBoundaryTests.|FullyQualifiedName~.ProtocolExpandedManifestAuthorityTests.|FullyQualifiedName~.QueueStateOracleTests.|FullyQualifiedName~.ReadOnlyStructParameterTests.|FullyQualifiedName~.ReadonlyStructValueTests.|FullyQualifiedName~.RealPlatformAssemblyIdentityComparisonTests.|FullyQualifiedName~.RefO\
-            utSourceCallSoundnessTests.|FullyQualifiedName~.RefOutSourceCalleeTests.|FullyQualifiedName~.RefPointerArrayDynamicLocalSoundnessTests.|FullyQualifiedName~.ReferenceNullPatternFlowTests.|FullyQualifiedName~.RepeatedCalleeTests.|FullyQualifiedName~.RuntimeDependencyTests.|FullyQualifiedName~.ShiftOperatorSemanticsTests.|FullyQualifiedName~.SourceAndFrameworkConstructionTests.|FullyQualifiedName~.SourceCallApiCoverageTests.|FullyQualifiedName~.SourceClassConstructionAndCallSoundnessTests.|FullyQualifiedName~.SourceStructConstructionTests.|FullyQualifiedName~.StoredStructGetterTests.|FullyQualifiedName~.StringConcatenationMaxLengthTests.|FullyQualifiedName~.StringFromEndIndexBoundaryTests.|FullyQualifiedName~.StringIndexerTests.|FullyQualifiedName~.StringOperandConcatenationTests.|FullyQualifiedName~.SynchronizedAutoGetterPurityAuditTests.|FullyQualifiedName~.Synchronize\
-            dAutoSetterCallerPurityAuditTests.|FullyQualifiedName~.SynchronizedInstanceMethodPurityAuditTests.|FullyQualifiedName~.SynchronizedLocalFunctionPurityAuditTests.|FullyQualifiedName~.TargetTypedBranchTests.|FullyQualifiedName~.TypeInitializerEffectTests.|FullyQualifiedName~.TypeOfOperandTests.|FullyQualifiedName~.TypedMetadataConversionTests.|FullyQualifiedName~.TypedPortableIntegerTests.|FullyQualifiedName~.UnexpandedSourceCalleeTests.|FullyQualifiedName~.UnknownInitializerCallTests.|FullyQualifiedName~.UnmodeledNullablePatternTests.|FullyQualifiedName~.Wave8ExceptionInitializationAuditTests.|FullyQualifiedName~.WidenedProductTests.|FullyQualifiedName~.WorkerApiSpecInstantiationTests.|FullyQualifiedName~.WorkerCachedReferenceSoundnessTests.|FullyQualifiedName~.WorkerClaimOrdinalInputCoverageTests.|FullyQualifiedName~.WorkerFactorResourceBoundaryTests.|FullyQualifiedNa\
-            me~.WorkerHostErrorProjectionTests.|FullyQualifiedName~.WorkerLauncherArgumentCoverageTests.|FullyQualifiedName~.WorkerProtocolArgumentGuardContractTests.|FullyQualifiedName~.WorkerStoredFactorResourceBoundaryTests.|FullyQualifiedName~.WorkerVcCaughtExceptionTests.|FullyQualifiedName~.WorkerVcCrossFrameSearchTests.|FullyQualifiedName~.WorkerVcDefaultFieldControlTests.|FullyQualifiedName~.WorkerVcLoopFieldTests.|FullyQualifiedName~.WorkerVcLoopTests.|FullyQualifiedName~.WorkerVcRegionTests.|FullyQualifiedName~.WorkerVcStringEqualityTests."
-          WORKER_C: "FullyQualifiedName~.ActualCompilerCaptureCacheTests.|FullyQualifiedName~.ActualResponseCompletionAdmissionTests.|FullyQualifiedName~.ActualWorkerHostLifecycleAdmissionTests.|FullyQualifiedName~.AdvisoryDefaultWorkDagTests.|FullyQualifiedName~.AdvisoryMarkerComparisonTests.|FullyQualifiedName~.AggregateExceptionConstructorTests.|FullyQualifiedName~.AnalyzerCoreAdvisoryLanguageBoundaryTests.|FullyQualifiedName~.AnonymousFunctionCreationTests.|FullyQualifiedName~.AnonymousFunctionListProvenanceTests.|FullyQualifiedName~.AnonymousFunctionReflectionTests.|FullyQualifiedName~.AnonymousFunctionStringCaptureTests.|FullyQualifiedName~.AnonymousStaticLocalFunctionTests.|FullyQualifiedName~.ArrayCreationMaxLengthTests.|FullyQualifiedName~.ArrayLoopElementTests.|FullyQualifiedName~.AssumptionIdRequiredInputTests.|FullyQualifiedName~.AsyncCallPreconditionTests.|FullyQualifiedName~\
-            .AsyncLocalFunctionReturnTests.|FullyQualifiedName~.AutoPropertyValueStoreTests.|FullyQualifiedName~.BoundedReadStreamTests.|FullyQualifiedName~.BranchingCompoundTests.|FullyQualifiedName~.BulkCollectorCallableInitializationTests.|FullyQualifiedName~.BulkCollectorSdkFactoryInventoryBoundaryTests.|FullyQualifiedName~.BulkFrontendIlNullOperandOrderTests.|FullyQualifiedName~.CacheNullEvidenceBoundaryTests.|FullyQualifiedName~.CallPreconditionLimitTests.|FullyQualifiedName~.CapturedPrimaryConstructorStorageAuditTests.|FullyQualifiedName~.CapturedStorageTests.|FullyQualifiedName~.CatchReplayTests.|FullyQualifiedName~.ClaimIdentitySymbolOwnershipTests.|FullyQualifiedName~.ClosedClassMetadataTests.|FullyQualifiedName~.CollectionExpressionsAndArraysTests.|FullyQualifiedName~.CollectionInitializerTests.|FullyQualifiedName~.CollectorSourceCoverageTests.|FullyQualifiedName~.Comb\
-            inedTypePatternTests.|FullyQualifiedName~.CompanionEffectClaimTests.|FullyQualifiedName~.CompilerBodyAbstractionTests.|FullyQualifiedName~.CompilerDiagnosticArtifactOrderingNullTests.|FullyQualifiedName~.CompilerEntryConstraintBudgetCoverageTests.|FullyQualifiedName~.CompilerFrontendInstructionBoundContractTests.|FullyQualifiedName~.CompilerImplicitSliceSourceCoverageTests.|FullyQualifiedName~.CompilerModuleInitializerApiBoundaryTests.|FullyQualifiedName~.CompilerOrdinaryParameterAttributeSelectionTests.|FullyQualifiedName~.CompilerOwnedBodyAbstractionEffectAdmissionTests.|FullyQualifiedName~.CompilerParameterAttributeReferenceRejectionTests.|FullyQualifiedName~.CompilerShadowCapturedTreeBoundaryTests.|FullyQualifiedName~.CompilerSourceDelegateBoundaryTests.|FullyQualifiedName~.CompilerSpecificationPackProviderTests.|FullyQualifiedName~.CompilerStaticInterfaceSourceCe\
-            nsusTests.|FullyQualifiedName~.ConditionalElisionDeadShadowContinuationTests.|FullyQualifiedName~.ConstantLoopFinallyExitTests.|FullyQualifiedName~.ContractIntrinsicInterceptionContextTests.|FullyQualifiedName~.CrossFrameExceptionTypeTests.|FullyQualifiedName~.DefaultComparerValueReplayTests.|FullyQualifiedName~.DelegateEqualityContractTests.|FullyQualifiedName~.DelegateEqualityRuntimeTests.|FullyQualifiedName~.DeveloperMetadataCoverageTests.|FullyQualifiedName~.DiagnosticTransportPathMappingControlsAuditTests.|FullyQualifiedName~.DictionaryOldHeapBindingTests.|FullyQualifiedName~.EmptyStringIdentitySoundnessAuditTests.|FullyQualifiedName~.ExceptionConstructorProfileOracleTests.|FullyQualifiedName~.ExceptionMessageTrustTests.|FullyQualifiedName~.ExceptionalScalarResourceEffectsTests.|FullyQualifiedName~.ExportedCallPreconditionTests.|FullyQualifiedName~.ExtensionBlock\
-            RootTests.|FullyQualifiedName~.FieldInitializerAndStructMemberTests.|FullyQualifiedName~.FixedChecksumNormalWorkerEntryTests.|FullyQualifiedName~.FloatingPredicateSoundnessAuditTests.|FullyQualifiedName~.ForwardingExceptionConstructorTests.|FullyQualifiedName~.GenericFixedTestedTypeControlAuditTests.|FullyQualifiedName~.GlobalizationResilienceTests.|FullyQualifiedName~.GoldenWorkerTests.|FullyQualifiedName~.InactiveConcatWorkflowBoundaryTests.|FullyQualifiedName~.InitializedStaticPropertyReadTests.|FullyQualifiedName~.IntegralConvertInitializationReplayTests.|FullyQualifiedName~.InterpolatedStringTests.|FullyQualifiedName~.ListRangeOpaqueValueOracleTests.|FullyQualifiedName~.LocalFunctionDelegateTests.|FullyQualifiedName~.LocalFunctionFramePlacementTests.|FullyQualifiedName~.LongConcatenationTests.|FullyQualifiedName~.LongFuzz.CallPreconditionPilotTests.|FullyQualifie\
-            dName~.LongFuzz.ContractClaimGeneratorCompileRegressionTests.|FullyQualifiedName~.LongFuzz.DivisionRemainderLongFuzzPilotTests.|FullyQualifiedName~.LongFuzz.LongFuzzHitArtifactRegressionTests.|FullyQualifiedName~.LongFuzz.LongFuzzRuntimeArrayLengthReproTests.|FullyQualifiedName~.LongFuzz.LongFuzzRuntimeCoverageRegressionTests.|FullyQualifiedName~.LongFuzz.PreconditionPostconditionPilotTests.|FullyQualifiedName~.MetadataBaseInArgumentConstructorTests.|FullyQualifiedName~.MetadataClosedAttributeEvidenceIdentityTests.|FullyQualifiedName~.MetadataClosedAttributeEvidenceTests.|FullyQualifiedName~.MetadataConversionCallTests.|FullyQualifiedName~.NativeAcyclicLoopAdmissionTests.|FullyQualifiedName~.NativeAliasingBoundaryTests.|FullyQualifiedName~.NativeAllocationEffectTests.|FullyQualifiedName~.NativeAssumptionMapTests.|FullyQualifiedName~.NativeCallAssumptionProvenanceTests\
-            .|FullyQualifiedName~.NativeCallerCancellationAdmissionTests.|FullyQualifiedName~.NativeEffectContractModuleTests.|FullyQualifiedName~.NativeEffectModuleAdmissionTests.|FullyQualifiedName~.NativeExceptionConstraintTests.|FullyQualifiedName~.NativeFieldReadTests.|FullyQualifiedName~.NativeInstructionCountAdmissionTests.|FullyQualifiedName~.NativeLoopAdmissionContractTests.|FullyQualifiedName~.NativeMetadataShadowRequiresTests.|FullyQualifiedName~.NativeModuleExceptionEvidenceTests.|FullyQualifiedName~.NativeMutationBoundaryTests.|FullyQualifiedName~.NativeOpaqueCapabilityModuleTests.|FullyQualifiedName~.NativeResourceNormalDomainTests.|FullyQualifiedName~.NativeResourceStackTests.|FullyQualifiedName~.NativeSynchronizationProjectionTests.|FullyQualifiedName~.NativeTaskFaultNotificationStorageTests.|FullyQualifiedName~.NativeTaskPrimitiveCandidateTests.|FullyQualifiedNam\
-            e~.NativeTypeParameterTests.|FullyQualifiedName~.NightlyAllocationRegressionTests.|FullyQualifiedName~.NullableValueTests.|FullyQualifiedName~.ObservedDelegateAllocationTests.|FullyQualifiedName~.ObservedRootClosureCompilerTests.|FullyQualifiedName~.OptimizedDiscardedConcreteBoxingAuditTests.|FullyQualifiedName~.PatternFormTests.|FullyQualifiedName~.PointerSignatureVerificationTests.|FullyQualifiedName~.PrimaryConstructorLambdaEmissionTests.|FullyQualifiedName~.PrimitiveArrayAliasControlTests.|FullyQualifiedName~.PropertyMutationTests.|FullyQualifiedName~.PropertyPatternTests.|FullyQualifiedName~.ProtocolExactLengthStreamTests.|FullyQualifiedName~.ProtocolJsonTests.|FullyQualifiedName~.RecursivePurityInductionTests.|FullyQualifiedName~.RecursiveRequiresDefaultWorkContractTests.|FullyQualifiedName~.ReferenceArrayInitializerTests.|FullyQualifiedName~.ResourceAdmissionCo\
-            mpilerArtifactCoverageTests.|FullyQualifiedName~.ResourceAnalysisCompilerSemanticsCoverageTests.|FullyQualifiedName~.ResourceLockCacheBoundaryTests.|FullyQualifiedName~.RuntimeTypeTests.|FullyQualifiedName~.ScalarCacheEffectRouteCoverageTests.|FullyQualifiedName~.ScalarDifferentialMatrixTests.|FullyQualifiedName~.ScalarPatternFlowTests.|FullyQualifiedName~.SourceCallBudgetFallbackTests.|FullyQualifiedName~.SourceConstructionCoverageTests.|FullyQualifiedName~.StackStateOracleTests.|FullyQualifiedName~.StringSliceTests.|FullyQualifiedName~.StringSpanTests.|FullyQualifiedName~.StringStateAcrossUnknownCallTests.|FullyQualifiedName~.StructPrimaryParameterTests.|FullyQualifiedName~.StructReceiverAliasingTests.|FullyQualifiedName~.SupportedCanonicalCacheWorkflowControls.|FullyQualifiedName~.SynchronizedFilterSharedFramePurityAuditTests.|FullyQualifiedName~.SynchronizedMethod\
-            PurityAuditTests.|FullyQualifiedName~.SynchronizedSourceCalleePurityAuditTests.|FullyQualifiedName~.TargetTypedNewWorkflowTests.|FullyQualifiedName~.ThisMethodGroupTests.|FullyQualifiedName~.TranslatedQueryWorkerTests.|FullyQualifiedName~.TupleAndInstanceReferenceSoundnessTests.|FullyQualifiedName~.TypedMetadataReferenceTests.|FullyQualifiedName~.UnknownCollectionExpressionTests.|FullyQualifiedName~.UserOperatorAndConversionWorkerTests.|FullyQualifiedName~.VirtualMethodGroupRuntimeTests.|FullyQualifiedName~.Wave7CompanionAssumptionControlTests.|FullyQualifiedName~.WindowsHostPolicyTests.|FullyQualifiedName~.WorkerBinaryIdentityTests.|FullyQualifiedName~.WorkerCachePathTests.|FullyQualifiedName~.WorkerCandidateConstructorInputCoverageTests.|FullyQualifiedName~.WorkerDynamicReferenceSoundnessTests.|FullyQualifiedName~.WorkerDynamicReferenceWriteWitnessTests.|FullyQualif\
-            iedName~.WorkerFactorEntryResourceBoundaryTests.|FullyQualifiedName~.WorkerTests.|FullyQualifiedName~.WorkerValueProjectionCoverageTests.|FullyQualifiedName~.WorkerVcArrayInitializerAfterLoopControlTests.|FullyQualifiedName~.WorkerVcCapturedParameterTests.|FullyQualifiedName~.WorkerVcDivisionPrecisionTests.|FullyQualifiedName~.WorkerVcFieldFreshnessSoundnessTests.|FullyQualifiedName~.WorkerVcLoopInvariantTests.|FullyQualifiedName~.WorkerVcMetadataCallTests.|FullyQualifiedName~.WorkerVcReferenceFieldTests.|FullyQualifiedName~.WorkerVcShadowSourceGateTests.|FullyQualifiedName~.WorkerVcStringObjectIdentityTests."
-          WORKER_D1: "FullyQualifiedName!~.ActualCompilerCaptureCacheTests.&FullyQualifiedName!~.ActualCompilerEntryOwnershipAdmissionTests.&FullyQualifiedName!~.ActualMalformedResultProjectionTests.&FullyQualifiedName!~.ActualNativeBackendLifecycleTests.&FullyQualifiedName!~.ActualNativePolicyBackendAdmissionTests.&FullyQualifiedName!~.ActualResponseCompletionAdmissionTests.&FullyQualifiedName!~.ActualWorkerHostLifecycleAdmissionTests.&FullyQualifiedName!~.AdmissionCompilerCollectorCoverageTests.&FullyQualifiedName!~.AdvisoryArgumentListTests.&FullyQualifiedName!~.AdvisoryClauseDisplayTests.&FullyQualifiedName!~.AdvisoryDefaultWorkDagTests.&FullyQualifiedName!~.AdvisoryMarkerComparisonTests.&FullyQualifiedName!~.AggregateExceptionConstructorTests.&FullyQualifiedName!~.AggregateExceptionConstructorWorkflowTests.&FullyQualifiedName!~.AliasOnlyConditionalAttributeAuditTests.&FullyQualifiedNa\
-            me!~.AnalyzerApiCoverageTests.&FullyQualifiedName!~.AnalyzerCoreAdvisoryLanguageBoundaryTests.&FullyQualifiedName!~.AnalyzerCorePublicDriverAliasBoundaryTests.&FullyQualifiedName!~.AnalyzerCorePublicDriverLanguageBoundaryTests.&FullyQualifiedName!~.AnalyzerCorePublicDriverSharedTreeBoundaryTests.&FullyQualifiedName!~.AnonymousFunctionCreationTests.&FullyQualifiedName!~.AnonymousFunctionListProvenanceTests.&FullyQualifiedName!~.AnonymousFunctionReferenceExposureTests.&FullyQualifiedName!~.AnonymousFunctionReflectionReferenceTests.&FullyQualifiedName!~.AnonymousFunctionReflectionTests.&FullyQualifiedName!~.AnonymousFunctionSharedStorageTests.&FullyQualifiedName!~.AnonymousFunctionStringCaptureTests.&FullyQualifiedName!~.AnonymousFunctionStringMutationTests.&FullyQualifiedName!~.AnonymousObjectCreationTests.&FullyQualifiedName!~.AnonymousPrimaryStringAliasTests.&FullyQua\
-            lifiedName!~.AnonymousStaticLocalFunctionTests.&FullyQualifiedName!~.ArrayClearOracleTests.&FullyQualifiedName!~.ArrayCreationMaxLengthTests.&FullyQualifiedName!~.ArrayLoopElementTests.&FullyQualifiedName!~.AssumptionIdRequiredInputTests.&FullyQualifiedName!~.AsyncCallPreconditionTests.&FullyQualifiedName!~.AsyncIteratorCallTests.&FullyQualifiedName!~.AsyncLocalFunctionReturnTests.&FullyQualifiedName!~.AutoPropertyValueStoreTests.&FullyQualifiedName!~.AwaitedTaskCalleeTests.&FullyQualifiedName!~.AwaitedValueTaskCalleeTests.&FullyQualifiedName!~.BclGuardRecognitionTests.&FullyQualifiedName!~.BitwiseOperatorSemanticsTests.&FullyQualifiedName!~.BoundedReadStreamTests.&FullyQualifiedName!~.BoxElisionTests.&FullyQualifiedName!~.BranchingCompoundTests.&FullyQualifiedName!~.BulkCollectorCallableInitializationTests.&FullyQualifiedName!~.BulkCollectorSdkFactoryInventoryBoundar\
-            yTests.&FullyQualifiedName!~.BulkCollectorSpecificationConfigurationTests.&FullyQualifiedName!~.BulkCollectorWireConversionBoundaryTests.&FullyQualifiedName!~.BulkCoreApiTests.&FullyQualifiedName!~.BulkFrontendIlMetadataIdentityBoundaryTests.&FullyQualifiedName!~.BulkFrontendIlNullOperandOrderTests.&FullyQualifiedName!~.BulkFrontendIlWorkBoundaryTests.&FullyQualifiedName!~.BulkMetadataDefaultWorkBoundaryTests.&FullyQualifiedName!~.BulkWorkerApiTests.&FullyQualifiedName!~.CacheEvidenceOrderingControlTests.&FullyQualifiedName!~.CacheNullEvidenceBoundaryTests.&FullyQualifiedName!~.CalendarValueSpecificationTests.&FullyQualifiedName!~.CallPreconditionClaimTests.&FullyQualifiedName!~.CallPreconditionLimitTests.&FullyQualifiedName!~.CallableFunctionPointerWrapperIdentityAuditTests.&FullyQualifiedName!~.CallableFunctionPointerWrapperIdentityControlTests.&FullyQualifiedName!~\
-            .CallableVerificationPolicyRegressionTests.&FullyQualifiedName!~.CalleeInitializationAuditTests.&FullyQualifiedName!~.CapturedExplicitStoreTests.&FullyQualifiedName!~.CapturedIndexerStoreTests.&FullyQualifiedName!~.CapturedPrimaryConstructorStorageAuditTests.&FullyQualifiedName!~.CapturedPropertyStoreTests.&FullyQualifiedName!~.CapturedStorageTests.&FullyQualifiedName!~.CatchReplayTests.&FullyQualifiedName!~.ClaimIdentitySymbolOwnershipTests.&FullyQualifiedName!~.ClosedClassIdentityTests.&FullyQualifiedName!~.ClosedClassMetadataTests.&FullyQualifiedName!~.CoalesceCaptureAdmissionTests.&FullyQualifiedName!~.CoalescedStoreTests.&FullyQualifiedName!~.CollectionExpressionsAndArraysTests.&FullyQualifiedName!~.CollectionInitializerTests.&FullyQualifiedName!~.CollectorSourceCoverageTests.&FullyQualifiedName!~.CombinedTypePatternTests.&FullyQualifiedName!~.CompanionApiCoverag\
-            eTests.&FullyQualifiedName!~.CompanionEffectClaimTests.&FullyQualifiedName!~.CompilerAdditionalTextNullContractTests.&FullyQualifiedName!~.CompilerApiCoverageTests.&FullyQualifiedName!~.CompilerArtifactNullElementAdmissionTests.&FullyQualifiedName!~.CompilerBodyAbstractionTests.&FullyQualifiedName!~.CompilerCallableLowererTests.&FullyQualifiedName!~.CompilerCapturedImageTests.&FullyQualifiedName!~.CompilerDiagnosticAdmissionTests.&FullyQualifiedName!~.CompilerDiagnosticArtifactOrderingNullTests.&FullyQualifiedName!~.CompilerDiagnosticSourceIdentityRegressionTests.&FullyQualifiedName!~.CompilerDisjointInputAnalysisTests.&FullyQualifiedName!~.CompilerEffectClaimSealGuardTests.&FullyQualifiedName!~.CompilerEntryConstraintBudgetCoverageTests.&FullyQualifiedName!~.CompilerEvidenceValidationBoundaryTests.&FullyQualifiedName!~.CompilerFrontendInstructionBoundContractTests.&F\
-            ullyQualifiedName!~.CompilerIlStreamFillTests.&FullyQualifiedName!~.CompilerImplicitSliceSourceCoverageTests.&FullyQualifiedName!~.CompilerMetadataBodyAdmissionTests.&FullyQualifiedName!~.CompilerModuleInitializerApiBoundaryTests.&FullyQualifiedName!~.CompilerOrdinaryControlAndAbstractionCoverageTests.&FullyQualifiedName!~.CompilerOrdinaryParameterAttributeSelectionTests.&FullyQualifiedName!~.CompilerOrdinarySourceBoundaryCoverageTests.&FullyQualifiedName!~.CompilerOwnedBodyAbstractionEffectAdmissionTests.&FullyQualifiedName!~.CompilerOwnedMethodBodyGraphTests.&FullyQualifiedName!~.CompilerParameterAttributeReferenceRejectionTests.&FullyQualifiedName!~.CompilerRecursiveMayEffectUnionCoverageTests.&FullyQualifiedName!~.CompilerReferenceStackMergeCoverageTests.&FullyQualifiedName!~.CompilerRuntimeSymbolArtifactTests.&FullyQualifiedName!~.CompilerShadowCapturedTreeBounda\
-            ryTests.&FullyQualifiedName!~.CompilerSourceCollectionBoundaryCoverageTests.&FullyQualifiedName!~.CompilerSourceDelegateBoundaryTests.&FullyQualifiedName!~.CompilerSpecificationPackProviderTests.&FullyQualifiedName!~.CompilerStaticInterfaceSourceCensusTests.&FullyQualifiedName!~.CompilerTotalCallRetirementTests.&FullyQualifiedName!~.ConcatenationIdentityCastAllocationTests.&FullyQualifiedName!~.ConditionalAttributeCompilerAuthorityBoundaryTests.&FullyQualifiedName!~.ConditionalElisionDeadShadowContinuationTests.&FullyQualifiedName!~.ConditionalMetadataRejectionAuditTests.&FullyQualifiedName!~.ConstantLoopFinallyExitTests.&FullyQualifiedName!~.ConstructorReadOnlyStoreTests.&FullyQualifiedName!~.ContainerContractTests.&FullyQualifiedName!~.ContainerNativeLibrarySetupTests.&FullyQualifiedName!~.ContractIntrinsicInterceptionContextTests.&FullyQualifiedName!~.ContractsCove\
-            rageBoundaryTests.&FullyQualifiedName!~.ContractsCoverageTests.&FullyQualifiedName!~.CoreRequiredInputTests.&FullyQualifiedName!~.CrossFrameExceptionTypeTests.&FullyQualifiedName!~.DefaultComparerValueArtifactTests.&FullyQualifiedName!~.DefaultComparerValueOracleTests.&FullyQualifiedName!~.DefaultComparerValueReplayTests.&FullyQualifiedName!~.DefaultLiteralTests.&FullyQualifiedName!~.DelegateEqualityContractTests.&FullyQualifiedName!~.DelegateEqualityRuntimeTests.&FullyQualifiedName!~.DeveloperMetadataCoverageTests.&FullyQualifiedName!~.DiagnosticTransportLinuxPathWorkflowAuditTests.&FullyQualifiedName!~.DiagnosticTransportPathMappingControlsAuditTests.&FullyQualifiedName!~.DictionaryKeyedLoopTests.&FullyQualifiedName!~.DictionaryOldHeapBindingTests.&FullyQualifiedName!~.DictionaryOpaqueCountOracleTests.&FullyQualifiedName!~.DictionaryStateOracleTests.&FullyQualifiedN\
-            ame!~.DiscardedDelegateAllocationTests.&FullyQualifiedName!~.DiscardedDelegateReceiverTests.&FullyQualifiedName!~.DynamicParamsAndUnsupportedTypesSoundnessTests.&FullyQualifiedName!~.EffectSummaryFixpointTests.&FullyQualifiedName!~.EmptyArrayAllocationMeasurementTests.&FullyQualifiedName!~.EmptyArrayCacheControlTests.&FullyQualifiedName!~.EmptyArrayCacheRuntimeControls.&FullyQualifiedName!~.EmptyArrayCacheValueShadowTests.&FullyQualifiedName!~.EmptyArrayCacheWrapperControls.&FullyQualifiedName!~.EmptyArrayCollectionExpressionTests.&FullyQualifiedName!~.EmptyCollectionExpressionTests.&FullyQualifiedName!~.EmptyIteratorAllocationAuditTests.&FullyQualifiedName!~.EmptyStringIdentitySoundnessAuditTests.&FullyQualifiedName!~.EventAccessorBodyTests.&FullyQualifiedName!~.EventOperationTests.&FullyQualifiedName!~.ExceptionConstructorProfileOracleTests.&FullyQualifiedName!~.Exc\
-            eptionIdentityReplayTests.&FullyQualifiedName!~.ExceptionInitializationReplayTests.&FullyQualifiedName!~.ExceptionMessageTrustTests.&FullyQualifiedName!~.ExceptionResourceLockReplayTests.&FullyQualifiedName!~.ExceptionalScalarResourceEffectsTests.&FullyQualifiedName!~.ExplicitFilterThrowControlTests.&FullyQualifiedName!~.ExplicitFilterThrowTests.&FullyQualifiedName!~.ExplicitLayoutFieldAliasAuditTests.&FullyQualifiedName!~.ExportedCallPreconditionTests.&FullyQualifiedName!~.ExportedClauseImporterTests.&FullyQualifiedName!~.ExpressionBodiedGetterWorkflowTests.&FullyQualifiedName!~.ExpressionTreeConversionTests.&FullyQualifiedName!~.ExtensionBlockRootTests.&FullyQualifiedName!~.ExtensionsValueTaskRootTests.&FullyQualifiedName!~.FieldBackedPropertyTests.&FullyQualifiedName!~.FieldInitializerAndStructMemberTests.&FullyQualifiedName!~.FilterBeforeCalleeFinallyTests.&FullyQ\
-            ualifiedName!~.FixedChecksumNormalWorkerEntryTests.&FullyQualifiedName!~.FloatingPredicateApproximationControlAuditTests.&FullyQualifiedName!~.FloatingPredicateSoundnessAuditTests.&FullyQualifiedName!~.ForwardingExceptionConstructorTests.&FullyQualifiedName!~.FreshOwnershipEffectAuditTests.&FullyQualifiedName!~.FreshOwnershipRuntimeControlTests.&FullyQualifiedName!~.FrontendRequiredInputTests.&FullyQualifiedName!~.GenericAndStaticMethodGroupTests.&FullyQualifiedName!~.GenericCollectionReplayTests.&FullyQualifiedName!~.GenericDelegateParameterCallTests.&FullyQualifiedName!~.GenericFixedTestedTypeControlAuditTests.&FullyQualifiedName!~.GenericImplicitTypeTestAllocationTests.&FullyQualifiedName!~.GenericNullableTypeTestAllocationTests.&FullyQualifiedName!~.GenericTestedTypeAllocationAuditTests.&FullyQualifiedName!~.GenericTestedTypeFacetControlAuditTests.&FullyQualifiedN\
-            ame!~.GenericValueSpecializationCallTests.&FullyQualifiedName!~.GlobalizationResilienceTests.&FullyQualifiedName!~.GoldenHarnessTests.&FullyQualifiedName!~.GoldenWorkerTests.&FullyQualifiedName!~.HashSetStateOracleTests.&FullyQualifiedName!~.ImmutableStaticReadTests.&FullyQualifiedName!~.InactiveConcatWorkflowBoundaryTests.&FullyQualifiedName!~.InitializedStaticPropertyReadTests.&FullyQualifiedName!~.InitializedStaticReadTests.&FullyQualifiedName!~.InitializedStaticWriteTests.&FullyQualifiedName!~.InstanceMethodGroupTests.&FullyQualifiedName!~.IntegralConvertInitializationReplayTests.&FullyQualifiedName!~.IntegralConvertOracleTests.&FullyQualifiedName!~.InterpolatedStringSpliceAllocationTests.&FullyQualifiedName!~.InterpolatedStringTests.&FullyQualifiedName!~.InterpolationAndStringStaticWorkerTests.&FullyQualifiedName!~.IteratorCallTests.&FullyQualifiedName!~.LargeAss\
-            emblyEntryInitializationTests.&FullyQualifiedName!~.LateFieldFreshnessBoundaryTests.&FullyQualifiedName!~.LateFieldFreshnessControlTests.&FullyQualifiedName!~.LauncherAndHelperRegressionTests.&FullyQualifiedName!~.LinuxHostContractTests.&FullyQualifiedName!~.ListRangeOpaqueValueOracleTests.&FullyQualifiedName!~.ListRangeOracleTests.&FullyQualifiedName!~.ListStateOracleTests.&FullyQualifiedName!~.LocalFunctionDelegateTests.&FullyQualifiedName!~.LocalFunctionFramePlacementTests.&FullyQualifiedName!~.LocalFunctionWorkflowTests.&FullyQualifiedName!~.LongConcatenationTests.&FullyQualifiedName!~.LongFuzz.AnalyzerPipelineLongFuzzTests.&FullyQualifiedName!~.LongFuzz.CallPreconditionPilotTests.&FullyQualifiedName!~.LongFuzz.CompositionalLongFuzzTests.&FullyQualifiedName!~.LongFuzz.ContractClaimCheckedConstantCompileRegressionTests.&FullyQualifiedName!~.LongFuzz.ContractClaimGe\
-            neratorCompileRegressionTests.&FullyQualifiedName!~.LongFuzz.ContractClaimGeneratorEnsuresEqualityRegressionTests.&FullyQualifiedName!~.LongFuzz.ContractClaimUnaryMinCompileRegressionTests.&FullyQualifiedName!~.LongFuzz.ContractMatrixLongFuzzTests.&FullyQualifiedName!~.LongFuzz.ControlFlowGeneratorCompileRegressionTests.&FullyQualifiedName!~.LongFuzz.ControlFlowPurityOracleRegressionTests.&FullyQualifiedName!~.LongFuzz.ControlFlowPurityWriteControlTests.&FullyQualifiedName!~.LongFuzz.DivisionRemainderLongFuzzPilotTests.&FullyQualifiedName!~.LongFuzz.GenericAttributeBindingLongFuzzPilotTests.&FullyQualifiedName!~.LongFuzz.LongFuzzHitArtifactRegressionTests.&FullyQualifiedName!~.LongFuzz.LongFuzzRefStateOracleTests.&FullyQualifiedName!~.LongFuzz.LongFuzzRuntimeArrayLengthReproTests.&FullyQualifiedName!~.LongFuzz.LongFuzzRuntimeCoverageRegressionTests.&FullyQualifiedName\
-            !~.LongFuzz.PreconditionPostconditionPilotTests.&FullyQualifiedName!~.LongFuzz.TypedFeatureLongFuzzTests.&FullyQualifiedName!~.LongFuzz.TypedWidthLongFuzzTests.&"
-          WORKER_D2: "FullyQualifiedName!~.LoopRequiredInputTests.&FullyQualifiedName!~.MacOsHostContractTests.&FullyQualifiedName!~.MetadataBaseInArgumentConstructorTests.&FullyQualifiedName!~.MetadataClauseOriginTests.&FullyQualifiedName!~.MetadataClosedAttributeEvidenceIdentityTests.&FullyQualifiedName!~.MetadataClosedAttributeEvidenceTests.&FullyQualifiedName!~.MetadataConversionCallTests.&FullyQualifiedName!~.MetadataIlShiftSemanticsTests.&FullyQualifiedName!~.MetadataOutArgumentTests.&FullyQualifiedName!~.MetadataSourceNativeProducerControls.&FullyQualifiedName!~.MetadataStackBoundaryInputCoverageTests.&FullyQualifiedName!~.MetadataStructCreationTests.&FullyQualifiedName!~.MetadataTestSubjectReferenceTests.&FullyQualifiedName!~.MetadataZeroArgumentCallDepthApiTests.&FullyQualifiedName!~.MethodEquivalenceTests.&FullyQualifiedName!~.MultidimensionalArrayLengthTests.&FullyQualifiedName!\
-            ~.MutableStructValueTests.&FullyQualifiedName!~.NativeAcyclicLoopAdmissionTests.&FullyQualifiedName!~.NativeAliasingBoundaryTests.&FullyQualifiedName!~.NativeAllocationEffectTests.&FullyQualifiedName!~.NativeArrayRangeWriteTests.&FullyQualifiedName!~.NativeAssumptionMapTests.&FullyQualifiedName!~.NativeBackendSemanticsAdmissionTests.&FullyQualifiedName!~.NativeCallAssumptionProvenanceTests.&FullyQualifiedName!~.NativeCallableKindTests.&FullyQualifiedName!~.NativeCallerCancellationAdmissionTests.&FullyQualifiedName!~.NativeConstructionWorkAdmissionTests.&FullyQualifiedName!~.NativeEffectContractModuleTests.&FullyQualifiedName!~.NativeEffectContractTests.&FullyQualifiedName!~.NativeEffectEvidenceRegressionTests.&FullyQualifiedName!~.NativeEffectModuleAdmissionTests.&FullyQualifiedName!~.NativeExceptionConstraintTests.&FullyQualifiedName!~.NativeExceptionEffectTests.&Ful\
-            lyQualifiedName!~.NativeExplicitThrowTests.&FullyQualifiedName!~.NativeFieldGoalAdmissionTests.&FullyQualifiedName!~.NativeFieldReadTests.&FullyQualifiedName!~.NativeFieldRefutationReplayTests.&FullyQualifiedName!~.NativeInstanceCallTests.&FullyQualifiedName!~.NativeInstructionCountAdmissionTests.&FullyQualifiedName!~.NativeLoopAdmissionContractTests.&FullyQualifiedName!~.NativeLoopCallObligationTests.&FullyQualifiedName!~.NativeMetadataNominalOwnerTests.&FullyQualifiedName!~.NativeMetadataShadowRequiresTests.&FullyQualifiedName!~.NativeModuleExceptionEvidenceTests.&FullyQualifiedName!~.NativeMutationBoundaryTests.&FullyQualifiedName!~.NativeOpaqueCallTests.&FullyQualifiedName!~.NativeOpaqueCapabilityModuleTests.&FullyQualifiedName!~.NativeOpaqueTermAdmissionTests.&FullyQualifiedName!~.NativeOwnedCallReachabilityTests.&FullyQualifiedName!~.NativePayloadCacheTests.&Ful\
-            lyQualifiedName!~.NativePurityEffectTests.&FullyQualifiedName!~.NativeResourceAllocationTests.&FullyQualifiedName!~.NativeResourceContractTests.&FullyQualifiedName!~.NativeResourceNormalDomainTests.&FullyQualifiedName!~.NativeResourceProgramTests.&FullyQualifiedName!~.NativeResourceStackTests.&FullyQualifiedName!~.NativeReturnDomainAdmissionTests.&FullyQualifiedName!~.NativeSequenceIndexAdmissionTests.&FullyQualifiedName!~.NativeSequenceLocalAdmissionTests.&FullyQualifiedName!~.NativeSnapshotOwnerShapeTests.&FullyQualifiedName!~.NativeSpecifiedCallTests.&FullyQualifiedName!~.NativeStandaloneEntrySessionTests.&FullyQualifiedName!~.NativeSynchronizationProjectionTests.&FullyQualifiedName!~.NativeTaskCarrierAdmissionGapTests.&FullyQualifiedName!~.NativeTaskCarrierOwnershipGapTests.&FullyQualifiedName!~.NativeTaskContextDispatchStorageTests.&FullyQualifiedName!~.NativeTas\
-            kFaultNotificationStorageTests.&FullyQualifiedName!~.NativeTaskPrimitiveCandidateTests.&FullyQualifiedName!~.NativeTaskRuntimeAdmissionGapTests.&FullyQualifiedName!~.NativeTaskRuntimeCostTests.&FullyQualifiedName!~.NativeTaskRuntimePremiseTests.&FullyQualifiedName!~.NativeTotalCandidateCoreTests.&FullyQualifiedName!~.NativeTypeParameterTests.&FullyQualifiedName!~.NightlyAllocationRegressionTests.&FullyQualifiedName!~.NightlyRefutationRegressionTests.&FullyQualifiedName!~.NullableDefaultBoxingZeroControlAuditTests.&FullyQualifiedName!~.NullableValueTests.&FullyQualifiedName!~.ObservedDelegateAllocationTests.&FullyQualifiedName!~.ObservedRootClosureCompilerTests.&FullyQualifiedName!~.OpaqueFloatingPointTests.&FullyQualifiedName!~.OpaqueListValueOracleTests.&FullyQualifiedName!~.OpaqueQueueValueOracleTests.&FullyQualifiedName!~.OpaqueStackValueOracleTests.&FullyQualified\
-            Name!~.OptimizedDiscardedConcreteBoxingAuditTests.&FullyQualifiedName!~.OptionalDefaultBoxingAuditTests.&FullyQualifiedName!~.OwnedSpecTermDepthAdmissionTests.&FullyQualifiedName!~.ParameterGuardContractTests.&FullyQualifiedName!~.ParamsConstructorTests.&FullyQualifiedName!~.PartialPropertyTests.&FullyQualifiedName!~.PassiveCallableVcTests.&FullyQualifiedName!~.PassiveExceptionLoopTests.&FullyQualifiedName!~.PassiveLoopCutterTests.&FullyQualifiedName!~.PatternFormTests.&FullyQualifiedName!~.PlainStringMutationProbeTests.&FullyQualifiedName!~.PointerSignatureVerificationTests.&FullyQualifiedName!~.PortableArrayRangeWriteTests.&FullyQualifiedName!~.PortableIrGraphCodecTests.&FullyQualifiedName!~.PrimaryConstructorLambdaEmissionTests.&FullyQualifiedName!~.PrimitiveArrayAliasBoundaryTests.&FullyQualifiedName!~.PrimitiveArrayAliasControlTests.&FullyQualifiedName!~.Property\
-            MutationTests.&FullyQualifiedName!~.PropertyPatternTests.&FullyQualifiedName!~.ProtocolExactLengthStreamTests.&FullyQualifiedName!~.ProtocolExpandedManifestAuthorityTests.&FullyQualifiedName!~.ProtocolJsonTests.&FullyQualifiedName!~.QueueEntryReplayTests.&FullyQualifiedName!~.QueueStateOracleTests.&FullyQualifiedName!~.ReadOnlyStructParameterTests.&FullyQualifiedName!~.ReadonlyStructValueTests.&FullyQualifiedName!~.RealPlatformAssemblyIdentityComparisonTests.&FullyQualifiedName!~.RecursivePurityInductionTests.&FullyQualifiedName!~.RecursiveRequiresDefaultWorkContractTests.&FullyQualifiedName!~.RefOutSourceCallSoundnessTests.&FullyQualifiedName!~.RefOutSourceCalleeTests.&FullyQualifiedName!~.RefPointerArrayDynamicLocalSoundnessTests.&FullyQualifiedName!~.RefStructReadTests.&FullyQualifiedName!~.ReferenceArrayInitializerTests.&FullyQualifiedName!~.ReferenceNullPatternFl\
-            owTests.&FullyQualifiedName!~.ReferenceParameterBranchingStoreTests.&FullyQualifiedName!~.RepeatedCalleeTests.&FullyQualifiedName!~.ResourceAdmissionCompilerArtifactCoverageTests.&FullyQualifiedName!~.ResourceAnalysisCompilerSemanticsCoverageTests.&FullyQualifiedName!~.ResourceBoundaryWorkerCoverageTests.&FullyQualifiedName!~.ResourceCounterRefusalTests.&FullyQualifiedName!~.ResourceLockCacheBoundaryTests.&FullyQualifiedName!~.RuntimeDependencyTests.&FullyQualifiedName!~.RuntimePremiseCompilerCollectorCoverageTests.&FullyQualifiedName!~.RuntimePremiseWorkerCoverageTests.&FullyQualifiedName!~.RuntimeTypeTests.&FullyQualifiedName!~.ScalarCacheEffectRouteCoverageTests.&FullyQualifiedName!~.ScalarDifferentialMatrixTests.&FullyQualifiedName!~.ScalarExceptionInitializationReplayTests.&FullyQualifiedName!~.ScalarPatternFlowTests.&FullyQualifiedName!~.ShiftOperatorSemanticsTe\
-            sts.&FullyQualifiedName!~.SingleOperandConcatenationIdentityTests.&FullyQualifiedName!~.SourceAndFrameworkConstructionTests.&FullyQualifiedName!~.SourceCallApiCoverageTests.&FullyQualifiedName!~.SourceCallBudgetFallbackTests.&FullyQualifiedName!~.SourceClassConstructionAndCallSoundnessTests.&FullyQualifiedName!~.SourceConstructionCoverageTests.&FullyQualifiedName!~.SourceGraphShapeCoverageTests.&FullyQualifiedName!~.SourceStructConstructionTests.&FullyQualifiedName!~.SpanElementAndFloatingArithmeticTests.&FullyQualifiedName!~.StackStateOracleTests.&FullyQualifiedName!~.StateReadSiteTests.&FullyQualifiedName!~.StaticPropertyOwnTypeReadTests.&FullyQualifiedName!~.StoredStructGetterTests.&FullyQualifiedName!~.StringConcatenationMaxLengthTests.&FullyQualifiedName!~.StringFromEndIndexBoundaryTests.&FullyQualifiedName!~.StringIndexerTests.&FullyQualifiedName!~.StringMemberA\
-            ppendTests.&FullyQualifiedName!~.StringOperandConcatenationTests.&FullyQualifiedName!~.StringSliceTests.&FullyQualifiedName!~.StringSpanTests.&FullyQualifiedName!~.StringStateAcrossUnknownCallTests.&FullyQualifiedName!~.StructPrimaryParameterTests.&FullyQualifiedName!~.StructReceiverAliasingTests.&FullyQualifiedName!~.SupportedCanonicalCacheWorkflowControls.&FullyQualifiedName!~.SynchronizedAutoGetterPurityAuditTests.&FullyQualifiedName!~.SynchronizedAutoSetterCallerPurityAuditTests.&FullyQualifiedName!~.SynchronizedBodiedGetterCallerPurityAuditTests.&FullyQualifiedName!~.SynchronizedFilterSharedFramePurityAuditTests.&FullyQualifiedName!~.SynchronizedInstanceMethodPurityAuditTests.&FullyQualifiedName!~.SynchronizedLocalFunctionPurityAuditTests.&FullyQualifiedName!~.SynchronizedMethodPurityAuditTests.&FullyQualifiedName!~.SynchronizedSourceCalleePurityAuditTests.&Fully\
-            QualifiedName!~.TargetTypedBranchTests.&FullyQualifiedName!~.TargetTypedNewWorkflowTests.&FullyQualifiedName!~.TestCompilationImmutableBoundaryTests.&FullyQualifiedName!~.ThisMethodGroupTests.&FullyQualifiedName!~.TotalClaimResultTests.&FullyQualifiedName!~.TranslatedQueryWorkerTests.&FullyQualifiedName!~.TupleAndInstanceReferenceSoundnessTests.&FullyQualifiedName!~.TypeInitializerEffectTests.&FullyQualifiedName!~.TypeOfOperandTests.&FullyQualifiedName!~.TypeParameterConversionTests.&FullyQualifiedName!~.TypedMetadataConversionTests.&FullyQualifiedName!~.TypedMetadataReferenceTests.&FullyQualifiedName!~.TypedPortableIntegerTests.&FullyQualifiedName!~.UnexpandedSourceCalleeTests.&FullyQualifiedName!~.UnknownCollectionExpressionTests.&FullyQualifiedName!~.UnknownInitializerCallTests.&FullyQualifiedName!~.UnmodeledNullablePatternTests.&FullyQualifiedName!~.UnusedDelegate\
-            EmissionAuditTests.&FullyQualifiedName!~.UserOperatorAndConversionWorkerTests.&FullyQualifiedName!~.VirtualMethodGroupRuntimeTests.&FullyQualifiedName!~.Wave7CompanionAssumptionAuditTests.&FullyQualifiedName!~.Wave7CompanionAssumptionControlTests.&FullyQualifiedName!~.Wave8ExceptionInitializationAuditTests.&FullyQualifiedName!~.Wave8ExceptionInitializationBoundaryTests.&FullyQualifiedName!~.Wave8ExceptionInitializationHiddenBoundaryTests.&FullyQualifiedName!~.Wave8ExceptionInitializationStoreTests.&FullyQualifiedName!~.WidenedProductTests.&FullyQualifiedName!~.WindowsHostPolicyTests.&FullyQualifiedName!~.WorkerApiSpecInstantiationTests.&FullyQualifiedName!~.WorkerBinaryIdentityTests.&FullyQualifiedName!~.WorkerCachePathTests.&FullyQualifiedName!~.WorkerCachedReferenceSoundnessTests.&FullyQualifiedName!~.WorkerCallPreconditionInputCoverageTests.&FullyQualifiedName!~.Wo\
-            rkerCandidateConstructorInputCoverageTests.&FullyQualifiedName!~.WorkerCandidateOwnershipInputCoverageTests.&FullyQualifiedName!~.WorkerClaimOrdinalInputCoverageTests.&FullyQualifiedName!~.WorkerDynamicReferenceSoundnessTests.&FullyQualifiedName!~.WorkerDynamicReferenceWriteWitnessTests.&FullyQualifiedName!~.WorkerFactorEntryResourceBoundaryTests.&FullyQualifiedName!~.WorkerFactorResourceBoundaryTests.&FullyQualifiedName!~.WorkerHostErrorProjectionTests.&FullyQualifiedName!~.WorkerLauncherArgumentCoverageTests.&FullyQualifiedName!~.WorkerProtocolArgumentGuardContractTests.&FullyQualifiedName!~.WorkerResultAssemblerCoverageTests.&FullyQualifiedName!~.WorkerResultAssemblerTests.&FullyQualifiedName!~.WorkerStoredFactorResourceBoundaryTests.&FullyQualifiedName!~.WorkerTests.&FullyQualifiedName!~.WorkerValueProjectionCoverageTests.&FullyQualifiedName!~.WorkerVcArrayInitial\
-            izerAfterLoopControlTests.&FullyQualifiedName!~.WorkerVcArrayInitializerAfterLoopTests.&FullyQualifiedName!~.WorkerVcAutoPropertyTests.&FullyQualifiedName!~.WorkerVcCapturedParameterTests.&FullyQualifiedName!~.WorkerVcCaughtExceptionTests.&FullyQualifiedName!~.WorkerVcCheckedArithmeticTests.&FullyQualifiedName!~.WorkerVcCrossFrameSearchTests.&FullyQualifiedName!~.WorkerVcDefaultFieldControlTests.&FullyQualifiedName!~.WorkerVcDivisionPrecisionTests.&FullyQualifiedName!~.WorkerVcFieldArrayFreshnessTests.&FullyQualifiedName!~.WorkerVcFieldFreshnessControlTests.&FullyQualifiedName!~.WorkerVcFieldFreshnessSoundnessTests.&FullyQualifiedName!~.WorkerVcFieldTests.&FullyQualifiedName!~.WorkerVcLoopFieldTests.&FullyQualifiedName!~.WorkerVcLoopInvariantTests.&FullyQualifiedName!~.WorkerVcLoopTests.&FullyQualifiedName!~.WorkerVcMetadataCallTests.&FullyQualifiedName!~.WorkerVcRefe\
-            renceFieldTests.&FullyQualifiedName!~.WorkerVcRegionTests.&FullyQualifiedName!~.WorkerVcShadowSourceGateTests.&FullyQualifiedName!~.WorkerVcSourceAssumeTests.&FullyQualifiedName!~.WorkerVcStringEqualityTests.&FullyQualifiedName!~.WorkerVcStringLiteralIdentityControlTests.&FullyQualifiedName!~.WorkerVcStringObjectIdentityTests."
+      - name: Run build and tests in container
         run: |
           mkdir -p "${{ runner.temp }}/nuget-cache"
           # The image caps GC heap at 1 GiB for memory-capped lane containers; CI
@@ -141,185 +79,74 @@ jobs:
             -v "${{ runner.temp }}/nuget-cache:/home/sharpproof/.nuget/packages" \
             -e GITHUB_ACTIONS=true \
             -e GITHUB_SHA="${{ github.sha }}" \
-            -e LANE="${{ matrix.lane }}" \
-            -e WORKER_A \
-            -e WORKER_B \
-            -e WORKER_C \
-            -e WORKER_D1 \
-            -e WORKER_D2 \
             -e DOTNET_GCHeapHardLimit=0 \
             sharpproof-ci bash -euo pipefail -c '
               # The container is discarded after the job, so the compiler server that
               # Directory.Build.rsp turns off can safely speed up the builds here.
               build_flags="-p:UseSharedCompilation=true"
-              # Run the serial snapshot update and remaining gates with core and fuzz, and the native oracles in package-tests.
-              snapshot_update="FullyQualifiedName~.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot"
-              oracle_gates="FullyQualifiedName~.NativeEffectOracleGateTests.|FullyQualifiedName~.NativeEffectOracleSelectionTests."
-              other_gates="FullyQualifiedName!~.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot&FullyQualifiedName!~.NativeEffectOracleGateTests.&FullyQualifiedName!~.NativeEffectOracleSelectionTests."
-              # Split Worker.Tests into four lanes by test class, balanced by summed TRX
-              # durations from run 52901213433 (greedy longest-class-first, about 270s per lane).
-              # Lanes a-c are explicit class lists. Lane d is the exact complement of lanes
-              # a-c, so a class added later runs in lane d instead of nowhere. Rebalance
-              # when lane d grows past the others.
-              # The filter strings arrive through step env vars because the Actions parser
-              # caps a single run script at 21000 chars and lane d alone needs 26009.
-              worker_a="$WORKER_A"
-              worker_b="$WORKER_B"
-              worker_c="$WORKER_C"
-              worker_d="$WORKER_D1$WORKER_D2"
 
-              run_tests() {
-                local project=$1
-                shift
-                dotnet test "$project" -c Release --no-build \
+              t0=$SECONDS
+              echo "::group::Build solution"
+              dotnet build SharpProof.slnx -c Release $build_flags
+              dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0 $build_flags
+              echo "::endgroup::"
+              echo "TIMING build: $((SECONDS - t0))s"
+
+              t0=$SECONDS
+              echo "::group::Prepare local package feed"
+              native_root=/opt/sharpproof/native
+              br_root="/tmp/native-br"
+              pkg_dir="/tmp/packages"
+              mkdir -p "$br_root/linux-x64" "$pkg_dir"
+              brotli -4 -c "$native_root/z3/5.4.2/linux-x64/libz3.so" > "$br_root/linux-x64/libz3.so.br"
+              for entry in \
+                linux-arm64/libz3.so.br \
+                linux-musl-x64/libz3.so.br \
+                linux-musl-arm64/libz3.so.br \
+                freebsd-x64/libz3.so.br \
+                freebsd-arm64/libz3.so.br \
+                win-x64/libz3.dll.br \
+                win-arm64/libz3.dll.br \
+                win-x86/libz3.dll.br \
+                osx-arm64/libz3.dylib.br \
+                osx-x64/libz3.dylib.br; do
+                mkdir -p "$br_root/$(dirname "$entry")"
+                printf "placeholder" > "$br_root/$entry"
+              done
+              commit="$(git rev-parse HEAD)"
+              version="0.0.0-ci"
+              dotnet pack src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release --no-build \
+                -p:Version="$version" \
+                -p:RepositoryCommit="$commit" \
+                -o "$pkg_dir" &
+              pack_attributes=$!
+              dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
+                -p:SharpProofPackageVersion="$version" \
+                -p:RepositoryCommit="$commit" \
+                -p:SharpProofNativeRoot="$native_root" \
+                -p:SharpProofNativeBrRoot="$br_root" \
+                -o "$pkg_dir" &
+              pack_verifier=$!
+              dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
+                -p:SharpProofPackageVersion="$version" \
+                -p:RepositoryCommit="$commit" \
+                -o "$pkg_dir" &
+              pack_package=$!
+              wait "$pack_attributes"
+              wait "$pack_verifier"
+              wait "$pack_package"
+              echo "::endgroup::"
+              echo "TIMING pack: $((SECONDS - t0))s"
+
+              t0=$SECONDS
+              SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
+              SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
+                dotnet test SharpProof.slnx -c Release --no-build -m:1 \
                   --results-directory /workspace/artifacts/test-results \
-                  --logger "trx;LogFileName=${project##*/}.trx" \
-                  "$@" -- RunConfiguration.TreatNoTestsAsError=true
-              }
-
-              run_tests_trx() {
-                local project=$1
-                local trx_name=$2
-                shift 2
-                dotnet test "$project" -c Release --no-build \
-                  --results-directory /workspace/artifacts/test-results \
-                  --logger "trx;LogFileName=${trx_name}" \
-                  "$@" -- RunConfiguration.TreatNoTestsAsError=true
-              }
-
-              run_gates() {
-                dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0 $build_flags
-                dotnet build tests/SharpProof.Gates.Tests -c Release $build_flags
-                run_tests tests/SharpProof.Gates.Tests --filter "$1"
-              }
-
-              case "$LANE" in
-                core-and-gates-tests)
-                  # Build the solution once before the concurrent test phase so
-                  # --no-build runs do not share build outputs.
-                  dotnet build SharpProof.slnx -c Release $build_flags
-                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0 $build_flags
-                  # Run latency-bound Tool, Analyzer, and DeveloperExperience tests
-                  # concurrently with the sequential core/fuzz/gates suite; every run
-                  # writes a distinct TRX file and uses private temp roots.
-                  run_tests src/SharpProof.Tool.Tests &
-                  tool_tests=$!
-                  run_tests src/SharpProof.Analyzer.Tests &
-                  analyzer_tests=$!
-                  run_tests src/SharpProof.DeveloperExperience.Tests &
-                  dx_tests=$!
-                  frontend_status=0
-                  run_tests src/SharpProof.Frontend.Tests || frontend_status=$?
-                  fuzz_status=0
-                  run_tests tests/SharpProof.Fuzz.Tests --filter "FullyQualifiedName!~FuzzConsoleCancellationTests" || fuzz_status=$?
-                  snapshot_status=0
-                  run_tests_trx tests/SharpProof.Gates.Tests SharpProof.Gates.Tests.snapshot.trx --filter "$snapshot_update" || snapshot_status=$?
-                  other_gates_status=0
-                  run_tests_trx tests/SharpProof.Gates.Tests SharpProof.Gates.Tests.other.trx --filter "$other_gates" || other_gates_status=$?
-                  rest_status=0
-                  for proj in \
-                    src/SharpProof.Attributes.Tests \
-                    src/SharpProof.Dataflow.Tests \
-                    src/SharpProof.CodeFixes.Tests \
-                    src/SharpProof.Compiler.Semantics.Tests \
-                    src/SharpProof.Ir.Tests \
-                    src/SharpProof.Specs.Tests \
-                    src/SharpProof.Smt.Tests \
-                    tests/SharpProof.Testing.Tests; do
-                    run_tests "$proj" || rest_status=$?
-                  done
-                  tool_status=0
-                  wait "$tool_tests" || tool_status=$?
-                  analyzer_status=0
-                  wait "$analyzer_tests" || analyzer_status=$?
-                  dx_status=0
-                  wait "$dx_tests" || dx_status=$?
-                  if [ "$tool_status" -ne 0 ] || [ "$analyzer_status" -ne 0 ] || [ "$dx_status" -ne 0 ] || \
-                     [ "$frontend_status" -ne 0 ] || [ "$fuzz_status" -ne 0 ] || \
-                     [ "$snapshot_status" -ne 0 ] || [ "$other_gates_status" -ne 0 ] || \
-                     [ "$rest_status" -ne 0 ]; then
-                    echo "core-and-gates-tests failed: tool=$tool_status analyzer=$analyzer_status dx=$dx_status frontend=$frontend_status fuzz=$fuzz_status snapshot=$snapshot_status other_gates=$other_gates_status rest=$rest_status" >&2
-                    exit 1
-                  fi
-                  ;;
-                worker-tests-1)
-                  dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
-                  worker_a_status=0
-                  run_tests_trx src/SharpProof.Worker.Tests SharpProof.Worker.Tests.a.trx --filter "$worker_a" || worker_a_status=$?
-                  worker_b_status=0
-                  run_tests_trx src/SharpProof.Worker.Tests SharpProof.Worker.Tests.b.trx --filter "$worker_b" || worker_b_status=$?
-                  if [ "$worker_a_status" -ne 0 ] || [ "$worker_b_status" -ne 0 ]; then
-                    echo "worker-tests-1 failed: a=$worker_a_status b=$worker_b_status" >&2
-                    exit 1
-                  fi
-                  ;;
-                worker-tests-2)
-                  dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
-                  worker_c_status=0
-                  run_tests_trx src/SharpProof.Worker.Tests SharpProof.Worker.Tests.c.trx --filter "$worker_c" || worker_c_status=$?
-                  worker_d_status=0
-                  run_tests_trx src/SharpProof.Worker.Tests SharpProof.Worker.Tests.d.trx --filter "$worker_d" || worker_d_status=$?
-                  if [ "$worker_c_status" -ne 0 ] || [ "$worker_d_status" -ne 0 ]; then
-                    echo "worker-tests-2 failed: c=$worker_c_status d=$worker_d_status" >&2
-                    exit 1
-                  fi
-                  ;;
-                package-tests)
-                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release $build_flags
-                  dotnet build src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release $build_flags
-                  dotnet build src/SharpProof.Package/SharpProof.Package.csproj -c Release $build_flags
-                  dotnet build src/SharpProof.Package.IntegrationTests/SharpProof.Package.IntegrationTests.csproj -c Release $build_flags
-                  native_root=/opt/sharpproof/native
-                  br_root="/tmp/native-br"
-                  pkg_dir="/tmp/packages"
-                  mkdir -p "$br_root/linux-x64" "$pkg_dir"
-                  brotli -4 -c "$native_root/z3/5.4.2/linux-x64/libz3.so" > "$br_root/linux-x64/libz3.so.br"
-                  for entry in \
-                    linux-arm64/libz3.so.br \
-                    linux-musl-x64/libz3.so.br \
-                    linux-musl-arm64/libz3.so.br \
-                    freebsd-x64/libz3.so.br \
-                    freebsd-arm64/libz3.so.br \
-                    win-x64/libz3.dll.br \
-                    win-arm64/libz3.dll.br \
-                    win-x86/libz3.dll.br \
-                    osx-arm64/libz3.dylib.br \
-                    osx-x64/libz3.dylib.br; do
-                    mkdir -p "$br_root/$(dirname "$entry")"
-                    printf "placeholder" > "$br_root/$entry"
-                  done
-                  commit="$(git rev-parse HEAD)"
-                  version="0.0.0-ci"
-                  # Pack concurrently: --no-build packs write distinct packages to $pkg_dir and only
-                  # read their own build outputs, unlike the builds above, whose project graphs overlap.
-                  dotnet pack src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release --no-build \
-                    -p:Version="$version" \
-                    -p:RepositoryCommit="$commit" \
-                    -o "$pkg_dir" &
-                  pack_attributes=$!
-                  dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
-                    -p:SharpProofPackageVersion="$version" \
-                    -p:RepositoryCommit="$commit" \
-                    -p:SharpProofNativeRoot="$native_root" \
-                    -p:SharpProofNativeBrRoot="$br_root" \
-                    -o "$pkg_dir" &
-                  pack_verifier=$!
-                  dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
-                    -p:SharpProofPackageVersion="$version" \
-                    -p:RepositoryCommit="$commit" \
-                    -o "$pkg_dir" &
-                  pack_package=$!
-                  wait "$pack_attributes"
-                  wait "$pack_verifier"
-                  wait "$pack_package"
-                  # Run all of Package.IntegrationTests in one unfiltered pass with a single
-                  # build/brotli/pack, then run oracle_gates.
-                  SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
-                  SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
-                    run_tests src/SharpProof.Package.IntegrationTests --blame-hang-timeout 3m
-                  run_gates "$oracle_gates"
-                  ;;
-              esac
+                  --logger trx \
+                  --blame-hang-timeout 3m \
+                  -- RunConfiguration.TreatNoTestsAsError=true
+              echo "TIMING dotnet test SharpProof.slnx: $((SECONDS - t0))s"
             '
       - name: Save NuGet packages cache
         if: ${{ steps.nuget-cache.outputs.cache-hit != 'true' && !cancelled() }}
@@ -328,71 +155,18 @@ jobs:
         with:
           path: ${{ runner.temp }}/nuget-cache
           key: nuget-linux-${{ hashFiles('Directory.Packages.props', '**/packages.lock.json') }}
-      - name: Run the process interrupt test in its own container
-        if: ${{ matrix.lane == 'core-and-gates-tests' && !cancelled() }}
-        run: |
-          # DOTNET_GCHeapHardLimit=0 disables the image's capped-lane GC heap limit in CI.
-          docker run --rm \
-            -v "${{ github.workspace }}:/workspace" \
-            -v "${{ runner.temp }}/nuget-cache:/home/sharpproof/.nuget/packages" \
-            -e SHARPPROOF_FUZZ_CONSOLE_ISOLATED=1 \
-            -e DOTNET_GCHeapHardLimit=0 \
-            sharpproof-ci \
-            dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build \
-              --results-directory /workspace/artifacts/test-results \
-              --logger "trx;LogFileName=FuzzConsoleCancellationTests.trx" \
-              --filter "FullyQualifiedName~FuzzConsoleCancellationTests" -- RunConfiguration.TreatNoTestsAsError=true
       - name: Summarize test timings
         if: ${{ !cancelled() }}
         continue-on-error: true
         shell: bash
         run: |
-          python3 eng/scripts/summarize-test-timings.py artifacts/test-results "${{ matrix.lane }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 eng/scripts/summarize-test-timings.py artifacts/test-results "build-and-test" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload test results
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results-${{ matrix.lane }}-${{ github.run_attempt }}
+          name: test-results-build-and-test-${{ github.run_attempt }}
           path: artifacts/test-results/*.trx
           retention-days: 7
           if-no-files-found: warn
-
-  build-and-test:
-    needs: [test, pr-coverage-gate]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          if [ "${{ needs.test.result }}" != "success" ]; then
-            echo "Test lanes failed: ${{ needs.test.result }}"
-            exit 1
-          fi
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.pr-coverage-gate.result }}" != "success" ]; then
-            case "${{ github.head_ref }}" in
-              mergify/merge-queue/*)
-                echo "PR coverage gate skipped for merge-queue head; not required."
-                ;;
-              *)
-                echo "PR coverage gate failed: ${{ needs.pr-coverage-gate.result }}"
-                exit 1
-                ;;
-            esac
-          fi
-          echo "All containerized test lanes passed."
-
-  pr-coverage-gate:
-    name: pr-coverage-gate
-    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'mergify/merge-queue/')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Check PR measurement table and net lines
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 eng/scripts/check-pr-coverage.py
