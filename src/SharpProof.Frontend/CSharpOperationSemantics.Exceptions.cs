@@ -132,7 +132,7 @@ internal static partial class CSharpOperationSemantics
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         if (compilation == null || creation.Constructor is not { DeclaringSyntaxReferences.Length: 1 } constructor ||
             !compilation.ContainsSyntaxTree(constructor.DeclaringSyntaxReferences[0].SyntaxTree) || HasSynchronizedEntry(constructor) ||
-            !constructor.ContainingType.GetMembers().All(static member => member is IMethodSymbol { MethodKind: MethodKind.Constructor, IsStatic: false }))
+            !HasNoInitializationMembers(constructor.ContainingType, cancellationToken))
         { return null; }
         var reference = constructor.DeclaringSyntaxReferences[0];
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree);
@@ -149,6 +149,26 @@ internal static partial class CSharpOperationSemantics
                 Value: IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } source }
             } && source.Ordinal == formal.Ordinal && SymbolEqualityComparer.Default.Equals(source.ContainingSymbol, constructor.OriginalDefinition) &&
             SymbolEqualityComparer.Default.Equals(source.Type, formal.Type)) ? call.TargetMethod : null;
+    }
+
+    private static bool HasNoInitializationMembers(INamedTypeSymbol type, CancellationToken cancellationToken)
+    {
+        foreach (var member in type.GetMembers())
+        {
+            if (member.IsOverride ||
+                member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor } ||
+                member is IFieldSymbol { IsStatic: true, IsConst: false })
+            { return false; }
+            if (member is IFieldSymbol { IsStatic: false } field)
+            {
+                var references = field.IsImplicitlyDeclared ? field.AssociatedSymbol?.DeclaringSyntaxReferences ?? default : field.DeclaringSyntaxReferences;
+                if (references.IsDefaultOrEmpty || !references.All(reference =>
+                    reference.GetSyntax(cancellationToken) is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax { Initializer: null } or
+                        Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax { Initializer: null }))
+                { return false; }
+            }
+        }
+        return true;
     }
 
     internal static bool IsAuditedMessageExceptionDeclaration(ISymbol symbol)
