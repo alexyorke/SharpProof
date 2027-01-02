@@ -162,6 +162,7 @@ public sealed class UnknownLocalFunctionCallTests
     [TestCase("string s = null; int y = 0; Set(); return y; void Set() { dynamic d = k; d.ToString(); s = \"x\"; }")]
     [TestCase("int y = 0; foreach (var i in Items()) { } return y; IEnumerable<int> Items() { b = null; yield return 1; }")]
     [TestCase("int x = 0; Set(); return x; void Set() { x = 0; }")]
+    [TestCase("nint x = 0; void Inc() { x++; } Inc(); return 0;")]
     public async Task AValueThatNoNestedFunctionChangesIsProven(string body)
     {
         await AssertProvenAsync(Zero + body + " }");
@@ -181,6 +182,12 @@ public sealed class UnknownLocalFunctionCallTests
     public async Task ClaimsAroundAnAsyncLocalFunctionAreProven(string member)
     {
         await AssertProvenAsync(member);
+    }
+
+    [Test]
+    public async Task ANativeIntLocalWrittenByALocalFunctionLowersWithoutProvingItsValue()
+    {
+        await AssertNotProvenAsync(Zero + "nint x = 0; void Inc() { x++; } Inc(); return (int)x; }");
     }
 
     private static async Task AssertProvenAsync(string member)

@@ -61,8 +61,26 @@ public sealed class WrittenReferenceAndDecimalCaptureLoweringTests
         Assert.That(subject.Invoke([3]), Is.EqualTo(expected));
     }
 
+    [TestCase("int Target(int value) { nint y = value; nint F() { y++; return y; } F(); return (int)y; }", 4)]
+    [TestCase("int Target(int value) { nuint y = (nuint)value; nuint F() { y++; return y; } F(); return (int)y; }", 4)]
+    public void ALocalFunctionMayWriteANativeIntLocalSharedWithItsOwner(string members, int expected)
+    {
+        using var subject = TypedProgramSubject.Create(members);
+        var local = SingleLocalFunction(subject);
+        var method = (IMethodSymbol)LocalModel(subject).GetDeclaredSymbol(local)!;
+
+        Assert.That(
+            SourceBodyGraphs.SharedOwnerStorage(local, method, subject.Context.Target, LocalModel(subject), default).Captures,
+            Is.Not.Empty);
+
+        var lowered = subject.LowerSourceCalls(true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(subject.Invoke([3]), Is.EqualTo(expected));
+    }
+
     [TestCase("int Target(string s) { string F() { s += \"b\"; return s; } F(); return s.Length; }", "")]
     [TestCase("int Target(decimal v) { decimal F() { v++; return v; } F(); return (int)v; }", "")]
+    [TestCase("int Target(nint v) { nint F() { v++; return v; } F(); return (int)v; }", "")]
     [TestCase("int Target(object o) { object F() { o = null; return o; } F(); return o == null ? 2 : 0; }", "")]
     [TestCase(
         "int Target(int value) { P p = new P { X = value }; int F() { p.X++; return p.X; } return F(); }",
