@@ -800,8 +800,10 @@ internal static partial class PortableIrGraphCodec
                 Require(row.Kind == IrTypeKind.Reference && row.ClosedClassBase >= -1,
                     "Only Total nominal reference types may carry class certificates.");
                 var parent = row.ClosedClassBase == -1 ? (IrTypeId?)null : DecodeType(row.ClosedClassBase.Value, depth + 1);
-                Require(!parent.HasValue || _factory.TryGetClosedClassReferenceBase(parent.Value, out _),
-                    "A class certificate requires a certified base.");
+                Require(!parent.HasValue ||
+                    _factory.TryGetClosedClassReferenceBase(parent.Value, out _) &&
+                    !_factory.IsClosedSealedReferenceType(parent.Value),
+                    "A class certificate requires a certified unsealed base.");
                 _factory.RegisterClosedClassReferenceType(_types[index], parent);
             }
             if (row.ObjectStorageFields is { } storage)
