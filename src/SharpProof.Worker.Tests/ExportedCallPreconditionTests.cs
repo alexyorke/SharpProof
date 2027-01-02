@@ -16,6 +16,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class ExportedCallPreconditionTests
 {
     private const string LibrarySource = """

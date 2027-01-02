@@ -8,6 +8,7 @@ using SharpProof.Ir;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class TypedMetadataConversionTests
 {
     private static readonly ImmutableArray<string> NumericTypes =

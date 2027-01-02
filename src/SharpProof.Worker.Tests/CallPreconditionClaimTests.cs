@@ -23,6 +23,7 @@ internal static class WorkerResponseClaims
 }
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CallPreconditionClaimTests
 {
     private const string Positive = "public static int F(int x) { Contract.Requires(x > 0); return x; }";
