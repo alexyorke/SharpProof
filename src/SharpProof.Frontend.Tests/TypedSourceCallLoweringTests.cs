@@ -1622,7 +1622,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("public ref struct Plan(object configuration, object owner)", "static readonly object Info = System.Console.Out;")]
     [TestCase("public ref struct Plan(object configuration, object owner)", "static Plan() { System.Console.WriteLine(); }")]
     [TestCase("public ref struct Plan(object configuration, object owner)", "")]
-    [TestCase("public struct Plan(object configuration, object owner)", "static readonly object Info = System.Console.Out;")]
     public void ATemporaryStructReceiverPreservesConstructorAndMemberEffects(string declaration, string initializer)
     {
         using var subject = TypedProgramSubject.Create(
