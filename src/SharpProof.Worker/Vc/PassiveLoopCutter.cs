@@ -144,9 +144,8 @@ internal sealed partial class PassiveLoopCutter
             foreach (var instruction in _candidate.Program.GetBlock(block).Instructions)
             {
                 Spend();
-                if (instruction is not (IrAllocationInstruction or IrWriteInstruction or IrLockInstruction or IrAssignInstruction or IrHavocInstruction or IrAssumeInstruction or
-                    IrBranchInstruction or IrGotoInstruction or IrThrowInstruction or IrExceptionalExitInstruction or IrReturnInstruction) &&
-                    instruction is not IrCallInstruction { Target: null, Receiver: null })
+                if (instruction.Kind is IrInstructionKind.Load or IrInstructionKind.Store or IrInstructionKind.Assert ||
+                    instruction is IrCallInstruction { Target: not null } or IrCallInstruction { Receiver: not null })
                 { return false; }
             }
         }
@@ -192,7 +191,6 @@ internal sealed partial class PassiveLoopCutter
                 { Spend(); pending.Push(predecessor); }
             }
         }
-        var inputs = _candidate.Parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (ImmutableArray.Create(parameter.Entry, parameter.Current, parameter.Old)))).ToImmutableHashSet();
         foreach (var header in _loopHeaderOrder)
         {
             var nodeOrder = _loopOrders[header];
@@ -207,7 +205,7 @@ internal sealed partial class PassiveLoopCutter
             {
                 Spend(group.Writers.Length);
                 if (group.Writers.All(writer => writer is IrAssignInstruction { Value: IrVariableTerm source } &&
-                        inputs.Contains(source.Variable) && !written.Contains(source.Variable)) &&
+                        !written.Contains(source.Variable)) &&
                     group.Writers.Select(writer => ((IrVariableTerm)((IrAssignInstruction)writer).Value).Variable).Distinct().Count() == 1)
                 { copies.Add(group.Variable, ((IrAssignInstruction)group.Writers[0]).Value); }
             }
@@ -276,7 +274,7 @@ internal sealed partial class PassiveLoopCutter
                 {
                     System.ArgumentNullException.ThrowIfNull(term);
                     Spend();
-                    return term is IrVariableTerm variable && (!inputs.Contains(variable.Variable) || written.Contains(variable.Variable)) ||
+                    return term is IrVariableTerm variable && written.Contains(variable.Variable) ||
                         IrFieldSites.IsFieldRead(_candidate.Factory, term) || term is IrSequenceAccessTerm;
                 });
             }
@@ -547,12 +545,11 @@ internal sealed partial class PassiveLoopCutter
 
     private static IEnumerable<IrBlockId> Targets(IrInstruction terminator)
     {
-        if (terminator is IrBranchInstruction branch)
-        { yield return branch.WhenTrue; yield return branch.WhenFalse; }
-        else if (terminator is IrGotoInstruction go)
-        { yield return go.Target; }
-        else if (terminator is IrThrowInstruction thrown)
-        { yield return thrown.Target; }
+        var successors = IrInstructionFacts.TryGetSuccessors(terminator).GetValueOrDefault();
+        if (successors.First is { } first)
+        { yield return first; }
+        if (successors.Second is { } second)
+        { yield return second; }
     }
     private void Spend(int amount = 1)
     {

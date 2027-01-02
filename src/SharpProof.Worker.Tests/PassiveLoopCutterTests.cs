@@ -785,6 +785,87 @@ internal sealed class PassiveLoopCutterTests
         Assert.That(plan!.EntryQuery().Assumptions.Select(assumption => assumption.Justification), Is.All.TypeOf<LoweredJustification>());
     }
 
+    [Test]
+    public async Task EnteringReceiverRetainsFixedCellAndProvesOtherFieldPreserved()
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            """
+            using SharpProof.Attributes;
+            public sealed class Holder { public Holder Next; public int Value; }
+            public static class Subject {
+                public static int Target(Holder h) {
+                    Contract.Requires(h != null && h.Next != null && h.Next != h && h.Value == 7);
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    var next = h.Next;
+                    for (var i = 0; i < 2; i++) { next.Value = 2; }
+                    return h.Value;
+                }
+            }
+            """
+        );
+        var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!;
+
+        Assert.That(
+            PassiveLoopCutter.Loops(candidate, TestContext.CurrentContext.CancellationToken).Single().Fields,
+            Has.Length.EqualTo(1)
+        );
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
+        using var solver = new PassiveCallableSolver(plan!);
+        var result = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>());
+    }
+
+    [Test]
+    public async Task InLoopFieldReadReceiverDoesNotRetainCellOrProveWrittenField()
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            """
+            using SharpProof.Attributes;
+            public sealed class Holder { public Holder Next; public int Value; }
+            public static class Subject {
+                public static int Target(Holder h) {
+                    Contract.Requires(h != null && h.Next != null && h.Next != h && h.Value == 7);
+                    Contract.Ensures(Contract.Result<int>() == 2);
+                    for (var i = 0; i < 2; i++) { h.Next.Value = 2; }
+                    return h.Next.Value;
+                }
+            }
+            """
+        );
+        var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!;
+
+        Assert.That(
+            PassiveLoopCutter.Loops(candidate, TestContext.CurrentContext.CancellationToken).Single().Fields,
+            Is.Empty
+        );
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
+        using var solver = new PassiveCallableSolver(plan!);
+        var result = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>());
+    }
+
     [TestCase("input")]
     [TestCase("approximation-read")]
     [TestCase("approximation-overwritten")]
