@@ -103,10 +103,7 @@ internal sealed class RootParameterClosurePlan
                 functions.Add(nested);
             }
         }
-        var functionScopes = new Dictionary<IMethodSymbol, SyntaxNode>(SymbolEqualityComparer.Default);
-        foreach (var function in functions)
-        { functionScopes.Add(function.Symbol, function.Syntax); }
-        var hasDeferredCaptures = false;
+        var functionScopes = new HashSet<IMethodSymbol>(functions.Select(static function => function.Symbol), SymbolEqualityComparer.Default);
         var rootCacheSlots = 0;
         var readOnlyCaptures = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         var captures = ImmutableArray.CreateBuilder<ISymbol>();
@@ -124,12 +121,11 @@ internal sealed class RootParameterClosurePlan
                 readOnlyCaptures.Add(capture);
                 if (!SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, method))
                 {
-                    hasDeferredCaptures = true;
                     if (capture is not (IParameterSymbol or ILocalSymbol) ||
                         capture.ContainingSymbol is not IMethodSymbol definingFunction ||
-                        !functionScopes.TryGetValue(definingFunction, out var scope))
+                        !functionScopes.Contains(definingFunction))
                     { return null; }
-                    if (!function.Syntax.Span.Contains(scope.Span))
+                    if (!SymbolEqualityComparer.Default.Equals(definingFunction, function.Symbol))
                     { sharesRoot = false; }
                     continue;
                 }
@@ -141,21 +137,6 @@ internal sealed class RootParameterClosurePlan
             }
             if (usesRoot && sharesRoot && !SymbolEqualityComparer.Default.Equals(function.Symbol, anonymous.Symbol))
             { rootCacheSlots++; }
-        }
-        if (hasDeferredCaptures)
-        {
-            for (var index = 1; index < functions.Count; index++)
-            {
-                var parent = functions[index].Parent;
-                while (parent != null && parent is not IAnonymousFunctionOperation)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    parent = parent.Parent;
-                }
-                if (parent is not IAnonymousFunctionOperation containing ||
-                    !SymbolEqualityComparer.Default.Equals(containing.Symbol, functions[index - 1].Symbol))
-                { return null; }
-            }
         }
         if (captures.Count == 0)
         { return null; }
