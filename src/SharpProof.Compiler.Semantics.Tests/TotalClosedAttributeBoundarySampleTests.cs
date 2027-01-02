@@ -124,10 +124,7 @@ public sealed class TotalClosedAttributeBoundarySampleTests
         }
         var legacy = new ContractBinder(compilation).Bind(target);
 
-        Assert.That(legacy.IsSuccess, Is.EqualTo(typeName != "ulong"));
-        Assert.That(
-            legacy.Failure,
-            Is.EqualTo(typeName == "ulong" ? ContractBindingFailure.InvalidClosedAttribute : ContractBindingFailure.None)
-        );
+        Assert.That(legacy.IsSuccess, Is.True, legacy.Failure.ToString());
+        Assert.That(legacy.Failure, Is.EqualTo(ContractBindingFailure.None));
     }
 }

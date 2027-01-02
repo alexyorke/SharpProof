@@ -1041,6 +1041,27 @@ internal sealed partial class WorkerTests
         }
     }
 
+    [TestCase("[return: Positive] public static ulong Target([Positive] ulong value) => value;", WorkerClaimOutcome.Proven)]
+    [TestCase("[return: InRange(1, 10)] public static ulong Target([InRange(1, 10)] ulong value) => value;", WorkerClaimOutcome.Proven)]
+    [TestCase("[return: Positive] public static ulong Target(ulong value) => value;", WorkerClaimOutcome.Refuted)]
+    [TestCase("[return: Positive] public static ulong Target([Positive] ulong value) => unchecked(value + 1UL);", WorkerClaimOutcome.Refuted)]
+    [TestCase("[return: InRange(-10, 10)] public static ulong Target(ulong value) => value;", WorkerClaimOutcome.Refuted)]
+    public async Task ClosedContractsOnUnsigned64VerifyAndRefuteSoundlyEndToEnd(string member, WorkerClaimOutcome expected)
+    {
+        var response = await RunAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                {{member}}
+            }
+            """,
+            cacheEnabled: false
+        );
+
+        AssertClaimVerdict(response, expected);
+        Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+    }
+
     [Test]
     public async Task InvalidCompilerElidedClauseCannotBeHiddenByCompanionProof()
     {

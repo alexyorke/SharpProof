@@ -324,7 +324,7 @@ internal sealed class ContractBinder
                     return ContractBindingFailure.InvalidClosedAttribute;
                 }
                 var validation = ClosedContractAttributeValidator.Validate(
-                    attribute, site.Type, site.RefKind, _api.Selections, includeUnsigned64: false);
+                    attribute, site.Type, site.RefKind, _api.Selections);
                 if (!validation.IsRecognized)
                 {
                     continue;
