@@ -31,6 +31,15 @@ public sealed class DeconstructMethodTests
     [TestCase(
         "public static int M(System.Lazy<int> v, int x) { Contract.Ensures(Contract.Result<int>() == x); var (a, b) = v; return x; }"
     )]
+    [TestCase(
+        "public static int M(Pt p, int a, int x) { Contract.Ensures(Contract.Result<int>() == x); (a, _) = p; return x; }"
+    )]
+    [TestCase(
+        "int x, y; public int M(Pt p, int k) { Contract.Ensures(Contract.Result<int>() == k); (x, y) = p; return k; }"
+    )]
+    [TestCase(
+        "int X { get; set; } int Y { get; set; } public int M(Pt p, int k) { Contract.Ensures(Contract.Result<int>() == k); (X, Y) = p; return k; }"
+    )]
     public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -64,6 +73,12 @@ public sealed class DeconstructMethodTests
     [TestCase("[DoesNotThrow] public static int M(Pt p) { var (a, b) = p; return 0; }")]
     [TestCase("[EnforcePure] public static int M(Pt p) { var (a, b) = p; return 0; }")]
     [TestCase("public static int M(System.Version v) { Contract.Ensures(Contract.Result<int>() == 0); var (a, b) = v; return 0; }")]
+    [TestCase("public static int M(Pt p, int a) { Contract.Ensures(Contract.Result<int>() == 5); a = 5; (a, _) = p; return a; }")]
+    [TestCase("int x, y; public int M(Pt p) { Contract.Ensures(Contract.Result<int>() == 5); x = 5; (x, y) = p; return x; }")]
+    [TestCase("int X { get; set; } int Y { get; set; } public int M(Pt p) { Contract.Ensures(Contract.Result<int>() == 5); X = 5; (X, Y) = p; return X; }")]
+    [TestCase("int x, y; [EnforcePure] public void M(Pt p) { (x, y) = p; }")]
+    [TestCase("int x, y; [DoesNotThrow] public void M(Bad p) { Contract.Requires(p != null); (x, y) = p; }")]
+    [TestCase("int x, y; [DoesNotThrow] public void M(Pt p) { (x, y) = p; }")]
     public async Task TheDeconstructionProvesNothingAboutWhatItWritesOrRuns(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

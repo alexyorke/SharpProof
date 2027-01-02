@@ -1,4 +1,8 @@
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -9,6 +13,7 @@ public sealed class DeconstructMethodLoweringTests
 {
     private const string Types =
         "public class Pt { public int X; public void Deconstruct(out int x, out int y) { x = X; y = X; } } "
+        + "public sealed record Pair(int A, int B); "
         + "public sealed class Derived : Pt { } "
         + "public struct Frozen { public int X; public readonly void Deconstruct(out int x, out int y) { x = X; y = X; } } "
         + "public struct Loose { public int X; public void Deconstruct(out int x, out int y) { X++; x = X; y = X; } } "
@@ -40,6 +45,8 @@ public sealed class DeconstructMethodLoweringTests
     [TestCase("System.Collections.Generic.KeyValuePair<int, string>[] v", "var t = 0; foreach (var (a, b) in v) { t += a; } return t;")]
     [TestCase("System.Version[] v", "var t = 0; foreach (var (a, b) in v) { t += a; } return t;")]
     [TestCase("System.Collections.Generic.List<Pt> v", "var t = 0; foreach (var (a, b) in v) { t += a; } return t;")]
+    [TestCase("Pt v, int a", "(a, _) = v; return a;")]
+    [TestCase("Pair v, int a", "var (x, y) = v; (a, _) = v; return x + a + y;")]
     public void TheDeconstructionLowers(string parameter, string body)
     {
         using var subject = TypedProgramSubject.Create("int Target(" + parameter + ") { " + body + " }", Types, admitsUnknownCalls: true);
@@ -55,11 +62,84 @@ public sealed class DeconstructMethodLoweringTests
     [TestCase("Pt v", "int[] z = new int[2]; (z[0], z[1]) = v; return z[0];")]
     [TestCase("System.Collections.Generic.List<(Pt, int)> v", "var t = 0; foreach (var ((a, b), c) in v) { t += a; } return t;")]
     [TestCase("System.Collections.Generic.List<(long, int)> v", "var t = 0; foreach ((object a, int b) in v) { t += b; } return t;")]
+    [TestCase("Pt v, int a", "System.Func<int> f = () => a; (a, _) = v; return f();")]
+    [TestCase("System.Random v", "return v is (1, 2) ? 1 : 0;")]
     public void TheDeconstructionKeepsTheRefusal(string parameter, string body)
     {
         using var subject = TypedProgramSubject.Create("int Target(" + parameter + ") { " + body + " }", Types, admitsUnknownCalls: true);
 
         Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [TestCase("void Target(Pt p) { (X, Y) = p; } int X; int Y;", true)]
+    [TestCase("void Target(Pt p) { (Auto, Y) = p; } int Auto { get; set; } int Y;", true)]
+    [TestCase("void Target(Pt p, int a) { (Auto, a) = p; } int Auto { get; set; }", true)]
+    [TestCase("int Target(Pt p) { var r = (X, Y) = p; return X; } int X; int Y;", false)]
+    public async Task InstanceMemberTargetsInCustomDeconstruction(string member, bool admitted)
+    {
+        var tree = CSharpSyntaxTree.ParseText(Types + "public sealed class Subject { " + member + " }");
+        var compilation = CSharpCompilation.Create(
+            "Subject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(static m => m.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method)!)
+        {
+            Compilation = compilation,
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(method, model)!,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public async Task ConstructorReadOnlyFieldTargetsLowerInCustomDeconstruction()
+    {
+        var tree = CSharpSyntaxTree.ParseText(
+            Types + "public sealed class Subject { readonly int _rx; readonly int _ry; public Subject(Pt p) { (_rx, _ry) = p; } }"
+        );
+        var compilation = CSharpCompilation.Create(
+            "Subject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var ctor = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<ConstructorDeclarationSyntax>()
+            .Single();
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(ctor)!)
+        {
+            Compilation = compilation,
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(ctor, model)!,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [Test]
