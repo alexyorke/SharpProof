@@ -224,6 +224,24 @@ public sealed class BoundaryMetadataCompilerCollectorCoverageTests
         Assert.That(result, Is.EqualTo("TaskRootExceptionBoundaryMethodUnavailable"));
     }
 
+    [TestCase(0, "TaskRootExceptionBoundaryCallsIncomplete")]
+    [TestCase(1, "TaskRootExceptionBoundaryMethodUnavailable")]
+    [TestCase(17, "TaskRootExceptionBoundaryCallsIncomplete")]
+    public void ExceptionBoundaryChildBudgetMatchesTheForkJoinPlanBudget(int children, string expected)
+    {
+        using var image = new BoundaryImage();
+
+        var result = CompilerTaskCarrierCollector.ValidateExceptionBoundary(
+            image.Reader,
+            default,
+            new AssemblyIdentity("System.Private.CoreLib"),
+            children,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result, Is.EqualTo(expected));
+    }
+
     [TestCase("Code")]
     [TestCase("Instructions")]
     public void ValidatedSourceBodyRejectsADefaultDecodedComponent(string missing)
