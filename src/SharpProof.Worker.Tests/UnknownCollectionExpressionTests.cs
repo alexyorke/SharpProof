@@ -14,6 +14,7 @@ public sealed class UnknownCollectionExpressionTests
         "using System.Collections.Generic;\nusing SharpProof.Attributes;\n"
         + "public sealed class Box { public int F; }\n"
         + "public sealed class Ctx : List<int> { public Ctx() { Globals.Count++; } }\n"
+        + "public sealed class SrcBag : List<int> { }\n"
         + "public sealed class Guarded : List<int> { public Guarded() { Contract.Requires(Globals.Count == 1); } }\n"
         + "public static class Globals { public static int Count; public static int Counted() { Count++; return 1; } "
         + "public static int Fails() { throw new System.InvalidOperationException(); } }\n";
@@ -38,6 +39,12 @@ public sealed class UnknownCollectionExpressionTests
     )]
     [TestCase(
         "public static int M(System.Text.Json.Nodes.JsonArray other) { Contract.Ensures(Contract.Result<int>() == 1); System.Text.Json.Nodes.JsonArray a = [.. other, 2]; return 1; }"
+    )]
+    [TestCase(
+        "public static int M(SrcBag b, int x) { Contract.Ensures(Contract.Result<int>() == x); int[] a = [.. b]; return x; }"
+    )]
+    [TestCase(
+        "public static int M(SrcBag b, int x) { Contract.Ensures(Contract.Result<int>() == x); List<int> a = [.. b, x]; return x; }"
     )]
     public async Task AClaimThatDoesNotDependOnTheCollectionIsProven(string member)
     {
@@ -100,6 +107,10 @@ public sealed class UnknownCollectionExpressionTests
     )]
     [TestCase(
         "public static int M(System.Text.Json.Nodes.JsonArray other) { Contract.Ensures(Contract.Result<int>() == 1); System.Text.Json.Nodes.JsonArray a = [.. other, 2]; return a.Count; }"
+    )]
+    [TestCase("[EnforcePure] public static int M(SrcBag b) { int[] a = [.. b]; return 1; }")]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; int[] a = [.. new SrcBag(), Globals.Counted()]; return Globals.Count - before; }"
     )]
     public async Task NothingIsProvenAboutWhatItHoldsReadsOrRuns(string member)
     {

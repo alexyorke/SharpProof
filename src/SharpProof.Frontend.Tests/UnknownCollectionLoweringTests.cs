@@ -153,8 +153,6 @@ public sealed class UnknownCollectionLoweringTests
         Assert.That(subject.LowerSourceCalls(true, opaqueCalls: true).IsExact, Is.False);
     }
 
-    [TestCase("System.Collections.Generic.List<int> x = [.. new Bag(), Name(a).Length]; return x.Count;")]
-    [TestCase("System.Text.Json.Nodes.JsonArray x = [.. new Bag(), 1]; return a;")]
     [TestCase("System.Collections.Generic.List<int> x = [__refvalue(__makeref(a), int)]; return x.Count;")]
     public void OtherShapesKeepTheirRefusal(string body)
     {
@@ -256,6 +254,44 @@ public sealed class UnknownCollectionLoweringTests
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
+    [TestCase("int[] x = [.. first]; return x.Length;")]
+    [TestCase("System.Collections.Generic.List<int> x = [.. first, a++]; return a;")]
+    [TestCase("System.Collections.Generic.List<int> x = [a++, .. first]; return a;")]
+    [TestCase("int[] x = [.. first, .. first]; return x.Length;")]
+    [TestCase("System.Collections.Generic.List<int> x = [.. new Bag(), Name(a).Length]; return x.Count;")]
+    [TestCase("System.Text.Json.Nodes.JsonArray x = [.. new Bag(), 1]; return a;")]
+    public void SourceTypedSpreadsLowerInterleaved(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target(Bag first, int a) { " + body + " } " + Members, Types);
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void SourceSpreadRunsBeforeFollowingMutation()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(Bag first, int n) { try { int[] x = [.. first, n++]; } catch (System.Exception) { } return n; }",
+            Types
+        );
+        Assert.That(subject.Invoke([null!, 0]), Is.Zero);
+
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var spread = Array.FindIndex(instructions, instruction => instruction is IrCallInstruction call &&
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).StartsWith("collection-expression:spread:", StringComparison.Ordinal));
+        Assert.That(spread, Is.GreaterThanOrEqualTo(0));
+        var mutationStart = subject.Source.IndexOf("n++", StringComparison.Ordinal);
+        var write = instructions.OfType<IrWriteInstruction>().Single(item =>
+            subject.Factory.GetOperationInfo(item.Operation).SourceSpan?.Start == mutationStart);
+        Assert.That(instructions.Take(spread).Contains(write), Is.False);
+    }
+
     [Test]
     public void LaterSpreadAssignmentDoesNotReplaceTheFirstOperand()
     {
@@ -322,7 +358,7 @@ public sealed class UnknownCollectionLoweringTests
     [TestCase("ExternalBag<int> s = []; ExternalBag<int> x = [.. s]; return a;", true)]
     [TestCase("System.Collections.Generic.List<int[]> x = [[a, 1]]; return x.Count;", true)]
     [TestCase("System.Collections.Generic.List<System.Action> x = [() => { }]; return x.Count;", true)]
-    [TestCase("ExternalBag<int> x = [.. new Bag()]; return a;", false)]
+    [TestCase("ExternalBag<int> x = [.. new Bag()]; return a;", true)]
     public void ExternalMetadataCollectionsMatchTheSpreadRule(string body, bool expected)
     {
         ArgumentNullException.ThrowIfNull(body);
