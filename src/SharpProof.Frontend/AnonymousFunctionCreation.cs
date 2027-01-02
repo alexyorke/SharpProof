@@ -371,12 +371,14 @@ internal static partial class AnonymousFunctionCreation
             cancellationToken.ThrowIfCancellationRequested();
             spend?.Invoke();
             var local = LocalFunctionCallee(operation);
+            var directFrame = WithinFunction(operation, rootOperation) ? null : frame;
             if (--remaining < 0 ||
                 operation is ILocalFunctionOperation { Symbol: { IsStatic: false } localFunction } && !DeclaredWithin(localFunction, symbol) ||
                 local != null && !SymbolEqualityComparer.Default.Equals(local.OriginalDefinition, symbol.OriginalDefinition) &&
                     !DeclaredWithin(local.OriginalDefinition, symbol.OriginalDefinition) &&
                     !CollectLocalFunctionCaptures(local, compilation, ref remaining, cancellationToken,
-                        WithinFunction(operation, rootOperation) ? null : frame, operation is IInvocationOperation ? counters : null))
+                        directFrame, operation is IInvocationOperation ? counters : null,
+                        onThis: directFrame == null ? null : () => usesThis = true))
             { return null; }
             newShape |= local != null || operation is ILocalFunctionOperation;
             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
@@ -491,7 +493,7 @@ internal static partial class AnonymousFunctionCreation
     // Without an owner frame, the caller requires independence from all enclosing storage.
     internal static bool CollectLocalFunctionCaptures(IMethodSymbol function, Compilation compilation, ref int remaining,
         CancellationToken cancellationToken, (IMethodSymbol Owner, HashSet<ISymbol> Cells)? frame = null,
-        HashSet<ISymbol>? counters = null, HashSet<IMethodSymbol>? visited = null)
+        HashSet<ISymbol>? counters = null, HashSet<IMethodSymbol>? visited = null, Action? onThis = null)
     {
         function = function.OriginalDefinition;
         if (function.MethodKind != MethodKind.LocalFunction)
@@ -517,15 +519,21 @@ internal static partial class AnonymousFunctionCreation
         {
             cancellationToken.ThrowIfCancellationRequested();
             var callee = LocalFunctionCallee(operation);
-            if (--remaining < 0 || operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+            if (--remaining < 0)
             { return false; }
+            if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+            {
+                if (onThis == null || WithinFunction(operation, body) && !IsInsideNameOf(operation, body))
+                { return false; }
+                onThis();
+            }
             if (callee != null || operation is IAnonymousFunctionOperation or ILocalFunctionOperation or IInstanceReferenceOperation)
             { atomic = false; }
             // A check performed with the owner frame cannot establish independence for a nested callback.
             var nested = callee != null && frame != null && WithinFunction(operation, body);
             if (callee != null && !DeclaredWithin(callee.OriginalDefinition, function) &&
                 !CollectLocalFunctionCaptures(callee, compilation, ref remaining, cancellationToken,
-                    nested ? null : frame, visited: nested ? null : visited))
+                    nested ? null : frame, visited: nested ? null : visited, onThis: nested ? null : onThis))
             { return false; }
             if (frame == null || ReferencedStorage(operation) is not { } variable || DeclaredWithin(variable, function))
             { continue; }
@@ -544,6 +552,13 @@ internal static partial class AnonymousFunctionCreation
         {
             if (DeclaredWithin(capture, function))
             { continue; }
+            if (capture is IParameterSymbol { IsThis: true })
+            {
+                if (onThis == null)
+                { return false; }
+                onThis();
+                continue;
+            }
             if (frame is not { } current || !IsOwnerStorageCapture(capture, current.Owner) ||
                 !updatesCounter && !SourceBodyGraphs.StableCapture(capture, current.Owner, model, cancellationToken))
             { return false; }
