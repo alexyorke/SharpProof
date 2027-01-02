@@ -60,6 +60,10 @@ public sealed class InterpolatedStringTests
     )]
     [TestCase("public static int M(int? n, int x) { Contract.Ensures(Contract.Result<int>() == x); var text = $\"{n:D2}\"; return x; }")]
     [TestCase("[DoesNotThrow] public static string M(int x, bool b) { return $\"{x}{(b ? \"a\" : \"b\")}\"; }")]
+    // FormattableStringFactory.Create only allocates object[] + ConcreteFormattableString and boxes value types without calling ToString().
+    [TestCase("[DoesNotThrow] public static System.FormattableString M(int x) { return $\"{x}\"; }")]
+    [TestCase("[DoesNotThrow] public static System.FormattableString M(string s, System.DayOfWeek d, double x) { return $\"{s}:{d}:{x}\"; }")]
+    [TestCase("[DoesNotThrow] public static System.FormattableString M(bool b, char c) { return $\"{b}-{c}\"; }")]
     [TestCase(
         "public static int M(object o, bool b, int x) { Contract.Ensures(Contract.Result<int>() == x); var text = $\"{o}{(b ? 1 : 2)}\"; return x; }"
     )]
@@ -96,7 +100,6 @@ public sealed class InterpolatedStringTests
     [TestCase("[DoesNotThrow] public static string M(int x) { return $\"{x,5}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(int x) { return $\"{x:X}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(double d) { return $\"{d}\"; }")]
-    [TestCase("[DoesNotThrow] public static System.FormattableString M(int x) { return $\"{x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(int x) { return \"a\" + $\"{x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(int x) { var s = \"a\"; s += $\"{x}\"; return s; }")]
     [TestCase(
@@ -164,6 +167,12 @@ public sealed class InterpolatedStringTests
 
     [TestCase("[ZeroAllocations] public static string M(char c) { return $\"{c}\"; }")]
     [TestCase("[ZeroAllocations] public static string M(int x) { return $\"{x}\"; }")]
+    [TestCase("[ZeroAllocations] public static System.FormattableString M(int x) { return $\"{x}\"; }")]
+    [TestCase("[DoesNotThrow] public static System.FormattableString M(object o) { return $\"{o}\"; }")]
+    [TestCase("[DoesNotThrow] public static System.FormattableString M(int? n) { return $\"{n}\"; }")]
+    [TestCase("public sealed class U { public override string ToString() { throw new System.InvalidOperationException(); } } [DoesNotThrow] public static System.FormattableString M(U u) { return $\"{u}\"; }")]
+    [TestCase("public struct S { public override string ToString() { throw new System.InvalidOperationException(); } } [DoesNotThrow] public static System.FormattableString M(S s) { return $\"{s}\"; }")]
+    [TestCase("public static int Count; public sealed class U { public override string ToString() { Count++; return \"u\"; } } public static int M(U u) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; System.FormattableString f = $\"{u}\"; return Count - before; }")]
     [TestCase("[ZeroAllocations] public static string M(object o) { return $\"{o}\"; }")]
     [TestCase("[DoesNotThrow] public static int M(int x, string s) { var text = $\"{x}\"; return s.Length; }")]
     [TestCase("[DoesNotThrow] public static int M(bool flag, int d) { var text = $\"{flag}\"; return 10 / d; }")]
