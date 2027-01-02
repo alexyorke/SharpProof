@@ -44,6 +44,8 @@ public sealed class FunctionPointerEnumInvocationLoweringTests
     }
 
     [TestCase("public static System.Span<int> Target(delegate*<System.Span<int>> callback) => callback();")]
+    [TestCase("public static int Target(delegate*<ref int> callback) => callback();")]
+    [TestCase("public static int Target(delegate*<ref readonly int> callback) => callback();")]
     public async Task FunctionPointerInvocationReturningByRefRemainsRejected(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -14,7 +14,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if ((invocation.Type == null || invocation.Type.SpecialType != SpecialType.System_Void) &&
             (invocation.Type == null || invocation.Type.IsRefLikeType || !IsAdmittedCallType(invocation.Type)) ||
             (invocation.Target?.Type as IFunctionPointerTypeSymbol)?.Signature is not { } signature ||
-            signature.ReturnsByRef ||
+            ReturnsByRefOrReadonly(signature) ||
             invocation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax ||
             syntax.ArgumentList.Arguments.Count != invocation.Arguments.Length ||
             invocation.Arguments.Length != signature.Parameters.Length ||
