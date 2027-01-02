@@ -5,6 +5,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class UnexpandedSourceCalleeTests
 {
     private const string Opaque = "nint? z = 2; z++; ";
