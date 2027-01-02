@@ -68,6 +68,7 @@ internal static class PackageAssemblyResolver
         if (string.IsNullOrWhiteSpace(assemblyName) ||
             assemblyName.Contains('/', StringComparison.Ordinal) ||
             assemblyName.Contains('\\', StringComparison.Ordinal) ||
+            assemblyName.Contains(':', StringComparison.Ordinal) ||
             assemblyName.Contains("..", StringComparison.Ordinal))
         {
             return null;

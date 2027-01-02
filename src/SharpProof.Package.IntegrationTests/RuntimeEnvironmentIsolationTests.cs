@@ -194,6 +194,11 @@ public sealed class RuntimeEnvironmentIsolationTests
 
     [TestCase("DOTNET_ROOT")]
     [TestCase("DOTNET_ROOT_X64")]
+    [TestCase("DOTNET_ROOT_X86")]
+    [TestCase("DOTNET_ROOT_ARM64")]
+    [TestCase("DOTNET_ROOT_ARM")]
+    [TestCase("DOTNET_ROOT(x86)")]
+    [TestCase("DOTNET_ROLL_FORWARD_ON_NO_CANDIDATE_FX")]
     public void UnsafeRuntimeOverridesAreIdentifiedBeforeLaunch(string variable)
     {
         ArgumentNullException.ThrowIfNull(variable);
@@ -207,6 +212,20 @@ public sealed class RuntimeEnvironmentIsolationTests
                 inheritedEnvironment.TryGetValue(name, out var value) ? value : null
             ),
             Is.EqualTo(variable)
+        );
+    }
+
+    [TestCase("DOTNET_CLI_TELEMETRY_OPTOUT", "1")]
+    [TestCase("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", "1")]
+    [TestCase("DOTNET_ROOT_ARM64", "   ")]
+    public void BenignOrBlankRuntimeVariablesAreAllowedBeforeLaunch(string variable, string value)
+    {
+        ArgumentNullException.ThrowIfNull(variable);
+        ArgumentNullException.ThrowIfNull(value);
+
+        Assert.That(
+            TrustedChildEnvironment.FindUnsafeRuntimeVariable(name => name == variable ? value : null),
+            Is.Null
         );
     }
 }
