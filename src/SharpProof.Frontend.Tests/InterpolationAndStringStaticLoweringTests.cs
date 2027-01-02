@@ -120,6 +120,10 @@ public sealed class InterpolationAndStringStaticLoweringTests
     [TestCase("""string Target(string a, string b, bool f, bool g) => $"{a}:{(f ? a : b)}:{b}" + (g ? a : b);""", 1)]
     [TestCase("""string Target(string a, string b, bool g) => $"a {a} b {b} c" + (g ? a : b);""", 0)]
     [TestCase("""string Target(string s, string a, string b, bool f) { s += $"{a}:{(f ? a : b)}:{b}"; return s; }""", 1)]
+    [TestCase("""string Target(string s, string a, string b, string c, bool f) { s += $"prefix {a} " + $"middle {b} {(f ? a : b)} end {c}"; return s; }""", 2)]
+    [TestCase("""string Target(string s, string a, string b, bool f) { s += $"a {a} b " + $"c {b} d " + $"e {a} {(f ? a : b)} f {b}"; return s; }""", 2)]
+    [TestCase("""string Target(Box box, string a, string b, string c, bool f) { box.Text += $"prefix {a} " + $"middle {b} {(f ? a : b)} end {c}"; return box.Text; }""", 2)]
+    [TestCase("""string Target(string s, string a, string b, string c, bool f) { s += a + ($"b {b} " + $"c {a} {(f ? a : c)} d {b}"); return s; }""", 2)]
     [TestCase("""string Target(Box box, string a, string b) { box.Text += $"{a}:{b}:{a}"; return box.Text; }""", 0)]
     public void SplicedAndJoinedBranchingInterpolationsLowerWithExactPrefixChecks(string member, int expectedPrefixes)
     {
@@ -179,6 +183,55 @@ public sealed class InterpolationAndStringStaticLoweringTests
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public void CompoundAppendPropagatesUnlowerableJoinedHandlerInterpolation()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """string Target(string s, string a, string b, string c, bool f) { s += $"prefix {a} " + $"middle {b} {(f ? a : b)} end {c}"; return s; }""",
+            """
+            namespace System.Runtime.CompilerServices {
+                [InterpolatedStringHandler]
+                public ref struct DefaultInterpolatedStringHandler {
+                    public DefaultInterpolatedStringHandler(int literalLength, int formattedCount) { }
+                    public void AppendLiteral(string value) { }
+                    public void AppendFormatted(string value) { }
+                    public string ToStringAndClear() => "";
+                }
+            }
+            """
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public void CompoundAppendHandlerPrefixChecksExcludeExistingValue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """string Target(string s, string a, string b, string c, bool f) { s += $"prefix {a} " + $"middle {b} {(f ? a : b)} end {c}"; return s; }"""
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: false);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var parameter = subject.Context.Target.Parameters[0];
+        var existingVariable = subject.Context.Variable(parameter);
+        var blocks = lowered.Program.Blocks;
+        var checks = blocks.SelectMany(static block => block.Instructions).OfType<IrBranchInstruction>()
+            .Where(branch => blocks.Single(block => block.Id == branch.WhenTrue).Name is { } name &&
+                subject.Factory.GetString(name) == "interpolation:prefix")
+            .ToArray();
+        Assert.That(checks, Has.Length.EqualTo(2));
+        foreach (var check in checks)
+        {
+            Assert.That(IrTermAnalysis.CollectVariables(check.Condition), Does.Not.Contain(existingVariable));
+        }
+        Assert.That(
+            blocks.Any(block => block.Name is { } name && subject.Factory.GetString(name) == "concat:beyond-maximum-length"),
+            Is.True
+        );
     }
 
     private static async Task<(

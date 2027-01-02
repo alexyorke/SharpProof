@@ -532,9 +532,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (operation is IConversionOperation { Operand: IObjectCreationOperation typedCreation } typedConversion &&
             CSharpOperationSemantics.IsTargetTypedStructCreation(typedConversion))
         { return LowerBodyValue(typedCreation, block, depth + 1); }
-        if (operation is IObjectCreationOperation builderHandler &&
-            LowerStringBuilderHandlerCreation(builderHandler, block, depth) is { } createdHandler)
-        { return createdHandler; }
         if (operation is IObjectCreationOperation opaqueCreation &&
             !CSharpOperationSemantics.IsCoreExceptionCreation(opaqueCreation) &&
             LowerOpaqueConstruction(opaqueCreation, block, depth) is { } opaquelyConstructed)
@@ -720,9 +717,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (operation is IAwaitOperation awaitOperation &&
             LowerAwait(awaitOperation, block, depth) is { } awaitedValue)
         { return awaitedValue; }
-        if (operation is IInvocationOperation builderInterpolation &&
-            LowerStringBuilderInterpolation(builderInterpolation, block, depth) is { } appended)
-        { return appended; }
         if (operation is IInvocationOperation invocation &&
             SourceCall?.Invoke(invocation, block, depth) is { } called)
         { return called; }
