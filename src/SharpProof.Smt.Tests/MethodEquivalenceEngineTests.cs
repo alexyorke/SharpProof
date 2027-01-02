@@ -100,6 +100,125 @@ internal sealed class MethodEquivalenceEngineTests
         Assert.That(result.Verdict, Is.EqualTo(MethodEquivalenceVerdict.Equivalent));
     }
 
+    [Test]
+    public async Task GuardedThrowWithBranchMergeMatchesEquivalentReorderedForm()
+    {
+        var left = BuildGuardedThrowAndMergeInput(swapArms: false, throwKind: IrExceptionKind.DivideByZero, negativeReturnOffset: 1);
+        var right = BuildGuardedThrowAndMergeInput(swapArms: true, throwKind: IrExceptionKind.DivideByZero, negativeReturnOffset: 1);
+
+        var result = await MethodEquivalenceEngine.VerifyAsync(
+            left,
+            right,
+            Options,
+            TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Verdict, Is.EqualTo(MethodEquivalenceVerdict.Equivalent));
+    }
+
+    [Test]
+    public async Task GuardedThrowWithBranchMergeRefutesWhenExceptionKindDiffers()
+    {
+        var left = BuildGuardedThrowAndMergeInput(swapArms: false, throwKind: IrExceptionKind.DivideByZero, negativeReturnOffset: 1);
+        var right = BuildGuardedThrowAndMergeInput(swapArms: true, throwKind: IrExceptionKind.Overflow, negativeReturnOffset: 1);
+
+        var result = await MethodEquivalenceEngine.VerifyAsync(
+            left,
+            right,
+            Options,
+            TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Verdict, Is.EqualTo(MethodEquivalenceVerdict.NotEquivalent));
+            Assert.That(result.LeftOutcome?.Kind, Is.EqualTo(MethodExecutionOutcomeKind.Exception));
+            Assert.That(result.RightOutcome?.Kind, Is.EqualTo(MethodExecutionOutcomeKind.Exception));
+            Assert.That(result.LeftOutcome?.ExceptionKind, Is.EqualTo(IrExceptionKind.DivideByZero));
+            Assert.That(result.RightOutcome?.ExceptionKind, Is.EqualTo(IrExceptionKind.Overflow));
+        }
+    }
+
+    [Test]
+    public async Task GuardedThrowWithBranchMergeRefutesWhenMergedReturnDiffers()
+    {
+        var left = BuildGuardedThrowAndMergeInput(swapArms: false, throwKind: IrExceptionKind.DivideByZero, negativeReturnOffset: 1);
+        var right = BuildGuardedThrowAndMergeInput(swapArms: false, throwKind: IrExceptionKind.DivideByZero, negativeReturnOffset: 2);
+
+        var result = await MethodEquivalenceEngine.VerifyAsync(
+            left,
+            right,
+            Options,
+            TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Verdict, Is.EqualTo(MethodEquivalenceVerdict.NotEquivalent));
+            Assert.That(result.LeftOutcome?.Kind, Is.EqualTo(MethodExecutionOutcomeKind.Normal));
+            Assert.That(result.RightOutcome?.Kind, Is.EqualTo(MethodExecutionOutcomeKind.Normal));
+        }
+    }
+
+    private static MethodEquivalenceInput BuildGuardedThrowAndMergeInput(
+        bool swapArms,
+        IrExceptionKind throwKind,
+        int negativeReturnOffset)
+    {
+        var factory = new IrFactory();
+        var entry = factory.CreateVariable("x_entry", factory.IntegerType);
+        var current = factory.CreateVariable("x", factory.IntegerType);
+        var old = factory.CreateVariable("x_old", factory.IntegerType);
+        var acc = factory.CreateVariable("acc", factory.IntegerType);
+        var result = factory.CreateVariable("result", factory.IntegerType);
+        var builder = new IrProgramBuilder(factory);
+        var entryBlock = builder.CreateBlock("entry");
+        var throwBlock = builder.CreateBlock("throw");
+        var excExit = builder.CreateBlock("exc_exit");
+        var branchBlock = builder.CreateBlock("branch");
+        var posBlock = builder.CreateBlock("pos");
+        var negBlock = builder.CreateBlock("neg");
+        var mergeBlock = builder.CreateBlock("merge");
+
+        var xTerm = factory.Variable(current);
+        var accTerm = factory.Variable(acc);
+        builder.Branch(
+            entryBlock,
+            factory.CreateOperation(),
+            factory.Binary(IrBinaryOperator.Equal, xTerm, factory.Integer(0)),
+            throwBlock,
+            branchBlock);
+        builder.Throw(throwBlock, factory.CreateOperation(), throwKind, excExit);
+        builder.ExceptionalExit(excExit, factory.CreateOperation());
+
+        var cond = swapArms
+            ? factory.Binary(IrBinaryOperator.LessThan, xTerm, factory.Integer(0))
+            : factory.Binary(IrBinaryOperator.GreaterThanOrEqual, xTerm, factory.Integer(0));
+        builder.Branch(
+            branchBlock,
+            factory.CreateOperation(),
+            cond,
+            swapArms ? negBlock : posBlock,
+            swapArms ? posBlock : negBlock);
+
+        builder.Assign(posBlock, factory.CreateOperation(), acc, xTerm);
+        builder.Goto(posBlock, factory.CreateOperation(), mergeBlock);
+
+        builder.Assign(
+            negBlock,
+            factory.CreateOperation(),
+            acc,
+            factory.Binary(IrBinaryOperator.Add, xTerm, factory.Integer(negativeReturnOffset)));
+        builder.Goto(negBlock, factory.CreateOperation(), mergeBlock);
+
+        builder.Return(mergeBlock, factory.CreateOperation(), accTerm);
+
+        return new MethodEquivalenceInput(
+            builder.Build(),
+            [new MethodEquivalenceParameter(entry, current, old)],
+            result,
+            ImmutableArray<MethodEquivalenceClause>.Empty,
+            HasReceiver: false,
+            IsBodyAbstraction: false);
+    }
+
     private static MethodEquivalenceInput BuildBranchThrowInput(
         int firstConditionValue,
         IrExceptionKind firstKind,
