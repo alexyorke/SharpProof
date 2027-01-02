@@ -1993,4 +1993,91 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
+
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new ChainedThisSafe().Value; }", true)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new DerivedBaseArgSafe().Value; }", true)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new SafeRecord().Value; }", true)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new ChainedThisStaticRead().Value; }", false)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new DerivedBaseArgVirtualRead().Value; }", false)]
+    [TestCase("int Target(int divisor) { _ = 10 / divisor; return new UnsafeRecord().Value; }", false)]
+    public void StaticFreeConstructorChainAndRecordChecksFollowSoundnessRules(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        const string declarations = """
+            public sealed class ChainedThisSafe
+            {
+                private static readonly int s_token = Side.Touch();
+                public readonly int Value;
+                public ChainedThisSafe() : this(7) { }
+                public ChainedThisSafe(int value) { Value = value; }
+            }
+
+            public sealed class ChainedThisStaticRead
+            {
+                private static readonly int s_token = Side.Touch();
+                public readonly int Value;
+                public ChainedThisStaticRead() : this(7) { }
+                public ChainedThisStaticRead(int value) { Value = value + s_token; }
+            }
+
+            public class ArgBaseSafe
+            {
+                public readonly int Value;
+                public ArgBaseSafe(int value) { Value = value; }
+            }
+
+            public sealed class DerivedBaseArgSafe : ArgBaseSafe
+            {
+                private static readonly int s_token = Side.Touch();
+                public DerivedBaseArgSafe() : base(7) { }
+            }
+
+            public class ArgBaseVirtual
+            {
+                public int Value;
+                public ArgBaseVirtual(int value) { Value = Read(value); }
+                public virtual int Read(int value) => value;
+            }
+
+            public sealed class DerivedBaseArgVirtualRead : ArgBaseVirtual
+            {
+                private static readonly int s_token = Side.Touch();
+                public DerivedBaseArgVirtualRead() : base(7) { }
+                public override int Read(int value) => value + s_token;
+            }
+
+            public sealed record SafeRecord
+            {
+                private static readonly int s_token = Side.Touch();
+                public int Value;
+                public SafeRecord() { Value = 7; }
+            }
+
+            public sealed record UnsafeRecord
+            {
+                private static readonly int s_token = Side.Touch();
+                public int Value;
+                public UnsafeRecord() { Value = s_token; }
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(member, SharedDeclarations + "\n" + declarations, admitsUnknownCalls: true);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true,
+            unknownInitializerCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session).Lower(subject.Graph);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
 }
