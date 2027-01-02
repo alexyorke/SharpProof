@@ -12,16 +12,16 @@ internal sealed partial class TotalLoweringContext
         {
             graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
             var originalBuilder = ImmutableArray.CreateBuilder<IOperation>();
-            CollectOperations(graph.OriginalOperation, originalBuilder);
-            Original = originalBuilder.ToImmutable();
             var invocations = 0;
+            Collect(null, graph.OriginalOperation, originalBuilder, ref invocations);
+            Original = originalBuilder.ToImmutable();
             for (var index = 0; index < graph.Blocks.Length; index++)
             {
                 var block = graph.Blocks[index];
                 for (var opIndex = 0; opIndex < block.Operations.Length; opIndex++)
-                { CollectFlowOperations(block, block.Operations[opIndex], ref invocations); }
+                { Collect(block, block.Operations[opIndex], null, ref invocations); }
                 if (block.BranchValue != null)
-                { CollectFlowOperations(block, block.BranchValue, ref invocations); }
+                { Collect(block, block.BranchValue, null, ref invocations); }
             }
             All = Original.AddRange(Flow.Keys);
             Bases = BasesOf(All);
@@ -29,23 +29,23 @@ internal sealed partial class TotalLoweringContext
             Invocations = invocations;
         }
 
-        private static void CollectOperations(IOperation operation, ImmutableArray<IOperation>.Builder destination)
+        private void Collect(BasicBlock? block, IOperation operation, ImmutableArray<IOperation>.Builder? destination, ref int invocations)
         {
-            destination.Add(operation);
+            if (block == null)
+            {
+                destination!.Add(operation);
+            }
+            else
+            {
+                var core = CoreOperation.Project(operation);
+                Flow[operation] = core;
+                if (core.Kind == CoreKind.Call)
+                { invocations++; }
+                if (operation is IFlowCaptureReferenceOperation reference)
+                { RecordUse(block, reference); }
+            }
             foreach (var child in operation.ChildOperations)
-            { CollectOperations(child, destination); }
-        }
-
-        private void CollectFlowOperations(BasicBlock block, IOperation operation, ref int invocations)
-        {
-            var core = CoreOperation.Project(operation);
-            Flow[operation] = core;
-            if (core.Kind == CoreKind.Call)
-            { invocations++; }
-            if (operation is IFlowCaptureReferenceOperation reference)
-            { RecordUse(block, reference); }
-            foreach (var child in operation.ChildOperations)
-            { CollectFlowOperations(block, child, ref invocations); }
+            { Collect(block, child, destination, ref invocations); }
         }
 
         internal int Invocations { get; }
@@ -92,22 +92,21 @@ internal sealed partial class TotalLoweringContext
 
     private static bool OwnBodyYields(IOperation root)
     {
-        var pending = new Stack<IOperation>();
-        pending.Push(root);
-        while (pending.Count != 0)
+        // Yields inside nested local/anonymous functions belong to those
+        // bodies, not to this one, so they do not count here. The root
+        // itself is exempt: a local function lowered as its own body
+        // still counts its own yields.
+        return root.DescendantsAndSelf().Any(operation =>
         {
-            var operation = pending.Pop();
-            if (operation != root &&
-                (operation is ILocalFunctionOperation or IAnonymousFunctionOperation))
-            { continue; }
-            if (operation.Kind is OperationKind.YieldBreak or OperationKind.YieldReturn)
-            { return true; }
-            foreach (var child in operation.ChildOperations)
+            if (operation.Kind is not (OperationKind.YieldBreak or OperationKind.YieldReturn))
+            { return false; }
+            for (var ancestor = operation.Parent; ancestor != null && ancestor != root; ancestor = ancestor.Parent)
             {
-                pending.Push(child);
+                if (ancestor is ILocalFunctionOperation or IAnonymousFunctionOperation)
+                { return false; }
             }
-        }
-        return false;
+            return true;
+        });
     }
 
     internal static int InvocationsIn(ControlFlowGraph graph)
@@ -143,23 +142,18 @@ internal sealed partial class TotalLoweringContext
             { continue; }
             visited[block.Ordinal] = true;
             pending.Push((block, true));
-            if (!PushBranch(block.ConditionalSuccessor, pending) ||
-                !PushBranch(block.FallThroughSuccessor, pending))
-            { return (default, steps); }
+            foreach (var branch in new[] { block.ConditionalSuccessor, block.FallThroughSuccessor })
+            {
+                if (branch == null)
+                { continue; }
+                if (!branch.FinallyRegions.IsEmpty || branch.Semantics is not (ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
+                { return (default, steps); }
+                if (branch.Destination is { } destination)
+                { pending.Push((destination, false)); }
+            }
         }
         order.Reverse();
         return ([.. order], steps);
-
-        static bool PushBranch(ControlFlowBranch? branch, Stack<(BasicBlock Block, bool Exit)> stack)
-        {
-            if (branch == null)
-            { return true; }
-            if (!branch.FinallyRegions.IsEmpty || branch.Semantics is not (ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
-            { return false; }
-            if (branch.Destination is { } destination)
-            { stack.Push((destination, false)); }
-            return true;
-        }
     }
 
     private static (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) TrackingBases(ControlFlowGraph graph)
@@ -176,16 +170,13 @@ internal sealed partial class TotalLoweringContext
         {
             var type = operation.Type;
             arrays |= type is IArrayTypeSymbol { IsSZArray: true } array && CSharpOperationSemantics.IsScalar(array.ElementType);
-            dictionaries |= CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation);
-            hashSets |= CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation);
-            lists |= CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation);
+            dictionaries |= IsFreshCollectionCreation(operation, CollectionOriginKind.DefaultMapOrigin);
+            hashSets |= IsFreshCollectionCreation(operation, CollectionOriginKind.DefaultSetOrigin);
+            lists |= IsFreshCollectionCreation(operation, CollectionOriginKind.ExactSequence);
             comparers |= CSharpOperationSemantics.DefaultComparerElement(operation) != null;
             capturedReceiver |= operation is IInvocationOperation { Instance: IFlowCaptureReferenceOperation };
-            if (operation.ConstantValue is { HasValue: true, Value: null })
-            {
-                hasNull = true;
-                hasRefNull |= type?.IsReferenceType == true;
-            }
+            hasNull |= operation.ConstantValue is { HasValue: true, Value: null };
+            hasRefNull |= operation.ConstantValue is { HasValue: true, Value: null } && type?.IsReferenceType == true;
             if (type is INamedTypeSymbol named)
             {
                 hasHashSetType |= IsHashSetReceiverType(named);
@@ -235,11 +226,10 @@ internal sealed partial class TotalLoweringContext
         {
             if (operation is IConversionOperation { OperatorMethod: null } conversion &&
                 (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit))
-            { operation = conversion.Operand; }
-            else if (operation is ISimpleAssignmentOperation { IsRef: false } assignment)
-            { operation = assignment.Value; }
-            else
-            { break; }
+            { operation = conversion.Operand; continue; }
+            if (operation is ISimpleAssignmentOperation { IsRef: false } assignment)
+            { operation = assignment.Value; continue; }
+            break;
         }
         return isDirectCreation(operation) || IsTrackedCollection(operation, kind);
     }
@@ -262,26 +252,49 @@ internal sealed partial class TotalLoweringContext
             IsStackReceiverType(type) || IsHashSetReceiverType(type) || IsQueueReceiverType(type);
     }
 
+    // Fresh allocations are empty/default creations, list GetRange results,
+    // and list copies from a List-typed source (contents copied slot by
+    // slot); dictionary/HashSet copies stay opaque (keyed contents).
+    internal static bool IsFreshCollectionCreation(IOperation operation, CollectionOriginKind kind)
+    {
+        return kind switch
+        {
+            CollectionOriginKind.ExactSequence => CSharpOperationSemantics.IsEmptyListCreation(operation) ||
+                IsListRangeAllocation(operation) || IsListCopyCreation(operation),
+            CollectionOriginKind.DefaultSetOrigin => CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation),
+            _ => CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation)
+        };
+    }
+
+    private static bool IsListCopyCreation(IOperation operation)
+    {
+        if (operation is not IObjectCreationOperation { Initializer: null, Constructor: { } constructor } creation ||
+            constructor.Parameters is not { Length: 1 } parameters || parameters[0].RefKind != RefKind.None ||
+            !CSharpOperationSemantics.IsFrameworkSequenceType(constructor.ContainingType) ||
+            !CSharpOperationSemantics.IsFrameworkGenericInterface(parameters[0].Type, "IEnumerable`1", 1) ||
+            constructor.ContainingType is not INamedTypeSymbol { TypeArguments: { Length: 1 } arguments } ||
+            parameters[0].Type is not INamedTypeSymbol { TypeArguments: { Length: 1 } elements } ||
+            !SymbolEqualityComparer.Default.Equals(elements[0], arguments[0]))
+        { return false; }
+        var value = creation.Arguments.FirstOrDefault()?.Value;
+        while (value is IConversionOperation { OperatorMethod: null, IsImplicit: true } conversion)
+        { value = conversion.Operand; }
+        return CSharpOperationSemantics.IsFrameworkSequenceType(value?.Type);
+    }
+
     private void TrackFreshCollections(ControlFlowGraph graph, CollectionOriginKind kind)
     {
         var lists = kind == CollectionOriginKind.ExactSequence;
-        var hashSetOrigins = kind == CollectionOriginKind.DefaultSetOrigin;
         var existing = CollectionOriginStateOrNull(kind)?.Symbols;
-        var hasBase = kind switch
-        {
-            CollectionOriginKind.DefaultSetOrigin => TrackingBases(graph).HashSets,
-            CollectionOriginKind.ExactSequence => TrackingBases(graph).Lists,
-            _ => TrackingBases(graph).Dictionaries
-        };
+        var hasBase = kind == CollectionOriginKind.DefaultSetOrigin ? TrackingBases(graph).HashSets
+            : kind == CollectionOriginKind.ExactSequence ? TrackingBases(graph).Lists : TrackingBases(graph).Dictionaries;
         if (!hasBase && existing?.Keys.Any(static symbol => symbol is IParameterSymbol) != true)
         { return; }
         var state = GetOrCreateCollectionOriginState(kind);
         TrackReceiverOrigins(graph, hasWork: true, ref state.Symbols, ref state.Captures,
             static _ => true,
             (operation, _) => operation.Type?.IsReferenceType == true && operation.ConstantValue is { HasValue: true, Value: null } ||
-                (hashSetOrigins ? CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation)
-                    : lists ? CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation)
-                    : CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation)) ? (true, true) : default,
+                IsFreshCollectionCreation(operation, kind) ? (true, true) : default,
             static conversion => !(conversion.Type?.IsReferenceType == true && conversion.ConstantValue is { HasValue: true, Value: null }) &&
                 (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit),
             null,

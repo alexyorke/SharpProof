@@ -73,13 +73,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue? FreshCollection(IOperation operation, IrBlockId block, int depth)
     {
-        if (ShadowCallSkeleton || CSharpOperationSemantics.EmptyCreationConstructor(operation) is not { } constructor ||
-            !CSharpOperationSemantics.IsParameterlessOrIntCapacityConstructor(constructor))
+        if (ShadowCallSkeleton || CSharpOperationSemantics.EmptyCreationConstructor(operation) is not { } constructor)
         { return null; }
         var type = constructor.ContainingType;
         var map = CSharpOperationSemantics.IsFrameworkKeyedMapType(type);
         var set = CSharpOperationSemantics.IsFrameworkSetType(type);
         if (!map && !set && !CSharpOperationSemantics.IsFrameworkSequenceType(type))
+        { return null; }
+        var copy = !CSharpOperationSemantics.IsParameterlessOrIntCapacityConstructor(constructor) &&
+            TotalLoweringContext.IsFreshCollectionCreation(operation, map ? CollectionOriginKind.DefaultMapOrigin : set ? CollectionOriginKind.DefaultSetOrigin : CollectionOriginKind.ExactSequence);
+        if (!copy && !CSharpOperationSemantics.IsParameterlessOrIntCapacityConstructor(constructor))
         { return null; }
         ImmutableArray<IrTerm> values = [];
         if (operation is IObjectCreationOperation { Arguments.Length: 1 } creation)
@@ -94,10 +97,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!map || !values.IsEmpty)
         {
             block = ListRuntimeEffects(operation, constructor, values, values.IsEmpty ? _factory.Boolean(false) :
+                copy ? _factory.Binary(IrBinaryOperator.Equal, values[0], _factory.Null(values[0].Type)) :
                 _factory.Binary(IrBinaryOperator.LessThan, values[0], _factory.Integer(0)), block, initialization: true);
         }
         if (!map && !set)
-        { return AllocateValue(operation, block); }
+        {
+            var allocatedList = AllocateValue(operation, block);
+            if (!copy)
+            { return allocatedList; }
+            var copied = ListCopySlots(operation, AsObject(values[0]), AsObject(allocatedList.Value), ListField("value", _context.Type(type.TypeArguments[0])),
+                _factory.Integer(0), ListCount(AsObject(values[0])), reverse: false, allocatedList.Continuation);
+            _builder!.FieldStore(copied, _context.Site(operation), IrWriteRegion.Field, AsObject(allocatedList.Value),
+                ListField("count", _factory.IntegerType), ListCount(AsObject(values[0])));
+            return new(allocatedList.Value, copied, FrontendSubsetClassification.Exact);
+        }
         var key = _context.KnownValueType(type.TypeArguments[0]) ?? type.TypeArguments[0];
         if (!(map ? CSharpOperationSemantics.IsComparisonIntegerType(key) : CSharpOperationSemantics.IsHashSetPrimitiveElement(key)))
         { block = EmitOpaqueCall(operation, constructor, values, block, null, IrOpaqueCallEffects.All).Continuation; }
