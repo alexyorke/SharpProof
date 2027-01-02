@@ -808,12 +808,47 @@ public sealed class NUnitExportCoverageTests
     [TestCase(
         "public static class Api { public static int Run(int value) { Contract.Ensures(value > 0); return value; } [System.Runtime.CompilerServices.OverloadResolutionPriority(1)] public static int Run(long value) => 1; }"
     )]
+    [TestCase(
+        "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Other.Assembly\")] internal static class Api { internal static int Run(int value) { Contract.Ensures(value > 0); return value; } }"
+    )]
     public async Task UnobservableCallableShapesAreRejected(string declaration)
     {
         ArgumentException.ThrowIfNullOrEmpty(declaration);
 
         using var fixture = await ExportFixture.CreateAsync("using SharpProof.Attributes; " + declaration);
         await AssertExportRejectedAsync<InvalidOperationException>(fixture, "public nongeneric synchronous static");
+    }
+
+    [Test]
+    public async Task InternalCallableVisibleToReplayAssemblyCanBeExported()
+    {
+        const string source =
+            "using SharpProof.Attributes; "
+            + "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"SharpProof.Regression\")] "
+            + "internal static class Api { internal static int Run(int value) { Contract.Ensures(Contract.Result<int>() > value); return value; } }";
+        using var fixture = await ExportFixture.CreateAsync(source);
+        await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+        var generated = await File.ReadAllTextAsync(
+            Path.Combine(fixture.OutputPath, "Regression.cs"),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(generated, Does.Contain("SharpProofConsumer::@Api.@Run(_argument0)"));
+        var projectText = await File.ReadAllTextAsync(
+            Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"),
+            TestContext.CurrentContext.CancellationToken
+        );
+        var project = XDocument.Parse(projectText);
+        var alias = project.Descendants("ProjectReference").Single().Attribute("Aliases")!.Value;
+        var compilation = CSharpCompilation.Create(
+            "SharpProof.Regression",
+            [CSharpSyntaxTree.ParseText(generated)],
+            fixture
+                .Compilation.References.Append(fixture.Compilation.ToMetadataReference(aliases: [alias]))
+                .Append(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        AssertNoCompilerErrors(compilation);
     }
 
     [Test]
