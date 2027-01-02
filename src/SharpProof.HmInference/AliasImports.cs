@@ -70,25 +70,12 @@ public static partial class Inference
             return reference.Properties.Aliases.Contains(alias);
         }))
         { return false; }
-        var root = model.SyntaxTree.GetRoot(cancellationToken);
-        // A parameter may share the extern alias name: Alias::Type still names
-        // the assembly, while ordinary identifier uses keep binding to the parameter.
-        // Leave all other same-file names conservative until their scopes are proven.
-        if (root.DescendantTokens(descendIntoTrivia: true).Any(token =>
-        {
-            if (!token.IsKind(SyntaxKind.IdentifierToken) || token.ValueText != alias)
-            { return false; }
-            if (token.Parent is ParameterSyntax parameter && parameter.Identifier == token)
-            { return false; }
-            return token.Parent is not IdentifierNameSyntax identifier
-                || model.GetSymbolInfo(identifier, cancellationToken).Symbol is not IParameterSymbol;
-        }))
-        { return false; }
         foreach (var tree in model.Compilation.SyntaxTrees)
         {
+            var sameTree = tree == model.SyntaxTree;
             foreach (var directive in tree.GetRoot(cancellationToken).DescendantNodes().OfType<UsingDirectiveSyntax>())
             {
-                if (directive.GlobalKeyword.RawKind != 0 && directive.Alias?.Name.Identifier.ValueText == alias)
+                if ((sameTree || directive.GlobalKeyword.RawKind != 0) && directive.Alias?.Name.Identifier.ValueText == alias)
                 { return false; }
             }
         }
