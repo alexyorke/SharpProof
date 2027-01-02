@@ -506,9 +506,8 @@ internal sealed partial class TotalLoweringContext
                 IsCallerStorageReference(binding.Parameter)) &&
             (CSharpOperationSemantics.IsAdmittedReferenceReturnType(binding.Parameter.Type) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
-        (ProjectsReferenceReturn || ReturnedType() is not { } returned || (Target.RefKind == RefKind.None
-            ? CSharpOperationSemantics.IsAdmittedReferenceReturnType(returned)
-            : CSharpOperationSemantics.IsValueDomain(returned)));
+        (ProjectsReferenceReturn || ReturnedType() is not { } returned ||
+            CSharpOperationSemantics.IsAdmittedReferenceReturnType(returned));
 
     internal bool IsJaggedResult(ITypeSymbol? type)
     {

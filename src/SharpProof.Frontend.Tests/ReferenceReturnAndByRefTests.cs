@@ -541,4 +541,35 @@ public sealed class ReferenceReturnAndByRefTests
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
+
+    [TestCase("ref dynamic Target(dynamic[] values) => ref values[0];")]
+    [TestCase("ref readonly dynamic Target(dynamic[] values) => ref values[0];")]
+    public void ReferenceReturnValueCopyDynamicLowersExactlyWithBoundsChecks(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        using var subject = TypedProgramSubject.Create(members);
+        subject.Context.CopiesReferenceResult = true;
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var faults = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrThrowInstruction>().Select(static instruction => instruction.ExceptionKind).ToArray();
+        Assert.That(faults, Does.Contain(IrExceptionKind.NullReference));
+        Assert.That(faults, Does.Contain(IrExceptionKind.IndexOutOfRange));
+    }
+
+    [TestCase("ref dynamic Target(dynamic[] values) => ref values[0];", true)]
+    [TestCase("ref readonly dynamic Target(dynamic[] values) => ref values[0];", true)]
+    [TestCase("ref int[][] Target(int[][][] values) => ref values[0];", true)]
+    [TestCase("ref readonly int[][] Target(int[][][] values) => ref values[0];", true)]
+    [TestCase("ref System.Span<int> Target(ref System.Span<int> value) => ref value;", false)]
+    public void CopiesReferenceResultMatchesAdmittedReferenceReturnDomain(string member, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member);
+        subject.Context.CopiesReferenceResult = true;
+        Assert.That(subject.Context.HasScalarSignature, Is.EqualTo(expected));
+    }
 }
