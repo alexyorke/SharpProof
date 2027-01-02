@@ -144,22 +144,26 @@ internal static partial class CSharpOperationSemantics
             } || !IsFrameworkInitializerCollectionConstructor(constructor) ||
             !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), collection.SemanticModel?.Compilation))
         { return false; }
-        return collection.Elements.IsEmpty || IsFrameworkSetType(type) &&
-            type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method) && IsHashSetStateDeclaration(method)) &&
-            HasSafeEnsureCapacity(type, collection) &&
+        if (collection.Elements.IsEmpty)
+        { return true; }
+        var isSet = IsFrameworkSetType(type) &&
+            type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedMethod(method) && IsHashSetStateDeclaration(method)) &&
             collection.Elements.All(element => Key(element, type.TypeArguments[0], KeyComparison.Default, loadedType) != null);
+        var isSequence = IsFrameworkSequenceType(type) &&
+            type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedMethod(method) && IsListStateDeclaration(method));
+        return (isSet || isSequence) && HasSafeEnsureCapacity(type, collection);
 
-        static bool HasSafeEnsureCapacity(INamedTypeSymbol setType, ICollectionExpressionOperation expression)
+        static bool HasSafeEnsureCapacity(INamedTypeSymbol collectionType, ICollectionExpressionOperation expression)
         {
-            if (setType.GetMembers("EnsureCapacity").OfType<IMethodSymbol>().Any(static method =>
-                ReviewedSetMethod(method) && method.Parameters.Length == 1 &&
+            if (collectionType.GetMembers("EnsureCapacity").OfType<IMethodSymbol>().Any(static method =>
+                ReviewedMethod(method) && method.Parameters.Length == 1 &&
                 method.Parameters[0] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 }))
             { return true; }
             return expression.SemanticModel is { } model &&
-                model.LookupSymbols(expression.Syntax.SpanStart, container: setType, name: "EnsureCapacity", includeReducedExtensionMethods: true).IsEmpty;
+                model.LookupSymbols(expression.Syntax.SpanStart, container: collectionType, name: "EnsureCapacity", includeReducedExtensionMethods: true).IsEmpty;
         }
 
-        static bool ReviewedSetMethod(IMethodSymbol method)
+        static bool ReviewedMethod(IMethodSymbol method)
         {
             return !method.IsStatic && !method.IsVirtual && method.DeclaredAccessibility == Accessibility.Public &&
                 IsInitializerCollectionMember(method);
