@@ -46,6 +46,32 @@ internal sealed class NativeForkJoinProjectionTests
         Assert.That(check.RequiredRuntimeModel, Is.EqualTo(NativeTaskFaultCarrierStorageVerifier.SchedulerExceptionInstanceModel));
     }
 
+    [Test]
+    public async Task SingleChildWhenAllHasSourceCosts()
+    {
+        var result = await LowerSourceResultAsync(
+            "using System.Threading.Tasks; public static class C {public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Child(n))); static void Child(int count) {}} "
+        );
+        Assert.That(result.UnknownReason, Is.Null, result.UnknownReason);
+        Assert.That(result.Projection!.Children.Length, Is.EqualTo(1));
+        var check = NativeForkJoinSourceCostVerifier.Check(result.Projection, Root(result.Projection), TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(check.HasSourceCosts, Is.True, check.UnknownReason);
+        var storage = NativeForkJoinSourceCostVerifier.CheckChildStorage(result.Projection, Root(result.Projection), Layout(), TestContext.CurrentContext.CancellationToken);
+        Assert.That(storage.CumulativeUpper, Is.Not.Null, storage.UnknownReason);
+    }
+
+    [Test]
+    public async Task EmptyChildCountStaysOwnershipInvalid()
+    {
+        var projection = await LowerAsync("");
+        projection = projection with { Children = [] };
+        var check = NativeForkJoinSourceCostVerifier.Check(projection, Root(projection), TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(check.HasSourceCosts, Is.False);
+        Assert.That(check.UnknownReason, Is.EqualTo("ForkJoinRootOwnershipInvalid"));
+    }
+
     [TestCase(false, "ForkJoinChildOwnershipInvalid")]
     [TestCase(true, "IncompatibleResourceRuntimeLayout")]
     public async Task SchedulerWrapperInstanceFailuresNeverPublishPartialStorage(bool layoutFailure, string reason)

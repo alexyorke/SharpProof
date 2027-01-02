@@ -42,7 +42,6 @@ internal sealed class NativeTaskContextDispatchStorageTests
     }
 
     [TestCase(0)]
-    [TestCase(1)]
     [TestCase(17)]
     public void ContextDispatchInstancesRejectUnownedChildCounts(int children)
     {
