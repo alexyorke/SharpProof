@@ -88,12 +88,50 @@ public sealed class NativeIntegerConversionTests
     }
 
     [TestCase("long Target(nint x) => (long)x;", false)]
-    [TestCase("long Target(nint? x) => (long)(x + 1);", true)]
+    [TestCase("long Target(nint? x) => (long)(x + 1);", false)]
     [TestCase("Flags Target(nint x) => (Flags)x; public enum Flags : long { None = 0 }", false)]
     public void ARejectedOperandOrAnExactValueRequirementPreventsTheApproximation(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: opaque).IsExact, Is.False);
+    }
+
+    [TestCase("long Target(nint? x) => (long)(x + 1);", new[] { "Unknown" })]
+    [TestCase("nint? Target(nint? x, nint? y) => unchecked(x + y);", new string[0])]
+    [TestCase("nint? Target(nint? x, nint? y) => unchecked(x - y);", new string[0])]
+    [TestCase("nint? Target(nint? x, nint? y) => unchecked(x * y);", new string[0])]
+    [TestCase("nuint? Target(nuint? x, nuint? y) => unchecked(x + y);", new string[0])]
+    [TestCase("nint? Target(nint? x, int shift) => x << shift;", new string[0])]
+    [TestCase("nuint? Target(nuint? x, int shift) => x >>> shift;", new string[0])]
+    [TestCase("nint? Target(nint? x, nint? y) => x & y;", new string[0])]
+    [TestCase("bool Target(nint? x, nint? y) => x < y;", new string[0])]
+    [TestCase("bool Target(nint? x, nint? y) => x == y;", new string[0])]
+    [TestCase("nint? Target(nint? x) => +x;", new string[0])]
+    [TestCase("nint? Target(nint? x) => ~x;", new string[0])]
+    [TestCase("nuint? Target(nuint? x) => ~x;", new string[0])]
+    [TestCase("nint? Target(nint? x) => unchecked(-x);", new string[0])]
+    [TestCase("nint? Target(nint? x, nint? y) => checked(x + y);", new[] { "Overflow" })]
+    [TestCase("nuint? Target(nuint? x, nuint? y) => checked(x - y);", new[] { "Overflow" })]
+    [TestCase("nint? Target(nint? x, nint? y) => checked(x * y);", new[] { "Overflow" })]
+    [TestCase("nint? Target(nint? x) => checked(-x);", new[] { "Overflow" })]
+    [TestCase("nuint? Target(nuint? x, nuint? y) => x / y;", new[] { "DivideByZero" })]
+    [TestCase("nuint? Target(nuint? x, nuint? y) => x % y;", new[] { "DivideByZero" })]
+    [TestCase("nint? Target(nint? x, nint? y) => x / y;", new[] { "DivideByZero", "Overflow" })]
+    [TestCase("nint? Target(nint? x, nint? y) => x % y;", new[] { "DivideByZero", "Overflow" })]
+    public void LiftedNativeIntegerOpsPreserveExactFaults(string member, string[] expectedFaults)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(expectedFaults);
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var actualFaults = result.Program.Blocks
+            .Select(static block => block.Terminator)
+            .OfType<IrThrowInstruction>()
+            .Select(static thrown => thrown.ExceptionKind.ToString())
+            .Distinct()
+            .ToArray();
+        Assert.That(actualFaults, Is.EquivalentTo(expectedFaults));
     }
 }

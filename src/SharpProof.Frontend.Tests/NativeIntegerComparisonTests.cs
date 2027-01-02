@@ -66,10 +66,10 @@ public sealed class NativeIntegerComparisonTests
 
     [TestCase("bool Target(nint x, nint? y) => x + y.Value > (x + y).Value;")]
     [TestCase("nint Target(nint? value, nint delta) => (value + delta).Value;")]
-    public void UnsupportedOperandStillRefusesTheComparison(string member)
+    public void LiftedNativeOperandsLower(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }
 }

@@ -67,7 +67,6 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(object o, bool b) => \"a\" + o + (b ? 1 : 2);")]
     [TestCase("string Target(P? p, Box b) => \"a\" + p + b.F;")]
     [TestCase("string Target(object o, object p) => \"a\" + o + (string)p;")]
-    [TestCase("string Target(string s, nint? m) => s + (m + 1);")]
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -101,6 +100,7 @@ public sealed class StringOperandLoweringTests
 
     [TestCase("System.FormattableString Target(string s, int i) => $\"a/{s}/{i,4:X}\";")]
     [TestCase("System.FormattableString Target(string s) => $\"{(nint)s.Length + 1}\";")]
+    [TestCase("System.FormattableString Target(string s) => $\"{(nint?)s.Length + 1}\";")]
     [TestCase("System.IFormattable Target(object o) => $\"{o}\";")]
     [TestCase("System.FormattableString Target() => $\"plain\";")]
     [TestCase("object Target(Box b, bool h) { System.FormattableString f = $\"{(h ? b.F : null)}\"; return f; }")]
@@ -137,7 +137,7 @@ public sealed class StringOperandLoweringTests
 
         using var subject = TypedProgramSubject.Create(member, Types);
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
     [Test]

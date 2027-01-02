@@ -65,7 +65,7 @@ public sealed class NativeCompoundAssignmentTests
 
     [TestCase("nint Target(nint x, nint y) => x += y;", false)]
     [TestCase("nint? Target(nint? x, nint? y) => x += y;", true)]
-    [TestCase("nint Target(nint x, nint? y) => x += (y + x).Value;", true)]
+    [TestCase("nint Target(nint x, nint? y) => x += (y + x).Value;", false)]
     public void UnsupportedShapesStillAbstain(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);

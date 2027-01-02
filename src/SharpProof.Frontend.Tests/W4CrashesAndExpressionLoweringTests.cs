@@ -654,8 +654,8 @@ public sealed class W4CrashesAndExpressionLoweringTests
         false
     )]
     [TestCase("nint? Target(int? x) => x;", false)]
-    [TestCase("System.Index Target(nint? x) => ^((int)(x + 1));")]
-    [TestCase("bool Target<T>(nint? x) => ((x + 1).Value > 0 ? (object)null : null) is T;")]
+    [TestCase("System.Index Target(nint? x) => ^((int)(x + 1));", false)]
+    [TestCase("bool Target<T>(nint? x) => ((x + 1).Value > 0 ? (object)null : null) is T;", false)]
     [TestCase("object Target<T>(T value) => value is object o and not string ? o : null;", false)]
     [TestCase("bool Target<T>(object o) => o is T or string;", false)]
     [TestCase("bool Target<T>(T value) => value is int or string;", false)]
