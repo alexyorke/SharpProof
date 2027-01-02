@@ -83,6 +83,52 @@ public sealed class PortableIrGraphCodecTests
         }
     }
 
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void ClosedClassBaseRejectsSealedBaseAndAcceptsUnsealedBase(bool sealedBase, bool reverseOrder)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var factory = new IrFactory();
+        var baseType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Base");
+        var derivedType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Derived");
+        factory.RegisterClosedClassReferenceType(baseType, null);
+        if (sealedBase)
+        {
+            factory.RegisterClosedSealedReferenceType(baseType);
+        }
+        factory.RegisterClosedClassReferenceType(derivedType, baseType);
+        if (!sealedBase)
+        {
+            factory.RegisterClosedSealedReferenceType(derivedType);
+        }
+        var roots = reverseOrder
+            ? ImmutableArray.Create<IrTerm>(factory.Null(baseType), factory.Null(derivedType))
+            : ImmutableArray.Create<IrTerm>(factory.Null(derivedType), factory.Null(baseType));
+        var graph = PortableIrGraphCodec.Encode(factory, null, roots, variables: null, cancellationToken: token).Graph;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(graph, WorkerProtocolJson.Options);
+        var wire = JsonSerializer.Deserialize<PortableIrGraph>(bytes, WorkerProtocolJson.Options)!;
+
+        if (sealedBase)
+        {
+            Assert.Throws<InvalidDataException>(
+                () => PortableIrGraphCodec.Decode(wire, externalVariableIndices: null, cancellationToken: token)
+            );
+            return;
+        }
+
+        var decoded = PortableIrGraphCodec.Decode(wire, externalVariableIndices: null, cancellationToken: token);
+        var decodedDerived = decoded.Roots[reverseOrder ? 1 : 0].Type;
+        var decodedBase = decoded.Roots[reverseOrder ? 0 : 1].Type;
+        Assert.That(decoded.Factory.IsClosedSealedReferenceType(decodedBase), Is.False);
+        Assert.That(decoded.Factory.IsClosedSealedReferenceType(decodedDerived), Is.True);
+        Assert.That(decoded.Factory.TryGetClosedClassReferenceBase(decodedDerived, out var parent), Is.True);
+        Assert.That(parent, Is.EqualTo(decodedBase));
+        var reencoded = PortableIrGraphCodec.Encode(decoded.Factory, null, decoded.Roots, variables: null, cancellationToken: token).Graph;
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(reencoded, WorkerProtocolJson.Options), Is.EqualTo(bytes));
+    }
+
     [Test]
     public void CompleteObjectStorageSurvivesPortableRoundTrip()
     {
