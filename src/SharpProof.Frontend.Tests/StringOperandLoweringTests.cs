@@ -153,6 +153,22 @@ public sealed class StringOperandLoweringTests
         );
     }
 
+    [Test]
+    public void SourceDefinedFormattableStringFactoryKeepsAllEffects()
+    {
+        const string declarations =
+            "namespace System.Runtime.CompilerServices { public static class FormattableStringFactory "
+            + "{ public static System.FormattableString Create(string format, params object[] arguments) "
+            + "=> throw new System.InvalidOperationException(); } }";
+
+        using var subject = TypedProgramSubject.Create("System.FormattableString Target(int i) => $\"{i}\";", declarations);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain("FormattableStringFactory"));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("System.FormattableString Target(string s) => $\"{(nint?)s.Length + 1}\";")]
     public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
     {

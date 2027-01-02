@@ -13,7 +13,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!AllowOpaqueCalls || ShadowCallSkeleton || factory == null)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var values = ImmutableArray.CreateBuilder<IrTerm>();
-        var effects = IrOpaqueCallEffects.Allocates;
+        var effects = CSharpOperationSemantics.IsFrameworkSymbol(factory)
+            ? IrOpaqueCallEffects.Allocates
+            : IrOpaqueCallEffects.All;
         foreach (var hole in text.Parts.OfType<IInterpolationOperation>())
         {
             Spend?.Invoke();
