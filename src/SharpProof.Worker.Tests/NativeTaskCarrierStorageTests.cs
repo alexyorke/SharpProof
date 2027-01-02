@@ -1138,6 +1138,104 @@ public sealed class NativeTaskCarrierStorageTests
         Assert.That(result.UnknownReason, Is.EqualTo("TaskCallbackForwarderBodyUnsupported"));
     }
 
+    [TestCase("br-s-skips-call", "TaskCallbackForwarderBodyUnsupported")]
+    [TestCase("br-skips-call", "TaskCallbackForwarderBodyUnsupported")]
+    [TestCase("br-s-mid-instruction", "TaskCallbackForwarderBodyUnsupported")]
+    [TestCase("br-s-to-call", null)]
+    [TestCase("br-s-after-call-to-ret", null)]
+    public void CallbackBodyValidationChecksForwardBranchTargetsAndReachability(string scenario, string? expected)
+    {
+        ArgumentNullException.ThrowIfNull(scenario);
+
+        var compilation = TestCompilation.Create(
+            "ForwarderBranchControl",
+            [
+                (
+                    "Subject.cs",
+                    "public sealed class C { public int Value; "
+                        + "public void Probe() { var a = Value; var b = Value; var c = Value; Child(a); } "
+                        + "static void Child(int n) {} }"
+                ),
+            ]
+        );
+        using var stream = new MemoryStream();
+        Assert.That(compilation.Emit(stream, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);
+        stream.Position = 0;
+        var bytes = stream.ToArray();
+        using var image = new PEReader(stream);
+        var metadata = image.GetMetadataReader();
+        var probe = metadata
+            .MethodDefinitions.Select(metadata.GetMethodDefinition)
+            .Single(value => metadata.GetString(value.Name) == "Probe");
+        var child = metadata.MethodDefinitions.Single(handle => metadata.GetString(metadata.GetMethodDefinition(handle).Name) == "Child");
+        var childToken = System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(child);
+        var section = image.PEHeaders.SectionHeaders.Single(value =>
+            probe.RelativeVirtualAddress >= value.VirtualAddress
+            && probe.RelativeVirtualAddress < value.VirtualAddress + value.SizeOfRawData
+        );
+        var fileOffset = section.PointerToRawData + probe.RelativeVirtualAddress - section.VirtualAddress;
+        var headerBytes = (bytes[fileOffset] & 3) == 2 ? 1 : (bytes[fileOffset + 1] >> 4) * 4;
+        var original = image.GetMethodBody(probe.RelativeVirtualAddress).GetILBytes()!;
+        Assert.That(original.Length, Is.GreaterThanOrEqualTo(16));
+        Assert.That(original[^1], Is.EqualTo(0x2a), "The fixture must end in ret.");
+
+        var il = new byte[original.Length];
+        il[^1] = 0x2a; // ret
+        var retOffset = il.Length - 1;
+        switch (scenario)
+        {
+            case "br-s-skips-call":
+                il[0] = 0x2b; // br.s -> ret
+                il[1] = checked((byte)(retOffset - 2));
+                il[2] = 0x19; // ldc.i4.3
+                il[3] = 0x28; // call Child
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(il.AsSpan(4, 4), childToken);
+                break;
+            case "br-skips-call":
+                il[0] = 0x38; // br -> ret
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(il.AsSpan(1, 4), retOffset - 5);
+                il[5] = 0x19; // ldc.i4.3
+                il[6] = 0x28; // call Child
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(il.AsSpan(7, 4), childToken);
+                break;
+            case "br-s-mid-instruction":
+                il[0] = 0x2b; // br.s -> middle of call token operand (offset 4)
+                il[1] = 0x02;
+                il[2] = 0x19; // ldc.i4.3
+                il[3] = 0x28; // call Child
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(il.AsSpan(4, 4), childToken);
+                break;
+            case "br-s-to-call":
+                il[0] = 0x2b; // br.s -> ldc.i4.3 (offset 2)
+                il[1] = 0x00;
+                il[2] = 0x19; // ldc.i4.3
+                il[3] = 0x28; // call Child
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(il.AsSpan(4, 4), childToken);
+                break;
+            case "br-s-after-call-to-ret":
+                il[0] = 0x19; // ldc.i4.3
+                il[1] = 0x28; // call Child
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(il.AsSpan(2, 4), childToken);
+                il[6] = 0x2b; // br.s -> ret
+                il[7] = checked((byte)(retOffset - 8));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(scenario));
+        }
+        il.CopyTo(bytes, fileOffset + headerBytes);
+
+        using var mutatedStream = new MemoryStream(bytes, false);
+        using var mutatedImage = new PEReader(mutatedStream);
+        var result = CompilerTaskCarrierCollector.ValidateCallbackForwarder(
+            mutatedImage.GetMethodBody(probe.RelativeVirtualAddress),
+            ImmutableHashSet.Create(childToken),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(result.UnknownReason, Is.EqualTo(expected));
+        Assert.That(result.Target, expected is null ? Is.EqualTo(childToken) : Is.Null);
+    }
+
     [TestCase(1)]
     [TestCase(2)]
     [TestCase(3)]
