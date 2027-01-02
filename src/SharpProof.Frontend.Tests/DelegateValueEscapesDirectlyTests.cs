@@ -28,6 +28,15 @@ public sealed class DelegateValueEscapesDirectlyTests
     [TestCase("object Target() { return new System.Action(Sink) != null; }", false)]
     [TestCase("object Target() { return (new System.Action(Sink) != null) ? (object)null : null; }", false)]
     [TestCase("object Target() { return new System.Action(Sink) is System.Action a ? a : null; }", false)]
+    [TestCase("object Target(bool b) { return b switch { _ => (object)(new System.Action(Sink)) }; }", true)]
+    [TestCase("object Target(bool b) { return b switch { true => (object)(new System.Action(Sink)), false => null }; }", true)]
+    [TestCase("object Target() { return new System.Action(Sink) switch { _ => (object)null }; }", false)]
+    [TestCase("object Target(bool b) { System.Action a = b switch { _ => new System.Action(Sink) }; return a; }", false)]
+    [TestCase("object Target() { return (new System.Action(Sink), 1); }", true)]
+    [TestCase("object Target() { return (new System.Action(Sink), 1).Item1; }", true)]
+    [TestCase("object Target() { return (1, new System.Action(Sink)).Item2; }", true)]
+    [TestCase("object Target() { var t = (new System.Action(Sink), 1); return t.Item1; }", false)]
+    [TestCase("object Target() { (System.Action a, _) = (new System.Action(Sink), 1); return a; }", false)]
     public async Task ValueConveyingWrappersEscapeLikeADirectReturn(string members, bool escapes)
     {
         using var subject = TypedProgramSubject.Create(members + " " + Sink);
@@ -45,6 +54,8 @@ public sealed class DelegateValueEscapesDirectlyTests
     [TestCase("object Target() { return (new System.Func<string>(((string)null).Trim)); }")]
     [TestCase("object Target() => ((new System.Func<string>(((string)null).Trim)));")]
     [TestCase("object Target() { return (object)(new System.Func<string>(((string)null).Trim)); }")]
+    [TestCase("object Target() { return true switch { _ => (object)(new System.Func<string>(((string)null).Trim)) }; }")]
+    [TestCase("object Target() { return (new System.Func<string>(((string)null).Trim), 1).Item1; }")]
     public void WrappedEscapingCreationKeepsTheExactReceiverCheck(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
