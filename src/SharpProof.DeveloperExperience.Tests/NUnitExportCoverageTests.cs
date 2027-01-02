@@ -16,6 +16,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class NUnitExportCoverageTests
 {
     private const string DefaultSource =
