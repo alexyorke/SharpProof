@@ -6,7 +6,9 @@ Syntactic check only (per coordinator decision): the truth of the numbers
 is audit/review responsibility; this gate enforces that the measurement
 table exists and declares gained > 0, or the PR is net-negative, or the
 PR touches no src/ files (src-less exemption, e.g. CI-only or prose-only
-PRs). No census/audit replay is attempted.
+PRs), or the PR explicitly declares a soundness-fix / bug-fix change class
+AND adds regression test lines under src/*Tests/ or tests/. No census/audit
+replay is attempted.
 
 Accepted gained declarations, in priority order (maximum wins):
   * "Declarations gained exactness: N ..." / "Declarations newly exact: N"
@@ -15,6 +17,10 @@ Accepted gained declarations, in priority order (maximum wins):
   * table rows labelled exactly "Gained", first numeric cell
   * "A -> B" deltas on gained/exact rows (after minus before, if positive)
 "not measured" parses as no declaration (gained = 0 for the gate).
+
+Accepted soundness/bug-fix exemption (requires added test lines > 0):
+  * table row "| Change class | soundness-fix |" or "| Change class | bug-fix |"
+  * line "Change class: soundness-fix" or "Change class: bug-fix"
 
 Inputs: PR_BODY, BASE_SHA, HEAD_SHA environment variables (CI), or
 --body-file / --base / --head / --numstat-file (local testing).
@@ -81,10 +87,31 @@ def gained_from_body(body: str) -> int:
     return max(candidates, default=0)
 
 
-def parse_numstat(text: str) -> tuple[int, int, bool]:
+def is_test_path(path: str) -> bool:
+    return path.startswith("tests/") or re.match(r"^src/[^/]*Tests/", path) is not None
+
+
+def has_soundness_or_bugfix_exemption(body: str) -> bool:
+    if re.search(
+        r"\|\s*change\s+class\s*\|\s*\*{0,2}\s*(?:soundness|bug)[- ]fix\s*\*{0,2}\s*\|",
+        body,
+        re.IGNORECASE,
+    ):
+        return True
+    if re.search(
+        r"^\s*(?:[-*]\s*)?\*{0,2}change\s+class\*{0,2}\s*:\s*\*{0,2}\s*(?:soundness|bug)[- ]fix\s*\*{0,2}\b",
+        body,
+        re.IGNORECASE | re.MULTILINE,
+    ):
+        return True
+    return False
+
+
+def parse_numstat(text: str) -> tuple[int, int, bool, int]:
     total_net = 0
     src_net = 0
     src_touched = False
+    tests_added = 0
     for line in text.splitlines():
         parts = line.split("\t")
         if len(parts) < 3:
@@ -92,14 +119,17 @@ def parse_numstat(text: str) -> tuple[int, int, bool]:
         added, deleted, path = parts[0], parts[1], parts[2]
         net = 0
         if added != "-":
-            net += int(added)
+            added_int = int(added)
+            net += added_int
+            if is_test_path(path):
+                tests_added += added_int
         if deleted != "-":
             net -= int(deleted)
         total_net += net
         if path.startswith("src/"):
             src_touched = True
             src_net += net
-    return total_net, src_net, src_touched
+    return total_net, src_net, src_touched, tests_added
 
 
 def git_numstat(base: str, head: str) -> str:
@@ -136,12 +166,15 @@ def main() -> int:
             print(f"FAIL: could not compute base...head diff ({error}).", file=sys.stderr)
             return 1
 
-    total_net, src_net, src_touched = parse_numstat(numstat)
+    total_net, src_net, src_touched, tests_added = parse_numstat(numstat)
     gained = gained_from_body(body)
+    exemption = has_soundness_or_bugfix_exemption(body)
 
     print(f"whole-PR net lines: {total_net:+d}")
     print(f"src/ net lines: {src_net:+d} (src/ touched: {str(src_touched).lower()})")
     print(f"declared newly exact declarations: {gained}")
+    print(f"test lines added: {tests_added}")
+    print(f"declared soundness/bug-fix exemption: {str(exemption).lower()}")
 
     if not src_touched:
         print("PASS: src/-less exemption (no src/ files changed).")
@@ -152,13 +185,18 @@ def main() -> int:
     if total_net <= 0:
         print("PASS: whole-PR net lines <= 0.")
         return 0
+    if exemption and tests_added > 0:
+        print("PASS: soundness/bug-fix exemption (explicit change class declared and regression tests added).")
+        return 0
 
     print(
         "FAIL: net lines are positive, src/ is touched, and the PR body "
         "declares 0 newly exact declarations (or 'not measured').\n"
         "Add a measurement row such as "
         "'| Declarations newly exact | N |' with N > 0, reduce the PR to "
-        "net <= 0 lines, or keep the change src/-less.",
+        "net <= 0 lines, declare '| Change class | soundness-fix |' (or "
+        "'bug-fix') with added regression tests under src/*Tests/ or tests/, "
+        "or keep the change src/-less.",
         file=sys.stderr,
     )
     return 1
