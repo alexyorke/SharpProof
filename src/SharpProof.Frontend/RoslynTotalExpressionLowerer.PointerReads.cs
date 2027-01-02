@@ -14,23 +14,30 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // A write to an untracked address may alias any modeled location.
     // Preserve all effects and an unknown fault on that path.
     private TotalBodyValue? PointerWriteStore(IOperation operation, IrBlockId block, int depth)
-        => operation is ISimpleAssignmentOperation { IsRef: false } assignment
-            ? PointerAccess(operation, block, depth, assignment)
+        => operation is ISimpleAssignmentOperation { IsRef: false } or
+            ICompoundAssignmentOperation or IIncrementOrDecrementOperation
+            ? PointerAccess(operation, block, depth, operation)
             : null;
 
     private TotalBodyValue? PointerAccess(IOperation operation, IrBlockId block, int depth,
-        ISimpleAssignmentOperation? assignment = null)
+        IOperation? mutation = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var rawTarget = assignment?.Target ?? operation;
+        var assignment = mutation as ISimpleAssignmentOperation;
+        var rawTarget = mutation switch
+        {
+            IAssignmentOperation targetAssignment => targetAssignment.Target,
+            IIncrementOrDecrementOperation increment => increment.Target,
+            _ => operation
+        };
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            rawTarget.Type is not { } valueType || assignment != null && valueType.IsRefLikeType ||
+            rawTarget.Type is not { } valueType || mutation != null && valueType.IsRefLikeType ||
             !CSharpOperationSemantics.IsValueDomain(valueType) ||
-            assignment == null && IsPointerReadRefOrWriteTarget(operation))
+            mutation == null && IsPointerReadRefOrWriteTarget(operation))
         { return null; }
 
         var target = rawTarget;
-        if (assignment != null)
+        if (mutation != null)
         {
             while (target is IParenthesizedOperation or IFieldReferenceOperation
                 { Field.IsFixedSizeBuffer: false, Field.ContainingType.IsValueType: true, Instance: not null })
@@ -39,23 +46,26 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (PointerAccessOperands(target) is not { } children)
         { return null; }
         if (children.Length == 2 && UnwrapFixedBufferField(children[0]) is { } fixedBuffer)
-        { return LowerFixedBufferAccess(operation, fixedBuffer, children[1], block, depth); }
+        { return mutation == null || assignment != null ? LowerFixedBufferAccess(operation, fixedBuffer, children[1], block, depth) : null; }
         if (!CSharpOperationSemantics.IsDataPointerType(children[0].Type))
         { return null; }
         var address = LowerPointerOperands(target, block, depth);
         if (!address.Classification.IsExact)
-        { return assignment == null ? address : Approximate(operation, address.Continuation, address.Classification.Abstention); }
-        IrTerm? value = null;
-        var next = address.Continuation;
+        { return mutation == null ? address : Approximate(operation, address.Continuation, address.Classification.Abstention); }
+        if (mutation == null)
+        { return EmitPointerAccess(operation, address.Continuation); }
         if (assignment != null)
         {
-            var right = LowerBodyValue(assignment.Value, next, depth + 1);
-            if (!right.Classification.IsExact)
-            { return right; }
-            value = right.Value;
-            next = right.Continuation;
+            var right = LowerBodyValue(assignment.Value, address.Continuation, depth + 1);
+            return right.Classification.IsExact
+                ? EmitPointerAccess(operation, right.Continuation, right.Value)
+                : right;
         }
-        return EmitPointerAccess(operation, next, value);
+        var old = EmitPointerAccess(operation, address.Continuation);
+        var next = UpdateValue(operation, old.Value, old.Continuation, depth);
+        return next.Classification.IsExact
+            ? MutationResult(operation, old.Value, next.Value, EmitPointerAccess(operation, next.Continuation, next.Value).Continuation)
+            : next;
     }
 
     // Evaluate the operands and preserve checked faults before forgetting the computed address value.
@@ -212,7 +222,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue EmitPointerAccess(IOperation operation, IrBlockId block, IrTerm? value = null)
     {
-        var write = operation is ISimpleAssignmentOperation;
+        var write = value != null;
         var boundary = write ? "pointer-write" : "pointer-read";
         var effects = write ? IrOpaqueCallEffects.All :
             IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Throws;
