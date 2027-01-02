@@ -68,11 +68,15 @@ public sealed partial class BlockerCensusTests
         "constructor = (lowers exactly)",
     ];
 
+    private static readonly Lazy<Task<OpenSourceCorpusDocument>> CachedCatalog = new(static () =>
+        OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), CancellationToken.None)
+    );
+
     [Test]
     public async Task NodaTimeCachedEmptyParseResultHasImmutableStorage()
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), token);
+        var document = await CachedCatalog.Value;
         var source = document with { Methods = [.. document.Methods.Where(static method => method.SourceId == "nodatime").Take(1)] };
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(source, token, purity: true);
         var type = compilation.GetTypeByMetadataName("NodaTime.Text.ParseResult`1")!;
@@ -88,7 +92,7 @@ public sealed partial class BlockerCensusTests
     public async Task EveryMethodHasAtLeastOneRowAndExactBodiesStandAlone()
     {
         var cancellationToken = TestContext.CurrentContext.CancellationToken;
-        var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), cancellationToken);
+        var document = await CachedCatalog.Value;
         var source = document with { Methods = [.. document.Methods.Where(static method => method.SourceId == "nodatime").Take(40)] };
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(source, cancellationToken, purity: true);
         var unsupportedTree = CSharpSyntaxTree.ParseText(
@@ -116,7 +120,7 @@ public sealed partial class BlockerCensusTests
     public async Task EffectSitesAreReportedOnlyForBodiesThatLowerExactly()
     {
         var cancellationToken = TestContext.CurrentContext.CancellationToken;
-        var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), cancellationToken);
+        var document = await CachedCatalog.Value;
         var source = document with { Methods = [.. document.Methods.Where(static method => method.SourceId == "humanizer").Take(60)] };
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(source, cancellationToken, purity: true);
         var exact = compilation
