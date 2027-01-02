@@ -134,6 +134,94 @@ public sealed class ReferenceReturnAndByRefTests
         Assert.That(returns.All(static instruction => instruction.Value == null), Is.True);
     }
 
+    [TestCase("ref int Target(ref MutableCell cell) { ref int n = ref cell.Number; return ref n; }")]
+    [TestCase("ref readonly int Target(in MutableCell cell) { ref readonly int n = ref cell.Number; return ref n; }")]
+    [TestCase("ref readonly int Target(ref MutableCell cell) { ref readonly int n = ref cell.Number; return ref n; }")]
+    [TestCase("ref float Target(ref float x) { ref float r = ref x; r++; return ref r; }")]
+    [TestCase("int Target(MutableCell cell) { ref int n = ref cell.Number; n++; return cell.Number; }")]
+    public void RefLocalStructFieldsRootedAtParametersLowerExactly(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        using var subject = TypedProgramSubject.Create(members, HelperTypes);
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.ProjectReferenceReturn();
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("ref int Target(ref MutableCell cell) { ref int n = ref cell.Number; n++; return ref n; }")]
+    [TestCase("int Target(ref MutableCell cell) { ref int n = ref cell.Number; n++; return cell.Number; }")]
+    [TestCase("ref int Target(ref MutableCell cell) { ref MutableCell c = ref cell; c.Number++; return ref c.Number; }")]
+    [TestCase("ref MutableCell Target(ref MutableCell cell) { ref MutableCell c = ref cell; return ref c; }")]
+    [TestCase("ref int Target(bool flag, ref int a, ref int b) { ref int r = ref (flag ? ref a : ref b); return ref r; }")]
+    public void WritableRefLocalStructFieldsRootedAtParametersStayUnsupported(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        using var subject = TypedProgramSubject.Create(members, HelperTypes);
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.ProjectReferenceReturn();
+
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void RefLocalStructFieldRootedAtRefParameterWithoutWritableRootStaysUnsupported()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "ref int Target(ref MutableCell cell) { ref int n = ref cell.Number; return ref n; }",
+            HelperTypes
+        );
+        subject.Context.ProjectReferenceReturn();
+
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void ScalarFieldWriteThroughRefParameterRootStaysUnsupported()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(ref MutableCell cell) { ref int n = ref cell.Number; n = 7; return cell.Number; }",
+            HelperTypes
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void StructTypedFieldRootedAtRefParameterStaysUnsupported()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "ref MutableCell Target(ref Outer o) { ref MutableCell m = ref o.Inner; return ref m; }",
+            HelperTypes + "public struct Outer { public MutableCell Inner; }"
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.ProjectReferenceReturn();
+
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void FloatRefLocalBindWritesTheParameterCurrent()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "ref float Target(ref float x) { ref float r = ref x; r++; return ref r; }"
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.ProjectReferenceReturn();
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var current = subject.Context.Parameters.Single().Current;
+        var assignments = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrAssignInstruction>().ToArray();
+        Assert.That(assignments.Any(assignment => assignment.Target == current), Is.True);
+    }
+
     [TestCase("ref readonly dynamic Target(in dynamic x) { if (x is null) return ref x; return ref x; }")]
     [TestCase("dynamic Target() => default(dynamic);")]
     public void DynamicReadsAndDefaultsStillRequireOpaqueCalls(string members)

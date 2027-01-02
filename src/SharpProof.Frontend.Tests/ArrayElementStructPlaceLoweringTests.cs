@@ -148,10 +148,12 @@ public sealed class ArrayElementStructPlaceLoweringTests
 
     [TestCase("int Target(Counter c) { ref int r = ref c.Count; r++; return c.Count; }")]
     [TestCase("int Target(Counter c) { ref readonly int r = ref c.Count; return r; }")]
+    [TestCase("int Target(in Counter c) { ref readonly int r = ref c.Count; return r; }")]
     public void RefLocalBoundToStructParameterFieldLowersExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member, Types, languageVersion: LanguageVersion.CSharp13);
+        subject.Context.AdmitsReferenceParameters = true;
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
@@ -159,7 +161,6 @@ public sealed class ArrayElementStructPlaceLoweringTests
 
     [TestCase("int Target() { Counter c = default; System.Func<int> f = () => c.Count; ref int r = ref c.Count; r = 5; return f(); }")]
     [TestCase("int Target(ReadOnlyCounter c) { ref readonly int r = ref c.Count; return r; }")]
-    [TestCase("int Target(in Counter c) { ref readonly int r = ref c.Count; return r; }")]
     [TestCase("int Target(Box b) { ref readonly int r = ref b.ReadOnlyValue.Count; return r; }")]
     public void UnsupportedStructFieldRefLocalsStayClosed(string member)
     {

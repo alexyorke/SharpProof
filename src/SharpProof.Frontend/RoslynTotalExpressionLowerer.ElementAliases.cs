@@ -70,22 +70,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (refused.Contains(local))
             { continue; }
             if (written.Contains(local) && (local.RefKind != RefKind.Ref ||
-                uses.Any(access => access.Binding is IFieldReferenceOperation field && !WritableField(field))))
+                uses.Any(access => access.Binding is IFieldReferenceOperation field &&
+                    (field.Field.IsReadOnly || !(CSharpOperationSemantics.IsSupportedFieldWrite(field.Field, owner.ContainingAssembly) ||
+                        IsSupportedStructFieldTarget(field, context, ownerCaptured, writable: true))))))
             { continue; }
             if (PlanRefLocal(uses, spend) is { } binding)
             { bound.Add(local, binding); }
         }
         return bound.ToImmutable();
-
-        bool WritableField(IFieldReferenceOperation reference)
-        {
-            var field = reference.Field;
-            return !field.IsReadOnly &&
-                (CSharpOperationSemantics.IsSupportedFieldWrite(field, owner.ContainingAssembly) ||
-                    field.ContainingType.IsReferenceType && CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
-                    field.Type.TypeKind == TypeKind.Struct ||
-                    IsSupportedStructFieldTarget(reference, context, ownerCaptured, writable: true));
-        }
 
         void CollectGraphFacts(IOperation root)
         {
@@ -253,19 +245,44 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     SymbolEqualityComparer.Default.Equals(targetLocal.ContainingSymbol, context.Target) &&
                     !capturedSymbols.Contains(targetLocal, SymbolEqualityComparer.Default);
 
-            case IParameterReferenceOperation { Parameter: { IsThis: false } targetParam }:
-                if (capturedSymbols.IsDefault || !context.OwnsParameter(targetParam) ||
-                    capturedSymbols.Contains(targetParam, SymbolEqualityComparer.Default))
-                { return false; }
-                return targetParam.RefKind == RefKind.None || context.HasPrivateOutputSlot(targetParam) ||
-                    (CSharpOperationSemantics.IsScalar(targetParam.Type) || targetParam.Type.IsReferenceType ||
-                        CSharpOperationSemantics.IsPointerType(targetParam.Type)) &&
-                    (context.IsWritableRootReference(targetParam) ||
-                        local.RefKind == RefKind.RefReadOnly && targetParam.RefKind.IsReadOnlyParameter());
+            case IParameterReferenceOperation:
+                return IsSupportedRoot(value, context, capturedSymbols, local.RefKind == RefKind.Ref, restrictParameterType: true);
 
             default:
                 return false;
         }
+    }
+
+    private static bool IsSupportedRoot(IOperation root, TotalLoweringContext context,
+        ImmutableArray<ISymbol> capturedSymbols, bool writable, bool restrictParameterType = false)
+    {
+        return root switch
+        {
+            ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsConst: false, IsFixed: false, IsForEach: false, IsUsing: false } targetLocal } =>
+                !capturedSymbols.IsDefault && SymbolEqualityComparer.Default.Equals(targetLocal.ContainingSymbol, context.Target) &&
+                !capturedSymbols.Contains(targetLocal, SymbolEqualityComparer.Default),
+            IParameterReferenceOperation { Parameter: { IsThis: false } targetParam } =>
+                !capturedSymbols.IsDefault && context.OwnsParameter(targetParam) &&
+                !capturedSymbols.Contains(targetParam, SymbolEqualityComparer.Default) &&
+                (targetParam.RefKind == RefKind.None || context.HasPrivateOutputSlot(targetParam) ||
+                    (!restrictParameterType || CSharpOperationSemantics.IsScalar(targetParam.Type) ||
+                        targetParam.Type.SpecialType is SpecialType.System_Single or SpecialType.System_Double ||
+                        targetParam.Type.IsReferenceType || CSharpOperationSemantics.IsPointerType(targetParam.Type)) &&
+                    (writable && context.IsWritableRootReference(targetParam) ||
+                        !writable && (context.IsWritableRootReference(targetParam) || targetParam.RefKind.IsReadOnlyParameter()))),
+            IFieldReferenceOperation { Field: { IsStatic: false, IsConst: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None, ContainingType.IsReferenceType: true } ownerField, Instance: not null } =>
+                CSharpOperationSemantics.HasIndependentFieldStorage(ownerField),
+            _ => false
+        };
+    }
+
+    private static IOperation? StructFieldChainRoot(IFieldReferenceOperation field, Func<IFieldSymbol, bool> memberAdmitted)
+    {
+        IOperation? current = field;
+        while (current is IFieldReferenceOperation access && access.Field.ContainingType.TypeKind == TypeKind.Struct &&
+            memberAdmitted(access.Field))
+        { current = access.Instance; }
+        return current is IFieldReferenceOperation { Field.ContainingType.TypeKind: TypeKind.Struct } ? null : current;
     }
 
     private static bool IsSupportedStructFieldTarget(IFieldReferenceOperation field, TotalLoweringContext context,
@@ -273,47 +290,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         if (StructArrayElement(field, writable) != null)
         { return true; }
-        IOperation? current = field;
-        while (current is IFieldReferenceOperation access && access.Field.ContainingType.TypeKind == TypeKind.Struct)
-        {
-            var member = access.Field;
-            if (member is not { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false,
-                    RefKind: RefKind.None, IsReadOnly: false } ||
-                member.ContainingType.IsReadOnly ||
-                !CSharpOperationSemantics.IsModeledStruct(member.ContainingType) ||
-                !CSharpOperationSemantics.HasIndependentFieldStorage(member))
-            { return false; }
-            current = access.Instance;
-        }
-        return current switch
-        {
-            ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsConst: false, IsFixed: false, IsForEach: false, IsUsing: false } targetLocal } =>
-                !capturedSymbols.IsDefault &&
-                SymbolEqualityComparer.Default.Equals(targetLocal.ContainingSymbol, context.Target) &&
-                !capturedSymbols.Contains(targetLocal, SymbolEqualityComparer.Default),
-            IParameterReferenceOperation { Parameter: { IsThis: false } targetParam } =>
-                !capturedSymbols.IsDefault &&
-                context.OwnsParameter(targetParam) &&
-                !capturedSymbols.Contains(targetParam, SymbolEqualityComparer.Default) &&
-                (targetParam.RefKind == RefKind.None || context.HasPrivateOutputSlot(targetParam)),
-            IFieldReferenceOperation { Field: { IsStatic: false, IsConst: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None, ContainingType.IsReferenceType: true } ownerField, Instance: not null } =>
-                CSharpOperationSemantics.HasIndependentFieldStorage(ownerField),
-            _ => false
-        };
+        return StructFieldChainRoot(field, static member =>
+            member is { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false,
+                    RefKind: RefKind.None, IsReadOnly: false } &&
+            !member.ContainingType.IsReadOnly &&
+            CSharpOperationSemantics.IsModeledStruct(member.ContainingType) &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(member)) is { } root &&
+            IsSupportedRoot(root, context, capturedSymbols, writable);
     }
 
     private static IArrayElementReferenceOperation? StructArrayElement(IFieldReferenceOperation field, bool writable = false)
     {
-        IOperation? current = field;
-        while (current is IFieldReferenceOperation access)
-        {
-            if (access.Field is not { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false,
-                    RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Struct } member ||
-                writable && member.IsReadOnly || !CSharpOperationSemantics.HasIndependentFieldStorage(member))
-            { return null; }
-            current = access.Instance;
-        }
-        return current is IArrayElementReferenceOperation { Type.TypeKind: TypeKind.Struct } element &&
+        return StructFieldChainRoot(field, member =>
+            member is { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false,
+                    RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Struct } &&
+            (!writable || !member.IsReadOnly) &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(member)) is IArrayElementReferenceOperation { Type.TypeKind: TypeKind.Struct } element &&
             CSharpOperationSemantics.IsModeledElementAccess(element) ? element : null;
     }
 
@@ -480,10 +472,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return new(ReadRoot(projection), block, FrontendSubsetClassification.Exact); }
                 if (failure is { } stopped)
                 { return stopped; }
-                if (elementTarget == null)
+                if (elementTarget == null &&
+                    (!CSharpOperationSemantics.IsScalar(projected.Field.Type) ||
+                     StructFieldChainRoot(projected, static _ => true) is not IParameterReferenceOperation { Parameter.RefKind: not RefKind.None }))
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
             }
-            target = elementTarget;
+            target = (IOperation?)elementTarget ?? projected;
         }
         switch (target)
         {
