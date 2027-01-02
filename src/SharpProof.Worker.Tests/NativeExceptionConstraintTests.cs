@@ -47,7 +47,7 @@ internal sealed class NativeExceptionConstraintTests
 
     [TestCase(
         "public static class C { [DoesNotThrow] public static bool Target<T>(Node<T> node) => node == null; } public class Node<T> {}",
-        WorkerClaimReason.UnsupportedContract
+        WorkerClaimReason.EffectSummaryIncomplete
     )]
     [TestCase(
         "public static class C<T> { [DoesNotThrow] public static int Target(int x) => x; }",

@@ -283,8 +283,9 @@ internal sealed class CompilerCallableLowererTests
         {
             Assert.That(constructor.IsSuccess, Is.True);
             Assert.That(constructor.Total, Is.Not.Null);
-            Assert.That(byReference.IsSuccess, Is.False);
-            Assert.That(byReference.FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+            Assert.That(byReference.IsSuccess, Is.True);
+            Assert.That(byReference.Total, Is.Not.Null);
+            Assert.That(byReference.FailureReason, Is.EqualTo(WorkerClaimReason.None));
         }
     }
 
