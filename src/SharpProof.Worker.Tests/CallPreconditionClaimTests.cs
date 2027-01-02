@@ -1092,6 +1092,66 @@ public sealed class CallPreconditionClaimTests
         Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
     }
 
+    [TestCase("result = F(-1); return true;", "Refuted", TestName = "ScalarOutViolatingLiteral")]
+    [TestCase("result = F(value); return true;", "Refuted", TestName = "ScalarOutForwardingParameter")]
+    [TestCase("result = -1; result = F(result); return true;", "Refuted", TestName = "ScalarOutWrittenNegative")]
+    [TestCase("result = 1; result = F(result); return true;", "Proven", TestName = "ScalarOutWrittenPositive")]
+    [TestCase("if (value <= 0) { result = 0; return false; } result = F(value); return true;", "Proven", TestName = "ScalarOutGuarded")]
+    public async Task ContractFreeCallerWithScalarOutParameterChecksTheCall(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var response = await VerifyAsync(Subject("public static bool Caller(int value, out int result) { " + body + " }"));
+        var (claim, result) = SingleCallClaim(response, "Subject.Caller");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+            Assert.That(claim.CallPrecondition!.Callee, Does.Contain("Subject.F"));
+            Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+        }
+    }
+
+    [Test]
+    public async Task ContractFreeCallerWithScalarOutParameterDoesNotUnsoundlyProveStaticState()
+    {
+        var response = await VerifyAsync(
+            Subject(
+                """
+                static int State;
+                public static bool Caller(out int result) {
+                    State = 0;
+                    result = F(State);
+                    return true;
+                }
+                """
+            )
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            var result = SingleCallClaim(response, "Subject.Caller").Result;
+            Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+        }
+    }
+
+    [TestCase("public static void Caller(out int a, out int b) { a = F(-1); b = 0; }", TestName = "MultipleOutParameters")]
+    [TestCase("public static void Caller(out string text) { text = F(-1).ToString(); }", TestName = "NonScalarOutParameter")]
+    [TestCase("public static void Caller(ref int value) { value = F(value); }", TestName = "RefParameter")]
+    public void ContractFreeCallerOutsideSingleScalarOutSubsetRemainsUnchecked(string caller)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var (_, artifact) = Census(Subject(caller));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+            Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+        }
+    }
+
     [TestCase(1, true)]
     [TestCase(0, false)]
     public async Task OverloadedBuildersPreserveBodyPreconditionsAndPublicationEffects(int seed, bool proven)
