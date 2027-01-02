@@ -16,7 +16,11 @@ internal static partial class WorkerProtocolJson
         { return false; }
         var evidence = value.ResourceBound;
         if (evidence is null)
-        { return value.Outcome == WorkerClaimOutcome.Unknown || value.Outcome == WorkerClaimOutcome.Proven && value.Vacuity != WorkerVacuityKind.None; }
+        {
+            return (value.Outcome == WorkerClaimOutcome.Unknown ||
+                value.Outcome == WorkerClaimOutcome.Proven && value.Vacuity != WorkerVacuityKind.None) &&
+                HasNoResourceEvidencePayload(value);
+        }
         if (evidence.Metric != resource.Metric || evidence.CostModel != resource.CostModel ||
             evidence.ExpressionModel != WorkerResourceModels.Expression || evidence.ProgramModel != WorkerResourceModels.Program ||
             evidence.DeclaredBoundSha256 != ComputeSha256(resource.UpperBound.ToImmutableArray()))
@@ -48,6 +52,30 @@ internal static partial class WorkerProtocolJson
             _ => false
         };
     }
+
+    private static bool HasNoResourceEvidencePayload(WorkerClaimResult result)
+    {
+        result = ArgumentNullGuard.NotNull(result, nameof(result));
+        foreach (var assumption in EmptyIfDefault(result.Assumptions))
+        {
+            if (assumption is { Used: true, Id: { } id } &&
+                (id.StartsWith("resource-metadata-", StringComparison.Ordinal) ||
+                 IsTaskRuntimeAssumption(id)))
+            { return false; }
+        }
+        foreach (var token in EmptyIfDefault(result.ProofCore))
+        {
+            if (token is not null &&
+                (token.StartsWith("resource-task-", StringComparison.Ordinal) ||
+                 token.StartsWith("resource-input-model:", StringComparison.Ordinal) ||
+                 token.StartsWith("resource-input-record:", StringComparison.Ordinal) ||
+                 token.StartsWith("resource-accounting:", StringComparison.Ordinal) ||
+                 token.StartsWith("resource-runtime-premise-record:", StringComparison.Ordinal)))
+            { return false; }
+        }
+        return true;
+    }
+
     private static bool HasValidResourceScope(WorkerClaimResult result, WorkerResourceBoundEvidence evidence)
     {
         result = ArgumentNullGuard.NotNull(result, nameof(result));
