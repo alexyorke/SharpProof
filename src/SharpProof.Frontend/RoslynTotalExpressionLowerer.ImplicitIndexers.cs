@@ -168,9 +168,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.TryGetScalarInteger(type.SpecialType, out var index) && index.BitWidth > 32;
     }
 
-    private bool IsElementValueUse(IOperation access) =>
-        IsByRefPropertyValueUse(access, isReadOnlyRef: false);
-
     private static bool IsFrameworkSpanOrMemory(ITypeSymbol type, Compilation? compilation)
     {
         return CSharpOperationSemantics.IsBoundFrameworkType(type, "System.Span`1", compilation) ||

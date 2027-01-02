@@ -635,6 +635,26 @@ public sealed class RefStructArrayMiscLoweringTests
         Assert.That(Lower(subject, opaqueCalls: opaqueCalls).IsExact, Is.False);
     }
 
+    [TestCase("int Target(Box b) => b.GetCounter().N; public struct Counter { public int N; } public sealed class Box { Counter _c; public ref Counter GetCounter() => ref _c; }")]
+    [TestCase("int Target(Box b) => b.GetCounter().Read(); public struct Counter { public int N; public readonly int Read() => N; } public sealed class Box { Counter _c; public ref Counter GetCounter() => ref _c; }")]
+    [TestCase("int Target(Box b) => b.GetReadOnlyCounter().N; public struct Counter { public int N; } public sealed class Box { Counter _c; public ref readonly Counter GetReadOnlyCounter() => ref _c; }")]
+    public void RefReturnStructValueCopyUsesLower(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("void Target(Box b) { b.GetCounter().Bump(); } public struct Counter { public int N; public void Bump() { N++; } } public sealed class Box { Counter _c; public ref Counter GetCounter() => ref _c; }")]
+    [TestCase("void Target(Box b) { b.GetCounter().N = 1; } public struct Counter { public int N; } public sealed class Box { Counter _c; public ref Counter GetCounter() => ref _c; }")]
+    public void RefReturnStructMutatingUsesStayRejected(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
+
+        Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
     private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject, bool opaqueCalls = true)
     {
         subject.Context.AdmitsReferenceParameters = true;
