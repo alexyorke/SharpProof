@@ -105,28 +105,51 @@ public sealed class CoreIrScalarIntervalTransferTests
             IrBinaryOperator.Divide,
             IrBinaryOperator.Remainder,
         ];
+        var domainSize = maximum - minimum + 1;
+        var operandValues = new IrValue[domainSize];
+        for (var value = minimum; value <= maximum; value++)
+        {
+            operandValues[value - minimum] = factory.CreateIntegerValue(type, value);
+        }
+
         foreach (var operation in operations)
         {
             var term = factory.Binary(operation, factory.Variable(x), factory.Variable(y));
+            var concreteResults = new long[domainSize, domainSize];
+            var baseValues = ImmutableDictionary<IrVarId, IrValue>.Empty;
+            for (var first = minimum; first <= maximum; first++)
+            {
+                var withX = baseValues.SetItem(x, operandValues[first - minimum]);
+                for (var second = minimum; second <= maximum; second++)
+                {
+                    var values = withX.SetItem(y, operandValues[second - minimum]);
+                    var actual = interpreter.Evaluate(term, values);
+                    if (actual.Status != IrEvaluationStatus.Value)
+                    {
+                        Assert.Fail($"{isSigned}: {first} {operation} {second} returned {actual.Status}");
+                    }
+                    concreteResults[first - minimum, second - minimum] = actual.Value!.Integer;
+                }
+            }
+
             foreach (var left in intervals)
             {
+                var firstStart = (int)(left.LowerBound ?? minimum);
+                var firstEnd = (int)(left.UpperBound ?? maximum);
                 foreach (var right in intervals)
                 {
+                    var secondStart = (int)(right.LowerBound ?? minimum);
+                    var secondEnd = (int)(right.UpperBound ?? maximum);
                     var abstractValue = CoreIrScalarIntervalTransfer.Binary(operation, info, left, right);
-                    for (var first = (int)(left.LowerBound ?? minimum); first <= (left.UpperBound ?? maximum); first++)
+                    for (var first = firstStart; first <= firstEnd; first++)
                     {
-                        for (var second = (int)(right.LowerBound ?? minimum); second <= (right.UpperBound ?? maximum); second++)
+                        for (var second = secondStart; second <= secondEnd; second++)
                         {
-                            var values = ImmutableDictionary<IrVarId, IrValue>
-                                .Empty.Add(x, factory.CreateIntegerValue(type, first))
-                                .Add(y, factory.CreateIntegerValue(type, second));
-                            var actual = interpreter.Evaluate(term, values);
-                            Assert.That(actual.Status, Is.EqualTo(IrEvaluationStatus.Value));
-                            Assert.That(
-                                abstractValue.Contains(actual.Value!.Integer),
-                                Is.True,
-                                $"{isSigned}: {first} {operation} {second} outside {abstractValue}"
-                            );
+                            var result = concreteResults[first - minimum, second - minimum];
+                            if (!abstractValue.Contains(result))
+                            {
+                                Assert.Fail($"{isSigned}: {first} {operation} {second} = {result} outside {abstractValue}");
+                            }
                         }
                     }
                 }
