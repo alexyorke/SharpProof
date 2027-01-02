@@ -205,20 +205,7 @@ public static partial class Inference
             }
             if (pattern.DeconstructSymbol is not IMethodSymbol method)
             { throw new InferenceException("Unresolved positional pattern deconstructor."); }
-            var mapping = method.IsStatic ? new Dictionary<ITypeParameterSymbol, HmType>(SymbolEqualityComparer.Default)
-                : PatternOwnerMapping(method.ContainingType, input, pattern.MatchedType);
-            foreach (var parameter in method.OriginalDefinition.TypeParameters)
-            { mapping[parameter] = HmType.Variable(); }
-            if (method.IsStatic)
-            { BindConvertedArgument(pattern.MatchedType, method.Parameters[0].Type, input, CSharpTypes.Rigid(method.OriginalDefinition.Parameters[0].Type, mapping)); }
-            foreach (var parameter in method.OriginalDefinition.TypeParameters)
-            { ImportConstraints(parameter, mapping[parameter], mapping, method.TypeArguments[parameter.Ordinal]); }
-            return method.OriginalDefinition.Parameters.Skip(method.IsStatic ? 1 : 0).Select(parameter =>
-            {
-                if (parameter is null)
-                { throw new ArgumentNullException(nameof(parameter)); }
-                return CSharpTypes.Rigid(parameter.Type, mapping);
-            }).ToArray();
+            return DeconstructMethodOutputs(method, pattern.MatchedType, input, pattern.DeconstructionSubpatterns.Length);
         }
 
         private bool PreservesPatternBindings(SyntaxNode before, SyntaxNode after, SemanticModel beforeModel, SemanticModel afterModel, MethodDeclarationSyntax changedMethod, SyntaxTree changedTree)
