@@ -450,7 +450,9 @@ internal static class TypeInitialization
                 case ICollectionExpressionOperation collection when immutableCache == null &&
                     (collection is { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null }
                         ? collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType, owner, constructor)
-                        : CSharpOperationSemantics.IsCallbackFreeCollectionExpression(collection, typeOf => IsLoadedTypeOf(typeOf, owner, constructor))):
+                        : CSharpOperationSemantics.IsCallbackFreeCollectionExpression(collection, typeOf => IsLoadedTypeOf(typeOf, owner, constructor)) &&
+                            (collection.Elements.IsEmpty || collection.Type is INamedTypeSymbol collectionType &&
+                                collectionType.TypeArguments.All(argument => IsLoadedType(argument, owner, constructor)))):
                     return Elements(collection.Elements, owner, constructor);
                 case ITypeOfOperation typeOf when immutableCache == null && IsLoadedTypeOf(typeOf, owner, constructor):
                     return InitializationEffect.FreshValues;
