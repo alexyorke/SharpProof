@@ -302,9 +302,9 @@ public sealed partial class ResourceBoundsTests
         Assert.That(result.Bounds, Is.Null);
     }
 
-    [TestCase("static C() { }")]
+    [TestCase("static C() { var a = new int[4]; }")]
     [TestCase("static int[] Hidden = new int[4];")]
-    [TestCase("static readonly int Limit = 5;")]
+    [TestCase("static readonly object Gate = new object();")]
     public void AVerifiedMethodInATypeWithAnInitializerIsUnknown(string declarations)
     {
         ArgumentNullException.ThrowIfNull(declarations);
@@ -320,6 +320,10 @@ public sealed partial class ResourceBoundsTests
     [TestCase("static int Shared;")]
     [TestCase("static int[] Hidden;")]
     [TestCase("int instance;")]
+    [TestCase("static C() { }")]
+    [TestCase("static readonly int Limit = 5;")]
+    [TestCase("static readonly int Limit; static C() { Limit = 3; }")]
+    [TestCase("static readonly string Name = \"CE\";")]
     public void AVerifiedMethodInATypeWithoutAnInitializerKeepsItsBound(string declarations)
     {
         ArgumentNullException.ThrowIfNull(declarations);
@@ -328,5 +332,31 @@ public sealed partial class ResourceBoundsTests
 
         Assert.That(result.Proven, Is.True, result.UnknownReason);
         Assert.That(result.Bounds!.LoopIterations.Text, Is.EqualTo("max(0, n)"));
+    }
+
+    [TestCase("static D() { }", true, null)]
+    [TestCase("static readonly int Limit = 5;", true, null)]
+    [TestCase("static int[] Hidden = new int[4];", false, "CallTypeInitializationUnknown")]
+    public void CalleeTypeInitializationUsesSemanticClassification(string declarations, bool expectedProven, string? expectedReason)
+    {
+        var result = AnalyzeSource(
+            "public static class D { " + declarations + " public static void Leaf() { } } "
+                + "public class C { public static void Root(int n) { D.Leaf(); for(int i=0;i<n;i++) { } } }");
+
+        Assert.That(result.Proven, Is.EqualTo(expectedProven), result.UnknownReason);
+        Assert.That(result.UnknownReason, Is.EqualTo(expectedReason));
+    }
+
+    [TestCase("static Cell() { }", true, null)]
+    [TestCase("static readonly int Default = 1;", true, null)]
+    [TestCase("static readonly object Gate = new object();", false, "ConstructorTypeInitializationUnknown")]
+    public void ConstructorTypeInitializationUsesSemanticClassification(string declarations, bool expectedProven, string? expectedReason)
+    {
+        var result = AnalyzeSource(
+            "public class Cell { " + declarations + " } "
+                + "public class C { public static Cell Root() { return new Cell(); } }");
+
+        Assert.That(result.Proven, Is.EqualTo(expectedProven), result.UnknownReason);
+        Assert.That(result.UnknownReason, Is.EqualTo(expectedReason));
     }
 }

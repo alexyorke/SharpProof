@@ -13,7 +13,7 @@ internal sealed partial class ResourceBoundsAnalysis
         var receiver = target.Instance is { } instance ? Visit(instance, depth + 1) : Cost.Zero;
         if (CSharpOperationSemantics.DelegateValueIsErased(creation, _compilation))
         { return receiver; }
-        if (HasStaticConstructors(target.Method.ContainingType))
+        if (HasEffectfulTypeInitialization(_compilation, target.Method.ContainingType, _cancellation))
         { return Unknown("DelegateTypeInitializationUnknown"); }
         if (target.Method.IsExtern || target.Method.DeclaringSyntaxReferences.IsEmpty || _compilation is null ||
             target.Method.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree)))
@@ -43,7 +43,7 @@ internal sealed partial class ResourceBoundsAnalysis
             type.DeclaringSyntaxReferences.IsEmpty || creation.Constructor is not { } constructor ||
             constructor.Parameters.Any(static parameter => parameter.RefKind != RefKind.None || !SupportedType(parameter.Type)))
         { return Unknown("UnsupportedManagedConstructor"); }
-        if (HasStaticConstructors(type))
+        if (HasEffectfulTypeInitialization(_compilation, type, _cancellation))
         { return Unknown("ConstructorTypeInitializationUnknown"); }
         if (_activeMethods.Contains(constructor))
         { return Unknown("RecursiveConstructorCostUnknown"); }
