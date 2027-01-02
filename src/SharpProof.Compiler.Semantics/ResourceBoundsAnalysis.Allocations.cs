@@ -70,8 +70,10 @@ internal sealed partial class ResourceBoundsAnalysis
                     !members.OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)) => property.Type,
                 _ => null
             };
-            if (slot is not null && (member is IFieldSymbol { IsFixedSizeBuffer: true } || !TryAddDeclaredStorage(slot, fields)))
+            if (slot is not null && (member is IFieldSymbol { IsFixedSizeBuffer: true } || !SupportedType(slot)))
             { return Unknown("UnsupportedManagedFieldStorage"); }
+            if (slot is not null)
+            { fields.Add(Storage(slot)); }
 
             // Visit each source initializer once, through the property for a
             // backing field. Accessor bodies run only when the member is used.
@@ -125,12 +127,4 @@ internal sealed partial class ResourceBoundsAnalysis
         { _unknown ??= "MissingFieldInitializer"; }
     }
 
-    private static bool TryAddDeclaredStorage(ITypeSymbol type, ImmutableArray<ResourceStorageKind>.Builder kinds)
-    {
-        kinds = ArgumentNullGuard.NotNull(kinds, nameof(kinds));
-        if (!SupportedType(type))
-        { return false; }
-        kinds.Add(type.IsReferenceType ? ResourceStorageKind.Reference : Storage(type));
-        return true;
-    }
 }

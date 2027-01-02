@@ -169,24 +169,17 @@ internal sealed partial class ResourceBoundsAnalysis
     }
 
     private static bool Primitive(ITypeSymbol? type)
-    {
-        return (CSharpOperationSemantics.IsScalar(type) && !CSharpOperationSemantics.IsEnum(type)) ||
-            type?.SpecialType is SpecialType.System_Single or SpecialType.System_Double;
-    }
+        => type is { IsReferenceType: false } && Storage(type) != ResourceStorageKind.Unspecified;
 
     private static ResourceStorageKind Storage(ITypeSymbol type)
     {
         type = ArgumentNullGuard.NotNull(type, nameof(type));
-        var storage = ResourceStorageKinds.Primitive(type.SpecialType, includeFloatingPoint: true);
-        return storage != ResourceStorageKind.Unspecified ? storage
-            : throw new InvalidOperationException("Unsupported primitive array storage.");
+        return type.IsReferenceType ? ResourceStorageKind.Reference
+            : ResourceStorageKinds.Primitive(CSharpOperationSemantics.ScalarSpecialType(type), includeFloatingPoint: true);
     }
 
     private static bool SupportedType(ITypeSymbol type)
-    {
-        type = ArgumentNullGuard.NotNull(type, nameof(type));
-        return Primitive(type) || type.IsReferenceType;
-    }
+        => Storage(type) != ResourceStorageKind.Unspecified;
 
     private static bool IsCounterInteger(SpecialType type)
     {
@@ -307,7 +300,7 @@ internal sealed partial class ResourceBoundsAnalysis
                 result = Cost.Zero;
                 break;
             case IArrayCreationOperation array when array.Type is IArrayTypeSymbol { Rank: 1, IsSZArray: true } type &&
-                Primitive(type.ElementType) && (array.Parent is not IArgumentOperation input || !TotalSourceCallSession.IsEmptyParamsArray(input)):
+                SupportedType(type.ElementType) && (array.Parent is not IArgumentOperation input || !TotalSourceCallSession.IsEmptyParamsArray(input)):
                 var size = Size(array, charged: true);
                 if (size is null)
                 { return Unknown("UnsupportedAllocationSize"); }
