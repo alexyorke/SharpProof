@@ -74,6 +74,13 @@ public sealed class BulkCoreApiTests
 
                 public delegate int Callback(int value);
             }
+
+            public class GenericBox<T>
+            {
+                public void ContainerParam(T value) { }
+
+                public T ContainerReturn() => default!;
+            }
             """
         ).Compilation;
         var fixture = compilation.GetTypeByMetadataName("Fixture")!;
@@ -96,14 +103,24 @@ public sealed class BulkCoreApiTests
             .OfType<DelegateDeclarationSyntax>()
             .Single();
 
+        var genericBox = compilation.GetTypeByMetadataName("GenericBox`1")!;
+        var containerParam = genericBox.GetMembers("ContainerParam").OfType<IMethodSymbol>().Single();
+        var containerParamDeclaration = (MethodDeclarationSyntax)
+            await containerParam.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
+        var containerReturn = genericBox.GetMembers("ContainerReturn").OfType<IMethodSymbol>().Single();
+        var containerReturnDeclaration = (MethodDeclarationSyntax)
+            await containerReturn.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
+
         AssertArgumentNull("method", () => CallableSubset.IsSupported(null!, plainDeclaration));
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(CallableSubset.IsSupported(plain, plainDeclaration), Is.True);
-            Assert.That(CallableSubset.IsSupported(dynamicMethod, dynamicDeclaration), Is.False);
+            Assert.That(CallableSubset.IsSupported(dynamicMethod, dynamicDeclaration), Is.True);
             Assert.That(CallableSubset.IsSupported(refLikeMethod, refLikeDeclaration), Is.True);
             Assert.That(CallableSubset.IsSupported(genericMethod, genericDeclaration), Is.False);
+            Assert.That(CallableSubset.IsSupported(containerParam, containerParamDeclaration), Is.True);
+            Assert.That(CallableSubset.IsSupported(containerReturn, containerReturnDeclaration), Is.True);
             Assert.That(CallableSubset.IsSupported(callbackInvoke, callbackDeclaration), Is.False);
         }
     }
