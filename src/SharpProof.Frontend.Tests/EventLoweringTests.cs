@@ -58,6 +58,9 @@ public sealed class EventLoweringTests
         "void Target(Box b, System.Action h) { b.E -= h; } public sealed class Box { public event System.Action E { add { } remove { } } }"
     )]
     [TestCase(
+        "void Target(Box b, System.Action h) { b.E += h; } public sealed class Box { static Box() { System.Console.WriteLine(); } public event System.Action E { add { } remove { } } }"
+    )]
+    [TestCase(
         "void Target(System.Action h) { Box.E += h; } public sealed class Box { public static event System.Action E { add { } remove { } } }"
     )]
     [TestCase(
@@ -113,9 +116,6 @@ public sealed class EventLoweringTests
     [TestCase("void Target() { ref System.Action r = ref S; r = null; } public static event System.Action S;")]
     [TestCase(
         "void Target(System.Action h) { Box.E += h; } public sealed class Box { static Box() { System.Console.WriteLine(); } public static event System.Action E { add { } remove { } } }"
-    )]
-    [TestCase(
-        "void Target(Box b, System.Action h) { b.E += h; } public sealed class Box { static Box() { System.Console.WriteLine(); } public event System.Action E { add { } remove { } } }"
     )]
     [TestCase(
         "void Target(Box b, System.Action h) { b.E += h; } public struct Box { public event System.Action E { add { } remove { } } }"
