@@ -190,7 +190,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (operand is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) ||
             operand is IFieldReferenceOperation { Field: { IsVolatile: false, RefKind: RefKind.None, ContainingType.IsReferenceType: true } } field &&
-                CanLowerFrameworkFieldRef(field, RefKind.Ref, _context.Compilation, isRoot: true, nesting: 0))
+                CanLowerFrameworkFieldRef(field, RefKind.Ref, isRoot: true, nesting: 0))
         {
             return HeapArgumentAddress(operand, block, depth) ??
                 new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);

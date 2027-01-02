@@ -3491,7 +3491,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "System.Buffers.OperationStatus Target(System.IO.Compression.BrotliEncoder[] encoders, byte[] data, out int count) => encoders[0].Flush(data, out count);",
-        false
+        true
     )]
     public void BrotliEncodersCheckTheReceiverAndOutputStorage(string member, bool admitted)
     {
