@@ -62,7 +62,7 @@ internal sealed class ResourceForkJoinPlan
             !join.TargetMethod.Parameters[0].IsParams || join.TargetMethod.Parameters[0].Type is not IArrayTypeSymbol { Rank: 1 } arrayType ||
             !SymbolEqualityComparer.Default.Equals(arrayType.ElementType, task) ||
             join.Arguments[0].Value is not IArrayCreationOperation { Initializer: { } initializer } ||
-            initializer.ElementValues.Length is < 2 or > MaximumChildren)
+            initializer.ElementValues.Length is < 1 or > MaximumChildren)
         { return null; }
         var children = ImmutableArray.CreateBuilder<IInvocationOperation>(initializer.ElementValues.Length);
         foreach (var item in initializer.ElementValues)
@@ -86,15 +86,9 @@ internal sealed class ResourceForkJoinPlan
             SymbolEqualityComparer.Default.Equals(method.ContainingType, task) && SymbolEqualityComparer.Default.Equals(method.ReturnType, task);
     }
 
-    private static bool ScalarParameters(IMethodSymbol method)
-    {
-        foreach (var parameter in method.Parameters)
-        {
-            if (parameter.RefKind != RefKind.None || parameter.Type.SpecialType != SpecialType.System_Int32)
-            { return false; }
-        }
-        return true;
-    }
+    private static bool ScalarParameters(IMethodSymbol method) =>
+        method.Parameters.All(static parameter =>
+            parameter.RefKind == RefKind.None && parameter.Type.SpecialType == SpecialType.System_Int32);
 
     private static IInvocationOperation? ChildInvocation(IBlockOperation body)
     {
