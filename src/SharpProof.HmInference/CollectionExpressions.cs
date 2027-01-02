@@ -95,16 +95,23 @@ public static partial class Inference
             return CSharpTypes.Render(CSharpTypes.Rigid(type), type, [], true, model, position, preserveDeclaredAnnotations: true, cancellationToken: cancellationToken);
         }
 
-        private IMethodSymbol? CollectionEnumerator(ITypeSymbol type, int position)
+        private ForEachStatementInfo CollectionForEachInfo(ITypeSymbol type, int position)
         {
             if (type is null)
             { throw new ArgumentNullException(nameof(type)); }
             try
             {
-                var expression = SyntaxFactory.ParseExpression("default(" + CollectionTypeName(type, position) + ")!.GetEnumerator()");
-                return model.GetSpeculativeSymbolInfo(position, expression, SpeculativeBindingOption.BindAsExpression).Symbol as IMethodSymbol;
+                var source = "__hmCollectionSource";
+                while (model.LookupSymbols(position, name: source).Length != 0)
+                { source += "_"; }
+                var element = source + "Item";
+                while (model.LookupSymbols(position, name: element).Length != 0)
+                { element += "_"; }
+                var block = (BlockSyntax)SyntaxFactory.ParseStatement("{var " + source + "=default(" + CollectionTypeName(type, position) + ")!;foreach(var " + element + " in " + source + "){}}");
+                return model.TryGetSpeculativeSemanticModel(position, block, out var speculative)
+                    ? speculative.GetForEachStatementInfo((ForEachStatementSyntax)block.Statements[1]) : default;
             }
-            catch (InferenceException) { return null; }
+            catch (InferenceException) { return default; }
         }
 
         private (ITypeSymbol Type, HmType Shape) CollectionElement(ITypeSymbol original, HmType shape, int position)
@@ -119,25 +126,15 @@ public static partial class Inference
                 HmType.Unify(shape, new("[" + new string(',', array.Rank - 1) + "]", element));
                 return (array.ElementType, element);
             }
-            var enumerator = CollectionEnumerator(original, position);
-            if (enumerator?.ReturnType is INamedTypeSymbol returned)
-            {
-                IPropertySymbol? current = null;
-                for (var owner = returned; owner is not null && current is null; owner = owner.BaseType)
-                { current = owner.GetMembers("Current").OfType<IPropertySymbol>().FirstOrDefault(); }
-                if (current is not null)
-                {
-                    var receiver = AwaitProtocolResult(original, shape, enumerator);
-                    return (current.Type, PatternSymbolType(current, receiver, returned));
-                }
-            }
-            if (original is INamedTypeSymbol named)
-            {
-                var enumerable = named.AllInterfaces.Prepend(named).FirstOrDefault(candidate =>
-                { if (candidate is null) { throw new ArgumentNullException(nameof(candidate)); } return candidate.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T; });
-                if (enumerable is not null && ProjectDeconstructionReceiver(original, shape, enumerable) is { } projected)
-                { return (enumerable.TypeArguments[0], CSharpTypes.OwnArguments(ConversionCore(projected))[0]); }
-            }
+            var info = CollectionForEachInfo(original, position);
+            if (original is INamedTypeSymbol inlineArray
+                && info.GetEnumeratorMethod?.ContainingType is INamedTypeSymbol span
+                && info.ElementType is { } inlineElement
+                && HasInlineArrayAttribute(inlineArray) && IsInlineArraySpanTarget(span))
+            { return (inlineElement, InlineArrayElement(inlineArray, shape)); }
+            if (info.GetEnumeratorMethod is { ReturnType: INamedTypeSymbol returned } enumerator
+                && info.CurrentProperty is { } current)
+            { return (current.Type, PatternSymbolType(current, AwaitProtocolResult(original, shape, enumerator), returned)); }
             throw new InferenceException("Unresolved collection element protocol.");
         }
 
@@ -243,22 +240,15 @@ public static partial class Inference
             var shape = CSharpTypes.Erase(original);
             if (ConversionCore(shape).IsVariable)
             { HmType.Unify(shape, CSharpTypes.Rigid(original)); }
-            var optionalInput = nullableCollectionInputs.Contains(operation.Syntax.Span);
-            if (!optionalInput)
-            {
-                if (expected is not null)
-                { UnifyDeconstructionReceiver(expected, shape); }
-                ImportConstructedConstraints(original, shape);
-            }
             var element = CollectionElement(original, shape, position);
-            if (optionalInput)
+            if (nullableCollectionInputs.Contains(operation.Syntax.Span))
             {
                 shape = OptionalCollectionElement(shape, element.Shape);
-                if (expected is not null)
-                { UnifyDeconstructionReceiver(expected, shape); }
-                ImportConstructedConstraints(original, shape);
                 element = CollectionElement(original, shape, position);
             }
+            if (expected is not null)
+            { UnifyDeconstructionReceiver(expected, shape); }
+            ImportConstructedConstraints(original, shape);
             if (operation.ConstructMethod is { IsStatic: true } builder)
             {
                 var mapping = ReceiverMapping(builder, null);
@@ -311,13 +301,8 @@ public static partial class Inference
                 {
                     var source = spread.Operand.Type ?? throw new InferenceException("Unresolved spread source.");
                     var values = CollectionElement(source, BoundExpression(spread.Operand), spread.Syntax.SpanStart);
-                    if (operation.ConstructMethod is { MethodKind: MethodKind.Constructor })
-                    {
-                        BindConvertedArgument(values.Type, element.Type, values.Shape, element.Shape);
-                        BindCollectionAdd(operation, values.Type, values.Shape, SyntaxFactory.ParseExpression("default(" + CollectionTypeName(values.Type, spread.Syntax.SpanStart) + ")!"), shape, position);
-                    }
-                    else
-                    { BindConvertedArgument(values.Type, element.Type, values.Shape, element.Shape); }
+                    BindConvertedArgument(values.Type, element.Type, values.Shape, element.Shape);
+                    BindCollectionAdd(operation, values.Type, values.Shape, SyntaxFactory.ParseExpression("default(" + CollectionTypeName(values.Type, spread.Syntax.SpanStart) + ")!"), shape, position);
                 }
                 else
                 {
@@ -348,38 +333,17 @@ public static partial class Inference
             if (semantic is null)
             { throw new ArgumentNullException(nameof(semantic)); }
             var seen = new HashSet<ICollectionExpressionOperation>();
-            var seenHandlers = new HashSet<IInterpolatedStringHandlerCreationOperation>();
-            foreach (var expression in root.DescendantNodes().OfType<ExpressionSyntax>())
+            var roots = new List<IOperation>();
+            foreach (var node in root.DescendantNodesAndSelf())
+            { if (semantic.GetOperation(node) is { Parent: null } operation) { roots.Add(operation); } }
+            var pending = new Stack<IOperation>(roots.AsEnumerable().Reverse());
+            while (pending.Count != 0)
             {
-                var operation = semantic.GetOperation(expression);
-                if (operation is ICollectionExpressionOperation collection)
-                { if (seen.Add(collection)) { yield return collection; } }
-                if (InterpolationHandler(operation) is { } handler && seenHandlers.Add(handler))
-                {
-                    if (handler.HandlerCreation is IObjectCreationOperation handlerConstruction)
-                    {
-                        foreach (var argument in handlerConstruction.Arguments)
-                        {
-                            if (argument.ArgumentKind == ArgumentKind.ParamCollection && argument.Value is ICollectionExpressionOperation pack && seen.Add(pack))
-                            { yield return pack; }
-                        }
-                    }
-                    foreach (var append in InterpolationOperations(handler.Content).OfType<IInterpolatedStringAppendOperation>())
-                    {
-                        if (append.AppendCall is not IInvocationOperation appendCall)
-                        { continue; }
-                        foreach (var argument in appendCall.Arguments)
-                        {
-                            if (argument.ArgumentKind == ArgumentKind.ParamCollection && argument.Value is ICollectionExpressionOperation pack && seen.Add(pack))
-                            { yield return pack; }
-                        }
-                    }
-                }
-                var arguments = operation switch { IInvocationOperation call => call.Arguments, IObjectCreationOperation creation => creation.Arguments, IPropertyReferenceOperation property => property.Arguments, _ => default };
-                if (arguments.IsDefault)
-                { continue; }
-                foreach (var argument in arguments)
-                { if (argument.ArgumentKind == ArgumentKind.ParamCollection && argument.Value is ICollectionExpressionOperation expanded && seen.Add(expanded)) { yield return expanded; } }
+                var operation = pending.Pop();
+                if (operation is ICollectionExpressionOperation collection && seen.Add(collection))
+                { yield return collection; }
+                foreach (var child in operation.ChildOperations.Reverse())
+                { pending.Push(child); }
             }
         }
 
@@ -434,19 +398,11 @@ public static partial class Inference
             {
                 if (item is ISpreadOperation spread)
                 {
-                    var source = spread.Operand.Type!;
-                    var selected = CollectionEnumerator(source, spread.Syntax.SpanStart);
-                    facts.Add(ProtocolMember(selected));
-                    if (selected?.ReturnType is INamedTypeSymbol returned)
-                    {
-                        foreach (var name in new[] { "Current", "MoveNext", "Dispose" })
-                        {
-                            ISymbol? member = null;
-                            for (var owner = returned; owner is not null && member is null; owner = owner.BaseType)
-                            { member = owner.GetMembers(name).FirstOrDefault(); }
-                            facts.Add(ProtocolMember(member));
-                        }
-                    }
+                    var info = CollectionForEachInfo(spread.Operand.Type!, spread.Syntax.SpanStart);
+                    facts.Add(ProtocolMember(info.GetEnumeratorMethod));
+                    facts.Add(ProtocolMember(info.CurrentProperty));
+                    facts.Add(ProtocolMember(info.MoveNextMethod));
+                    facts.Add(ProtocolMember(info.DisposeMethod));
                     var type = spread.ElementType!;
                     facts.Add(operation.ConstructMethod is { MethodKind: MethodKind.Constructor }
                         ? CollectionAddFacts(operation, SyntaxFactory.ParseExpression("default(" + CollectionTypeName(type, spread.Syntax.SpanStart) + ")!"), bindingPosition) : null);
