@@ -6,6 +6,7 @@ namespace SharpProof.Worker.Test;
 // An array of arrays is a reference like any other array, whatever the rank of each level,
 // where it is stored, and how the value was obtained.
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class ArrayOfArraysTests
 {
     private const string Types = """

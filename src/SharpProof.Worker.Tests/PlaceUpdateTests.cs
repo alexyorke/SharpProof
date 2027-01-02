@@ -5,6 +5,7 @@ namespace SharpProof.Worker.Test;
 
 // An update stores to the receiver that was evaluated before its right-hand side, whatever computes the next value.
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class PlaceUpdateTests
 {
     private const string Types = """

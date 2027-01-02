@@ -11,6 +11,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CompilerEntryConstraintBudgetCoverageTests
 {
     [TestCase("fields-before", 1, 1, true)]
