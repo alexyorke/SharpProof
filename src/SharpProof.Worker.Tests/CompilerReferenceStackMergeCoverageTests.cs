@@ -63,7 +63,7 @@ public sealed class CompilerReferenceStackMergeCoverageTests
 
     [TestCase("object", "object", "object", true)]
     [TestCase("string", "string", "string", true)]
-    [TestCase("object", "string", "object", false)]
+    [TestCase("object", "string", "object", true)]
     public async Task SharedCallJoinPreservesReferenceAdmission(string firstType, string secondType, string checkType, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(checkType);

@@ -48,8 +48,8 @@ public sealed class StackTypeCalculusCoverageTests
         ["bool", "int", null, null, null, null],
         ["int", "int", null, null, null, null],
         [null, null, "long", null, null, null],
-        [null, null, null, "object", null, "object"],
-        [null, null, null, null, "string", "string"],
+        [null, null, null, "object", "object", "object"],
+        [null, null, null, "object", "string", "string"],
         [null, null, null, "object", "string", "null"],
     ];
     private static readonly ImmutableArray<ImmutableArray<bool>> ReferenceTable =
@@ -57,8 +57,8 @@ public sealed class StackTypeCalculusCoverageTests
         [false, false, false, false, false, false],
         [false, false, false, false, false, false],
         [false, false, false, false, false, false],
-        [false, false, false, true, false, true],
-        [false, false, false, false, true, true],
+        [false, false, false, true, true, true],
+        [false, false, false, true, true, true],
         [false, false, false, true, true, true],
     ];
 
@@ -68,7 +68,7 @@ public sealed class StackTypeCalculusCoverageTests
         [false, true, false, false, false, false],
         [false, false, true, false, false, false],
         [false, false, false, true, false, false],
-        [false, false, false, false, true, false],
+        [false, false, false, true, true, false],
         [false, false, false, true, true, false],
     ];
     private static readonly ImmutableArray<string> Targets =
@@ -385,6 +385,23 @@ public sealed class StackTypeCalculusCoverageTests
         {
             Assert.That(values.Contains(await ShapeAsync(category)), Is.True);
         }
+    }
+
+    [TestCase("Ceq", false)]
+    [TestCase("Beq", false)]
+    [TestCase("Bne_un", true)]
+    public void StringAndObjectComparisonWidensStringToObject(string opcode, bool notEqual)
+    {
+        var factory = new IrFactory();
+        var text = factory.String("hello");
+        var boxed = factory.CreateVariable("boxed", factory.ObjectType);
+        var term = RoslynTotalProgramLowerer.IlComparison(factory, opcode, text, factory.Variable(boxed));
+        var binary = term as IrBinaryTerm;
+
+        Assert.That(binary, Is.Not.Null);
+        Assert.That(binary!.Operator, Is.EqualTo(notEqual ? IrBinaryOperator.NotEqual : IrBinaryOperator.Equal));
+        Assert.That(binary.Left.Type, Is.EqualTo(factory.ObjectType));
+        Assert.That(binary.Right.Type, Is.EqualTo(factory.ObjectType));
     }
 
     private ITypeSymbol Type(string key)
