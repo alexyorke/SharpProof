@@ -66,24 +66,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private bool CanWidenArray(IConversionOperation upcast)
     {
-        var enumerator = upcast.Parent is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" };
-        if (AdmitsArrayWidening)
-        { return !enumerator || _context.AdmitsUnknownInitializerCalls; }
-        if (!(_context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
-            RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true))
-        { return false; }
-        if (upcast.Operand is IParameterReferenceOperation)
-        { return AllowOpaqueCalls || !enumerator; }
-        return upcast.Operand is IArrayCreationOperation { Type: IArrayTypeSymbol array } creation &&
-            (enumerator
-                ? upcast.Type?.SpecialType == SpecialType.System_Collections_IEnumerable &&
-                    creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ForEachStatementSyntax &&
-                    CSharpOperationSemantics.IsScalar(array.ElementType) &&
-                    CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation)
-                : upcast.Parent is null or IReturnOperation &&
-                    upcast.Type is INamedTypeSymbol { TypeKind: TypeKind.Interface, TypeArguments.Length: 1 } target &&
-                    SymbolEqualityComparer.Default.Equals(target, _context.Target.ReturnType) &&
-                    SymbolEqualityComparer.Default.Equals(array.ElementType, target.TypeArguments[0]));
+        return upcast.Parent is not IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" } ||
+            _context.AdmitsUnknownInitializerCalls || AllowOpaqueCalls;
     }
 
     private bool AdmitElementwiseArray(IOperation array)
