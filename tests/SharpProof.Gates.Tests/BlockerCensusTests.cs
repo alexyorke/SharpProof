@@ -2782,7 +2782,7 @@ public sealed partial class BlockerCensusTests
     }
 
     [TestCase("public static decimal? M(decimal? x) { x++; return x; }")]
-    public void FloatingFaultsStillAbstain(string member)
+    public void LiftedDecimalIncrementLowersExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -2790,7 +2790,7 @@ public sealed partial class BlockerCensusTests
 
         Assert.That(
             BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken),
-            Is.Not.EqualTo(ExactRow)
+            Is.EqualTo(ExactRow)
         );
     }
 
