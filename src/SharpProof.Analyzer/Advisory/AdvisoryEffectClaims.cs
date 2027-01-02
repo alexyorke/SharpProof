@@ -2,14 +2,6 @@ namespace SharpProof.Analyzer;
 
 internal static class AdvisoryEffectClaims
 {
-    private const EffectContractKind AnyStateWrites = EffectContractKind.WritesReceiverState | EffectContractKind.WritesArgumentState |
-        EffectContractKind.WritesCapturedState | EffectContractKind.WritesStaticState | EffectContractKind.WritesAmbientState;
-    private const EffectContractKind AnyStateReads = EffectContractKind.ReadsReceiverState | EffectContractKind.ReadsArgumentState |
-        EffectContractKind.ReadsCapturedState | EffectContractKind.ReadsStaticState | EffectContractKind.ReadsAmbientState;
-    private const EffectContractKind AllEffects = AnyStateReads | AnyStateWrites | EffectContractKind.Allocates |
-        EffectContractKind.Throws | EffectContractKind.Synchronizes | EffectContractKind.UsesNondeterminism |
-        EffectContractKind.UsesNativeCode | EffectContractKind.UsesReflection;
-
     internal static (AdvisoryEffectSite Site, string Detail)? FindViolation(EffectEvaluationContractKind kind,
         EffectClaimConstraint constraint, ImmutableArray<AdvisoryEffectSite> sites, Compilation compilation)
     {
@@ -76,7 +68,7 @@ internal static class AdvisoryEffectClaims
         {
             AdvisoryEffectSiteKind.Allocation => EffectContractKind.Allocates,
             AdvisoryEffectSiteKind.Lock => EffectContractKind.Synchronizes,
-            AdvisoryEffectSiteKind.Read => AnyStateReads,
+            AdvisoryEffectSiteKind.Read => (EffectContractKind)IrOpaqueCallSite.AnyStateReadsMask,
             AdvisoryEffectSiteKind.Throw => EffectContractKind.Allocates |
                 (site.Escapes ? EffectContractKind.Throws : EffectContractKind.None),
             AdvisoryEffectSiteKind.Write => site.Region switch
@@ -84,61 +76,18 @@ internal static class AdvisoryEffectClaims
                 IrWriteRegion.Local => EffectContractKind.None,
                 IrWriteRegion.Parameter => EffectContractKind.WritesArgumentState,
                 IrWriteRegion.Static => EffectContractKind.WritesStaticState,
-                _ => AnyStateWrites
+                _ => (EffectContractKind)IrOpaqueCallSite.AnyStateWritesMask
             },
-            _ => CallEffects(site.Effects)
+            _ => (EffectContractKind)IrOpaqueCallSite.ProjectEffectBits(site.Effects)
         };
     }
 
-    private static EffectContractKind CallEffects(IrOpaqueCallEffects call)
+    private static EffectContractCapabilityKind Capabilities(AdvisoryEffectSite site) => site.Kind switch
     {
-        if (call == IrOpaqueCallEffects.All)
-        { return AllEffects; }
-        var effects = EffectContractKind.None;
-        if ((call & IrOpaqueCallEffects.Writes) != 0)
-        { effects |= AnyStateWrites; }
-        if ((call & IrOpaqueCallEffects.Reads) != 0)
-        { effects |= AnyStateReads; }
-        if ((call & IrOpaqueCallEffects.Allocates) != 0)
-        { effects |= EffectContractKind.Allocates; }
-        if ((call & IrOpaqueCallEffects.Throws) != 0)
-        { effects |= EffectContractKind.Throws; }
-        if ((call & IrOpaqueCallEffects.Synchronizes) != 0)
-        { effects |= EffectContractKind.Synchronizes; }
-        if ((call & IrOpaqueCallEffects.InputOutput) != 0)
-        { effects |= EffectContractKind.ReadsAmbientState | EffectContractKind.WritesAmbientState; }
-        if ((call & IrOpaqueCallEffects.Nondeterminism) != 0)
-        { effects |= EffectContractKind.UsesNondeterminism; }
-        if ((call & IrOpaqueCallEffects.NativeCode) != 0)
-        { effects |= EffectContractKind.UsesNativeCode; }
-        if ((call & IrOpaqueCallEffects.Reflection) != 0)
-        { effects |= EffectContractKind.UsesReflection; }
-        return effects;
-    }
-
-    private static EffectContractCapabilityKind Capabilities(AdvisoryEffectSite site)
-    {
-        if (site.Kind == AdvisoryEffectSiteKind.Lock)
-        { return EffectContractCapabilityKind.Synchronization; }
-        if (site.Kind != AdvisoryEffectSiteKind.Call)
-        { return EffectContractCapabilityKind.None; }
-        if (IrOpaqueCallSite.Capabilities(site.Effects) is { } declared)
-        { return (EffectContractCapabilityKind)declared; }
-        if (site.Effects == IrOpaqueCallEffects.All)
-        { return EffectContractMetadata.AllCapabilities; }
-        var capabilities = EffectContractCapabilityKind.None;
-        if ((site.Effects & IrOpaqueCallEffects.InputOutput) != 0)
-        { capabilities |= EffectContractCapabilityKind.IO; }
-        if ((site.Effects & IrOpaqueCallEffects.Synchronizes) != 0)
-        { capabilities |= EffectContractCapabilityKind.Synchronization; }
-        if ((site.Effects & IrOpaqueCallEffects.NativeCode) != 0)
-        { capabilities |= EffectContractCapabilityKind.NativeInterop; }
-        if ((site.Effects & IrOpaqueCallEffects.Reflection) != 0)
-        { capabilities |= EffectContractCapabilityKind.Reflection; }
-        if ((site.Effects & IrOpaqueCallEffects.Nondeterminism) != 0)
-        { capabilities |= EffectContractCapabilityKind.Randomness; }
-        return capabilities;
-    }
+        AdvisoryEffectSiteKind.Lock => EffectContractCapabilityKind.Synchronization,
+        AdvisoryEffectSiteKind.Call => (EffectContractCapabilityKind)IrOpaqueCallSite.ProjectCapabilityBits(site.Effects),
+        _ => EffectContractCapabilityKind.None
+    };
 
     private static bool Allowed(AdvisoryEffectSite site, ImmutableArray<INamedTypeSymbol> allowed, Compilation compilation)
     {

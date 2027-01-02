@@ -343,4 +343,36 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
         builder.Return(unreachable, factory.CreateOperation(), factory.Integer(1));
         return (builder.Build(), site);
     }
+
+    [TestCase(EffectContractKind.ReadsAmbientState, false)]
+    [TestCase(EffectContractKind.None, true)]
+    public async Task ReadsAmbientOpaqueCallIsEnforcedByAdvisoryEffectClaims(EffectContractKind allowed, bool expectViolation)
+    {
+        var (compilation, callee, _, declaration, invocation) = await CallerAsync();
+        var factory = new IrFactory();
+        var (program, _) = CallProgram(factory, callee, invocation, IrOpaqueCallEffects.ReadsAmbient, sourceSpan: true);
+        var analysis = AdvisoryEffectSites.Analyze(
+            program,
+            operation =>
+                operation.IsDefault
+                    ? throw new System.ArgumentOutOfRangeException(nameof(operation))
+                    : (factory.GetOperationInfo(operation).SourceSpan != null ? invocation.GetLocation() : null),
+            declaration.Identifier.GetLocation(),
+            TestContext.CurrentContext.CancellationToken
+        );
+        var constraint = new EffectClaimConstraint(allowed, EffectContractCapabilityKind.None, []);
+
+        var violation = AdvisoryEffectClaims.FindViolation(
+            EffectEvaluationContractKind.EffectContract,
+            constraint,
+            analysis.Sites,
+            compilation
+        );
+
+        Assert.That(violation.HasValue, Is.EqualTo(expectViolation));
+        if (expectViolation)
+        {
+            Assert.That(violation!.Value.Detail, Does.Contain("ReadsAmbientState"));
+        }
+    }
 }

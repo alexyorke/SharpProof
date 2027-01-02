@@ -73,4 +73,44 @@ public sealed class IrOpaqueCallEffectsTests
             Assert.That(effects & IrOpaqueCallEffects.ReadsAmbient, Is.EqualTo(IrOpaqueCallEffects.ReadsAmbient));
         }
     }
+
+    [TestCase((int)IrOpaqueCallEffects.None, 0L)]
+    [TestCase((int)IrOpaqueCallEffects.ReadsAmbient, 1L << 4)]
+    [TestCase((int)IrOpaqueCallEffects.Reads, IrOpaqueCallSite.AnyStateReadsMask)]
+    [TestCase((int)IrOpaqueCallEffects.Writes, IrOpaqueCallSite.AnyStateWritesMask)]
+    [TestCase((int)IrOpaqueCallEffects.Allocates, 1L << 10)]
+    [TestCase((int)IrOpaqueCallEffects.Throws, 1L << 11)]
+    [TestCase((int)IrOpaqueCallEffects.Synchronizes, 1L << 12)]
+    [TestCase((int)IrOpaqueCallEffects.InputOutput, (1L << 4) | (1L << 9))]
+    [TestCase((int)IrOpaqueCallEffects.Nondeterminism, 1L << 13)]
+    [TestCase((int)IrOpaqueCallEffects.NativeCode, 1L << 14)]
+    [TestCase((int)IrOpaqueCallEffects.Reflection, 1L << 15)]
+    [TestCase((int)IrOpaqueCallEffects.All, IrOpaqueCallSite.AllEffectsMask)]
+    [TestCase((int)(IrOpaqueCallEffects.All | IrOpaqueCallEffects.ReadsAmbient), IrOpaqueCallSite.AllEffectsMask)]
+    public void ProjectEffectBitsMapsAllIrEffectFlags(int effects, long expected)
+    {
+        Assert.That(IrOpaqueCallSite.ProjectEffectBits((IrOpaqueCallEffects)effects), Is.EqualTo(expected));
+    }
+
+    [TestCase((int)IrOpaqueCallEffects.None, 0)]
+    [TestCase((int)IrOpaqueCallEffects.ReadsAmbient, 0)]
+    [TestCase((int)IrOpaqueCallEffects.InputOutput, 1 << 0)]
+    [TestCase((int)IrOpaqueCallEffects.Nondeterminism, 1 << 9)]
+    [TestCase((int)IrOpaqueCallEffects.Reflection, 1 << 10)]
+    [TestCase((int)IrOpaqueCallEffects.Synchronizes, 1 << 11)]
+    [TestCase((int)IrOpaqueCallEffects.NativeCode, 1 << 12)]
+    [TestCase((int)IrOpaqueCallEffects.All, 0x1FFF)]
+    [TestCase((int)(IrOpaqueCallEffects.All | IrOpaqueCallEffects.ReadsAmbient), 0x1FFF)]
+    public void ProjectCapabilityBitsMapsAllIrEffectFlags(int effects, int expected)
+    {
+        Assert.That(IrOpaqueCallSite.ProjectCapabilityBits((IrOpaqueCallEffects)effects), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ProjectCapabilityBitsPrefersDeclaredCapabilities()
+    {
+        var effects = IrOpaqueCallSite.WithCapabilities(IrOpaqueCallEffects.InputOutput, 1 << 6);
+
+        Assert.That(IrOpaqueCallSite.ProjectCapabilityBits(effects), Is.EqualTo(1 << 6));
+    }
 }
