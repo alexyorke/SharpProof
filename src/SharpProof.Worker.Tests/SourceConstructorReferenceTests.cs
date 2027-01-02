@@ -82,4 +82,31 @@ public sealed class SourceConstructorReferenceTests
         Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedCallable));
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
+
+    [Test]
+    public async Task ChainedUnmodeledStructConstructorLowersAsExactWithoutProvingPurityOrNoThrow()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public struct Holder
+            {
+                private readonly System.DateTimeOffset stamp;
+                [DoesNotThrow]
+                [EnforcePure]
+                public Holder(ref int x) : this(ref x, 0) { }
+                private Holder(ref int x, int tag) { x = 0; stamp = default; }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        var target = project.Snapshot.Callables.Single(item =>
+            item.Entry.CallableId.Contains("Holder.#ctor(System.Int32@)", StringComparison.Ordinal));
+        Assert.That(target.Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claims = response.ClaimResults.Where(item =>
+            response.Manifest.Claims.Single(c => c.ClaimId == item.ClaimId).CallableId.Contains("Holder.#ctor(System.Int32@)", StringComparison.Ordinal)).ToArray();
+        Assert.That(claims, Has.Length.EqualTo(2));
+        Assert.That(claims.All(static claim => claim.Outcome != WorkerClaimOutcome.Proven), Is.True);
+    }
 }

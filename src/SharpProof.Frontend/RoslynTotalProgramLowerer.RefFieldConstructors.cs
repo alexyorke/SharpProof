@@ -5,36 +5,19 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? TryRefFieldConstructorChain(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         var constructor = invocation.TargetMethod;
-        if (constructor.ContainingType is not { IsRefLikeType: true, IsReadOnly: true } owner ||
-            !owner.GetMembers().OfType<IFieldSymbol>().Any(static field => field.RefKind != RefKind.None) ||
-            invocation.Arguments.Length != constructor.Parameters.Length ||
-            !invocation.Arguments.Any(argument => argument.Value is IInvocationOperation call &&
-                _expressions.IsUnsafeNullRef(call.TargetMethod)) ||
+        if (!invocation.Arguments.Any(static argument => argument.Parameter is { RefKind: RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter }) ||
             _calls?.HasNoPreconditions(_context, constructor) != true)
         { return null; }
 
-        // The chain passes locations to the other constructor. A null ref is
-        // a location too, and must never be evaluated as a value argument.
+        // A chained constructor call passes by-ref arguments as locations, not
+        // loaded pointees, so a null managed reference is never dereferenced.
         foreach (var argument in invocation.Arguments)
         {
-            if (argument is not { ArgumentKind: ArgumentKind.Explicit, Parameter: { } parameter } ||
-                !SymbolEqualityComparer.Default.Equals(parameter.Type, argument.Value.Type))
+            if (argument.Parameter is not { RefKind: not RefKind.Out } parameter)
             { return null; }
-            if (argument.Value is IParameterReferenceOperation { Parameter: { } source } && _context.OwnsParameter(source) &&
-                (parameter.RefKind == RefKind.None && source.RefKind == RefKind.None ||
-                    (parameter.RefKind == RefKind.Ref || parameter.RefKind.IsReadOnlyParameter()) && parameter.RefKind == source.RefKind &&
-                    source.ScopedKind == ScopedKind.None && parameter.ScopedKind == ScopedKind.None))
-            { continue; }
-            if (parameter is not { RefKind: RefKind.Ref, ScopedKind: ScopedKind.None } ||
-                argument.Value is not IInvocationOperation call || !_expressions.IsUnsafeNullRef(call.TargetMethod))
-            { return null; }
-        }
-
-        foreach (var argument in invocation.Arguments)
-        {
-            var value = argument.Parameter!.RefKind == RefKind.None
+            var value = parameter.RefKind == RefKind.None
                 ? _expressions.LowerBodyValue(argument.Value, block, depth + 1)
-                : _expressions.LowerReferenceAddress(argument.Value, block, argument.Parameter.RefKind.IsReadOnlyParameter(), depth + 1);
+                : _expressions.LowerReferenceAddress(argument.Value, block, parameter.RefKind.IsReadOnlyParameter(), depth + 1);
             if (!value.Classification.IsExact)
             { return value; }
             block = value.Continuation;
