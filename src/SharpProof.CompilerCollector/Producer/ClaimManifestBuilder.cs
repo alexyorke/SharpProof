@@ -274,8 +274,9 @@ internal sealed partial class ClaimManifestBuilder(
     }
 
     private bool TryCollectPotentialSyntax(SyntaxNode root, ref int remainingNodes,
-        out ImmutableArray<SyntaxNode> nodes, int maximumNodes = 65_536)
+        out ImmutableArray<SyntaxNode> nodes)
     {
+        const int maximumNodes = 65_536;
         var pending = ImmutableArray.CreateBuilder<(SyntaxNode Node, int Depth)>();
         var collected = ImmutableArray.CreateBuilder<SyntaxNode>();
         pending.Add((root, 0));
