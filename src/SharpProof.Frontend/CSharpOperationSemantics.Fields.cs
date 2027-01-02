@@ -17,9 +17,11 @@ internal static partial class CSharpOperationSemantics
 
     internal static bool HasIndependentFieldStorage(IFieldSymbol field)
     {
-        if (field.IsStatic)
-        { return true; }
-        var owner = field.OriginalDefinition.ContainingType.OriginalDefinition;
+        return field.IsStatic || HasIndependentOwnerLayout(field.OriginalDefinition.ContainingType.OriginalDefinition);
+    }
+
+    private static bool HasIndependentOwnerLayout(INamedTypeSymbol owner)
+    {
         if (owner.MetadataToken != 0)
         {
             try
@@ -180,7 +182,7 @@ internal static partial class CSharpOperationSemantics
                 TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false, SpecialType: SpecialType.None
             } named ||
             named.DeclaringSyntaxReferences.IsEmpty || named.ContainingType is { IsGenericType: true } ||
-            named.GetAttributes().Any(IsStructLayoutAttribute))
+            !HasIndependentOwnerLayout(named))
         { return false; }
         if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>
             reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null }))
@@ -188,7 +190,7 @@ internal static partial class CSharpOperationSemantics
         foreach (var member in named.GetMembers())
         {
             if (member is IFieldSymbol { IsStatic: false, IsConst: false } field &&
-                (!HasIndependentFieldStorage(field) || field.IsVolatile || field.IsFixedSizeBuffer ||
+                (field.IsVolatile || field.IsFixedSizeBuffer ||
                     !(IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type, depth + 1))))
             { return false; }
         }
