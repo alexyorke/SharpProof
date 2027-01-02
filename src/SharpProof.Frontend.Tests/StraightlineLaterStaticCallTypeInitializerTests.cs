@@ -19,6 +19,7 @@ public sealed class StraightlineLaterStaticCallTypeInitializerTests
             public static int SeedProp { get; } = Side.Touch();
             public static int Read(int x) => Seed + x;
             public static int ReadProp(int x) => SeedProp + x;
+            public static int Choose(int x) => x > 0 ? Seed : SeedProp;
             public static int ReadViaHelper(int x) => Helper() + x;
             private static int Helper() => Seed;
             public static int Pure(int x) => x + 1;
@@ -42,6 +43,7 @@ public sealed class StraightlineLaterStaticCallTypeInitializerTests
         public class Box
         {
             public int Value;
+            public volatile int Volatile;
             public int Auto { get; } = 7;
             public virtual int Virt => Value;
             public void Touch(int x) { Value += x; }
@@ -75,6 +77,8 @@ public sealed class StraightlineLaterStaticCallTypeInitializerTests
     [TestCase("int Target(int[] a, bool flag) { int n = a[0]; return n + BeforeInitOther.SometimesRead(1, flag); }")]
     [TestCase("int Target(int[] a) { int n = a[0]; return n + BeforeInitOther.ReadAfterWrite(1); }")]
     [TestCase("int Target(Box b) { int before = b.Value; _ = BeforeInitTouch.Read(1); return before; }")]
+    [TestCase("int Target(int x) => x > 0 ? BeforeInitTouch.Read(x) : BeforeInitTouch.ReadProp(x);")]
+    [TestCase("int Target(int x) => BeforeInitTouch.Choose(x);")]
     public void LaterStraightlineTouchingStaticCallsKeepTheInitializerBoundary(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -103,6 +107,10 @@ public sealed class StraightlineLaterStaticCallTypeInitializerTests
     [TestCase("int Target() => Side.Sink(1, BeforeInitTouch.Read(2)) + BeforeInitOther.Read(3);")]
     [TestCase("int Target(int[] a, int x) => System.Math.Max(a[0], BeforeInitTouch.Read(x));")]
     [TestCase("int Target(int[] a, int x) { int n = a[0]; return System.Math.Max(n, BeforeInitTouch.Read(x)); }")]
+    [TestCase("int Target(Box b) => BeforeInitTouch.Read(b.Value + 1);")]
+    [TestCase("int Target(Box b, int[] a) => BeforeInitTouch.Read(a[0] + b.Auto);")]
+    [TestCase("int Target(Box b) => Side.Sink(b.Value + 1, BeforeInitTouch.Read(b.Auto * 2));")]
+    [TestCase("int Target(Box b) => BeforeInitTouch.Read((int)(long)b.Auto);")]
     public void LaterStraightlineCallsWithEntryRootedReadArgumentsLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -130,6 +138,13 @@ public sealed class StraightlineLaterStaticCallTypeInitializerTests
     [TestCase("int Target(Box b) => BeforeInitTouch.Read(b.Virt);")]
     [TestCase("int Target(Box b) => Side.Sink(b.Get(), BeforeInitTouch.Read(1));")]
     [TestCase("int Target() => Side.Sink(Side.Touch() + BeforeInitTouch.Seed, BeforeInitTouch.Read(1));")]
+    [TestCase("int Target(Box b) => BeforeInitTouch.Read(b.Value / 2);")]
+    [TestCase("int Target(Box b) => BeforeInitTouch.Read(checked(b.Value + 1));")]
+    [TestCase("int Target(Box b) => BeforeInitTouch.Read(b.Get() + 1);")]
+    [TestCase("int Target(Box b) => BeforeInitTouch.Read(b.Virt + 1);")]
+    [TestCase("int Target(Box b) => BeforeInitTouch.Read(b.Volatile + 1);")]
+    [TestCase("int Target() => BeforeInitTouch.Read(BeforeInitTouch.Seed + 1);")]
+    [TestCase("int Target(Box b) => Side.Sink(b.Value / 2, BeforeInitTouch.Read(1));")]
     public void LaterStraightlineCallsWithDispatchOrOwnStorageArgumentsStayUnsupported(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
