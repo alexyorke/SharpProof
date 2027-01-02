@@ -70,14 +70,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : null;
     }
 
-    private static bool HasEscapingAddressSignature(IMethodSymbol method)
-    {
-        return CSharpOperationSemantics.IsPointerType(method.ReturnType) ||
-            TotalSourceCallSession.MayBeRefLike(method.ReturnType) ||
-            method.Parameters.Any(static parameter => parameter.RefKind is RefKind.Ref or RefKind.Out &&
-                (CSharpOperationSemantics.IsPointerType(parameter.Type) || TotalSourceCallSession.MayBeRefLike(parameter.Type)));
-    }
-
     private static bool IsAdmittedCallType(ITypeSymbol? type)
     {
         return CSharpOperationSemantics.IsValueDomainOrDynamic(type);
@@ -129,6 +121,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return refKind == RefKind.Out; }
         if (value is ILocalReferenceOperation { Local.HasConstantValue: false } or IParameterReferenceOperation)
         { return TryReferenceArgumentStorage(value, out _); }
+        if (PointerAccessOperands(value) is { } pointerChildren &&
+            CSharpOperationSemantics.IsDataPointerType(pointerChildren[0].Type))
+        { return true; }
         if (value is IFieldReferenceOperation fieldRef)
         { return CanLowerFrameworkFieldRef(fieldRef, refKind, isRoot, nesting); }
         if (value is IArrayElementReferenceOperation element)
@@ -216,7 +211,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
-        escapeAddresses |= HasEscapingAddressSignature(method);
+        escapeAddresses |= CSharpOperationSemantics.IsPointerType(method.ReturnType) ||
+            TotalSourceCallSession.MayBeRefLike(method.ReturnType) ||
+            method.Parameters.Any(static parameter => parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                (CSharpOperationSemantics.IsPointerType(parameter.Type) || TotalSourceCallSession.MayBeRefLike(parameter.Type)));
         var callExposed = new List<IrVarId>();
         var callSeen = new HashSet<IrVarId>();
         IrTerm? receiver = null;
@@ -274,37 +272,36 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ? CSharpOperationSemantics.DefaultValue(_factory, _context.Type(parameter.Type))
             : _factory.Boolean(false);
         var isOut = parameter?.RefKind == RefKind.Out;
+        ISymbol? storageSymbol = null;
+        IrVarId storage = default;
         if (value is IFlowCaptureReferenceOperation capture)
         {
             if (_context.ResolvedCapturedStore(value) is { } resolved)
             { value = resolved; }
             else if (_context.StorageCaptureSymbol(capture.Id) is { } capturedSymbol)
             {
-                var capturedStorage = _context.Variable(capturedSymbol);
-                if (seenLocals.Add(capturedStorage))
-                { exposed.Add(capturedStorage); }
-                if (escapeAddresses)
-                { _context.MarkEscapedAddress(capturedSymbol); }
-                return new(isOut ? defaultTerm : _factory.Variable(capturedStorage),
-                    block, FrontendSubsetClassification.Exact);
+                storageSymbol = capturedSymbol;
+                storage = _context.Variable(capturedSymbol);
             }
         }
-        if (value is IDiscardOperation)
-        { return new(defaultTerm, block, FrontendSubsetClassification.Exact); }
-        if (value is ILocalReferenceOperation { Local.HasConstantValue: false } or IParameterReferenceOperation)
+        if (storageSymbol == null &&
+            value is ILocalReferenceOperation { Local.HasConstantValue: false } or IParameterReferenceOperation)
         {
-            _ = TryReferenceArgumentStorage(value, out var storage);
+            _ = TryReferenceArgumentStorage(value, out storage);
+            storageSymbol = value is ILocalReferenceOperation local ? local.Local
+                : ((IParameterReferenceOperation)value).Parameter;
+        }
+        if (storageSymbol != null)
+        {
             if (seenLocals.Add(storage))
             { exposed.Add(storage); }
             if (escapeAddresses)
-            {
-                _context.MarkEscapedAddress(value is ILocalReferenceOperation local
-                    ? local.Local
-                    : ((IParameterReferenceOperation)value).Parameter);
-            }
+            { _context.MarkEscapedAddress(storageSymbol); }
             return new(isOut ? defaultTerm : _factory.Variable(storage),
                 block, FrontendSubsetClassification.Exact);
         }
+        if (value is IDiscardOperation)
+        { return new(defaultTerm, block, FrontendSubsetClassification.Exact); }
         if (value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             !_context.Target.IsStatic && _context.Target.ContainingType.TypeKind == TypeKind.Struct &&
             _context.Receiver is { } selfReceiver)
@@ -313,6 +310,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { exposed.Add(selfReceiver.Current); }
             return new(isOut ? defaultTerm : _factory.Variable(selfReceiver.Current),
                 block, FrontendSubsetClassification.Exact);
+        }
+        if (PointerAccessOperands(value) is { } pointerChildren &&
+            CSharpOperationSemantics.IsDataPointerType(pointerChildren[0].Type))
+        {
+            var address = LowerPointerOperands(value, block, depth + 1);
+            return address.Classification.IsExact
+                ? new(defaultTerm, address.Continuation, FrontendSubsetClassification.Exact)
+                : address;
         }
         if (value is IFieldReferenceOperation fieldRef)
         {

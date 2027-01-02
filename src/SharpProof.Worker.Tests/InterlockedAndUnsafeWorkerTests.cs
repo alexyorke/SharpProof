@@ -161,6 +161,60 @@ public sealed class InterlockedAndUnsafeWorkerTests
         Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
+    [TestCase("public static unsafe bool M(int* p) { Contract.Ensures(Contract.Result<bool>()); int keep = 4; System.Threading.Interlocked.Increment(ref *p); return keep == 4; }")]
+    [TestCase("public static unsafe bool M(int* p, int i) { Contract.Ensures(Contract.Result<bool>()); int keep = 4; System.Threading.Interlocked.Increment(ref p[i]); return keep == 4; }")]
+    [TestCase("public static unsafe bool M() { Contract.Ensures(Contract.Result<bool>()); int x = 1; int keep = 4; System.Threading.Interlocked.Increment(ref *&x); return keep == 4; }")]
+    public async Task InterlockedThroughPointerPreservesIndependentLocals(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await VerifyUnsafePointerClaimAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public static unsafe bool M() { Contract.Ensures(Contract.Result<bool>()); int x = 1; System.Threading.Interlocked.Increment(ref *&x); return x == 1; }")]
+    [TestCase("public static unsafe bool M() { Contract.Ensures(Contract.Result<bool>()); int x = 1; int* q = &x; System.Threading.Interlocked.Increment(ref *q); return x == 1; }")]
+    public async Task InterlockedThroughPointerNeverProvesAliasedLocalUnchanged(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await VerifyUnsafePointerClaimAsync(member);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> VerifyUnsafePointerClaimAsync(string member)
+    {
+        var source = "using SharpProof.Attributes;\npublic static unsafe class C { " + member + " }\n";
+        var compilation = TestCompilation.Create(
+            "InterlockedPointerVerification",
+            [("Subject.cs", source)],
+            allowUnsafe: true
+        );
+        CompilationAssert.NoErrors(compilation);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var discovery = new SharpProof.CompilerCollector.ClaimManifestBuilder(compilation).Build();
+        using var project = await ShadowTestProject.CreateAsync(
+            SharpProof.CompilerCollector.CompilerManifestArtifactProducer.Create(
+                compilation,
+                "/project",
+                "net10.0",
+                WorkerFeatureSet.All,
+                discovery,
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                token
+            )
+        );
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, token);
+
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.Manifest.Claims.Single(static item => item.Kind == WorkerClaimKind.Postcondition);
+        return response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
+    }
+
     [Test]
     public async Task ReadonlyStructMethodMutatingThisViaUnsafeAsRefIsNotProven()
     {
