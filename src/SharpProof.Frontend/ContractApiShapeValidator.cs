@@ -57,14 +57,17 @@ internal sealed class ContractApiShapeValidator
         INamedTypeSymbol contract,
         string name)
     {
-        return GetSingleMethod(contract, name) is
-        {
-            MethodKind: MethodKind.Ordinary,
-            DeclaredAccessibility: Accessibility.Public,
-            IsStatic: true,
-            Arity: 0,
-            ReturnsVoid: true
-        } method &&
+        return GetSingleMatchingMethod(
+            contract,
+            name,
+            method => method is
+            {
+                MethodKind: MethodKind.Ordinary,
+                DeclaredAccessibility: Accessibility.Public,
+                IsStatic: true,
+                Arity: 0,
+                ReturnsVoid: true
+            } &&
             method.Parameters.Length == 1 &&
             method.Parameters[0] is
             {
@@ -74,7 +77,7 @@ internal sealed class ContractApiShapeValidator
                 IsOptional: false,
                 Type.SpecialType: SpecialType.System_Boolean
             } &&
-            HasOnlyElidingConditionalAttribute(method);
+            HasOnlyElidingConditionalAttribute(method)) != null;
     }
 
     private bool HasOnlyElidingConditionalAttribute(IMethodSymbol method)
@@ -84,26 +87,17 @@ internal sealed class ContractApiShapeValidator
             return false;
         }
 
-        AttributeData? attribute = null;
-        var count = 0;
-        foreach (var candidate in method.GetAttributes())
-        {
-            if (!MetadataTypeName.Matches(
-                    candidate.AttributeClass,
-                    ContractApiMetadata.ConditionalAttribute))
-            {
-                continue;
-            }
-
-            count++;
-            attribute ??= candidate;
-        }
-
-        var attributeClass = attribute?.AttributeClass;
-        if (count != 1 || attributeClass is null)
+        var candidates = method.GetAttributes()
+            .Where(candidate => MetadataTypeName.Matches(
+                candidate.AttributeClass,
+                ContractApiMetadata.ConditionalAttribute))
+            .ToArray();
+        if (candidates.Length != 1 || candidates[0].AttributeClass is not { } attributeClass)
         {
             return false;
         }
+
+        var attribute = candidates[0];
 
         if (attributeClass.TypeKind == TypeKind.Error)
         {
@@ -131,16 +125,15 @@ internal sealed class ContractApiShapeValidator
 
     private static bool HasConditionalSymbol(INamedTypeSymbol contract)
     {
-        var members = contract.GetMembers("ConditionalSymbol");
-        return members.Length == 1 &&
-            members[0] is IFieldSymbol
-            {
-                DeclaredAccessibility: Accessibility.Public,
-                IsStatic: true,
-                IsConst: true,
-                Type.SpecialType: SpecialType.System_String,
-                ConstantValue: ContractApiCatalog.ConditionalSymbol
-            };
+        var fields = contract.GetMembers("ConditionalSymbol").OfType<IFieldSymbol>().ToArray();
+        return fields.Length == 1 && fields[0] is
+        {
+            DeclaredAccessibility: Accessibility.Public,
+            IsStatic: true,
+            IsConst: true,
+            Type.SpecialType: SpecialType.System_String,
+            ConstantValue: ContractApiCatalog.ConditionalSymbol
+        };
     }
 
     private static IMethodSymbol? GetSingleGenericIdentityMethod(
@@ -149,7 +142,10 @@ internal sealed class ContractApiShapeValidator
         int parameterCount,
         RefKind parameterRefKind = RefKind.None)
     {
-        if (GetSingleMethod(contract, name) is not
+        return GetSingleMatchingMethod(
+            contract,
+            name,
+            method => method is
             {
                 MethodKind: MethodKind.Ordinary,
                 DeclaredAccessibility: Accessibility.Public,
@@ -157,49 +153,30 @@ internal sealed class ContractApiShapeValidator
                 Arity: 1,
                 ReturnsByRef: false,
                 ReturnsByRefReadonly: false
-            } method ||
-            method.Parameters.Length != parameterCount ||
-            !HasUnconstrainedTypeParameter(method.TypeParameters[0]) ||
-            !SymbolEqualityComparer.Default.Equals(
+            } &&
+            method.Parameters.Length == parameterCount &&
+            HasUnconstrainedTypeParameter(method.TypeParameters[0]) &&
+            SymbolEqualityComparer.Default.Equals(
                 method.ReturnType,
-                method.TypeParameters[0]) ||
-            (parameterCount != 0 && (method.Parameters[0] is not
+                method.TypeParameters[0]) &&
+            (parameterCount == 0 || (method.Parameters[0] is
             {
                 IsParams: false,
                 IsOptional: false
-            } parameter || parameter.RefKind != parameterRefKind ||
-            parameter.ScopedKind != (parameterRefKind == RefKind.Out ? ScopedKind.ScopedRef : ScopedKind.None) ||
-            !SymbolEqualityComparer.Default.Equals(
+            } parameter && parameter.RefKind == parameterRefKind &&
+            parameter.ScopedKind == (parameterRefKind == RefKind.Out ? ScopedKind.ScopedRef : ScopedKind.None) &&
+            SymbolEqualityComparer.Default.Equals(
                 parameter.Type,
-                method.TypeParameters[0]))))
-        {
-            return null;
-        }
-
-        return method;
+                method.TypeParameters[0]))));
     }
 
-    private static IMethodSymbol? GetSingleMethod(
+    private static IMethodSymbol? GetSingleMatchingMethod(
         INamedTypeSymbol contract,
-        string name)
+        string name,
+        Func<IMethodSymbol, bool> matches)
     {
-        IMethodSymbol? member = null;
-        var count = 0;
-        foreach (var candidate in contract.GetMembers(name))
-        {
-            if (candidate is not IMethodSymbol candidateMethod)
-            {
-                continue;
-            }
-
-            count++;
-            if (count > 1)
-            {
-                return null;
-            }
-            member = candidateMethod;
-        }
-        return member;
+        var selected = contract.GetMembers(name).OfType<IMethodSymbol>().Where(matches).ToArray();
+        return selected.Length == 1 ? selected[0] : null;
     }
 
     private static bool HasUnconstrainedTypeParameter(

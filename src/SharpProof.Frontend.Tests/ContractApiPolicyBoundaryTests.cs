@@ -60,10 +60,21 @@ public sealed class ContractApiPolicyBoundaryTests
     }
 
     [Test]
-    public void DistinctResultOverloadsAreRejected()
+    public void ExtraResultOverloadDoesNotRejectMatchingIdentity()
     {
         AssertShape(
             ResultMethod + " public static T Result<T>(int unused) => throw new System.InvalidOperationException();",
+            OldMethod,
+            RequiresMethod,
+            accepted: true
+        );
+    }
+
+    [Test]
+    public void MissingParameterlessResultIsRejected()
+    {
+        AssertShape(
+            "public static T Result<T>(int unused) => throw new System.InvalidOperationException();",
             OldMethod,
             RequiresMethod,
             accepted: false
@@ -71,12 +82,34 @@ public sealed class ContractApiPolicyBoundaryTests
     }
 
     [Test]
-    public void DistinctClauseOverloadsAreRejected()
+    public void ExtraClauseOverloadDoesNotRejectMatchingClause()
     {
         AssertShape(
             ResultMethod,
             OldMethod,
             RequiresMethod + " [System.Diagnostics.Conditional(ConditionalSymbol)] public static void Requires(object condition) { }",
+            accepted: true
+        );
+    }
+
+    [Test]
+    public void ExtraParameterlessClauseOverloadDoesNotRejectMatchingClause()
+    {
+        AssertShape(
+            ResultMethod,
+            OldMethod,
+            RequiresMethod + " public static void Requires() { }",
+            accepted: true
+        );
+    }
+
+    [Test]
+    public void ObjectOnlyClauseIsRejected()
+    {
+        AssertShape(
+            ResultMethod,
+            OldMethod,
+            "[System.Diagnostics.Conditional(ConditionalSymbol)] public static void Requires(object condition) { }",
             accepted: false
         );
     }
