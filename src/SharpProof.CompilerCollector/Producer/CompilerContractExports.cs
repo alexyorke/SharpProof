@@ -180,10 +180,16 @@ internal sealed class CompilerContractExports
                 CompilerContractsExportProducer.PublicKeyToken(assembly.Identity) != stamped.Export.PublicKeyToken ||
                 assembly.Modules.FirstOrDefault() is not { } module)
             { continue; }
-            var image = references.Where(reference => reference.Identity == stamped.Export.AssemblyIdentity)
-                .SelectMany(static reference => reference.Modules)
-                .FirstOrDefault(snapshot => snapshot.Name == module.Name &&
-                    stamped.Images.Any(stamp => stamp.Sha256 == snapshot.Sha256 && stamp.Mvid == snapshot.Mvid));
+            var matchingReferences = references.Where(reference => reference.Identity == stamped.Export.AssemblyIdentity)
+                .ToImmutableArray();
+            var matchingImages = matchingReferences.SelectMany(static reference => reference.Modules)
+                .Where(snapshot => snapshot.Name == module.Name)
+                .ToImmutableArray();
+            var image = matchingReferences.All(reference => !reference.Modules.IsDefaultOrEmpty && reference.Modules[0].Name == module.Name) &&
+                matchingImages.Select(static snapshot => (snapshot.Sha256, snapshot.Mvid)).Distinct().Take(2).Count() == 1
+                ? matchingImages.FirstOrDefault(snapshot =>
+                    stamped.Images.Any(stamp => stamp.Sha256 == snapshot.Sha256 && stamp.Mvid == snapshot.Mvid))
+                : null;
             if (image == null)
             {
                 Reject(stamped.Export.AssemblyIdentity, stamped.Export.Callables.Select(static callable => callable.DocumentationId));
