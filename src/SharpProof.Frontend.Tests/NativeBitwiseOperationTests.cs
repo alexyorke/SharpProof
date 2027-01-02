@@ -66,9 +66,9 @@ public sealed class NativeBitwiseOperationTests
 
     [TestCase("nint Target(nint x, nint y) => x & y;", false)]
     [TestCase("nint Target(nint x, nint y) => x + y;", false)]
-    [TestCase("nint Target(nint x, nint? y) => x & (y + x).Value;", true)]
-    [TestCase("nint Target(nint? x) => ~(x + x).Value;", true)]
-    [TestCase("nint? Target(nint? x, nint? y) => x | y;", true)]
+    [TestCase("nint Target(nint x, nint? y) => x & (y + x).Value;", false)]
+    [TestCase("nint Target(nint? x) => ~(x + x).Value;", false)]
+    [TestCase("nint? Target(nint? x, nint? y) => x | y;", false)]
     public void LiftedAndUnsupportedOperandsAreNotApproximated(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);

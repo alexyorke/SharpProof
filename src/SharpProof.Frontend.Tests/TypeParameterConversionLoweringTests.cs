@@ -108,6 +108,8 @@ public sealed class TypeParameterConversionLoweringTests
     [TestCase("T Target<T>(T v, T w) { return v ?? w; }")]
     [TestCase("T Target<T>(T v) { return v ?? throw new System.ArgumentNullException(); }")]
     [TestCase("int Target<T>(T v) where T : System.IDisposable { using (v) { return 1; } }")]
+    [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint?)x + 1).ToString(); }")]
+    [TestCase("T Target<T>(int x) { return (T)(object)((nint?)x + 1).ToString(); }")]
     public void ANullTestLowers(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -130,17 +132,6 @@ public sealed class TypeParameterConversionLoweringTests
             lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(),
             Is.EqualTo(allocations)
         );
-    }
-
-    [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint?)x + 1).ToString(); }")]
-    [TestCase("T Target<T>(int x) { return (T)(object)((nint?)x + 1).ToString(); }")]
-    public void OtherConversionsStayUnlowered(string members)
-    {
-        ArgumentNullException.ThrowIfNull(members);
-
-        using var subject = TypedProgramSubject.Create(members);
-
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
     [Test]

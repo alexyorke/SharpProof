@@ -817,14 +817,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? LiftedBinary(IBinaryOperation binary, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var kind = binary.OperatorKind;
+        var compare = kind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals || IsComparison(kind);
+        var arithmetic = kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
+            BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
         if (AllowOpaqueCalls &&
-            CompilerIdentityBridge.GetNullableUnderlyingType(binary.LeftOperand.Type) is { } leftFloat &&
-            CompilerIdentityBridge.GetNullableUnderlyingType(binary.RightOperand.Type) is { } rightFloat &&
-            CSharpOperationSemantics.IsFloatingPoint(leftFloat) && leftFloat.SpecialType == rightFloat.SpecialType &&
-            binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
-                BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or
-                BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or
-                BinaryOperatorKind.GreaterThanOrEqual)
+            CompilerIdentityBridge.GetNullableUnderlyingType(binary.LeftOperand.Type) is { } leftOpaque &&
+            CompilerIdentityBridge.GetNullableUnderlyingType(binary.RightOperand.Type) is { } rightOpaque &&
+            (CSharpOperationSemantics.IsFloatingPoint(leftOpaque) && leftOpaque.SpecialType == rightOpaque.SpecialType && (arithmetic || compare) ||
+                CSharpOperationSemantics.IsNativeInteger(leftOpaque) &&
+                rightOpaque.SpecialType == (CSharpOperationSemantics.IsShift(kind) ? SpecialType.System_Int32 : leftOpaque.SpecialType) &&
+                (arithmetic || compare || CSharpOperationSemantics.IsShift(kind) ||
+                    kind is BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr) &&
+                (compare ? binary.Type?.SpecialType == SpecialType.System_Boolean
+                    : CompilerIdentityBridge.GetNullableUnderlyingType(binary.Type)?.SpecialType == leftOpaque.SpecialType)))
         {
             var leftOp = LowerBodyValue(binary.LeftOperand, block, depth + 1);
             if (!leftOp.Classification.IsExact)
@@ -833,12 +839,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (!rightOp.Classification.IsExact)
             { return Approximate(binary, rightOp.Continuation, rightOp.Classification.Abstention); }
             var after = rightOp.Continuation;
-            if (leftFloat.SpecialType == SpecialType.System_Decimal)
-            {
-                return ApplyRule(binary, DecimalRule(binary, _context.Type(binary.Type),
-                    CSharpOperationSemantics.DecimalFaults(binary.OperatorKind, binary.RightOperand), after), after);
-            }
-            return Capture(binary, new(Unknown(binary, after, _context.Type(binary.Type)), after, FrontendSubsetClassification.Exact));
+            var divides = kind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
+            ImmutableArray<IrExceptionKind> faults = leftOpaque.SpecialType == SpecialType.System_Decimal
+                ? CSharpOperationSemantics.DecimalFaults(kind, binary.RightOperand)
+                : !CSharpOperationSemantics.IsNativeInteger(leftOpaque) ? []
+                : divides ? (leftOpaque.SpecialType == SpecialType.System_IntPtr
+                    ? [IrExceptionKind.DivideByZero, IrExceptionKind.Overflow] : [IrExceptionKind.DivideByZero])
+                : binary.IsChecked && CSharpOperationSemantics.RequiresCheckedArithmetic(kind) ? [IrExceptionKind.Overflow] : [];
+            return faults.IsEmpty
+                ? Capture(binary, new(Unknown(binary, after, _context.Type(binary.Type)), after, FrontendSubsetClassification.Exact))
+                : ApplyRule(binary, DecimalRule(binary, _context.Type(binary.Type), faults, after), after);
         }
         if (CSharpOperationSemantics.ModeledNullableUnderlying(binary.LeftOperand.Type) is not { } leftType ||
             CSharpOperationSemantics.ModeledNullableUnderlying(binary.RightOperand.Type) is not { } rightType ||
@@ -900,11 +910,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? LiftedUnary(IUnaryOperation unary, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (AllowOpaqueCalls && unary.OperatorKind is UnaryOperatorKind.Plus or UnaryOperatorKind.Minus &&
-            CompilerIdentityBridge.GetNullableUnderlyingType(unary.Operand.Type) is { } floatOperand &&
-            CSharpOperationSemantics.IsFloatingPoint(floatOperand) &&
-            CompilerIdentityBridge.GetNullableUnderlyingType(unary.Type)?.SpecialType == floatOperand.SpecialType)
-        { return UnknownNullableResult(unary, unary.Operand, block, depth); }
+        if (AllowOpaqueCalls &&
+            CompilerIdentityBridge.GetNullableUnderlyingType(unary.Operand.Type) is { } opaqueOperand &&
+            CompilerIdentityBridge.GetNullableUnderlyingType(unary.Type)?.SpecialType == opaqueOperand.SpecialType &&
+            (CSharpOperationSemantics.IsFloatingPoint(opaqueOperand) && unary.OperatorKind is UnaryOperatorKind.Plus or UnaryOperatorKind.Minus ||
+                CSharpOperationSemantics.IsNativeInteger(opaqueOperand) &&
+                unary.OperatorKind is UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.BitwiseNegation))
+        {
+            if (CSharpOperationSemantics.IsNativeInteger(opaqueOperand) && unary.IsChecked && unary.OperatorKind == UnaryOperatorKind.Minus)
+            {
+                var input = LowerBodyValue(unary.Operand, block, depth + 1);
+                return input.Classification.IsExact
+                    ? ApplyRule(unary, DecimalRule(unary, _context.Type(unary.Type), [IrExceptionKind.Overflow], input.Continuation), input.Continuation)
+                    : Approximate(unary, input.Continuation, input.Classification.Abstention);
+            }
+            return UnknownNullableResult(unary, unary.Operand, block, depth);
+        }
         if (CSharpOperationSemantics.ModeledNullableUnderlying(unary.Operand.Type) is not { } operandType ||
             CSharpOperationSemantics.ModeledNullableUnderlying(unary.Type) is not { } resultType ||
             !(unary.OperatorKind == UnaryOperatorKind.Not && operandType.SpecialType == SpecialType.System_Boolean ||
