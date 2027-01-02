@@ -300,6 +300,14 @@ internal static class HornInvariantSearch
             { return [([], goal)]; }
             if (goal.IsAnd)
             { return [.. goal.Args.SelectMany(argument => Heads((BoolExpr)argument))]; }
+            if (goal.IsImplies && !ContainsRelation(goal.Args[0]))
+            { return Guarded((BoolExpr)goal.Args[0], (BoolExpr)goal.Args[1]); }
+            if (goal.IsITE && !ContainsRelation(goal.Args[0]))
+            {
+                var condition = (BoolExpr)goal.Args[0];
+                return [.. Guarded(condition, (BoolExpr)goal.Args[1]),
+                        .. Guarded(Own(context.MkNot(condition)), (BoolExpr)goal.Args[2])];
+            }
             if (goal.IsOr && goal.Args.Count(ContainsRelation) == 1)
             {
                 var guards = goal.Args.Where(argument => !ContainsRelation(argument))
@@ -307,6 +315,11 @@ internal static class HornInvariantSearch
                 return [.. Heads((BoolExpr)goal.Args.Single(ContainsRelation)).Select(head => (guards.Concat(head.Guards).ToImmutableArray(), head.Head))];
             }
             throw new UnsupportedIrEncodingException();
+        }
+
+        private IEnumerable<(ImmutableArray<BoolExpr> Guards, BoolExpr Head)> Guarded(BoolExpr guard, BoolExpr body)
+        {
+            return Heads(body).Select(head => (head.Guards.Insert(0, guard), head.Head));
         }
 
         private (Dictionary<string, Expr> Values, List<string> Order) CollectIntegerConstants(Expr expression)
