@@ -11,15 +11,6 @@ internal static partial class AnonymousFunctionCreation
         return symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
     }
 
-    // By-value parameters only, under the caller's ref-like predicate: the
-    // constrained-call site admits type parameters that may be ref-like,
-    // while the synchronous-getter site admits only non-ref-like types, so
-    // the two predicates are deliberately not identified.
-    private static bool HasOnlyByValueParameters(IMethodSymbol method, Func<ITypeSymbol, bool> mayBeRefLike)
-    {
-        return method.Parameters.All(parameter => parameter.RefKind == RefKind.None && !mayBeRefLike(parameter.Type));
-    }
-
     private enum LambdaCaptureWriteVerdict { Scalar, Forgettable, Unread }
 
     // Scalar cells are tracked in place. Forgettable cells must be forgotten
@@ -32,37 +23,23 @@ internal static partial class AnonymousFunctionCreation
         var target = structCell ? StructStorageUse(use) : use;
         if (!IsCallbackUse(target, body, groups))
         { return LambdaCaptureWriteVerdict.Unread; }
-        // A constrained interface call can mutate a value-type instantiation
-        // in place. Track the actual closure cell across callback boundaries.
-        if (type is ITypeParameterSymbol { AllowsRefLikeType: false } &&
-            use.Parent is IInvocationOperation
+        // Any non-static, non-ref-returning instance call or property getter on a
+        // captured non-ref-like type parameter or forgettable struct can mutate
+        // the cell in place; forgetting the cell at callback boundaries covers it.
+        if ((type is ITypeParameterSymbol { AllowsRefLikeType: false } || structCell) &&
+            (target.Parent switch
             {
-                TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: false, RefKind: RefKind.None,
-                    ContainingType.TypeKind: TypeKind.Interface } constrainedMethod
-            } invocation && ReferenceEquals(invocation.Instance, use) &&
-            !TotalSourceCallSession.MayBeRefLike(constrainedMethod.ReturnType) &&
-            HasOnlyByValueParameters(constrainedMethod, TotalSourceCallSession.MayBeRefLike))
-        { return LambdaCaptureWriteVerdict.Forgettable; }
-        // A synchronous property read on a captured value-type receiver can
-        // mutate the cell through a non-readonly getter. Forgetting the cell
-        // at the callback boundary covers it, as for a constrained call.
-        if (use.Parent is IPropertyReferenceOperation
-            {
-                Property.GetMethod: { RefKind: RefKind.None } getter, Instance: { } propertyInstance
-            } property && ReferenceEquals(propertyInstance, use) &&
-            !getter.ReturnType.IsRefLikeType &&
-            HasOnlyByValueParameters(getter, static parameterType => parameterType.IsRefLikeType) &&
-            (type is ITypeParameterSymbol { AllowsRefLikeType: false } || structCell))
+                IInvocationOperation { TargetMethod: { IsStatic: false, RefKind: RefKind.None } method } call
+                    when ReferenceEquals(call.Instance, target) => method,
+                IPropertyReferenceOperation { Property.GetMethod: { RefKind: RefKind.None } getter, Instance: { } instance }
+                    when ReferenceEquals(instance, target) => getter,
+                _ => null
+            }) is { } member && !TotalSourceCallSession.MayBeRefLike(member.ReturnType))
         { return LambdaCaptureWriteVerdict.Forgettable; }
         if (CSharpOperationSemantics.IsScalar(type) && IsDirectWrite(use))
         { return LambdaCaptureWriteVerdict.Scalar; }
         if (structCell)
         {
-            if (target.Parent is IInvocationOperation { TargetMethod: { IsStatic: false, IsReadOnly: false, RefKind: RefKind.None } method } call &&
-                ReferenceEquals(call.Instance, target) && !method.ReturnType.IsRefLikeType &&
-                (SymbolEqualityComparer.Default.Equals(method.ContainingType, target.Type) ||
-                    method.ContainingType.TypeKind == TypeKind.Interface))
-            { return LambdaCaptureWriteVerdict.Forgettable; }
             // A synchronous source helper taking the cell by ref/out updates
             // the same tracked cell; invalidation at callback boundaries
             // covers it, unlike an opaque framework ref/out target.
@@ -124,35 +101,10 @@ internal static partial class AnonymousFunctionCreation
 
     internal static bool IsForgettableStruct(ITypeSymbol type)
     {
-        // An unmanaged modeled struct is copied by value. Forgetting its cell
-        // at a callback covers changes to its fields without invalidating copies.
-        // The same holds for a managed modeled struct whose fields are all
-        // copied by value (scalars, strings, and nested value-copy structs):
-        // writes through the closure cell cannot reach pre-exposure copies,
-        // because no field shares mutable storage with a copy.
-        return type.IsUnmanagedType && CSharpOperationSemantics.IsModeledStruct(type) ||
-            IsValueCopyStruct(type, 0);
-    }
-
-    private static bool IsValueCopyStruct(ITypeSymbol type, int depth)
-    {
-        if (depth > 8 || type.IsUnmanagedType || type is not INamedTypeSymbol named ||
-            !CSharpOperationSemantics.IsModeledStruct(named))
-        { return false; }
-        return AllFieldsValueCopy(named, depth);
-    }
-
-    // Both value-copy walks refuse on the first field that is not itself
-    // copied by value; only their entry guards differ.
-    private static bool AllFieldsValueCopy(INamedTypeSymbol named, int depth)
-    {
-        foreach (var member in named.GetMembers())
-        {
-            if (member is IFieldSymbol { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false } field &&
-                !IsValueCopyField(field.Type, depth + 1))
-            { return false; }
-        }
-        return true;
+        // A modeled struct is forgettable when every field is copied by value
+        // (unmanaged, scalar, string, or nested value-copy struct): writes
+        // through the closure cell cannot reach pre-exposure copies.
+        return CSharpOperationSemantics.IsModeledStruct(type) && IsValueCopyField(type, 0);
     }
 
     private static bool IsValueCopyField(ITypeSymbol type, int depth)
@@ -165,7 +117,13 @@ internal static partial class AnonymousFunctionCreation
         { return false; }
         if (named.IsUnmanagedType)
         { return true; }
-        return AllFieldsValueCopy(named, depth);
+        foreach (var member in named.GetMembers())
+        {
+            if (member is IFieldSymbol { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false } field &&
+                !IsValueCopyField(field.Type, depth + 1))
+            { return false; }
+        }
+        return true;
     }
 
     internal static bool IsForgettableCellStruct(ITypeSymbol type)
