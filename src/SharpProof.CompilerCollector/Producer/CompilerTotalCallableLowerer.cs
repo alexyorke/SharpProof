@@ -425,141 +425,100 @@ internal static class CompilerTotalCallableLowerer
         return EntryInitialization.FindEffectGap(compilation, type, cancellationToken) == EntryInitializationGap.None;
     }
 
-    private sealed class ExceptionEntryInitialization(CSharpCompilation compilation, CancellationToken cancellationToken)
+    private static bool HasNonFaultingEntryInitialization(CSharpCompilation compilation, INamedTypeSymbol type,
+        CancellationToken cancellationToken)
     {
-        private readonly Dictionary<INamedTypeSymbol, bool> _checked = (compilation is null ? throw new System.ArgumentNullException(nameof(compilation)) : new Dictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default));
-        private readonly HashSet<INamedTypeSymbol> _active = new(SymbolEqualityComparer.Default);
-        private int _remaining = CompilerArtifactLimits.MaximumInstructions;
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        var gap = EntryInitialization.FindEffectGap(compilation, type, cancellationToken, admitFreshValues: true);
+        if (gap == EntryInitializationGap.None)
+        { return true; }
+        var checkedTypes = new Dictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
+        var active = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var remaining = CompilerArtifactLimits.MaximumInstructions;
+        return (gap != EntryInitializationGap.TypeInitializer || NoFaultType(type)) &&
+            EntryInitialization.ModuleInitializers(compilation, cancellationToken).All(method =>
+                Spend() && NoFaultType(method.ContainingType) && NoFaultBody(method, method.ContainingType));
 
-        internal bool NoFault(INamedTypeSymbol type)
-        {
-            type = RepositoryParameterGuard.NotNull(type, nameof(type));
-            return (NoFaultType(type) || TypeInitialization.Classify(compilation, type, cancellationToken) != InitializationEffect.Effectful) &&
-                NoFaultModule();
-        }
-
-        private bool Spend()
+        bool Spend()
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return --_remaining >= 0;
+            return --remaining >= 0;
         }
 
-        private bool NoFaultType(INamedTypeSymbol type)
+        bool NoFaultType(INamedTypeSymbol candidate)
         {
             if (!Spend())
             { return false; }
-            if (_checked.TryGetValue(type, out var known))
+            if (checkedTypes.TryGetValue(candidate, out var known))
             { return known; }
-            if (type.DeclaringSyntaxReferences.Length == 0 || _active.Contains(type))
+            if (EntryInitialization.ClassifyTypeInitialization(compilation, candidate, cancellationToken) != InitializationEffect.Effectful)
+            { return checkedTypes[candidate] = true; }
+            if (candidate.DeclaringSyntaxReferences.Length == 0 || !active.Add(candidate))
             { return false; }
-            _active.Add(type);
             var safe = false;
             try
             {
-                foreach (var member in type.GetMembers())
+                foreach (var member in candidate.GetMembers())
                 {
                     if (!Spend())
                     { return false; }
                     if (member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor, IsImplicitlyDeclared: false } constructor &&
-                        !NoFaultBody(constructor, type))
+                        !NoFaultBody(constructor, candidate))
                     { return false; }
-                    if (!member.IsStatic)
-                    { continue; }
-                    var initializedType = member switch
-                    {
-                        IFieldSymbol { IsConst: false } field => field.Type,
-                        IPropertySymbol property => property.Type,
-                        IEventSymbol eventSymbol => eventSymbol.Type,
-                        _ => null
-                    };
-                    if (initializedType == null)
+                    if (!member.IsStatic || member is not (IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol))
                     { continue; }
                     foreach (var reference in member.DeclaringSyntaxReferences)
                     {
                         if (!Spend())
                         { return false; }
-                        var value = reference.GetSyntax(cancellationToken) switch
+                        var clause = reference.GetSyntax(cancellationToken) switch
                         {
-                            VariableDeclaratorSyntax variable => variable.Initializer?.Value,
-                            PropertyDeclarationSyntax property => property.Initializer?.Value,
+                            VariableDeclaratorSyntax variable => variable.Initializer,
+                            PropertyDeclarationSyntax property => property.Initializer,
                             _ => null
                         };
-                        if (value == null)
+                        if (clause == null)
                         { continue; }
                         var model = SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree);
-                        var conversion = model.ClassifyConversion(value, initializedType);
-                        if (!conversion.Exists || !conversion.IsImplicit || conversion.IsUserDefined ||
-                            !NoFaultValue(model.GetOperation(value, cancellationToken)))
+                        if (model.GetOperation(clause, cancellationToken) is not ISymbolInitializerOperation { Value: var value } ||
+                            !NoFaultValue(value))
                         { return false; }
                     }
                 }
-                safe = true;
-                return true;
+                return safe = true;
             }
             finally
             {
-                _active.Remove(type);
-                _checked[type] = safe;
+                active.Remove(candidate);
+                checkedTypes[candidate] = safe;
             }
         }
 
-        private bool NoFaultModule()
-        {
-            foreach (var method in EntryInitialization.ModuleInitializers(compilation, cancellationToken))
-            {
-                if (!Spend() || !NoFaultType(method.ContainingType) || !NoFaultBody(method, method.ContainingType))
-                { return false; }
-            }
-            return true;
-        }
+        bool NoFaultBody(IMethodSymbol method, INamedTypeSymbol owner) =>
+            method.DeclaringSyntaxReferences.Length != 0 && method.DeclaringSyntaxReferences.All(reference =>
+                Spend() &&
+                SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree)
+                    .GetOperation(reference.GetSyntax(cancellationToken), cancellationToken) is IMethodBodyBaseOperation body &&
+                (body.BlockBody ?? body.ExpressionBody) is { } root && NoFaultStatement(root, owner));
 
-        private bool NoFaultBody(IMethodSymbol method, INamedTypeSymbol initializedOwner)
-        {
-            if (method.DeclaringSyntaxReferences.Length == 0)
-            { return false; }
-            foreach (var reference in method.DeclaringSyntaxReferences)
+        bool NoFaultStatement(IOperation statement, INamedTypeSymbol owner) =>
+            Spend() && statement switch
             {
-                if (!Spend())
-                { return false; }
-                var declaration = reference.GetSyntax(cancellationToken);
-                var (body, expression) = declaration switch
-                {
-                    ConstructorDeclarationSyntax constructor => (constructor.Body, constructor.ExpressionBody?.Expression),
-                    MethodDeclarationSyntax ordinary => (ordinary.Body, ordinary.ExpressionBody?.Expression),
-                    _ => ((BlockSyntax?)null, (ExpressionSyntax?)null)
-                };
-                var model = SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree);
-                if (body != null ? !NoFaultStatement(body, model, initializedOwner) :
-                    expression == null || !NoFaultStore(model.GetOperation(expression, cancellationToken), initializedOwner))
-                { return false; }
-            }
-            return true;
-        }
-
-        private bool NoFaultStatement(StatementSyntax statement, SemanticModel model, INamedTypeSymbol initializedOwner)
-        {
-            if (!Spend())
-            { return false; }
-            return statement switch
-            {
-                BlockSyntax block => block.Statements.All(child => NoFaultStatement(child, model, initializedOwner)),
-                EmptyStatementSyntax or ReturnStatementSyntax { Expression: null } => true,
-                ExpressionStatementSyntax expression => NoFaultStore(model.GetOperation(expression.Expression, cancellationToken), initializedOwner),
+                IBlockOperation block => block.Operations.All(child => NoFaultStatement(child, owner)),
+                IEmptyOperation or IReturnOperation { ReturnedValue: null } => true,
+                IExpressionStatementOperation expression => NoFaultStore(expression.Operation, owner),
                 _ => false
             };
-        }
 
-        private bool NoFaultStore(IOperation? operation, INamedTypeSymbol initializedOwner)
-        {
-            return Spend() && operation is ISimpleAssignmentOperation
+        bool NoFaultStore(IOperation? operation, INamedTypeSymbol owner) =>
+            Spend() && operation is ISimpleAssignmentOperation
             {
                 IsRef: false, Target: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } target
             } assignment && NoFaultValue(assignment.Value) &&
-                (SymbolEqualityComparer.Default.Equals(target.Field.ContainingType, initializedOwner) ||
-                    NoFaultType(target.Field.ContainingType));
-        }
+            (SymbolEqualityComparer.Default.Equals(target.Field.ContainingType, owner) || NoFaultType(target.Field.ContainingType));
 
-        private bool NoFaultValue(IOperation? operation)
+        bool NoFaultValue(IOperation? operation)
         {
             if (!Spend() || operation == null)
             { return false; }
@@ -572,17 +531,14 @@ internal static class CompilerTotalCallableLowerer
                 return (conversion.Conversion.IsIdentity || conversion.IsImplicit && conversion.Conversion.IsReference ||
                     CSharpOperationSemantics.IsScalarBoxing(conversion)) && NoFaultValue(conversion.Operand);
             }
-            if (operation.ConstantValue.HasValue)
-            { return NoFaultConstant(operation); }
-            return operation is IObjectCreationOperation creation && CSharpOperationSemantics.IsCoreObjectCreation(creation) ||
-                operation is IParenthesizedOperation parentheses && NoFaultValue(parentheses.Operand);
+            return operation.ConstantValue.HasValue ? NoFaultConstant(operation)
+                : operation is IObjectCreationOperation creation && CSharpOperationSemantics.IsCoreObjectCreation(creation) ||
+                    operation is IParenthesizedOperation parentheses && NoFaultValue(parentheses.Operand);
         }
 
-        private static bool NoFaultConstant(IOperation operation)
-        {
-            return CSharpOperationSemantics.IsScalar(operation.Type) || operation.Type?.SpecialType == SpecialType.System_String ||
-                operation.ConstantValue.Value == null && (operation.Type == null || operation.Type.IsReferenceType);
-        }
+        static bool NoFaultConstant(IOperation operation) =>
+            CSharpOperationSemantics.IsScalar(operation.Type) || operation.Type?.SpecialType == SpecialType.System_String ||
+            operation.ConstantValue.Value == null && (operation.Type == null || operation.Type.IsReferenceType);
     }
     private static ImmutableArray<CompilerTotalExceptionConstraint> ExceptionConstraints(CSharpCompilation compilation,
         ManifestCallableTarget target, CancellationToken cancellationToken)
@@ -604,7 +560,7 @@ internal static class CompilerTotalCallableLowerer
                 { continue; }
                 if (evidence.ContractKind is WorkerEffectContractKind.DoesNotThrow or WorkerEffectContractKind.AllowedExceptions)
                 {
-                    initializationSafe ??= new ExceptionEntryInitialization(compilation, cancellationToken).NoFault(target.Method.ContainingType);
+                    initializationSafe ??= HasNonFaultingEntryInitialization(compilation, target.Method.ContainingType, cancellationToken);
                     if (initializationSafe != true)
                     { continue; }
                 }
