@@ -162,6 +162,19 @@ public sealed class DeconstructionAssignmentTests
         Assert.That(invalid.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), invalid.Reason.ToString());
     }
 
+    [TestCase("M()", "int a = 1, b = 2; (a, b) = (b, a); return a * 10 + b;", 21, 12)]
+    [TestCase("M(int x)", "Contract.Requires(x == 7); int a = x, b = 3; (a, b) = (b, a); return a;", 3, 7)]
+    [TestCase("M(int x)", "Contract.Requires(x == 7); int a = x, b = 3; (a, b) = (b, a); return b;", 7, 3)]
+    public async Task LiteralLocalTargetsProveTheStoredValues(string signature, string body, int expected, int incorrect)
+    {
+        var start = "public static int " + signature + " { Contract.Ensures(Contract.Result<int>() == ";
+        var end = "); " + body + " }";
+        var valid = await ResultAsync(start + expected + end);
+        var invalid = await ResultAsync(start + incorrect + end);
+        Assert.That(valid.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), valid.Reason.ToString());
+        Assert.That(invalid.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), invalid.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

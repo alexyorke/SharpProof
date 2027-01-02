@@ -16,13 +16,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!TryCollectTupleTargets(operation.Target, tupleType, leaves, depth, literal))
         { return null; }
         var targets = leaves.ToImmutable();
-        if (!AdmitTupleTargets(targets, operation, out var hasParameters, out var hasLocations))
+        if (!AdmitTupleTargets(targets, operation))
         { return null; }
         if (PinTupleArrayTargets(targets, operation, ref block, depth) is { } failed)
         { return failed; }
         // Each nested target contributes at least two leaves, including discards.
         // Only a one-to-one literal can supply the values for direct stores.
-        if ((hasParameters || hasLocations) && literal?.Elements.Length == targets.Length)
+        if (literal?.Elements.Length == targets.Length)
         { return LowerTupleLiteral(literal, block, depth + 1, targets, operation.Parent is IExpressionStatementOperation); }
         var source = LowerBodyValue(operation.Value, block, depth + 1);
         if (!source.Classification.IsExact)
@@ -51,7 +51,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var stored = StoreTupleElements(targets, source, depth, literal: (tuple, values));
             if (!stored.Classification.IsExact || discardResult)
             { return stored; }
-            block = stored.Continuation;
+            return new(Unknown(tuple, stored.Continuation, _context.Type(tuple.Type)), stored.Continuation, FrontendSubsetClassification.Exact);
         }
         return new(Unknown(tuple, block, _context.Type(tuple.Type)), block, FrontendSubsetClassification.Exact);
     }
@@ -105,8 +105,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IParameterReferenceOperation { Parameter.RefKind: RefKind.None } => TryStorage(target, out slot),
             IMemberReferenceOperation member when field != null =>
                 CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly) ||
-                member is IFieldReferenceOperation &&
-                _context.Target is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
+                member is IFieldReferenceOperation && _context.Target.ContainingType.TypeKind == TypeKind.Class &&
                 CSharpOperationSemantics.IsConstructorReadOnlyStore(field, member.Instance, _context.Target, _context.Target.ContainingAssembly),
             IArrayElementReferenceOperation
             {
@@ -148,11 +147,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var (target, slot, field, addressFirst) = targets[index];
             if (target is IDiscardOperation)
             { continue; }
-            var block = source.Continuation;
-            var value = literal?.Values[index] ?? Unknown(target, block, _context.Type(target.Type));
+            var value = literal?.Values[index] ?? Unknown(target, source.Continuation, _context.Type(target.Type));
             if (target is IArrayElementReferenceOperation element)
             {
-                source = ElementAccess(element, element, block, depth + 1,
+                source = ElementAccess(element, element, source.Continuation, depth + 1,
                     tupleElement: (literal?.Tuple.Elements[index] ?? element, value), alreadyChecked: byCall || addressFirst);
                 if (!source.Classification.IsExact)
                 { return source; }
@@ -160,10 +158,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             }
             if (field != null && target is IMemberReferenceOperation member)
             {
-                Store(block, ReceiverWriteSite(target, member.Instance), IrWriteRegion.Field, field, _context.ReceiverValue(), value);
+                Store(source.Continuation, ReceiverWriteSite(target, member.Instance), IrWriteRegion.Field, field, _context.ReceiverValue(), value);
                 continue;
             }
-            StoreLocal(target, target, slot, new(value, block, FrontendSubsetClassification.Exact));
+            StoreLocal(target, target, slot, new(value, source.Continuation, FrontendSubsetClassification.Exact));
             if (byCall)
             { _builder!.CallWritten.Add(slot); }
         }
