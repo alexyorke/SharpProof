@@ -88,6 +88,37 @@ public sealed class PropertyMutationLoweringTests
         );
     }
 
+    private const string StructTypes =
+        "public struct Sv { int v; public int Level { get { return v; } set { v = value; } } } "
+        + "public struct SvCount { int v; int sets; public int Level { get { return v; } set { v = value; sets++; } } "
+        + "public int Sets { get { return sets; } } }";
+
+    [TestCase("var s = new Sv(); s.Level = 1; s.Level += 2; return s.Level;")]
+    [TestCase("var s = new Sv(); s.Level = 1; var r = s.Level++; return r * 10 + s.Level;")]
+    [TestCase("var s = new Sv(); s.Level = 1; ++s.Level; return s.Level;")]
+    [TestCase("var s = new Sv(); s.Level = 5; s.Level -= 8; return s.Level;")]
+    [TestCase("var s = new SvCount(); s.Level = 1; s.Level += 2; return s.Level * 10 + s.Sets;")]
+    [TestCase("var s = new Sv(); s.Level = 1; var o = new Sv(); o.Level = 100; s.Level += (s = o).Level; return s.Level * 1000 + o.Level;")]
+    public void AStructPropertyMutationRunsLikeTheCompiledCode(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", StructTypes);
+        var expected = subject.Invoke([]);
+        var lowering = subject.LowerSourceCalls();
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var execution = subject.Execute(lowering, []);
+
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), execution.Unsupported?.Detail);
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture)))
+        );
+    }
+
     private const string OperatorTypes = """
         public readonly struct Balance
         {
@@ -296,8 +327,8 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(System.Collections.Generic.Dictionary<int, int> d, int key) { d[key] += 1; }", true)]
     [TestCase("void Target(System.Collections.Generic.Dictionary<int, long> d, int key) { d[key] += 1; }", true)]
     [TestCase("""void Target(System.Collections.Generic.List<string> parts, bool x, bool y) { parts[parts.Count - 1] += (x ? "" : "en") + (y ? "te" : "de"); }""", true)]
-    [TestCase("void Target(Sv s) { s.P += 1; }", false)]
-    public void APropertyIsMutatedOnlyThroughAReferenceReceiver(string member, bool admitted)
+    [TestCase("void Target(Sv s) { s.P += 1; }", true)]
+    public void APropertyIsMutatedOnlyThroughAPinnableReceiver(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
 

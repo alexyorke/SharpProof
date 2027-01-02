@@ -412,9 +412,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return LowerOrdinaryValue(operation, core, block, depth); }
         return TryLowerConversionAndCall(operation, block, depth)
             ?? TryLowerPropertyAndElement(operation, core, block, depth)
-            ?? PointerValue(operation, block, depth)
+            ?? PointerValue(operation, block, depth) ?? PinnedObjectValue(operation, block, depth)
             ?? TryLowerStorageAndOperator(operation, core, block, depth)
             ?? LowerOrdinaryValue(operation, core, block, depth);
+    }
+
+    private TotalBodyValue? PinnedObjectValue(IOperation operation, IrBlockId block, int depth)
+    {
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            operation.Kind != OperationKind.None || operation.Type is not { } resultType ||
+            !CSharpOperationSemantics.IsDataPointerType(resultType) || operation.ChildOperations.Count != 1 ||
+            operation.Syntax.Ancestors().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.FixedStatementSyntax>().FirstOrDefault() == null)
+        { return null; }
+        var operand = LowerBodyValue(operation.ChildOperations.First(), block, depth + 1);
+        return operand.Classification.IsExact
+            ? new(Unknown(operation, operand.Continuation, _context.Type(resultType)), operand.Continuation, FrontendSubsetClassification.Exact)
+            : Approximate(operation, operand.Continuation, operand.Classification.Abstention);
     }
 
     private TotalBodyValue? TryLowerCreationAndCollection(IOperation operation, IrBlockId block, int depth)
@@ -610,8 +623,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (operation is IConversionOperation covariantArray &&
             LowerCovariantArrayUpcast(covariantArray, block, depth) is { } covariantResult)
         { return covariantResult; }
-        if (ForEachArrayElement(operation, block, depth) is { } loopElement)
-        { return loopElement; }
         if (operation is IConversionOperation cast && CanConvertReference(cast) &&
             (AllowObjectWidening || AllowOpaqueCalls || cast is
                 { Type.TypeKind: not TypeKind.Dynamic, Operand.Type: not IArrayTypeSymbol and { SpecialType: not SpecialType.System_String } }))

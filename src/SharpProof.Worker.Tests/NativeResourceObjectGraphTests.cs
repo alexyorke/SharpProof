@@ -662,10 +662,6 @@ internal sealed partial class NativeResourceContractTests
     }
 
     [TestCase("public class Node { public int[] A; }", "var root=new Node(); root.A=input; return root;")]
-    [TestCase(
-        "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public class Node { public int[] A; }",
-        "return new Node();"
-    )]
     [TestCase("public class Node { public System.DateTime A; }", "return new Node();")]
     public async Task ObjectGraphUnknownLayoutsAndBorrowedChildrenHaveNoPartialMetrics(string declaration, string body)
     {

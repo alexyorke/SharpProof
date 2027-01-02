@@ -38,11 +38,16 @@ public static partial class Inference
                     break;
                 case IDiscardPatternOperation or ITypePatternOperation:
                     break;
-                case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }:
-                    // Null patterns test presence without selecting a concrete operand domain.
+                case IConstantPatternOperation constant:
+                    // Null and object-domain constant patterns are equality tests
+                    // valid for any input domain; concrete value domains retain
+                    // theirs (numeric promotions and enum constants).
+                    if (constant.Value.ConstantValue is { HasValue: true, Value: not null }
+                        && constant.InputType is not { SpecialType: SpecialType.System_Object }
+                        && constant.InputType.TypeKind is not (TypeKind.Interface or TypeKind.TypeParameter or TypeKind.Dynamic))
+                    { UnifyDeconstructionReceiver(CSharpTypes.Rigid(constant.InputType), input); }
                     break;
-                case IConstantPatternOperation or IRelationalPatternOperation:
-                    // Numeric promotions and enum constants retain their domain.
+                case IRelationalPatternOperation:
                     UnifyDeconstructionReceiver(CSharpTypes.Rigid(pattern.InputType), input);
                     break;
                 case INegatedPatternOperation negated:
@@ -97,12 +102,10 @@ public static partial class Inference
             { throw new ArgumentNullException(nameof(narrowed)); }
             if (input is null)
             { throw new ArgumentNullException(nameof(input)); }
-            if (SymbolEqualityComparer.Default.Equals(original, narrowed))
-            { return ConversionCore(input); }
-            if (original is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } optional
-                && SymbolEqualityComparer.Default.Equals(optional.TypeArguments[0], narrowed) && input.Root.Name == CSharpTypes.NullableValue)
-            { return input.Root.Arguments[0]; }
-            return CSharpTypes.Rigid(narrowed);
+            return SymbolEqualityComparer.Default.Equals(original, narrowed) ? ConversionCore(input)
+                : original is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } optional
+                    && SymbolEqualityComparer.Default.Equals(optional.TypeArguments[0], narrowed) && input.Root.Name == CSharpTypes.NullableValue
+                    ? input.Root.Arguments[0] : CSharpTypes.Rigid(narrowed);
         }
 
         private void BindPatternSymbol(ISymbol? symbol, HmType type)
@@ -224,16 +227,11 @@ public static partial class Inference
             { throw new ArgumentNullException(nameof(changedTree)); }
             var originals = before.DescendantNodes().OfType<PatternSyntax>().ToArray();
             var candidates = after.DescendantNodes().OfType<PatternSyntax>().ToArray();
-            if (originals.Length != candidates.Length)
-            { return false; }
-            for (var i = 0; i < originals.Length; i++)
-            {
-                var left = beforeModel.GetOperation(originals[i], cancellationToken);
-                var right = afterModel.GetOperation(candidates[i], cancellationToken);
-                if (!SamePatternProtocol(left, right, changedMethod, changedTree))
-                { return false; }
-            }
-            return true;
+            return originals.Length == candidates.Length && originals.Select((_, i /* SPINT001: all values valid - Index addresses the equally sized candidate array. */) =>
+                SamePatternProtocol(
+                    beforeModel.GetOperation(originals[i], cancellationToken),
+                    afterModel.GetOperation(candidates[i], cancellationToken),
+                    changedMethod, changedTree)).All(static matched /* SPINT001: all values valid - Every matched flag is a valid comparison outcome. */ => matched);
         }
 
         private static int TuplePatternFieldIndex(INamedTypeSymbol tuple, IFieldSymbol field)

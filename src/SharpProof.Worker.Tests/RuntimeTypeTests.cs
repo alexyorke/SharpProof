@@ -90,6 +90,10 @@ public sealed class RuntimeTypeTests
     [TestCase(
         "public static int Positive(int x) { Contract.Requires(x >= 0); return x; } [DoesNotThrow] public static int M(object o) { return o is string s ? Positive(s.Length) : Positive(1); }"
     )]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); System.Array x = new int[3]; return x is System.Collections.Generic.IEnumerable<int>; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); System.Array x = new string[3]; return x is System.Collections.Generic.IList<string>; }")]
+    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object x = new int[3]; return x is uint[]; }")]
+    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); System.Array x = new int[3]; return x is System.Collections.Generic.IList<string>; }")]
     public async Task RuntimeTypeClaimsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

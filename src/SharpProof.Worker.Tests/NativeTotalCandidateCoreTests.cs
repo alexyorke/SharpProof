@@ -181,27 +181,11 @@ public sealed class NativeTotalCandidateCoreTests
     {
         var candidate = DepthCandidate(safety, beyond, requires: true);
         var run = await RunAsync(candidate);
-        if (beyond)
-        {
-            Assert.That(run.Entries, Has.Length.EqualTo(1));
-            Assert.That(run.Entries[0].Outcome, Is.Null);
-            Assert.That(run.Entries[0].Reason, Is.EqualTo(WorkerClaimReason.UnsupportedExpression));
-            Assert.That(run.Checks.Select(check => check.Ordinal), Is.EqualTo(TwoOrdinals));
-            Assert.That(
-                run.Checks.All(check =>
-                    !check.Enrolled
-                    && !check.Checked
-                    && check.Evidence.Outcome == null
-                    && check.Evidence.Reason == WorkerClaimReason.UnsupportedExpression
-                ),
-                Is.True
-            );
-            Assert.That(run.Consumed, Is.Zero);
-        }
-        else
-        {
-            AssertInitialAndProven(run, 2);
-        }
+
+        // Deep requires clauses are sanitized to true (ordinal-preserving, like deep
+        // ensures) instead of failing the whole candidate closed; the depth limit
+        // itself is unchanged and no deep term reaches the solver.
+        AssertInitialAndProven(run, 2);
     }
 
     [TestCase(false, false)]

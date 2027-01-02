@@ -49,23 +49,13 @@ internal static partial class CSharpOperationSemantics
             IsInitializerCollectionMember(constructor) && IsFrameworkInitializerCollectionType(constructor.ContainingType);
     }
 
-    private static readonly ImmutableHashSet<string> ImmutableEmptyCollectionTypes = ImmutableHashSet.Create(StringComparer.Ordinal,
-        "System.Collections.Immutable.ImmutableArray`1",
-        "System.Collections.Immutable.ImmutableList`1",
-        "System.Collections.Immutable.ImmutableHashSet`1",
-        "System.Collections.Immutable.ImmutableDictionary`2",
-        "System.Collections.Immutable.ImmutableQueue`1",
-        "System.Collections.Immutable.ImmutableStack`1");
-
     internal static bool IsImmutableEmptyCollection(IFieldReferenceOperation reference, out INamedTypeSymbol? type)
     {
         reference = RepositoryParameterGuard.NotNull(reference, nameof(reference));
         type = reference.Field.ContainingType;
-        if (reference is not { Instance: null, Field: { IsStatic: true, IsReadOnly: true, Name: "Empty" } } || type == null)
-        { return false; }
-        var fullName = MetadataFullName(type.OriginalDefinition);
-        return ImmutableEmptyCollectionTypes.Contains(fullName) &&
-            IsBoundImmutableType(type, fullName, reference.SemanticModel?.Compilation);
+        return type != null && reference is { Instance: null, Field: { IsStatic: true, IsReadOnly: true, Name: "Empty" } field } &&
+            SymbolEqualityComparer.Default.Equals(field.Type, type) &&
+            IsBoundImmutableType(type, MetadataFullName(type.OriginalDefinition), reference.SemanticModel?.Compilation);
     }
 
     internal static bool IsCallbackFreeImmutableStringSetCreation(IInvocationOperation invocation)
@@ -360,6 +350,6 @@ internal static partial class CSharpOperationSemantics
         return type.TypeKind == TypeKind.Enum || type.SpecialType is SpecialType.System_Boolean or SpecialType.System_Char or
             SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or
             SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or
-            SpecialType.System_String;
+            SpecialType.System_Decimal or SpecialType.System_String;
     }
 }

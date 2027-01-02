@@ -35,6 +35,29 @@ public sealed class StackStateDomainBoundaryTests
     }
 
     [Test]
+    public async Task LinearMembersAdmitPeekAndClearBySignatureOnly()
+    {
+        var (model, syntax, _) = await PrepareAsync(
+            "System.Collections.Generic.Stack<int> stack, System.Collections.Generic.Queue<int> queue",
+            "stack.Peek(); queue.Peek(); stack.Clear(); queue.Clear(); stack.TrimExcess(); queue.TrimExcess();"
+                + " return (stack.Contains(1) ? 1 : 0) + (queue.Contains(1) ? 1 : 0) + stack.ToArray().Length + queue.ToArray().Length;"
+        );
+        var methods = syntax.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Select(invocation => ((IInvocationOperation)model.GetOperation(invocation)!).TargetMethod)
+            .ToArray();
+        Assert.That(CSharpOperationSemantics.IsStackStateMember(methods[0]), Is.True);
+        Assert.That(CSharpOperationSemantics.IsQueueStateMember(methods[1]), Is.True);
+        Assert.That(CSharpOperationSemantics.IsStackStateMember(methods[2]), Is.True);
+        Assert.That(CSharpOperationSemantics.IsQueueStateMember(methods[3]), Is.True);
+        Assert.That(CSharpOperationSemantics.IsStackStateMember(methods[4]), Is.False);
+        Assert.That(CSharpOperationSemantics.IsQueueStateMember(methods[5]), Is.False);
+        Assert.That(CSharpOperationSemantics.IsStackStateMember(methods[6]), Is.False);
+        Assert.That(CSharpOperationSemantics.IsQueueStateMember(methods[7]), Is.False);
+        Assert.That(CSharpOperationSemantics.IsStackStateMember(methods[8]), Is.False);
+        Assert.That(CSharpOperationSemantics.IsQueueStateMember(methods[9]), Is.False);
+    }
+
+    [Test]
     public async Task LinearCollectionStorageRejectsOverDeepJaggedArrays()
     {
         var element = "int" + string.Concat(Enumerable.Repeat("[]", IrTypeInfo.MaximumDepth + 1));
@@ -66,7 +89,7 @@ public sealed class StackStateDomainBoundaryTests
     [TestCase("data.Push(key + 0)", 254)]
     [TestCase("new System.Collections.Generic.Stack<int>(key + 0)", 254)]
     [TestCase("data.Pop()", 255)]
-    [TestCase("data.Clear()", 0)]
+    [TestCase("data.Clear()", 255)]
     public async Task RejectedStackAccessDoesNotEmitLogicalStores(string expression, int depth)
     {
         ArgumentNullException.ThrowIfNull(expression);

@@ -30,7 +30,7 @@ public sealed class OpaqueNullableMemberTests
     [TestCase("[DoesNotThrow] public static double M(double? value) => value.Value;", false)]
     [TestCase("[DoesNotThrow] public static double M() { double? value = null; return value.Value; }", false)]
     [TestCase("[DoesNotThrow] public static Cell M(Cell? value) => value.Value;", false)]
-    [TestCase("[DoesNotThrow] public static double M(double? value) => value.HasValue ? value.Value : 0.0;", false)]
+    [TestCase("[DoesNotThrow] public static double M(double? value) => value.HasValue ? value.Value : 0.0;", true)]
     [TestCase("[DoesNotThrow] public static double M(double? value) => value.GetValueOrDefault(Throw()); static double Throw() => throw new System.InvalidOperationException();", false)]
     [TestCase("[DoesNotThrow] public static int M(Box? box) => box.GetValueOrDefault().Data[0];", false)]
     [TestCase(

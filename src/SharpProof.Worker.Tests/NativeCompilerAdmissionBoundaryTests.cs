@@ -178,23 +178,12 @@ public sealed class NativeCompilerAdmissionBoundaryTests
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             )
         );
-        for (var index = 0; index < checks.Length; index++)
+        // Each effect verifier now relies on the builder work budget and solver limits.
+        foreach (var check in checks)
         {
-            var check = checks[index];
-            // The site/purity verifiers no longer pre-reject deep Requires clauses:
-            // the builder work budget and solver rlimits bound that work downstream, so
-            // depth 65 proves there. The exception-effect verifier (index 2) keeps its
-            // boundary on this base; its own removal is PR #2969.
-            if (depth == 65 && index == 2)
-            {
-                AssertUnknown(check, WorkerClaimReason.UnsupportedExpression);
-            }
-            else
-            {
-                Assert.That(check.Outcome, Is.TypeOf<ProvenOutcome>(), check.Reason.ToString());
-                Assert.That(check.Reason, Is.EqualTo(WorkerClaimReason.None));
-                Assert.That(check.QueryCompleted, Is.False);
-            }
+            Assert.That(check.Outcome, Is.TypeOf<ProvenOutcome>(), check.Reason.ToString());
+            Assert.That(check.Reason, Is.EqualTo(WorkerClaimReason.None));
+            Assert.That(check.QueryCompleted, Is.False);
         }
     }
 

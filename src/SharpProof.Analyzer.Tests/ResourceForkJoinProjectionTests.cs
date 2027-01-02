@@ -360,6 +360,8 @@ public sealed class ResourceForkJoinProjectionTests
     [TestCase("char", (int)ResourceStorageKind.Word16)]
     [TestCase("long", (int)ResourceStorageKind.Word64)]
     [TestCase("double", (int)ResourceStorageKind.Word64)]
+    [TestCase("nint", (int)ResourceStorageKind.NativeInteger)]
+    [TestCase("nuint", (int)ResourceStorageKind.NativeInteger)]
     public async Task CarrierCaptureIncludesPrimitiveFieldsFromUncalledOverloads(string type, int storage)
     {
         ArgumentNullException.ThrowIfNull(type);

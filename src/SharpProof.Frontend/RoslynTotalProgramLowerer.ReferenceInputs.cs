@@ -4,15 +4,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 {
     private IrProgram InvalidateReferenceInputs(IrProgram program)
     {
-        var hasRefParam = false;
-        foreach (var binding in _context.Parameters)
-        {
-            if (binding.Parameter.RefKind != RefKind.None)
-            {
-                hasRefParam = true;
-                break;
-            }
-        }
+        var hasRefParam = _context.Parameters.Any(static binding => binding.Parameter.RefKind != RefKind.None);
         var hasModeledStructReceiver = _context.Receiver != null && !_context.CopiesReceiver && !_context.Target.IsStatic &&
             _context.Target.MethodKind != MethodKind.Constructor &&
             CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType);

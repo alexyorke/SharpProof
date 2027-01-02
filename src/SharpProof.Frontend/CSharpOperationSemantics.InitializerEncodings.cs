@@ -8,18 +8,19 @@ internal static partial class CSharpOperationSemantics
         var compilation = value.SemanticModel?.Compilation;
         switch (value)
         {
-            case IPropertyReferenceOperation
-            {
-                Instance: null, Arguments.IsEmpty: true,
-                Property: { IsStatic: true, Name: "UTF8" or "ASCII" or "Unicode" or "BigEndianUnicode" or "UTF32" or "Latin1" } property
-            } when IsBoundFrameworkType(property.ContainingType, "System.Text.Encoding", compilation):
-                return InitializationEffect.FreshValues;
             case IObjectCreationOperation { Initializer: null, Arguments.IsEmpty: true, Constructor: { Parameters.IsEmpty: true } constructor }
-                when IsBoundFrameworkType(constructor.ContainingType, "System.Text.UTF8Encoding", compilation) ||
-                    IsBoundFrameworkType(constructor.ContainingType, "System.Threading.Lock", compilation):
+                when IsBoundFrameworkType(constructor.ContainingType, "System.Threading.Lock", compilation) ||
+                    IsEncodingSubclass(constructor.ContainingType, compilation):
                 return InitializationEffect.FreshValues;
             default:
                 return null;
         }
+    }
+
+    // Parameterless creations of bound System.Text.Encoding subclasses are fresh closed values.
+    private static bool IsEncodingSubclass(ITypeSymbol? type, Compilation? compilation)
+    {
+        return IsBoundFrameworkType(type, "System.Text.Encoding", compilation) ||
+            type is INamedTypeSymbol { BaseType: { } baseType } && IsEncodingSubclass(baseType, compilation);
     }
 }

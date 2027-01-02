@@ -146,6 +146,99 @@ public sealed class InitializerBoundaryTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
+    [Test]
+    public void CustomExceptionWithOverrideAndPlainStaticFieldLowersExactly()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            int Target(int x)
+            {
+                if (x < 0)
+                {
+                    throw new Failure("negative");
+                }
+                return x + Failure.Code;
+            }
+            """,
+            """
+            public sealed class Failure : System.InvalidOperationException
+            {
+                public const int Code = 1;
+                public static int Count;
+                public override string ToString() => "Failure";
+                public Failure(string text) : base(text) { }
+            }
+            """
+        );
+        var lowered = subject.Lower();
+
+        Assert.That(subject.Invoke([5]), Is.EqualTo(6));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [5]);
+        Assert.That(replay.Status, Is.EqualTo(SharpProof.Ir.IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(6)));
+        var thrown = subject.Execute(lowered, [-1]);
+        Assert.That(thrown.Status, Is.EqualTo(SharpProof.Ir.IrProgramExecutionStatus.Exception));
+    }
+
+    [Test]
+    public void SwappedForwardedArgumentsRunBeforeTheFilterAndFinally()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            int Target(int x)
+            {
+                try
+                {
+                    try { throw new Failure(paramName: (x = 1) == 1 ? "key" : "other", message: (x = 2) == 2 ? "bad" : "other"); }
+                    finally { x = x * 10 + 4; }
+                }
+                catch (Failure) when ((x = x * 10 + 3) == 23) { return x; }
+            }
+            """,
+            """
+            public sealed class Failure : System.ArgumentException
+            {
+                public Failure(string paramName, string message) : base(message, paramName) { }
+            }
+            """
+        );
+        var lowered = subject.Lower();
+
+        Assert.That(subject.Invoke([0]), Is.EqualTo(234));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [0]);
+        Assert.That(replay.Status, Is.EqualTo(SharpProof.Ir.IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(234)));
+    }
+
+    [Test]
+    public void CustomExceptionWithStaticFieldInitializerIsNotForwarded()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            int Target(int x)
+            {
+                if (x < 0)
+                {
+                    throw new InitializedFailure("negative");
+                }
+                return x;
+            }
+            """,
+            """
+            public sealed class InitializedFailure : System.InvalidOperationException
+            {
+                public static int Count = 1;
+                public InitializedFailure(string text) : base(text) { }
+            }
+            """
+        );
+        var lowered = subject.Lower();
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase(
         "public sealed class Failure<T> : System.Exception { public Failure(string detail = \"bad\") : base(message: detail) { } }",
         "new Failure<int>()",
@@ -209,6 +302,46 @@ public sealed class InitializerBoundaryTests
     )]
     [TestCase(
         "public sealed class Failure : System.InvalidOperationException { public static int Count; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        true
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public static int Count = 1; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public override string ToString() => \"Failure\"; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        true
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public override string Message => \"Failure\"; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.ArgumentException { public Failure(string paramName, string message) : base(message, paramName) { } }",
+        "new Failure(\"parameter\", \"bad\")",
+        true
+    )]
+    [TestCase(
+        "public sealed class Failure : System.Exception { public Failure(string text, string suffix = \"!\") : base(text) { } }",
+        "new Failure(\"bad\")",
+        true
+    )]
+    [TestCase(
+        "public sealed class Failure : System.ArgumentNullException { public Failure(string message, string paramName) : base(paramName: paramName, message: message) { } }",
+        "new Failure(\"bad\", \"item\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public Failure(string text, string suffix = \"!\") : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public static event System.Action? E = Trigger; private static void Trigger() { } public Failure(string text) : base(text) { } }",
         "new Failure(\"bad\")",
         false
     )]

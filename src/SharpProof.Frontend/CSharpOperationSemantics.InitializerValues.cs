@@ -56,26 +56,14 @@ internal static partial class CSharpOperationSemantics
         var compilation = value.SemanticModel?.Compilation;
         switch (value)
         {
-            case IFieldReferenceOperation { Instance: null, Field: { IsStatic: true, Name: "Empty" } field }
-                when IsBoundFrameworkType(field.ContainingType, "System.String", compilation):
-                return InitializationEffect.None;
-            case IPropertyReferenceOperation { Instance: null, Property: { IsStatic: true, Name: "NewLine" } property }
-                when IsBoundFrameworkType(property.ContainingType, "System.Environment", compilation):
-                return InitializationEffect.None;
             case IInvocationOperation
             {
                 Instance: null, Arguments.IsEmpty: true, TargetMethod: { Name: "Empty", IsGenericMethod: true, Parameters.IsEmpty: true } empty
             } when IsBoundFrameworkType(empty.ContainingType, "System.Linq.Enumerable", compilation):
                 return InitializationEffect.FreshValues;
-            case IFieldReferenceOperation { Instance: null, Field: { IsStatic: true, Name: "EmptyTypes" } field }
-                when IsBoundFrameworkType(field.ContainingType, "System.Type", compilation):
-                return InitializationEffect.FreshValues;
-            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "InvariantCulture" } property }
-                when IsBoundFrameworkType(property.ContainingType, "System.Globalization.CultureInfo", compilation):
-                return InitializationEffect.FreshValues;
-            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "None" } property }
-                when IsBoundFrameworkType(property.ContainingType, "System.Threading.CancellationToken", compilation):
-                return InitializationEffect.FreshValues;
+            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true } singleton }
+                when FrameworkSingletonMemberEffect(singleton, compilation) is { } effect:
+                return effect;
             case IPropertyReferenceOperation
             {
                 Instance.ConstantValue: { HasValue: true, Value: string },
@@ -89,26 +77,11 @@ internal static partial class CSharpOperationSemantics
                 Arguments.IsEmpty: true,
                 Property: { IsStatic: false, Name: "Date" } dateProperty
             } when IsBoundFrameworkType(dateProperty.ContainingType, "System.DateTime", compilation) &&
-                IsFrameworkSentinelField(dateField, compilation):
+                FrameworkSingletonMemberEffect(dateField, compilation) != null:
                 return InitializationEffect.None;
-            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "CompletedTask" } property }
-                when IsBoundFrameworkType(property.ContainingType, "System.Threading.Tasks.Task", compilation):
-                return InitializationEffect.FreshValues;
-            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "CompletedTask" } property }
-                when IsBoundFrameworkType(property.ContainingType, "System.Threading.Tasks.ValueTask", compilation):
-                return InitializationEffect.None;
-            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "Default" } property }
-                when IsBoundFrameworkType(property.ContainingType, "System.Threading.Tasks.TaskScheduler", compilation):
-                return InitializationEffect.FreshValues;
-            case IPropertyReferenceOperation
-            {
-                Instance: null, Arguments.IsEmpty: true,
-                Property: { IsStatic: true, Name: "Get" or "Post" or "Put" or "Delete" or "Head" or "Options" or "Trace" or "Patch" or "Connect" } property
-            } when IsBoundFrameworkType(property.ContainingType, "System.Net.Http.HttpMethod", compilation):
-                return InitializationEffect.FreshValues;
             case IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } field }
-                when IsFrameworkSentinelField(field, compilation):
-                return InitializationEffect.FreshValues;
+                when FrameworkSingletonMemberEffect(field, compilation) is { } fieldEffect:
+                return fieldEffect;
             case IPropertyReferenceOperation when OrdinalStringComparer(value, compilation) != null:
                 return InitializationEffect.FreshValues;
             case IObjectCreationOperation { Initializer: null, Arguments.IsEmpty: true, Constructor: { Parameters.IsEmpty: true } constructor }
@@ -122,6 +95,39 @@ internal static partial class CSharpOperationSemantics
             default:
                 return null;
         }
+    }
+
+    // Reviewed static singleton members of bound framework types; the
+    // (name, containing type) pair is the review record for each entry.
+    private static InitializationEffect? FrameworkSingletonMemberEffect(ISymbol member, Compilation? compilation)
+    {
+        return member.Name switch
+        {
+            "Empty" when IsBoundFrameworkType(member.ContainingType, "System.String", compilation) => InitializationEffect.None,
+            "Empty" when IsBoundFrameworkType(member.ContainingType, "System.Guid", compilation) => InitializationEffect.FreshValues,
+            "EmptyTypes" when IsBoundFrameworkType(member.ContainingType, "System.Type", compilation) => InitializationEffect.FreshValues,
+            "NewLine" when IsBoundFrameworkType(member.ContainingType, "System.Environment", compilation) => InitializationEffect.None,
+            "Zero" when IsBoundFrameworkType(member.ContainingType, "System.TimeSpan", compilation) => InitializationEffect.FreshValues,
+            "MinValue" or "MaxValue" when IsBoundFrameworkType(member.ContainingType, "System.TimeSpan", compilation) ||
+                IsBoundFrameworkType(member.ContainingType, "System.DateTime", compilation) ||
+                IsBoundFrameworkType(member.ContainingType, "System.DateTimeOffset", compilation) => InitializationEffect.FreshValues,
+            "UnixEpoch" when IsBoundFrameworkType(member.ContainingType, "System.DateTime", compilation) ||
+                IsBoundFrameworkType(member.ContainingType, "System.DateTimeOffset", compilation) => InitializationEffect.FreshValues,
+            "InfiniteTimeSpan" when IsBoundFrameworkType(member.ContainingType, "System.Threading.Timeout", compilation) => InitializationEffect.FreshValues,
+            "InfiniteMatchTimeout" when IsBoundRegex(member.ContainingType, compilation) => InitializationEffect.FreshValues,
+            "Any" or "Loopback" or "Broadcast" or "None" or "IPv6Any" or "IPv6Loopback" or "IPv6None"
+                when IsBoundFrameworkType(member.ContainingType, "System.Net.IPAddress", compilation) => InitializationEffect.FreshValues,
+            "InvariantCulture" when IsBoundFrameworkType(member.ContainingType, "System.Globalization.CultureInfo", compilation) => InitializationEffect.FreshValues,
+            "None" when IsBoundFrameworkType(member.ContainingType, "System.Threading.CancellationToken", compilation) => InitializationEffect.FreshValues,
+            "CompletedTask" when IsBoundFrameworkType(member.ContainingType, "System.Threading.Tasks.Task", compilation) => InitializationEffect.FreshValues,
+            "CompletedTask" when IsBoundFrameworkType(member.ContainingType, "System.Threading.Tasks.ValueTask", compilation) => InitializationEffect.None,
+            "Default" when IsBoundFrameworkType(member.ContainingType, "System.Threading.Tasks.TaskScheduler", compilation) => InitializationEffect.FreshValues,
+            "Get" or "Post" or "Put" or "Delete" or "Head" or "Options" or "Trace" or "Patch" or "Connect"
+                when IsBoundFrameworkType(member.ContainingType, "System.Net.Http.HttpMethod", compilation) => InitializationEffect.FreshValues,
+            "UTF8" or "ASCII" or "Unicode" or "BigEndianUnicode" or "UTF32" or "Latin1"
+                when IsBoundFrameworkType(member.ContainingType, "System.Text.Encoding", compilation) => InitializationEffect.FreshValues,
+            _ => null
+        };
     }
 
     internal static InitializationEffect? ExtendedFrameworkValue(IOperation value)
@@ -144,25 +150,20 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsConstantTimeSpan(IInvocationOperation invocation, Compilation? compilation)
     {
-        if (invocation.TargetMethod is not { IsStatic: true, Name: "FromDays" or "FromHours" or "FromMinutes" or "FromSeconds" or "FromMilliseconds" } method ||
-            invocation.Arguments.IsEmpty || !IsBoundFrameworkType(method.ContainingType, "System.TimeSpan", compilation))
+        // All System.TimeSpan.From* factories share this single-parameter shape.
+        if (invocation.TargetMethod is not { IsStatic: true, Parameters.Length: 1 } method ||
+            !method.Name.StartsWith("From", StringComparison.Ordinal) ||
+            method.Parameters[0].Type.SpecialType is not (SpecialType.System_Double or SpecialType.System_Int64) ||
+            !IsBoundFrameworkType(method.ContainingType, "System.TimeSpan", compilation))
         { return false; }
-        for (var index = 0; index < invocation.Arguments.Length; index++)
-        {
-            var argument = invocation.Arguments[index];
-            var admitted = argument.Parameter is { RefKind: RefKind.None } parameter && parameter.Ordinal == index && (index == 0
-                ? argument.ArgumentKind == ArgumentKind.Explicit && IsSmallNumber(argument.Value.ConstantValue)
-                : argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Value.ConstantValue is { HasValue: true, Value: 0 or 0L });
-            if (!admitted)
-            { return false; }
-        }
-        return true;
+        return invocation.Arguments.Length == 1 && invocation.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter: { RefKind: RefKind.None, Ordinal: 0 } } argument &&
+            IsSmallNumber(argument.Value.ConstantValue);
     }
 
     private static bool IsConstantTaskResult(IInvocationOperation invocation, Compilation? compilation)
     {
         return invocation.TargetMethod is { IsStatic: true, Name: "FromResult", TypeArguments.Length: 1 } method &&
-            method.TypeArguments[0].SpecialType != SpecialType.None && invocation.Arguments.Length == 1 &&
+            invocation.Arguments.Length == 1 &&
             invocation.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, Value.ConstantValue.HasValue: true } &&
             IsBoundFrameworkType(method.ContainingType, "System.Threading.Tasks.Task", compilation);
     }
@@ -356,6 +357,8 @@ internal static partial class CSharpOperationSemantics
             "FromHours" => 3_600_000d,
             "FromMinutes" => 60_000d,
             "FromSeconds" => 1_000d,
+            "FromMicroseconds" => 1d / 1_000,
+            "FromTicks" => 1d / 10_000,
             _ => 1d
         };
         var milliseconds = Convert.ToDouble(constant, System.Globalization.CultureInfo.InvariantCulture) * unit;
@@ -379,25 +382,6 @@ internal static partial class CSharpOperationSemantics
             span.TypeArguments[0].SpecialType == SpecialType.System_Char && IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation) &&
             (conversion.OperatorMethod is null || conversion.OperatorMethod is { Name: "op_Implicit" } method &&
                 IsBoundFrameworkType(method.ContainingType, "System.String", compilation));
-    }
-
-    private static bool IsFrameworkSentinelField(IFieldSymbol field, Compilation? compilation)
-    {
-        return field.Name switch
-        {
-            "Zero" => IsBoundFrameworkType(field.ContainingType, "System.TimeSpan", compilation),
-            "MinValue" or "MaxValue" => IsBoundFrameworkType(field.ContainingType, "System.TimeSpan", compilation) ||
-                IsBoundFrameworkType(field.ContainingType, "System.DateTime", compilation) ||
-                IsBoundFrameworkType(field.ContainingType, "System.DateTimeOffset", compilation),
-            "UnixEpoch" => IsBoundFrameworkType(field.ContainingType, "System.DateTime", compilation) ||
-                IsBoundFrameworkType(field.ContainingType, "System.DateTimeOffset", compilation),
-            "Empty" => IsBoundFrameworkType(field.ContainingType, "System.Guid", compilation),
-            "InfiniteTimeSpan" => IsBoundFrameworkType(field.ContainingType, "System.Threading.Timeout", compilation),
-            "InfiniteMatchTimeout" => IsBoundRegex(field.ContainingType, compilation),
-            "Any" or "Loopback" or "Broadcast" or "None" or "IPv6Any" or "IPv6Loopback" or "IPv6None" =>
-                IsBoundFrameworkType(field.ContainingType, "System.Net.IPAddress", compilation),
-            _ => false
-        };
     }
 
     internal static bool IsUninitializedArrayAllocation(IInvocationOperation invocation, out ITypeSymbol? elementType)

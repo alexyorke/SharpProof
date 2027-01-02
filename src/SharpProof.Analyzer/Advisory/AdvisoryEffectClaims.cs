@@ -47,9 +47,9 @@ internal static class AdvisoryEffectClaims
                 var used = Capabilities(site) & ~constraint.Capabilities;
                 return used != EffectContractCapabilityKind.None ? "may use capabilities: " + used : null;
             case EffectEvaluationContractKind.DoesNotThrow:
-                return site.Escapes ? "may throw " + ThrownName(site) : null;
             case EffectEvaluationContractKind.AllowedExceptions:
-                return site.Escapes && !Allowed(site, constraint.ExceptionTypes, compilation) ? "may throw " + ThrownName(site) : null;
+                return site.Escapes && !Allowed(site, constraint.ExceptionTypes, compilation)
+                    ? "may throw " + (site.Exception == IrExceptionKind.Explicit ? "an explicit exception" : IrExceptionKindFacts.MetadataName(site.Exception)) : null;
             default:
                 var effects = Effects(site) & ~constraint.Effects;
                 if (site.Escapes && !Allowed(site, constraint.ExceptionTypes, compilation))
@@ -68,7 +68,9 @@ internal static class AdvisoryEffectClaims
         {
             AdvisoryEffectSiteKind.Allocation => EffectContractKind.Allocates,
             AdvisoryEffectSiteKind.Lock => EffectContractKind.Synchronizes,
-            AdvisoryEffectSiteKind.Read => (EffectContractKind)IrOpaqueCallSite.AnyStateReadsMask,
+            AdvisoryEffectSiteKind.Read => site.Static
+                ? EffectContractKind.ReadsStaticState
+                : (EffectContractKind)IrOpaqueCallSite.AnyStateReadsMask,
             AdvisoryEffectSiteKind.Throw => EffectContractKind.Allocates |
                 (site.Escapes ? EffectContractKind.Throws : EffectContractKind.None),
             AdvisoryEffectSiteKind.Write => site.Region switch
@@ -93,18 +95,10 @@ internal static class AdvisoryEffectClaims
     {
         if (site.Exception == IrExceptionKind.Explicit)
         {
-            var listed = allowed.Select(CompilerExceptionTypeIdentity.Encode).ToImmutableHashSet(StringComparer.Ordinal);
-            return site.ThrownTypes.Any(listed.Contains);
+            return allowed.Any(allowedType => site.ThrownTypes.Contains(CompilerExceptionTypeIdentity.Encode(allowedType), StringComparer.Ordinal));
         }
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         var runtime = core.GetTypeByMetadataName(IrExceptionKindFacts.MetadataName(site.Exception));
         return runtime != null && allowed.Any(type => EffectTypeFacts.IsDerivedFrom(runtime, type));
-    }
-
-    private static string ThrownName(AdvisoryEffectSite site)
-    {
-        return site.Exception == IrExceptionKind.Explicit
-            ? "an explicit exception"
-            : IrExceptionKindFacts.MetadataName(site.Exception);
     }
 }

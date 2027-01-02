@@ -21,7 +21,6 @@ internal static class NativeCallPreconditionClaims
             .Where(static item => item.Row.ClaimId != null).ToImmutableArray();
         if (rows.IsEmpty)
         { return; }
-        var total = target.Total!;
         if (entry.IsContradictory)
         {
             foreach (var (row, _) in rows)
@@ -31,17 +30,7 @@ internal static class NativeCallPreconditionClaims
             }
             return;
         }
-        if (entry.IsUnknown)
-        {
-            PublishUnknown(entry.Reason);
-            return;
-        }
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
-        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
-        {
-            PublishUnknown(WorkerClaimReason.UnsupportedExpression);
-            return;
-        }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         {
             PublishUnknown(failure);

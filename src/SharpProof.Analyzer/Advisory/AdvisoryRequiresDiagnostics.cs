@@ -39,7 +39,7 @@ internal static class AdvisoryRequiresDiagnostics
     {
         var body = (lowered ?? AdvisoryLowering.Lower(compilation, method, declaration, cancellationToken, stopAtFirstAbstention: true)).Body;
         if (body == null)
-        { return CallsPreconditions(compilation, declaration, session, cancellationToken) ? AnalyzerSemanticOutcome.Unknown : AnalyzerSemanticOutcome.NotApplicable; }
+        { return session.MayReachCallPrecondition(method, declaration, cancellationToken) ? AnalyzerSemanticOutcome.Unknown : AnalyzerSemanticOutcome.NotApplicable; }
         var calls = body.Lowering.CallPreconditions;
         if (calls.IsEmpty)
         { return AnalyzerSemanticOutcome.NotApplicable; }
@@ -66,18 +66,6 @@ internal static class AdvisoryRequiresDiagnostics
             outcome = AnalyzerSemanticOutcome.Refuted;
         }
         return outcome;
-    }
-
-    private static bool CallsPreconditions(CSharpCompilation compilation, SyntaxNode declaration, AnalyzerSession session,
-        CancellationToken cancellationToken)
-    {
-        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        return model.GetOperation(declaration, cancellationToken)?.DescendantsAndSelf().Any(operation => operation switch
-        {
-            IInvocationOperation invocation => session.HasPotentialCallPreconditions(invocation.TargetMethod),
-            IObjectCreationOperation { Constructor: { } constructor } => session.HasPotentialCallPreconditions(constructor),
-            _ => false
-        }) == true;
     }
 
     private static ImmutableArray<IrVarId> Variables(IrProgram program)

@@ -11,22 +11,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (_context.Compilation is not { } compilation || owner.IsGenericType ||
             _calls?.CanTakeLeadingInitializer(owner) != true ||
             property is not { IsStatic: true, RefKind: RefKind.None, GetMethod: { DeclaringSyntaxReferences.Length: 1 } getter } ||
-            CSharpOperationSemantics.ReturnedExpression(getter.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)) is not { } returned ||
-            !compilation.ContainsSyntaxTree(returned.SyntaxTree))
+            CSharpOperationSemantics.ReturnedExpression(getter.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)) is not { } returned)
         { return false; }
-        var model = Host.CompilationModelProvider.GetSemanticModel(compilation, returned.SyntaxTree);
-        if (model.GetOperation(returned, _cancellationToken) is not IPropertyReferenceOperation { Property: var cache } ||
+        if (Operation(returned) is not IPropertyReferenceOperation { Property: var cache } ||
             !SymbolEqualityComparer.Default.Equals(cache.ContainingType.ContainingType, owner) ||
             !cache.ContainingType.IsStatic || _calls.CanTakeLeadingInitializer(cache.ContainingType) != true ||
             !IsReadOnlyStorage(cache) || cache.DeclaringSyntaxReferences.Length != 1 ||
             cache.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax
             {
                 Initializer: { } initializer
-            } || !compilation.ContainsSyntaxTree(initializer.SyntaxTree))
+            })
         { return false; }
-
-        model = Host.CompilationModelProvider.GetSemanticModel(compilation, initializer.SyntaxTree);
-        if (model.GetOperation(initializer, _cancellationToken) is not IPropertyInitializerOperation
+        if (Operation(initializer) is not IPropertyInitializerOperation
             {
                 Value: IInvocationOperation { TargetMethod: var factory } creation
             } ||
@@ -37,15 +33,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             factory.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax
             {
                 ExpressionBody.Expression: { } expression
-            } || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
+            })
         { return false; }
-
-        model = Host.CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
-        return model.GetOperation(expression, _cancellationToken) is IInvocationOperation call &&
+        return Operation(expression) is IInvocationOperation call &&
             _emission?.IsElided(call) == false && call.Arguments.Any(argument =>
                 IsIdentityByValueArgument(argument) &&
                 argument.Value is IPropertyReferenceOperation { Property: var storage } &&
                 SymbolEqualityComparer.Default.Equals(storage.ContainingType, owner) && IsReadOnlyStorage(storage));
+
+        IOperation? Operation(SyntaxNode node)
+        {
+            return compilation.ContainsSyntaxTree(node.SyntaxTree)
+                ? Host.CompilationModelProvider.GetSemanticModel(compilation, node.SyntaxTree).GetOperation(node, _cancellationToken) : null;
+        }
 
         static bool IsReadOnlyStorage(IPropertySymbol property) =>
             CSharpOperationSemantics.StaticGetOnlyAutoPropertyField(property) is { IsReadOnly: true } field &&
@@ -108,7 +108,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             // branch value is the condition, evaluated before either arm.
             // TryPlanConditionalArmRead collects its observations under the
             // same guards as a prefix observation.
-            if (i == first.Operations.Length && ContainsConditionObservation(operation) &&
+            if (i == first.Operations.Length &&
                 TryPlanConditionalArmRead(graph, first, observations ?? [], entry))
             { break; }
 
@@ -186,16 +186,18 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     // LeadingInitialization descends a conditional to its condition only, so
     // a static read in one arm is never planned after a heap observation.
-    // The CFG decomposes the conditional into a condition block and arm
-    // blocks, so walk the fallthrough chain from the first block to that
-    // condition block and plan the arm read through the same deferred
-    // mechanism as a straight-line read. Only when the completion cannot
-    // leak onto another path: the condition is entry input apart from
-    // non-call single observations (collected into the observation set;
-    // see IsAdmissibleCondition), exactly
-    // one arm leads to an initialized static read, and that read is the
-    // body's only access to its owner. Both-arm reads and later
-    // same-owner reads therefore stay refused, as do arm reads of
+    // The CFG decomposes conditionals (including &&/|| chains and nested
+    // conditionals) into condition blocks and arm blocks, so walk the
+    // fallthrough chain from the first block to the first condition block,
+    // then descend the decision tree along the single candidate path and
+    // plan the arm read through the same deferred mechanism as a
+    // straight-line read. Only when the completion cannot leak onto
+    // another path: every condition on the candidate path is entry input
+    // apart from non-call single observations (collected into the
+    // observation set; see IsAdmissibleCondition), exactly one leaf arm
+    // leads to an initialized static read, and that read is the body's
+    // only access to its owner (DeferredArmAdmissible). Both-arm reads and
+    // later same-owner reads therefore stay refused, as do arm reads of
     // another owner, which the deferred plan for this owner cannot cover
     // and which keep their existing refusal. This matches the runtime
     // contract for a beforefieldinit type (ECMA-335, 6th edition, Part I
@@ -218,47 +220,72 @@ internal sealed partial class RoslynTotalProgramLowerer
             block = next;
             prefix.Add(block);
         }
-        if (block.BranchValue is not { } condition ||
-            block.ConditionKind is not (ControlFlowConditionKind.WhenTrue or ControlFlowConditionKind.WhenFalse) ||
-            !IsAdmissibleCondition(condition, observations) ||
-            block.ConditionalSuccessor is not
-            {
-                Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true,
-                Destination: { Predecessors.Length: 1 } conditionalDestination
-            } ||
-            block.FallThroughSuccessor is not
-            {
-                Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true,
-                Destination: { Predecessors.Length: 1 } fallThroughDestination
-            } ||
-            !IsUnprotectedRegion(conditionalDestination.EnclosingRegion) ||
-            !IsUnprotectedRegion(fallThroughDestination.EnclosingRegion))
-        { return false; }
-        var whenTrueBlock = block.ConditionKind == ControlFlowConditionKind.WhenTrue
-            ? conditionalDestination : fallThroughDestination;
-        var whenFalseBlock = block.ConditionKind == ControlFlowConditionKind.WhenTrue
-            ? fallThroughDestination : conditionalDestination;
-        var whenTrue = ConditionalArmCandidate(whenTrueBlock);
-        var whenFalse = ConditionalArmCandidate(whenFalseBlock);
-        IMemberReferenceOperation? candidate;
-        BasicBlock candidateArm;
-        if (whenTrue != null && whenFalse == null)
-        { candidate = whenTrue; candidateArm = whenTrueBlock; }
-        else if (whenFalse != null && whenTrue == null)
-        { candidate = whenFalse; candidateArm = whenFalseBlock; }
-        else
-        { return false; }
         // The deferred completion is only admitted after an observation:
         // prefix observations collected by the caller, or observations
-        // collected from the condition itself. The candidate must be a
-        // static read; a second conditional block's condition (&& chains
-        // decompose into further condition blocks, not arms) is not one.
-        if (candidate.Member is not { IsStatic: true } || observations.Count == 0 ||
-            candidate == _expressions.LeadingInitialization || !IsOnlyOwnerAccess(graph, candidate) ||
-            HasDeferredMetaLeakRisk(graph, prefix, candidateArm))
+        // collected from conditions on the candidate path. The candidate
+        // must be a static read in a leaf arm.
+        var destinations = new List<BasicBlock>();
+        if (!TryDecisionCandidate(block, prefix, observations, destinations, out var candidate, out var candidateArm) ||
+            candidate is not { Member.IsStatic: true } || candidateArm == null || observations.Count == 0 ||
+            candidate == _expressions.LeadingInitialization ||
+            destinations.Any(destination => destination.Predecessors.Any(predecessor => !prefix.Contains(predecessor.Source))) ||
+            !DeferredArmAdmissible(graph, prefix, candidateArm, candidate))
         { return false; }
         _expressions.PlanFieldInitialization(candidate, observations, entry);
         _conditionalArm = candidateArm;
+        return true;
+    }
+
+    private bool TryDecisionCandidate(BasicBlock decision, HashSet<BasicBlock> prefix, HashSet<IOperation> observations,
+        List<BasicBlock> destinations, out IMemberReferenceOperation? candidate, out BasicBlock? candidateArm)
+    {
+        candidate = null;
+        candidateArm = null;
+        prefix.Add(decision);
+        if (decision.BranchValue is not { } condition ||
+            decision.ConditionKind is not (ControlFlowConditionKind.WhenTrue or ControlFlowConditionKind.WhenFalse) ||
+            !IsAdmissibleCondition(condition, observations) ||
+            decision.ConditionalSuccessor is not { Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true, Destination: { } conditionalDestination } ||
+            decision.FallThroughSuccessor is not { Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true, Destination: { } fallThroughDestination } ||
+            !IsUnprotectedRegion(conditionalDestination.EnclosingRegion) ||
+            !IsUnprotectedRegion(fallThroughDestination.EnclosingRegion))
+        { return false; }
+        destinations.Add(conditionalDestination);
+        destinations.Add(fallThroughDestination);
+        SpendRegion();
+        var whenTrueBlock = decision.ConditionKind == ControlFlowConditionKind.WhenTrue
+            ? conditionalDestination : fallThroughDestination;
+        var whenFalseBlock = decision.ConditionKind == ControlFlowConditionKind.WhenTrue
+            ? fallThroughDestination : conditionalDestination;
+        if (!TryArm(whenTrueBlock, prefix, observations, destinations, out var whenTrue, out var trueArm) ||
+            !TryArm(whenFalseBlock, prefix, observations, destinations, out var whenFalse, out var falseArm) ||
+            whenTrue != null && whenFalse != null && (whenTrue != whenFalse || trueArm != falseArm))
+        { return false; }
+        candidate = whenTrue ?? whenFalse;
+        candidateArm = whenTrue != null ? trueArm : falseArm;
+        return true;
+    }
+
+    private bool TryArm(BasicBlock arm, HashSet<BasicBlock> prefix, HashSet<IOperation> observations,
+        List<BasicBlock> destinations, out IMemberReferenceOperation? candidate, out BasicBlock? candidateArm)
+    {
+        candidate = null;
+        candidateArm = null;
+        if (prefix.Contains(arm))
+        { return false; }
+        if (arm.BranchValue == null || arm.ConditionKind is not (ControlFlowConditionKind.WhenTrue or ControlFlowConditionKind.WhenFalse) ||
+            arm.ConditionalSuccessor is not { Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true } ||
+            arm.FallThroughSuccessor is not { Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true })
+        {
+            candidate = ConditionalArmCandidate(arm);
+            candidateArm = candidate != null ? arm : null;
+            return true;
+        }
+        var scoped = new HashSet<IOperation>(observations);
+        if (!TryDecisionCandidate(arm, prefix, scoped, destinations, out candidate, out candidateArm))
+        { return false; }
+        if (candidate != null)
+        { observations.UnionWith(scoped); }
         return true;
     }
 
@@ -271,17 +298,24 @@ internal sealed partial class RoslynTotalProgramLowerer
     // Completing the deferred read in one arm clears the deferred state,
     // and the traversal may visit that arm before the other arm and the
     // join. The owner's initialized state ends with the arm block (see
-    // _conditionalArm). As a further restriction, only the
-    // already-lowered prefix chain and the candidate arm itself may
-    // contain a call or creation, and no part of the body may contain an
-    // anonymous function.
-    private bool HasDeferredMetaLeakRisk(ControlFlowGraph graph, HashSet<BasicBlock> prefix, BasicBlock candidateArm)
+    // _conditionalArm). One graph walk therefore checks both completion
+    // leak restrictions and owner-access uniqueness: only the
+    // already-lowered prefix chain (including descended condition blocks)
+    // and the candidate arm itself may contain a call or creation, no
+    // part of the body outside a pure exit may contain an anonymous
+    // function, and the candidate must be the body's only access to its
+    // owner.
+    private bool DeferredArmAdmissible(ControlFlowGraph graph, HashSet<BasicBlock> prefix, BasicBlock candidateArm,
+        IMemberReferenceOperation candidate)
     {
+        var owner = candidate.Member.ContainingType;
+        if (owner == null)
+        { return false; }
+        var seen = false;
         foreach (var block in graph.Blocks)
         {
             SpendRegion();
-            if (IsPureExitBlock(block))
-            { continue; }
+            var pureExit = IsPureExitBlock(block);
             var eligible = prefix.Contains(block) || block == candidateArm;
             foreach (var root in block.Operations.Append(block.BranchValue))
             {
@@ -289,13 +323,39 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { continue; }
                 foreach (var operation in root.DescendantsAndSelf())
                 {
-                    if (operation is IAnonymousFunctionOperation ||
-                        !eligible && (operation is IInvocationOperation || operation is IObjectCreationOperation))
-                    { return true; }
+                    if (!pureExit && (operation is IAnonymousFunctionOperation ||
+                        !eligible && (operation is IInvocationOperation || operation is IObjectCreationOperation)))
+                    { return false; }
+                    if (!ReferencesOwner(operation, owner))
+                    { continue; }
+                    if (operation != candidate || seen)
+                    { return false; }
+                    seen = true;
                 }
             }
         }
-        return false;
+        return seen;
+
+        static bool ReferencesOwner(IOperation operation, INamedTypeSymbol owner)
+        {
+            return operation switch
+            {
+                IMemberReferenceOperation member => ContainsOwner(member.Member.ContainingType, owner),
+                IInvocationOperation invocation => ContainsOwner(invocation.TargetMethod.ContainingType, owner),
+                IObjectCreationOperation creation => creation.Type is INamedTypeSymbol created && ContainsOwner(created, owner),
+                _ => false
+            };
+        }
+
+        static bool ContainsOwner(INamedTypeSymbol? type, INamedTypeSymbol owner)
+        {
+            for (var current = type; current != null; current = current.ContainingType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current, owner))
+                { return true; }
+            }
+            return false;
+        }
     }
 
     private bool TrySkipPureEntryGuard(BasicBlock block, out BasicBlock continuation)
@@ -357,11 +417,13 @@ internal sealed partial class RoslynTotalProgramLowerer
     // before the mandatory completion at the arm read, exactly as a
     // prefix observation is. Calls stay refused in the condition: an
     // invocation has its own initialization boundary, and a callee that
-    // reads the candidate owner is not a value observation. Conditional
-    // && / || stay refused because their right operand is not evaluated
-    // on every path through the condition block (the CFG decomposes
-    // them into further condition blocks, which this planner does not
-    // walk). ECMA-335, 6th edition, Part II section 10.5.3.2: the
+    // reads the candidate owner is not a value observation. A conditional
+    // && / || operation within one condition stays refused because its
+    // right operand is not evaluated on every path through the condition
+    // block; CFG-decomposed && / || chains are walked block by block by
+    // TryDecisionCandidate instead, where each block's condition is
+    // evaluated before the next block on the candidate path. ECMA-335,
+    // 6th edition, Part II section 10.5.3.2: the
     // beforefieldinit initializer runs at, or sometime before, the first
     // static-field access; the optional branch before each observation
     // covers the "sometime before" timing for condition reads too.
@@ -388,65 +450,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             observations.Add(operation);
         }
         return true;
-    }
-
-    private bool ContainsConditionObservation(IOperation operation)
-    {
-        foreach (var descendant in operation.DescendantsAndSelf())
-        {
-            SpendRegion();
-            if (descendant is not IInvocationOperation && !IsEntryInput(descendant) &&
-                SingleObservation(descendant))
-            { return true; }
-        }
-        return false;
-    }
-
-    private bool IsOnlyOwnerAccess(ControlFlowGraph graph, IOperation candidate)
-    {
-        var owner = ((IMemberReferenceOperation)candidate).Member.ContainingType;
-        if (owner == null)
-        { return false; }
-        var seen = false;
-        foreach (var block in graph.Blocks)
-        {
-            SpendRegion();
-            foreach (var root in block.Operations.Append(block.BranchValue))
-            {
-                if (root == null)
-                { continue; }
-                foreach (var operation in root.DescendantsAndSelf())
-                {
-                    if (!ReferencesOwner(operation, owner))
-                    { continue; }
-                    if (operation != candidate || seen)
-                    { return false; }
-                    seen = true;
-                }
-            }
-        }
-        return seen;
-
-        static bool ReferencesOwner(IOperation operation, INamedTypeSymbol owner)
-        {
-            return operation switch
-            {
-                IMemberReferenceOperation member => ContainsOwner(member.Member.ContainingType, owner),
-                IInvocationOperation invocation => ContainsOwner(invocation.TargetMethod.ContainingType, owner),
-                IObjectCreationOperation creation => creation.Type is INamedTypeSymbol created && ContainsOwner(created, owner),
-                _ => false
-            };
-        }
-
-        static bool ContainsOwner(INamedTypeSymbol? type, INamedTypeSymbol owner)
-        {
-            for (var current = type; current != null; current = current.ContainingType)
-            {
-                if (SymbolEqualityComparer.Default.Equals(current, owner))
-                { return true; }
-            }
-            return false;
-        }
     }
 
     // Shared admission for a call that establishes its owner's initialization
@@ -606,7 +609,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             IArrayElementReferenceOperation element => IsEntryArrayElementRead(element),
             IFieldReferenceOperation field when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) =>
-                IsNullOrEntryInput(field.Instance),
+                field.Instance == null || IsEntryInput(field.Instance),
             IPropertyReferenceOperation { Property.IsStatic: true, Property.GetMethod: { } getter, Arguments.IsEmpty: true } =>
                 getter.DeclaringSyntaxReferences.IsEmpty && getter.RefKind == RefKind.None,
             IPropertyReferenceOperation { Property.IsStatic: false, Property.RefKind: RefKind.None, Property.GetMethod: not null } property =>
@@ -619,7 +622,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 // behind a non-user-defined conversion (which runs no user
                 // code), and the whole access is then the observation the
                 // deferred initializer is planned after.
-                property.Arguments.All(argument => IsByValueArgument(argument) &&
+                property.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
                     (IsEntryInput(argument.Value) || SingleObservation(UnwrapConversion(argument.Value)))),
             IInvocationOperation invocation => IsObservationInvocation(invocation),
             _ => false
@@ -632,13 +635,14 @@ internal sealed partial class RoslynTotalProgramLowerer
     // observation. The deferred guard covers evaluating the call.
     private bool IsObservationInvocation(IInvocationOperation invocation)
     {
-        if ((IsStructCallOnParameterOrLocalReceiver(invocation) || IsAssignedToDiscard(invocation)) &&
+        if ((IsStructCallOnParameterOrLocalReceiver(invocation) ||
+                invocation.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation }) &&
             ReadsOwnStaticStorage(invocation))
         { return false; }
         return invocation.TargetMethod is { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } &&
             IsEmittedInvocation(invocation) &&
-            IsNullOrEntryInput(invocation.Instance) &&
-            invocation.Arguments.All(argument => IsByValueArgument(argument) &&
+            (invocation.Instance == null || IsEntryInput(invocation.Instance)) &&
+            invocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
                 (IsEntryInput(argument.Value) || SingleObservation(UnwrapConversion(argument.Value))));
     }
 
@@ -670,21 +674,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         return receiver is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
             ILocalReferenceOperation { Local.RefKind: RefKind.None };
-    }
-
-    private static bool IsAssignedToDiscard(IInvocationOperation call)
-    {
-        return call.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation };
-    }
-
-    private static bool IsNullOrEntryInput(IOperation? receiver)
-    {
-        return receiver == null || IsEntryInput(receiver);
-    }
-
-    private static bool IsByValueArgument(IArgumentOperation argument)
-    {
-        return argument.Parameter?.RefKind == RefKind.None;
     }
 
     private static IOperation UnwrapConversion(IOperation operation)

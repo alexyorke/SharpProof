@@ -63,8 +63,7 @@ internal sealed partial class PassiveLoopCutter
             { continue; }
             var forgetsHeap = instructions.Any(instruction => instruction is IrCallInstruction ||
                 instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
-                instruction is IrWriteInstruction write && (write.IsFieldStore || write.Index != null ||
-                    write.Region is IrWriteRegion.Field or IrWriteRegion.Element or IrWriteRegion.Parameter or IrWriteRegion.Unknown));
+                instruction is IrWriteInstruction write && (write.IsStore || write.Region is not (IrWriteRegion.Local or IrWriteRegion.Static)));
             var component = new ExceptionComponent(blocks, writes, forgetsHeap, throws);
             foreach (var block in blocks)
             { Spend(); _exceptionComponents.Add(block, component); }

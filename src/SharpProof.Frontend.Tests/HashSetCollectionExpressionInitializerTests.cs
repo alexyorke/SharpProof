@@ -16,6 +16,7 @@ public sealed class HashSetCollectionExpressionInitializerTests
     [TestCase("char", "['a', 'e']", "")]
     [TestCase("Shade", "[Shade.Red, Shade.Dark]", "public enum Shade { Red, Dark }")]
     [TestCase("System.Type", "[typeof(int), typeof(string)]", "")]
+    [TestCase("decimal", "[0.5m, 1.5m, 0.50m]", "")]
     public void FrameworkSetsWithProvenKeysAreFresh(string element, string expression, string additionalSource)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -65,7 +66,6 @@ public sealed class HashSetCollectionExpressionInitializerTests
 
     [TestCase("int", "[Other.Read()]", "public static class Other { private static int Count; public static int Read() => ++Count; }")]
     [TestCase("object", "[1]", "")]
-    [TestCase("decimal", "[0.5m]", "")]
     [TestCase(
         "System.Type",
         "[typeof(Packed)]",
