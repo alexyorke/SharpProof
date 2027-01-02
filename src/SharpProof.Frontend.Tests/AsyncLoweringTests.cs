@@ -6,6 +6,7 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class AsyncLoweringTests
 {
     private const string Helpers = """
@@ -75,7 +76,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, Helpers, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
@@ -118,7 +119,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
@@ -153,7 +154,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             member,
             "public interface IRuntime { System.Threading.Tasks.ValueTask<T> InvokeAsync<T>(string name, params object[] args); }",
             admitsAsync: true
@@ -177,7 +178,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
@@ -193,7 +194,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
@@ -218,7 +219,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             member,
             """
             public class Cache
@@ -256,7 +257,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
@@ -267,7 +268,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
@@ -291,7 +292,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, Helpers, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
@@ -301,7 +302,7 @@ public sealed class AsyncLoweringTests
     [Test]
     public void AnEscapingExceptionReachesTheFaultPublication()
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task Target(int x) { if (x == 0) { throw new System.InvalidOperationException(\"x\"); } }",
             Helpers,
             admitsAsync: true
@@ -321,7 +322,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(update);
 
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             $$"""
             async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task task, System.Action onEnd)
             {
@@ -359,7 +360,7 @@ public sealed class AsyncLoweringTests
     [Test]
     public void ContinuationLocalFunctionWithSourceDefinedAtomicLookalikeStaysRefused()
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             """
             async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task task, System.Action onEnd)
             {
@@ -386,7 +387,7 @@ public sealed class AsyncLoweringTests
     [Test]
     public void ContinuationsCanCallLocalFunctionsWithAtomicUIntCounters()
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             """
             async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task task, System.Action onEnd)
             {
@@ -416,7 +417,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
@@ -459,7 +460,7 @@ public sealed class AsyncLoweringTests
     [Test]
     public void ASourceDefinedAsyncVoidBuilderDoesNotAdmitTheBody()
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async void Target() { }",
             """
             namespace System.Runtime.CompilerServices
@@ -487,7 +488,7 @@ public sealed class AsyncLoweringTests
     [Test]
     public void AnAwaitedCalleeThatMaySuspendResumesTheCallerLater()
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task t) { await Inner.Wait(t); }",
             Helpers,
             admitsAsync: true
@@ -512,7 +513,7 @@ public sealed class AsyncLoweringTests
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(called);
 
-        using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, Helpers, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(";", lowering.Abstentions.Select(static item => item.Reason)));
@@ -536,7 +537,7 @@ public sealed class AsyncLoweringTests
             + "await using var e = d; "
             + string.Concat(Enumerable.Repeat("n = n + 1; ", 200))
             + "return n; } }";
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(";", lowering.Abstentions.Select(static item => item.Reason)));
@@ -549,7 +550,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: admitsAsync);
+        var subject = LoweringOnlySubject.Create(member, Helpers, admitsAsync: admitsAsync);
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: opaqueCalls).IsExact, Is.False);
     }
@@ -569,7 +570,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: admitsAsync);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: admitsAsync);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: admitsAsync);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(";", lowering.Abstentions.Select(static item => item.Reason)));
@@ -588,7 +589,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member);
+        var subject = LoweringOnlySubject.Create(member);
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
@@ -602,7 +603,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(name);
 
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", Helpers);
+        var subject = LoweringOnlySubject.Create("int Target() => 0;", Helpers);
         var method = subject.Compilation.GetTypeByMetadataName("Counter")!.GetMembers(name).OfType<IMethodSymbol>().Single();
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
         context.ModelReceiver();
@@ -636,7 +637,7 @@ public sealed class AsyncLoweringTests
     public void AwaitingAReflectionResultKeepsInvocationAndAwaitEffects(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member, "public sealed class Reply { }", admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, "public sealed class Reply { }", admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
@@ -661,7 +662,7 @@ public sealed class AsyncLoweringTests
     public void DynamicValueAwaitsKeepUnknownAwaitEffects(string member, bool returnsValue)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             member,
             "public sealed class Fake { public object Invoke(object receiver, object[] args) => null; }",
             admitsAsync: true
@@ -686,7 +687,7 @@ public sealed class AsyncLoweringTests
     public void DynamicAwaitRequiresOpaqueCalls(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
@@ -703,7 +704,7 @@ public sealed class AsyncLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
@@ -756,7 +757,7 @@ public sealed class AsyncLoweringTests
             + "}"
             + additionalMember
             + "}";
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var subject = LoweringOnlySubject.Create("int Target() => 0;", source, combineTrees: true);
         var method = subject.Compilation.GetTypeByMetadataName("Projector")!.GetMembers("Project").OfType<IMethodSymbol>().Single();
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
@@ -806,7 +807,7 @@ public sealed class AsyncLoweringTests
                 """
             + body
             + "}}";
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var subject = LoweringOnlySubject.Create("int Target() => 0;", source, combineTrees: true);
         var method = subject.Compilation.GetTypeByMetadataName("Projector")!.GetMembers("Project").OfType<IMethodSymbol>().Single();
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
@@ -854,7 +855,7 @@ public sealed class AsyncLoweringTests
                 """
             + additionalMember
             + "}";
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task Target(object value) { " + body + " }",
             source,
             admitsAsync: true
@@ -882,7 +883,7 @@ public sealed class AsyncLoweringTests
     public void DiscardedDynamicCommandsKeepBothEffectsInAValueReturningCaller(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var subject = LoweringOnlySubject.Create(member, admitsAsync: true);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
@@ -944,7 +945,7 @@ public sealed class AsyncLoweringTests
     public async Task UnmodeledAsyncStructRootsKeepReadsUnknownAndRefuseMutations(string name, bool exact)
     {
         ArgumentNullException.ThrowIfNull(name);
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", Helpers);
+        var subject = LoweringOnlySubject.Create("int Target() => 0;", Helpers);
         var method = subject.Compilation.GetTypeByMetadataName("GenericCounter`1")!.GetMembers(name).OfType<IMethodSymbol>().Single();
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
         context.ModelReceiver();
@@ -974,7 +975,7 @@ public sealed class AsyncLoweringTests
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(name);
 
-        using var subject = TypedProgramSubject.Create("int Target() { return 0; }", Helpers);
+        var subject = LoweringOnlySubject.Create("int Target() { return 0; }", Helpers);
         var method = subject.Compilation.GetTypeByMetadataName(type)!.GetMembers(name).OfType<IMethodSymbol>().Single();
 
         Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.True);
@@ -987,7 +988,7 @@ public sealed class AsyncLoweringTests
     [TestCase("try { return await item.Read(); } catch { return 0; }", "Read")]
     public void AnUnmodeledStructAwaitRetainsTheCallAndItsContinuation(string body, string member)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<int> Target(Cursor<int> item) { " + body + " }",
             """
             public struct Cursor<T>
@@ -1016,7 +1017,7 @@ public sealed class AsyncLoweringTests
     [Test]
     public void AnUnmodeledReceiverWithAnExplicitDefaultBuilderRetainsTheCallAndAwait()
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<int> Target(Cursor<int> item) => await item.Read();",
             """
             public readonly struct Cursor<T>
@@ -1040,7 +1041,7 @@ public sealed class AsyncLoweringTests
     [TestCase("return existing ?? await Read().ConfigureAwait(false);")]
     public void AwaitedLocalCallsRetainTheUnknownCallAndAwait(string body)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<string> Target(string existing, string[] items) { " + body +
             " async System.Threading.Tasks.Task<string> Read() { await System.Threading.Tasks.Task.Yield(); return new Reply { Text = items[0] }.Text; } }",
             "public sealed class Reply { public string Text { get; set; } }",
@@ -1060,7 +1061,7 @@ public sealed class AsyncLoweringTests
     [TestCase("Reset(ref items);")]
     public void AwaitedLocalCallsMayReassignCapturedLocals(string assignment)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<string> Target(string[] source) { var items = source; return await Read(); "
                 + "async System.Threading.Tasks.Task<string> Read() { await System.Threading.Tasks.Task.Yield(); "
                 + assignment + " return new Reply { Text = items[0] }.Text; } } "
@@ -1082,7 +1083,7 @@ public sealed class AsyncLoweringTests
     [TestCase("", "Advance(ref index);")]
     public void AwaitedLocalCallsAdmitCallerUpdatesAndNestedWrites(string before, string inside)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<int> Target(int offset) { " + before
                 + " int index = 1; return await Read(); async System.Threading.Tasks.Task<int> Read() { "
                 + "await System.Threading.Tasks.Task.Yield(); " + inside
@@ -1101,7 +1102,7 @@ public sealed class AsyncLoweringTests
     [TestCase("Reset();")]
     public void AwaitedLocalCallsMayReassignCapturedParameters(string assignment)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<string> Target(string[] items) { return await Read(); "
                 + "async System.Threading.Tasks.Task<string> Read() { await System.Threading.Tasks.Task.Yield(); "
                 + assignment + " return new Reply { Text = items[0] }.Text; } "
@@ -1120,7 +1121,7 @@ public sealed class AsyncLoweringTests
     [TestCase("ValueTask", "static int N = System.Environment.TickCount;", false)]
     public void AsyncExtensionBlocksKeepAnOpaqueCallAndAwait(string task, string initializer, bool admitted)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<string> Target(ISource<int> input) { return await input.ReadAsync(\"data\").ConfigureAwait(false); }",
             "public interface ISource<T> { } public static class Extensions { " + initializer
                 + " extension<T>(ISource<T> input) { public async System.Threading.Tasks." + task
@@ -1144,7 +1145,7 @@ public sealed class AsyncLoweringTests
     [TestCase("ValueTask")]
     public void AsyncExtensionBlocksDoNotIntroduceAnAwaitForTaskForwarding(string task)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "System.Threading.Tasks." + task + "<int> Target(Node n) => n.ReadAsync();",
             "public class Node { } public static class Extensions { extension(Node n) { public async System.Threading.Tasks."
                 + task + "<int> ReadAsync() { await System.Threading.Tasks.Task.Yield(); return new int[,] { { 1 } }[0, 0]; } } }",
@@ -1166,7 +1167,7 @@ public sealed class AsyncLoweringTests
     [TestCase("ValueTask", "void Refresh() { _ = State; } Refresh();", false)]
     public void AwaitedStaticMethodsRequireAnIndependentInitializer(string task, string access, bool admitted)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<string> Target(int[] values, System.Func<string> create) { _ = values[0]; return await Helpers.Use(create).ConfigureAwait(false); }",
             "public static class Helpers { static readonly int State = System.Environment.TickCount; public static async System.Threading.Tasks."
                 + task + "<T> Use<T>(System.Func<T> factory) { await System.Threading.Tasks.Task.Yield(); "
@@ -1194,7 +1195,7 @@ public sealed class AsyncLoweringTests
     [TestCase("try { return await Helper.Read(key); } catch { return 0; }", true)]
     public void ALeadingAwaitCanIncludeImplicitInitialization(string body, bool admitted)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<int> Target(int key, string text, int[] values) { " + body + " }",
             """
             public static class Helper
@@ -1237,7 +1238,7 @@ public sealed class AsyncLoweringTests
     [TestCase("int", "object", true)]
     public void TupleElementConversionsPreserveAwaitAndOperatorEffects(string input, string output, bool admitted)
     {
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task<(" + output + " Item, string Error)> Target(System.Threading.Tasks.Task<("
                 + input + " Value, string Message)> source) => await source;",
             """
@@ -1277,7 +1278,7 @@ public sealed class AsyncLoweringTests
         ArgumentNullException.ThrowIfNull(name);
 
         var call = name == "Run" ? "Pooled.Run()" : "Pooled.Read(1)";
-        using var subject = TypedProgramSubject.Create(
+        var subject = LoweringOnlySubject.Create(
             "async System.Threading.Tasks.Task Target() { await " + call + "; }",
             Helpers,
             admitsAsync: true,
@@ -1329,7 +1330,7 @@ public sealed class AsyncLoweringTests
         ArgumentNullException.ThrowIfNull(typeName);
 
         var token = TestContext.CurrentContext.CancellationToken;
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var subject = LoweringOnlySubject.Create("int Target() => 0;", source, combineTrees: true);
         var method = subject
             .Compilation.GetTypeByMetadataName(typeName)!
             .GetMembers()
@@ -1366,7 +1367,7 @@ public sealed class AsyncLoweringTests
         ArgumentNullException.ThrowIfNull(source);
 
         var token = TestContext.CurrentContext.CancellationToken;
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var subject = LoweringOnlySubject.Create("int Target() => 0;", source, combineTrees: true);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var local = (await tree.GetRootAsync(token))
             .DescendantNodes()
@@ -1405,7 +1406,7 @@ public sealed class AsyncLoweringTests
         ArgumentNullException.ThrowIfNull(source);
 
         var token = TestContext.CurrentContext.CancellationToken;
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var subject = LoweringOnlySubject.Create("int Target() => 0;", source, combineTrees: true);
         var method = subject.Compilation.GetTypeByMetadataName("S")!.GetMembers("Run").OfType<IMethodSymbol>().Single();
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
@@ -1437,7 +1438,7 @@ public sealed class AsyncLoweringTests
         ArgumentNullException.ThrowIfNull(typeName);
 
         var token = TestContext.CurrentContext.CancellationToken;
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var subject = LoweringOnlySubject.Create("int Target() => 0;", source, combineTrees: true);
         var method = subject
             .Compilation.GetTypeByMetadataName(typeName)!
             .GetMembers()
@@ -1484,7 +1485,7 @@ public sealed class AsyncLoweringTests
         return seen.ToImmutable();
     }
 
-    private static ImmutableArray<string> OpaqueMembers(TypedProgramSubject subject, FrontendProgramLoweringResult lowering)
+    private static ImmutableArray<string> OpaqueMembers(LoweringOnlySubject subject, FrontendProgramLoweringResult lowering)
     {
         return
         [

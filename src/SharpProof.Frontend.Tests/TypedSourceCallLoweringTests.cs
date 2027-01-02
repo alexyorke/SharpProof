@@ -8,6 +8,7 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class TypedSourceCallLoweringTests
 {
     [TestCase("object Target(dynamic x) => x;")]

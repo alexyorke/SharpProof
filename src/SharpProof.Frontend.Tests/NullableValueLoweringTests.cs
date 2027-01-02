@@ -5,6 +5,7 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class NullableValueLoweringTests
 {
     [TestCase("string Target(bool present) => (present ? new Request() : null)?.Host;")]
@@ -242,9 +243,12 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { var values = new int?[] { 10 / x, null }; return values.Length; }")]
     public void UnaryNullablesReplayLikeTheRuntime(string members)
     {
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         foreach (var input in new[] { -3, 0, 1, 3, 6, 12 })
         {
-            AssertAgrees(members, [input]);
+            AssertAgrees(subject, lowered, members, [input]);
         }
     }
 
@@ -271,11 +275,14 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x, int y) { " + Bools + "p &= q; return p == true ? 1 : p == false ? 0 : -1; }")]
     public void BinaryNullablesReplayLikeTheRuntime(string members)
     {
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         foreach (var x in new[] { -1, 0, 3, 50000 })
         {
             foreach (var y in new[] { -1, 0, 2, 50000 })
             {
-                AssertAgrees(members, [x, y]);
+                AssertAgrees(subject, lowered, members, [x, y]);
             }
         }
     }
@@ -288,9 +295,12 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { Port? p = x < 0 ? null : (Port)(255 - x); return (int)(checked(p + 1) ?? 0); } enum Port : byte { First = 1 }")]
     public void CheckedNullablesFaultLikeTheRuntime(string members)
     {
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         foreach (var input in new[] { -1, 0, 1, 2, 3 })
         {
-            AssertAgrees(members, [input]);
+            AssertAgrees(subject, lowered, members, [input]);
         }
     }
 
@@ -301,9 +311,11 @@ public sealed class NullableValueLoweringTests
     {
         ArgumentNullException.ThrowIfNull(members);
 
-        AssertAgrees(members, [-1]);
         using var subject = TypedProgramSubject.Create(members);
-        var replay = subject.Execute(subject.LowerSourceCalls(), [5]);
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        AssertAgrees(subject, lowered, members, [-1]);
+        var replay = subject.Execute(lowered, [5]);
 
         Assert.That(replay.Status != IrProgramExecutionStatus.Returned || replay.ConsumedApproximation, Is.True);
     }
@@ -320,7 +332,7 @@ public sealed class NullableValueLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(subject.Invoke([-1]), Is.InstanceOf<System.InvalidOperationException>());
         Assert.That(subject.Execute(lowered, [-1]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Returned));
-        AssertAgrees(members, [4]);
+        AssertAgrees(subject, lowered, members, [4]);
     }
 
     [TestCase("System.Guid? Target() => new System.Guid?();")]
@@ -426,12 +438,14 @@ public sealed class NullableValueLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
-    private static void AssertAgrees(string members, System.Collections.Immutable.ImmutableArray<object> inputs)
+    private static void AssertAgrees(
+        TypedProgramSubject subject,
+        FrontendProgramLoweringResult lowered,
+        string members,
+        System.Collections.Immutable.ImmutableArray<object> inputs
+    )
     {
-        using var subject = TypedProgramSubject.Create(members);
         var expected = subject.Invoke(inputs);
-        var lowered = subject.LowerSourceCalls();
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var replay = subject.Execute(lowered, inputs);
         var context = members + " with " + string.Join(", ", inputs);
         Assert.That(replay.ConsumedApproximation, Is.False, context);
