@@ -288,36 +288,13 @@ internal sealed class CompilerTaskCarrierCollector
                     if (instruction.TargetByteOffset <= instruction.Offset || instruction.TargetByteOffset >= code.Length)
                     { return (null, "TaskCallbackForwarderBodyUnsupported"); }
                     break;
-                case "Nop":
-                case "Ldarg_0":
-                case "Ldfld":
-                case "Ldc_i4":
-                case "Ldc_i4_s":
-                case "Ldc_i4_m1":
-                case "Ldc_i4_0":
-                case "Ldc_i4_1":
-                case "Ldc_i4_2":
-                case "Ldc_i4_3":
-                case "Ldc_i4_4":
-                case "Ldc_i4_5":
-                case "Ldc_i4_6":
-                case "Ldc_i4_7":
-                case "Ldc_i4_8":
-                case "Ldloc":
-                case "Ldloc_s":
-                case "Ldloc_0":
-                case "Ldloc_1":
-                case "Ldloc_2":
-                case "Ldloc_3":
-                case "Stloc":
-                case "Stloc_s":
-                case "Stloc_0":
-                case "Stloc_1":
-                case "Stloc_2":
-                case "Stloc_3":
-                    break;
                 default:
-                    return (null, "TaskCallbackForwarderBodyUnsupported");
+                    if (instruction.RawCode is not ("Nop" or "Ldarg_0" or "Ldfld" or
+                        "Ldloc" or "Ldloc_s" or "Ldloc_0" or "Ldloc_1" or "Ldloc_2" or "Ldloc_3" or
+                        "Stloc" or "Stloc_s" or "Stloc_0" or "Stloc_1" or "Stloc_2" or "Stloc_3") &&
+                        !instruction.RawCode.StartsWith("Ldc_i4", StringComparison.Ordinal))
+                    { return (null, "TaskCallbackForwarderBodyUnsupported"); }
+                    break;
             }
         }
         foreach (var instruction in instructions)
@@ -490,14 +467,11 @@ internal sealed class CompilerTaskCarrierCollector
     private static bool ReviewedBoundaryBookkeeping(string raw)
     {
         raw = ArgumentNullGuard.NotNull(raw, nameof(raw));
-        return raw is
+        return raw.StartsWith("Ldarg", StringComparison.Ordinal) || raw.StartsWith("Ldloc", StringComparison.Ordinal) ||
+            raw.StartsWith("Ldc_i4", StringComparison.Ordinal) || raw is
             "Nop" or "Ret" or "Pop" or "Dup" or "Ldnull" or
-            "Ldarg" or "Ldarg_s" or "Ldarg_0" or "Ldarg_1" or "Ldarg_2" or "Ldarg_3" or
-            "Ldarga" or "Ldarga_s" or "Starg" or "Starg_s" or
-            "Ldloc" or "Ldloc_s" or "Ldloc_0" or "Ldloc_1" or "Ldloc_2" or "Ldloc_3" or
-            "Ldloca" or "Ldloca_s" or "Stloc" or "Stloc_s" or "Stloc_0" or "Stloc_1" or "Stloc_2" or "Stloc_3" or
-            "Ldc_i4" or "Ldc_i4_s" or "Ldc_i4_m1" or "Ldc_i4_0" or "Ldc_i4_1" or "Ldc_i4_2" or
-            "Ldc_i4_3" or "Ldc_i4_4" or "Ldc_i4_5" or "Ldc_i4_6" or "Ldc_i4_7" or "Ldc_i4_8" or
+            "Starg" or "Starg_s" or
+            "Stloc" or "Stloc_s" or "Stloc_0" or "Stloc_1" or "Stloc_2" or "Stloc_3" or
             "Ldc_i8" or "Ldc_r4" or "Ldc_r8" or
             "Add" or "Sub" or "Mul" or "Neg" or "Not" or "And" or "Or" or "Xor" or "Shl" or "Shr" or "Shr_un" or
             "Ceq" or "Cgt" or "Cgt_un" or "Clt" or "Clt_un" or
@@ -574,7 +548,7 @@ internal sealed class CompilerTaskCarrierCollector
         image = ArgumentNullGuard.NotNull(image, nameof(image));
         framework = ArgumentNullGuard.NotNull(framework, nameof(framework));
         cancellation.ThrowIfCancellationRequested();
-        if (children is < 2 or > 16)
+        if (children is < 1 or > ResourceForkJoinPlan.MaximumChildren)
         { return "TaskRootExceptionBoundaryCallsIncomplete"; }
         try
         {
