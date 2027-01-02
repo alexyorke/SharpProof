@@ -80,10 +80,9 @@ internal static partial class AnonymousFunctionCreation
         {
             if (spend != null && !spend())
             { return false; }
-            if (input.Parameter?.RefKind == RefKind.None)
+            if (input.Parameter?.RefKind is not (RefKind.Ref or RefKind.Out))
             { continue; }
-            if (input.Parameter?.RefKind is not (RefKind.Ref or RefKind.Out) ||
-                input.Value is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+            if (input.Value is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                     IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) ||
                 ReferencedStorage(input.Value) is not { } cell || !cells.Add(cell) ||
                 !admitsCell(cell, input.Value.Type))
