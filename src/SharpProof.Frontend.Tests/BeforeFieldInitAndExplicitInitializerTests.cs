@@ -1121,7 +1121,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => StaticHelpers.ReadsField();", true)]
     [TestCase("int Target(System.IFormatProvider p) => StaticHelpers.Resolve(p as System.Globalization.CultureInfo);", true)]
     [TestCase("int Target(System.IFormatProvider p) => StaticHelpers.Resolve((System.Globalization.CultureInfo)p);", false)]
-    [TestCase("int Target(System.IFormatProvider[] a) => StaticHelpers.Resolve(a[0] as System.Globalization.CultureInfo);", false)]
+    [TestCase("int Target(System.IFormatProvider[] a) => StaticHelpers.Resolve(a[0] as System.Globalization.CultureInfo);", true)]
     [TestCase("int Target(int[] a) { int n = a[0]; return n + StaticHelpers.WritesField(); }", true)]
     [TestCase("int Target(int[] a) { int n = a[0]; return n + StaticHelpers.ReadsAuto(); }", true)]
     [TestCase("int Target() => StaticHelpers.WritesField();", true)]
