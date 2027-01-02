@@ -57,6 +57,16 @@ internal sealed class FieldSemanticsCoverageTests
         [System.Runtime.InteropServices.NestedLayoutHolder.StructLayoutAttribute(2)] public struct NestedFakeLayout { public int F; }
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         public struct RealLayout { public int F; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+        public struct AutoLayout { public int F; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+        public struct ExplicitLayout
+        {
+            [System.Runtime.InteropServices.FieldOffset(0)] public int A;
+            [System.Runtime.InteropServices.FieldOffset(0)] public int B;
+        }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit, Size = 4)]
+        public struct ExplicitEmptyLayout { }
         """;
 
     [TestCase("Plain", true)]
@@ -129,7 +139,10 @@ internal sealed class FieldSemanticsCoverageTests
     // by the compiler, so the struct keeps its default layout and stays modeled.
     [TestCase("FakeLayout", true, true)]
     [TestCase("NestedFakeLayout", true, true)]
-    [TestCase("RealLayout", false, false)]
+    [TestCase("RealLayout", true, true)]
+    [TestCase("AutoLayout", true, true)]
+    [TestCase("ExplicitLayout", false, false)]
+    [TestCase("ExplicitEmptyLayout", false, false)]
     public void StructStorageRequiresIndependentFieldsAndSupportedConstruction(string name, bool modeled, bool mutable)
     {
         var (compilation, _) = Compile();
@@ -178,6 +191,55 @@ internal sealed class FieldSemanticsCoverageTests
 
         Assert.That(CSharpOperationSemantics.HasIndependentFieldStorage(field), Is.False);
         Assert.That(CSharpOperationSemantics.IsModeledStruct(type), Is.False);
+    }
+
+    [TestCase("Sequential")]
+    [TestCase("Auto")]
+    public void IndependentLayoutStructLowersExactlyLikeCompiledCode(string layoutKind)
+    {
+        var declarations =
+            "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind."
+            + layoutKind
+            + ")] public struct Pair { public int X; public int Y; public Pair(int x, int y) { X = x; Y = y; } }";
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x, int y) { var p = new Pair(x, y); p.X = p.X + 1; return p.X + p.Y; }",
+            declarations
+        );
+        var expected = subject.Invoke([3, 4]);
+        var lowering = subject.LowerSourceCalls();
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var execution = subject.Execute(lowering, [3, 4]);
+
+        Assert.That(execution.Status, Is.EqualTo(SharpProof.Ir.IrProgramExecutionStatus.Returned), execution.Unsupported?.Detail);
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new System.Numerics.BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture)))
+        );
+    }
+
+    [Test]
+    public void ExplicitLayoutOverlappingStructIsNotModeledAsIndependentFields()
+    {
+        const string declarations =
+            "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] "
+            + "public struct Union { "
+            + "[System.Runtime.InteropServices.FieldOffset(0)] public int A; "
+            + "[System.Runtime.InteropServices.FieldOffset(0)] public int B; }";
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x, int y) { Union u = default; u.A = x; u.B = y; return u.A; }",
+            declarations
+        );
+        var unionType = subject.Compilation.GetTypeByMetadataName("Union")!;
+
+        Assert.That(CSharpOperationSemantics.IsModeledStruct(unionType), Is.False);
+        Assert.That(CSharpOperationSemantics.HasIndependentFieldStorage(unionType.GetMembers("A").OfType<IFieldSymbol>().Single()), Is.False);
+
+        var lowering = subject.LowerSourceCalls();
+
+        Assert.That(lowering.IsExact, Is.False);
     }
 
     private static (CSharpCompilation Compilation, SyntaxTree Tree) Compile()
