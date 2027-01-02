@@ -144,6 +144,26 @@ public sealed class WorkerVcLoopInvariantTests
                 }
                 return total;
             }
+            [EnforcePure]
+            public static int StrictlyPositiveGuardedWrite(string name, int n) {
+                Contract.Requires(name == "x" && n >= 1);
+                var i = 1;
+                while (i < n) {
+                    if (i <= 0) { s_counter = i; }
+                    i++;
+                }
+                return i;
+            }
+            [EnforcePure]
+            public static int ZeroStartGuardedWrite(string name, int n) {
+                Contract.Requires(name == "x" && n >= 1);
+                var i = 0;
+                while (i < n) {
+                    if (i <= 0) { s_counter = i; }
+                    i++;
+                }
+                return i;
+            }
         }
         """;
 
@@ -247,6 +267,20 @@ public sealed class WorkerVcLoopInvariantTests
         ArgumentNullException.ThrowIfNull(method);
 
         Assert.That(Claim(method).Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+    }
+
+    [Test]
+    public void StrictLowerBoundInvariantProvesGuardedWrite()
+    {
+        var claim = Claim("StrictlyPositiveGuardedWrite");
+
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    [Test]
+    public void ZeroStartGuardedWriteIsNotProven()
+    {
+        Assert.That(Claim("ZeroStartGuardedWrite").Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [Test]
