@@ -5,6 +5,7 @@ using NUnit.Framework;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 internal sealed class ClosedInitializerEvaluatorCoverageTests
 {
     private const string Shared = """
@@ -1148,20 +1149,23 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         return TypeInitialization.InitializedStatic(compilation, done, TestContext.CurrentContext.CancellationToken) is not null;
     }
 
+    private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview, preprocessorSymbols: ["LIVE"]);
+    private static readonly CSharpCompilation BaseCompilation = CSharpCompilation.Create(
+        "ClosedInitializer",
+        [CSharpSyntaxTree.ParseText(Shared, ParseOptions, path: "shared.cs")],
+        TestMetadataReferences.Platform,
+        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+    );
+
     private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(
-            Shared + "\npublic static class C { " + members + " }",
-            new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: ["LIVE"]),
+            "public static class C { " + members + " }",
+            ParseOptions,
             cancellationToken: token
         );
-        var compilation = CSharpCompilation.Create(
-            "ClosedInitializer",
-            [tree],
-            TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-        );
+        var compilation = BaseCompilation.AddSyntaxTrees(tree);
         return (compilation, compilation.GetTypeByMetadataName("C")!);
     }
 }

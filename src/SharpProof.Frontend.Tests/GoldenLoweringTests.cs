@@ -12,6 +12,7 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class GoldenLoweringTests
 {
     public static IEnumerable<string> Cases()
@@ -52,11 +53,7 @@ public sealed class GoldenLoweringTests
         var tree = CSharpSyntaxTree.ParseText(sourceText, new CSharpParseOptions(LanguageVersion.CSharp12), caseName + ".cs");
         var sourceAnchors = new GoldenSourceAnchors(tree);
         var bindContracts = fixture.Source.Contains("// golden-contracts: true", StringComparison.Ordinal);
-        var references = bindContracts
-            ? TestMetadataReferences.Platform.Add(
-                MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)
-            )
-            : TestMetadataReferences.Platform;
+        var references = bindContracts ? TestMetadataReferences.WithSharpProof : TestMetadataReferences.Platform;
         var compilation = CSharpCompilation.Create(
             "GoldenLowering",
             [tree],
