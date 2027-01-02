@@ -4491,8 +4491,8 @@
       "declarationSha256": "a5533ba8d3f217827c26892690614ce5e57e5522169c31d5c50ab47f477eb60c",
       "methodName": "_ensureCapacity",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0062",
