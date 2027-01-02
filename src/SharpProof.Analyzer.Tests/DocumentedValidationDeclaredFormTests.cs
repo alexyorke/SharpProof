@@ -242,6 +242,99 @@ public sealed class DocumentedValidationDeclaredFormTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
+    [Test]
+    public async Task VirtualDocumentedMismatchIsReported()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public class Fixture {
+                /// <param name="value">Any value.</param>
+                public virtual int Get(int value) {
+                    Contract.Requires(value >= 1);
+                    return value;
+                }
+            }
+            """;
+        var diagnostics = await AnalyzeAsync(source, "value", "Any value.");
+
+        AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
+    }
+
+    [Test]
+    public async Task OverrideDocumentedMismatchIsReported()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public class Base {
+                public virtual int Get(int value) {
+                    Contract.Requires(value >= 1);
+                    return value;
+                }
+            }
+            public class Fixture : Base {
+                /// <param name="value">Any value.</param>
+                public override int Get(int value) {
+                    Contract.Requires(value >= 1);
+                    return value;
+                }
+            }
+            """;
+        var diagnostics = await AnalyzeAsync(source, "value", "Any value.");
+
+        AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
+    }
+
+    [Test]
+    public async Task AbstractDocumentedMismatchIsReported()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public abstract class Fixture {
+                /// <param name="value">Any value.</param>
+                public abstract int Get([Positive] int value);
+            }
+            """;
+        var diagnostics = await AnalyzeAsync(source, "value", "Any value.");
+
+        AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
+    }
+
+    [Test]
+    public async Task InterfaceDefaultDocumentedMismatchIsReported()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public interface Fixture {
+                /// <param name="value">Any value.</param>
+                int Get(int value) {
+                    Contract.Requires(value >= 1);
+                    return value;
+                }
+            }
+            """;
+        var diagnostics = await AnalyzeAsync(source, "value", "Any value.");
+
+        AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
+    }
+
+    [Test]
+    public async Task VirtualMethodWithUnboundedDeclaredFactsStaysSilent()
+    {
+        var source = """
+            using SharpProof.Attributes;
+            public class Fixture {
+                /// <param name="value">Any value.</param>
+                public virtual int Get(int value) {
+                    Contract.Requires(value != 3);
+                    return value;
+                }
+            }
+            """;
+        var diagnostics = await AnalyzeAsync(source, "value", "Any value.");
+
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
     private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string subject, string text)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(
