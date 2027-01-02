@@ -266,7 +266,7 @@ internal sealed class WorkerTcbEdgeCaseTests
     }
 
     [Test]
-    public async Task DeepPreconditionFailsClosedBeforeBackendInvocation()
+    public async Task DeepPreconditionIsSanitizedBeforeBackendInvocation()
     {
         using var project = await ShadowTestProject.CreateAsync(
             """
@@ -281,8 +281,14 @@ internal sealed class WorkerTcbEdgeCaseTests
             """
         );
         var target = project.Snapshot.Callables.Single();
-        var backend = new ThrowingBackend("Deep typed precondition reached the backend.");
         var budgets = new WorkerBudgets { MaximumExpressionDepth = 1 };
+        var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
+        var deepTermIds = candidate.Requires
+            .SelectMany(clause => new[] { clause.Value, clause.Safe }
+                .Where(term => IrTermAnalysis.GetDepth(term) > budgets.MaximumExpressionDepth)
+                .Select(term => term.Id))
+            .ToImmutableHashSet();
+        using var backend = new RecordingNativeBackend();
         var results = await VerifyNativeClaimsAsync(target, backend, budgets);
         var entry = await TotalCallableVerifier.VerifyEntryAsync(
             target,
@@ -292,11 +298,41 @@ internal sealed class WorkerTcbEdgeCaseTests
             CreateResourceBudget()
         );
 
-        Assert.That(backend.CallCount, Is.Zero);
-        Assert.That(results.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(results.Single().Reason, Is.EqualTo(WorkerClaimReason.UnsupportedExpression));
-        Assert.That(entry.IsUnknown, Is.True);
-        Assert.That(entry.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedExpression));
+        Assert.That(backend.Queries, Is.Not.Empty);
+        Assert.That(results.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(entry.Kind, Is.EqualTo(CallableEntryFeasibilityKind.Feasible));
+        foreach (var query in backend.Queries)
+        {
+            foreach (var assumption in query.Assumptions)
+            {
+                Assert.That(IrTraversal.Any(assumption.Predicate, child => deepTermIds.Contains(child.Id)), Is.False);
+            }
+        }
+    }
+
+    private sealed class RecordingNativeBackend : ISmtBackend, IDisposable
+    {
+        private readonly NativeCallableBackend _backend;
+        internal ImmutableArray<VerificationQuery> Queries { get; private set; } = [];
+
+        internal RecordingNativeBackend()
+        {
+            _backend = new NativeCallableBackend(new IrSmtBackendOptions(WorkerBudgets.DefaultQueryRlimit));
+        }
+
+        public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(query);
+            cancellationToken.ThrowIfCancellationRequested();
+            await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
+            Queries = Queries.Add(query);
+            return await _backend.CheckAsync(query, cancellationToken).ConfigureAwait(false);
+        }
+
+        public void Dispose()
+        {
+            _backend.Dispose();
+        }
     }
 
     [Test]

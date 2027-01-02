@@ -96,6 +96,70 @@ public sealed class TotalCallableVerifierTests
         Assert.That(backend.Disposed, Is.False);
     }
 
+    private static string DeepRequiresSource(string ensures)
+    {
+        var deep = string.Join(" + ", Enumerable.Repeat("1", 70));
+        return "using SharpProof.Attributes; public static class Subject { public static int Target(int x) { "
+            + "Contract.Requires(x + " + deep + " == x + 70); "
+            + ensures
+            + " return x; } }";
+    }
+
+    [Test]
+    public async Task DeepRequiresStillProvesSimpleEnsures()
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            DeepRequiresSource("Contract.Ensures(Contract.Result<int>() == x); ")
+        );
+        var preparation = project.Snapshot.Callables.Single();
+        var checks = ImmutableArray.CreateBuilder<TotalCallableClaimCheck>();
+        await TotalCallableVerifier.VerifyAsync(
+            preparation,
+            project.Request.Budgets,
+            check => checks.Add(check),
+            null,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(checks.ToImmutable().Single(check => check.Checked).Evidence.Outcome, Is.TypeOf<ProvenOutcome>());
+    }
+
+    [Test]
+    public async Task DeepRequiresFalseEnsuresIsNotProven()
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            DeepRequiresSource("Contract.Ensures(Contract.Result<int>() == x + 1); ")
+        );
+        var preparation = project.Snapshot.Callables.Single();
+        var checks = ImmutableArray.CreateBuilder<TotalCallableClaimCheck>();
+        await TotalCallableVerifier.VerifyAsync(
+            preparation,
+            project.Request.Budgets,
+            check => checks.Add(check),
+            null,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(checks.ToImmutable().Single(check => check.Checked).Evidence.Outcome, Is.Not.TypeOf<ProvenOutcome>());
+    }
+
+    [Test]
+    public async Task DeepRequiresEntryStillFeasible()
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            DeepRequiresSource("Contract.Ensures(Contract.Result<int>() == x); ")
+        );
+        var preparation = project.Snapshot.Callables.Single();
+
+        var entry = await TotalCallableVerifier.VerifyEntryAsync(
+            preparation,
+            project.Request.Budgets,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(entry.Kind, Is.EqualTo(CallableEntryFeasibilityKind.Feasible));
+    }
+
     private sealed class TrackingBackend : ISmtBackend, IDisposable
     {
         private readonly CallableSolverSession _session;
