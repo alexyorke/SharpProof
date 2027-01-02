@@ -127,6 +127,48 @@ public sealed class DocumentedValidationFluentTests
     }
 
     [Test]
+    public async Task AThisCascadeModeAssignmentIsRead()
+    {
+        var diagnostics = await AnalyzeAsync(
+            Validator(
+                "this.CascadeMode = CascadeMode.Stop;"
+                    + "RuleFor(x => x.Quantity).InclusiveBetween(1, 40);"
+            ),
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40"
+        );
+    }
+
+    [Test]
+    public async Task AParenthesizedLambdaSelectorIsRead()
+    {
+        var diagnostics = await AnalyzeAsync(
+            Validator("RuleFor((x) => x.Quantity).InclusiveBetween(1, 40);"),
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "the HTTP entry admits 1 through 40");
+    }
+
+    [Test]
+    public async Task ATypedLambdaSelectorIsRead()
+    {
+        var diagnostics = await AnalyzeAsync(
+            Validator("RuleFor((CreateItemRequest x) => x.Quantity).InclusiveBetween(1, 40);"),
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
+        );
+
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "the HTTP entry admits 1 through 40");
+    }
+
+    [Test]
     public async Task EachRulesBoundsAreTheValuesItAdmitsForItsOwnProperty()
     {
         var diagnostics = await AnalyzeAsync(
