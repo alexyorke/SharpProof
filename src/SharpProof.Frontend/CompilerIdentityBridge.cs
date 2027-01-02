@@ -338,28 +338,6 @@ internal static class CompilerIdentityBridge
              definition.Type.SpecialType == SpecialType.System_Int64);
     }
 
-    internal static bool IsSupportedValueDomain(ITypeSymbol? type)
-    {
-        if (type is IArrayTypeSymbol array)
-        {
-            return IsSupportedValueDomain(array.ElementType);
-        }
-        if (type == null || type.TypeKind == TypeKind.Error)
-        {
-            return false;
-        }
-        if (type.TypeKind is TypeKind.TypeParameter || CSharpOperationSemantics.IsPointerType(type))
-        {
-            return false;
-        }
-        if (type.IsReferenceType)
-        {
-            return true;
-        }
-        return type.SpecialType == SpecialType.System_Boolean ||
-            CSharpOperationSemantics.IsSupportedInteger(type.SpecialType);
-    }
-
     internal static ITypeSymbol? GetNullableUnderlyingType(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol

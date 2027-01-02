@@ -130,6 +130,6 @@ public sealed class FrontendBoundaryCoverageTests
         var type = mapper.GetTypeId(symbol.ReturnType);
 
         Assert.That(factory.GetTypeInfo(type).Kind, Is.EqualTo(IrTypeKind.Reference));
-        Assert.That(mapper.IsSupportedValueDomain(symbol.ReturnType), Is.False);
+        Assert.That(CSharpOperationSemantics.IsValueDomain(symbol.ReturnType), Is.False);
     }
 }

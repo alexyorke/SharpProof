@@ -5,8 +5,12 @@ internal static class RoslynValueTypeValidation
     internal static IrTypeId ResolveConstantType(
         RoslynTypeMapper mapper, ITypeSymbol? sourceType, ITypeSymbol? specializedSourceType)
     {
+        var specialized = mapper.TypeSpecializer(specializedSourceType);
         if (sourceType?.TypeKind == TypeKind.Error ||
-            !mapper.IsSupportedValueDomain(specializedSourceType))
+            !CSharpOperationSemantics.IsValueDomain(specialized) ||
+            CSharpOperationSemantics.IsOpaqueDomain(specialized) ||
+            specialized is IArrayTypeSymbol { ElementType: var element } &&
+                CSharpOperationSemantics.IsPointerType(element))
         { throw new FrontendLoweringRejectionException(FrontendAbstention.UnsupportedType); }
 
         var type = mapper.GetTypeId(specializedSourceType);
