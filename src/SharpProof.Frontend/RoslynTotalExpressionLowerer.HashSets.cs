@@ -3,38 +3,19 @@ namespace SharpProof.Frontend;
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private IrMemberId HashSetField(string name, IrTypeId value, IrTypeId? key = null)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(value.IsDefault, nameof(value));
-        var identity = _factory.InternExternalIdentity(("hash-set", name, value, key),
-            EqualityComparer<(string, string, IrTypeId, IrTypeId?)>.Default);
-        return _factory.GetOrCreateMember(identity, _factory.ObjectType, IrFieldSites.Prefix + "hash-set:" + name,
-            value, false, key is { } index ? [index] : []);
-    }
-
-    private bool IsAdmittedHashSetMember(IMethodSymbol method, IOperation instance)
-    {
-        var element = _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault());
-        return CSharpOperationSemantics.IsHashSetStateMember(method, element) &&
-            (method.AssociatedSymbol is IPropertySymbol && method.ContainingType.TypeKind == TypeKind.Class ||
-                _context.IsDefaultHashSetOrigin(instance));
-    }
+    { return KeyedField("hash-set", name, value, key); }
 
     private GuardedExpression? HashSetClause(IOperation operation, TotalParameterState state, int depth)
     {
         if (operation is not IPropertyReferenceOperation { Property.GetMethod: { } method, Instance: { } instance } ||
-            !IsAdmittedHashSetMember(method, instance))
+            !IsAdmittedKeyedMember(method, instance, map: false))
         { return null; }
         var receiver = LowerClause(instance, state, depth + 1);
         if (!receiver.Classification.IsExact)
         { return Failed(operation, receiver.Classification.Abstention); }
         var owner = AsObject(receiver.Value);
         var safe = And(receiver.SafeCondition, Not(_factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type))));
-        return new(HashSetCount(owner), safe, FrontendSubsetClassification.Exact);
-    }
-
-    private IrOpaqueTerm HashSetCount(IrTerm owner)
-    {
-        return _factory.PureOpaque(HashSetField("count", _factory.IntegerType), owner);
+        return new(_factory.PureOpaque(HashSetField("count", _factory.IntegerType), owner), safe, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? HashSetBody(IOperation operation, IrBlockId block, int depth)
@@ -46,7 +27,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var property = operation as IPropertyReferenceOperation;
         var method = invocation?.TargetMethod ?? property?.Property.GetMethod;
         var instance = invocation?.Instance ?? property?.Instance;
-        if (method == null || instance == null || !IsAdmittedHashSetMember(method, instance))
+        if (method == null || instance == null || !IsAdmittedKeyedMember(method, instance, map: false))
         { return null; }
         var receiver = LowerBodyValue(instance, block, depth + 1);
         if (!receiver.Classification.IsExact)
@@ -56,28 +37,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (method.AssociatedSymbol is IPropertySymbol)
         {
             block = CheckReceiver(operation, receiver.Value, receiver.Continuation);
-            return new(HashSetCount(owner), block, FrontendSubsetClassification.Exact);
+            return new(_factory.PureOpaque(HashSetField("count", _factory.IntegerType), owner), block, FrontendSubsetClassification.Exact);
         }
         var key = LowerBodyValue(invocation!.Arguments[0].Value, receiver.Continuation, depth + 1);
         if (!key.Classification.IsExact)
         { return Approximate(operation, key.Continuation, key.Classification.Abstention); }
         key = Pin(operation, key);
         block = CheckReceiver(operation, receiver.Value, key.Continuation);
-        var site = _context.Site(operation);
-        var primitive = _builder!.CreateBlock("hash-set:default-comparer");
-        var custom = _builder.CreateBlock("hash-set:unknown-comparer");
-        var done = _builder.CreateBlock("hash-set:comparer-joined");
-        _builder.Branch(block, site, _factory.PureOpaque(HashSetField("default-comparer", _factory.BooleanType), owner), primitive, custom);
-        var modeled = DefaultHashSetState(operation, method, owner, key.Value, primitive);
-        var opaque = EmitOpaqueCall(operation, method, [owner, key.Value], custom, null, IrOpaqueCallEffects.All);
-        var result = _context.Temporary(_factory.BooleanType);
-        if (!method.ReturnsVoid)
-        { _builder.Assign(modeled.Continuation, site, result, modeled.Value); }
-        _builder.Goto(modeled.Continuation, site, done);
-        if (!method.ReturnsVoid)
-        { _builder.Assign(opaque.Continuation, site, result, opaque.Value); }
-        _builder.Goto(opaque.Continuation, site, done);
-        return new(method.ReturnsVoid ? _factory.Integer(0) : _factory.Variable(result), done, FrontendSubsetClassification.Exact);
+        return KeyedComparerBody(operation, block, owner, "hash-set", HashSetField("default-comparer", _factory.BooleanType),
+            primitive => DefaultHashSetState(operation, method, owner, key.Value, primitive),
+            custom => EmitOpaqueCall(operation, method, [owner, key.Value], custom, null, IrOpaqueCallEffects.All),
+            voidResult: method.ReturnsVoid ? _factory.Integer(0) : null);
     }
 
     private TotalBodyValue DefaultHashSetState(IOperation operation, IMethodSymbol method, IrTerm owner, IrTerm key, IrBlockId block)
@@ -98,10 +68,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (adding)
         {
             changed = ListRuntimeEffects(operation, method, [owner, key],
-                _factory.Binary(IrBinaryOperator.Equal, HashSetCount(owner), _factory.Integer(int.MaxValue)), changed);
+                _factory.Binary(IrBinaryOperator.Equal, _factory.PureOpaque(HashSetField("count", _factory.IntegerType), owner), _factory.Integer(int.MaxValue)), changed);
         }
         _builder.FieldStore(changed, site, IrWriteRegion.Field, owner, HashSetField("count", _factory.IntegerType),
-            _factory.Binary(adding ? IrBinaryOperator.Add : IrBinaryOperator.Subtract, HashSetCount(owner), _factory.Integer(1)));
+            _factory.Binary(adding ? IrBinaryOperator.Add : IrBinaryOperator.Subtract, _factory.PureOpaque(HashSetField("count", _factory.IntegerType), owner), _factory.Integer(1)));
         _builder.FieldStore(changed, site, IrWriteRegion.Field, owner, membership, _factory.Boolean(adding), lookup);
         var result = _context.Temporary(_factory.BooleanType);
         _builder.Assign(changed, site, result, _factory.Boolean(true));
