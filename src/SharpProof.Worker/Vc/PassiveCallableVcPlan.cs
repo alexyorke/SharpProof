@@ -207,16 +207,6 @@ internal sealed class PassiveCallableVcPlan
         { RequireModel = !proofOnly };
     }
 
-    internal VerificationQuery CapabilityQuery(bool synchronizationAllowed, Func<IrOpaqueCallEffects, bool> callViolates, bool proofOnly = false)
-    {
-        ArgumentNullGuard.NotNull(callViolates, nameof(callViolates));
-        return new(Factory, _entry.AddRange(_body), new Goal(Factory,
-            EffectGoalBuilder.NoReachableSites(Factory, (synchronizationAllowed ? [] : _locks.Select(site => site.Reach))
-                .Concat(OpaqueCalls(callViolates))),
-            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model)
-        { RequireModel = !proofOnly };
-    }
-
     internal VerificationQuery EffectSiteQuery(Func<IrWriteRegion, bool, bool> writeViolates, bool readsViolate, bool locksViolate,
         Func<IrOpaqueCallEffects, bool> callViolates, bool proofOnly = false)
     {
