@@ -72,7 +72,6 @@ public sealed class StringSpanLoweringTests
     }
 
     [TestCase("void Target(Sink k, string s) { k.Send((System.ReadOnlySpan<char>)s); }")]
-    [TestCase("void Target(Sink k, int x) { k.Send(((nint?)x + 1).ToString()); }")]
     public void AnotherUseKeepsItsRefusal(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);

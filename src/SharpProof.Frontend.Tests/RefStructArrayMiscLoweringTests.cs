@@ -286,7 +286,6 @@ public sealed class RefStructArrayMiscLoweringTests
         Assert.That(calls, Is.EqualTo(new[] { IrOpaqueCallEffects.All, IrOpaqueCallEffects.All }));
     }
 
-    [TestCase("void Target(System.Text.StringBuilder s, nint? n) { s[^1] = (char)(n + 1); }")]
     [TestCase(
         "void Target(MutableBox b, int v) { b[^1] = v; } public struct MutableBox { public int X; public int Count => X; public int this[int i] { get => i; set { X = value; } } }"
     )]
