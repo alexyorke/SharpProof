@@ -83,8 +83,6 @@ internal sealed partial class TotalLoweringContext
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (method.ReturnType is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct, IsRefLikeType: false } task ||
             IsTaskType(task) || !TryGetTaskLikeBuilder(method, out var builder) || builder == null ||
-            task.TypeKind == TypeKind.Struct && (task.DeclaringSyntaxReferences.IsEmpty ||
-                task.GetMembers().OfType<IFieldSymbol>().Any(static field => !field.IsStatic)) ||
             !HasDirectTaskLikeStart(builder))
         { return false; }
         return builder.GetMembers("Task").OfType<IPropertySymbol>().Any(property =>

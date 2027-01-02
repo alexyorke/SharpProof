@@ -61,8 +61,30 @@ public sealed class AsyncCompletionStructTests
 
     [TestCase("public bool IsCompleted", "public int Id; public bool IsCompleted")]
     [TestCase("public bool IsCompleted => true;", "public bool IsCompleted { get; set; }")]
+    public void StatefulCompletionStructTokensLowerExactlyWithOpaqueBuilderEffects(string original, string replacement)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async Fixtures.Completion Target() { }",
+            "namespace Fixtures { " + TaskLikeCompletionStructFixture.Source.Replace(original, replacement, StringComparison.Ordinal) + " }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(subject.Context.Target, allowRootBuilders: true), Is.True);
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(subject.Context.Target), Is.False);
+        Assert.That(subject.Context.HasScalarSignature, Is.True);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)
+                .StartsWith("opaque-call:async-builder-", StringComparison.Ordinal)).ToArray();
+        Assert.That(calls.Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)),
+            Is.SupersetOf(new[] { "opaque-call:async-builder-start", "opaque-call:async-builder-result", "opaque-call:async-builder-fault" }));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
     [TestCase("=> machine.MoveNext();", "{ }")]
-    public void StatefulTokensAndBuildersThatSkipTheBodyRemainUnsupported(string original, string replacement)
+    public void BuildersThatSkipTheBodyRemainUnsupported(string original, string replacement)
     {
         using var subject = TypedProgramSubject.Create(
             "async Fixtures.Completion Target() { }",
