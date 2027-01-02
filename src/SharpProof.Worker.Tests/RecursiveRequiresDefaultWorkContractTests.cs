@@ -13,6 +13,7 @@ using SharpProof.Ir;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class RecursiveRequiresDefaultWorkContractTests
 {
     [TestCase(1, false)]
