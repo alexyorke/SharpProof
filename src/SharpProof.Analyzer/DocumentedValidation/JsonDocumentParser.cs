@@ -205,7 +205,14 @@ internal static class JsonDocumentParser
         {
             var start = _index;
             TryConsume('-');
-            if (!ConsumeDigits())
+            if (TryConsume('0'))
+            {
+                if (_index < _text.Length && _text[_index] is >= '0' and <= '9')
+                {
+                    throw new FormatException("Leading zero in number.");
+                }
+            }
+            else if (!ConsumeDigits())
             {
                 throw new FormatException("Expected a value.");
             }
