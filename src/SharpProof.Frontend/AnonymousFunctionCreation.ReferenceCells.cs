@@ -40,22 +40,13 @@ internal static partial class AnonymousFunctionCreation
         var remaining = MaximumWork;
         // Local method groups have the same callback exposure as lambdas.
         // Only their own declarations can share the tracked closure cells.
-        HashSet<int>? groups = null;
-        foreach (var operation in original)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (operation is IMethodReferenceOperation { Parent: IDelegateCreationOperation,
-                    Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } method } &&
-                SymbolEqualityComparer.Default.Equals(method.ContainingSymbol, owner) &&
-                method.DeclaringSyntaxReferences.Length == 1)
-            { (groups ??= []).Add(method.DeclaringSyntaxReferences[0].Span.Start); }
-        }
+        var groups = LocalFunctionGroupSpans(original, owner, cancellationToken);
         if (!IsAdmittedOwner(owner) || body == null ||
             declaration is ConstructorDeclarationSyntax { Initializer: not null } ||
             declaration is BaseMethodDeclarationSyntax { Modifiers: var modifiers } && modifiers.Any(SyntaxKind.UnsafeKeyword) ||
             body.DescendantNodesAndSelf(node => node == body || node is not AnonymousFunctionExpressionSyntax).Any(node => --remaining < 0 ||
                 node is LocalFunctionStatementSyntax function && !function.Modifiers.Any(SyntaxKind.StaticKeyword) &&
-                    groups?.Contains(function.SpanStart) != true &&
+                    !groups.Contains(function.SpanStart) &&
                     (RegionDataFlow.Analyze(model, function) is not { Succeeded: true } localFlow ||
                         localFlow.WrittenInside.Any(symbol => references.Contains(symbol) || unforgettables.Contains(symbol))) ||
                 IsUnsafeOrRefSyntax(node)) ||
