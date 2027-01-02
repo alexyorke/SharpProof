@@ -128,6 +128,36 @@ public sealed class EventOperationTests
         Assert.That(control.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), control.Reason.ToString());
     }
 
+    [Test]
+    public async Task PlainAccessorSubscriptionLowersDespiteStaticConstructor()
+    {
+        const string type =
+            "public sealed class Box { public static int Boots; static Box() { Boots++; } public event System.Action E { add { } remove { } } ";
+        const string member = "public int Run(Box other, System.Action h) { other.E += h; return 1; }";
+        var control = await VerifyAsync(Probed(member, "!probe || Contract.Result<int>() == 0", type));
+
+        Assert.That(control.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), "the member must lower: " + control.Reason);
+
+        var result = await VerifyAsync(Probed(member, "probe || Contract.Result<int>() == 1", type));
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task PlainAccessorSubscriptionDoesNotProveAccessorBodyEffectsAbsent()
+    {
+        const string type =
+            "public sealed class Box { public static int Boots; static Box() { Boots++; } public event System.Action E { add { Boots++; } remove { } } ";
+        var result = await VerifyAsync(Probed(
+            "public int Run(Box other, System.Action h) { other.E += h; return Boots; }",
+            "probe || Contract.Result<int>() == 1",
+            type
+        ));
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     private static string Probed(string member, string claim, string type = Box)
     {
         ArgumentNullException.ThrowIfNull(member);
