@@ -84,4 +84,89 @@ public sealed class LegacyInterpolationTests
         Assert.That(names, Does.Not.Contain("interpolation:prefix"));
         Assert.That(names, Does.Contain("concat:beyond-maximum-length"));
     }
+
+    private static MetadataReference CompileExternalHandler(string assemblyName, string accessibility)
+    {
+        var source = $$"""
+            namespace System.Runtime.CompilerServices {
+                [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = false, Inherited = false)]
+                public sealed class InterpolatedStringHandlerAttribute : Attribute { }
+                {{accessibility}} ref struct DefaultInterpolatedStringHandler {
+                    public DefaultInterpolatedStringHandler(int literalLength, int formattedCount) { }
+                    public void AppendLiteral(string value) { }
+                    public void AppendFormatted(string value) => throw new System.InvalidOperationException("boom");
+                    public void AppendFormatted(int value) => throw new System.InvalidOperationException("boom");
+                    public void AppendFormatted(char value) => throw new System.InvalidOperationException("boom");
+                    public void AppendFormatted(bool value) => throw new System.InvalidOperationException("boom");
+                    public string ToStringAndClear() => "";
+                }
+            }
+            """;
+        var compilation = CSharpCompilation.Create(
+            assemblyName,
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13))],
+            [NetStandard.Value],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream);
+        Assert.That(emit.Success, Is.True, string.Join("; ", emit.Diagnostics));
+        return MetadataReference.CreateFromImage(stream.ToArray());
+    }
+
+    private static readonly Lazy<MetadataReference> ExternalPublicHandler = new(() => CompileExternalHandler("ExternalPublicHandler", "public"));
+    private static readonly Lazy<MetadataReference> ExternalInternalHandler = new(() => CompileExternalHandler("ExternalInternalHandler", "internal"));
+
+    [TestCase("""string Target(string s) => $"{s}{s}{s}{s}{s}";""")]
+    [TestCase("""string Target(string a, string b, bool f) => $"{a}:{b}:{(f ? a : b)}:{a}";""")]
+    [TestCase("""string Target(int x) => $"{x}";""")]
+    [TestCase("""string Target(char c, bool b) => $"{c}={b}";""")]
+    [TestCase("""string Target(string s, int x) => $"{s}{x}";""")]
+    [TestCase("""string Target(string s, string a, string b, bool f) { s += $"{a}:{b}:{(f ? a : b)}:{a}"; return s; }""")]
+    [TestCase("""string Target(string a, string b, bool f) => $"p {a} {b}!" + $"q {a} {(f ? a : b)} r";""")]
+    public void ExternalMetadataDefaultHandlerIsRefused(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, references: [NetStandard.Value, ExternalPublicHandler.Value]);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedInvocationShape));
+    }
+
+    [TestCase("""string Target(string s) => $"{s}{s}{s}{s}{s}";""")]
+    [TestCase("""string Target(int x) => $"{x}";""")]
+    public void AmbiguousExternalMetadataDefaultHandlerWithOneAccessibleIsRefused(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(
+            member,
+            references: [NetStandard.Value, ExternalPublicHandler.Value, ExternalInternalHandler.Value]);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(subject.Compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler"), Is.Null);
+        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedInvocationShape));
+    }
+
+    [Test]
+    public void ShortStringOnlyConcatenationWithExternalDefaultHandlerStillLowers()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """string Target(string s) => $"{s}{s}{s}{s}";""",
+            references: [NetStandard.Value, ExternalPublicHandler.Value]);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("""string Target(string s) => $"{s}{s}{s}{s}{s}";""")]
+    [TestCase("""string Target(int x) => $"{x}";""")]
+    public void FrameworkDefaultHandlerStillLowers(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
 }
