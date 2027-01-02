@@ -118,6 +118,27 @@ public sealed class DeconstructionAssignmentLoweringTests
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)expected!)));
     }
 
+    [TestCase("int a = 7, b = 3; (a, b) = (b, a); return a * 10 + b;")]
+    [TestCase("int a = 7, b = 3; (a, b) = (b, a % b); return a * 10 + b;")]
+    [TestCase("int a = 7, b = 3; (a, _) = (a + 1, b++); return a * 10 + b;")]
+    [TestCase("int a = 7; (a, a) = (a + 1, a + 2); return a;")]
+    public void LocalLiteralTargetsReadAllElementsBeforeTheFirstWrite(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }");
+        var lowering = Lower(subject);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var expected = subject.Invoke([]);
+        var replay = subject.Execute(lowering, []);
+
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)expected!)));
+    }
+
     [Test]
     public void ParameterTargetsCanReceiveAComputedTuple()
     {

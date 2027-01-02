@@ -26,7 +26,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return null; }
         }
         var collected = targets.ToImmutable();
-        if (!AdmitTupleTargets(collected, operation, out _, out _))
+        if (!AdmitTupleTargets(collected, operation))
         { return null; }
         if (PinTupleArrayTargets(collected, operation, ref block, depth, addressAll: true) is { } failed)
         { return failed; }
@@ -77,13 +77,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             (dispatched || declaredHere ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All).Continuation;
     }
 
-    private bool AdmitTupleTargets(ImmutableArray<TupleTarget> targets, IOperation operation, out bool hasParameters, out bool hasLocations)
+    private bool AdmitTupleTargets(ImmutableArray<TupleTarget> targets, IOperation operation)
     {
-        hasParameters = targets.Any(static leaf => leaf.Target is IParameterReferenceOperation);
-        hasLocations = targets.Any(static leaf => leaf.Target is IMemberReferenceOperation or IArrayElementReferenceOperation);
-        if (hasLocations && (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation))
+        if (targets.Any(static leaf => leaf.Target is IMemberReferenceOperation or IArrayElementReferenceOperation) &&
+            (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation))
         { return false; }
-        if (!hasParameters)
+        if (!targets.Any(static leaf => leaf.Target is IParameterReferenceOperation))
         { return true; }
         var captures = _context.OwnerCapturedStorage(Spend, Calls);
         return !captures.IsDefault && !targets.Any(leaf => leaf.Target is IParameterReferenceOperation parameter &&

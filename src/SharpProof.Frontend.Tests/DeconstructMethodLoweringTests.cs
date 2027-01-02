@@ -148,6 +148,41 @@ public sealed class DeconstructMethodLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase(
+        "public sealed class Subject { readonly int _rx; readonly int _ry; public Pt P { init { (_rx, _ry) = value; } } }", true
+    )]
+    [TestCase("public sealed class Subject { volatile int _rx; volatile int _ry; public Pt P { init { (_rx, _ry) = value; } } }", false)]
+    public async Task ReadonlyFieldTupleTargetsRequireConstructorOrInitAccess(string member, bool admitted)
+    {
+        var tree = CSharpSyntaxTree.ParseText(Types + member);
+        var compilation = CSharpCompilation.Create(
+            "Subject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
+        Microsoft.CodeAnalysis.SyntaxNode node = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax>().Single();
+        var method = (IMethodSymbol)model.GetDeclaredSymbol(node)!;
+        var context = new TotalLoweringContext(new IrFactory(), method)
+        {
+            Compilation = compilation,
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(node, model)!,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [Test]
     public void TheMethodRunsOnce()
     {
