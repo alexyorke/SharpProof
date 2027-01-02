@@ -140,8 +140,8 @@ public sealed class MetadataConversionCallLoweringTests
 
     [TestCase("object Target(int x) { System.Xml.Linq.XName name = ((nint)x + 1).ToString(); return name; }", "op_Implicit", true)]
     [TestCase("bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint)x + 1).ToString(); }", "op_Equality", true)]
-    [TestCase("object Target(int x) { System.Xml.Linq.XName name = ((nint?)x + 1).ToString(); return name; }", "op_Implicit", false)]
-    [TestCase("bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint?)x + 1).ToString(); }", "op_Equality", false)]
+    [TestCase("object Target(int x) { System.Xml.Linq.XName name = ((nint?)x + 1).ToString(); return name; }", "op_Implicit", true)]
+    [TestCase("bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint?)x + 1).ToString(); }", "op_Equality", true)]
     public void AMetadataOperatorRequiresALoweredOperand(string member, string operation, bool exact)
     {
         using var subject = TypedProgramSubject.Create(member);

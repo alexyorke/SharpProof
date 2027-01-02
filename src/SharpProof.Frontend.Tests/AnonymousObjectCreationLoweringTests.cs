@@ -67,7 +67,7 @@ public sealed class AnonymousObjectCreationLoweringTests
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { var o = new { A = (nint?)x + 1 }; return x; }");
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
     [Test]

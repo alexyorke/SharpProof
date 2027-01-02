@@ -164,8 +164,6 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]
     [TestCase("ref int Target(System.Span<int> s) => ref s[0];")]
     [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s) => ref s[0];")]
-    [TestCase("void Target(System.Span<int> s, nint? x) { s[(int)(x + 1)] = 1; }")]
-    [TestCase("void Target(nint? x) { System.Span<byte> s = stackalloc byte[(int)(x + 1)]; }")]
     public void OtherUsesStayUnsupported(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -20,6 +20,7 @@ public sealed class ValueChangingConversionLoweringTests
     [TestCase("int Target(decimal? x) => (int)(x * x);")]
     [TestCase("int Target(nint x) => (int)x;")]
     [TestCase("int Target(nint x) => (int)(x + 1);")]
+    [TestCase("int Target(nint? x) => (int)(x + 1);")]
     public void ValueChangingConversionsLower(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -28,16 +29,5 @@ public sealed class ValueChangingConversionLoweringTests
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
-    }
-
-    [TestCase("int Target(nint? x) => (int)(x + 1);")]
-    public void OtherConversionsStayUnsupported(string member)
-    {
-        ArgumentNullException.ThrowIfNull(member);
-
-        using var subject = TypedProgramSubject.Create(member);
-        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
-
-        Assert.That(result.IsExact, Is.False);
     }
 }
