@@ -96,74 +96,28 @@ internal sealed class ConformanceOptions
 
     internal static ConformanceOptions Parse(string[] args)
     {
-        ArgumentNullException.ThrowIfNull(args);
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        var headers = ImmutableArray.CreateBuilder<KeyValuePair<string, string>>();
-        var flags = new HashSet<string>(StringComparer.Ordinal);
-        for (var index = 1; index < args.Length; index++)
-        {
-            var key = args[index];
-            if (!key.StartsWith("--", StringComparison.Ordinal) || key.Length == 2)
-            {
-                throw new ArgumentException("Expected a named --option.");
-            }
-
-            key = key[2..];
-            if (key is "allow-remote" or "allow-writes")
-            {
-                if (!flags.Add(key))
-                {
-                    throw new ArgumentException("Duplicate option --" + key);
-                }
-
-                continue;
-            }
-
-            if (key is not ("document" or "base-url" or "header" or "timeout" or "output"))
-            {
-                throw new ArgumentException("Unknown option --" + key);
-            }
-
-            if (++index == args.Length || args[index].StartsWith("--", StringComparison.Ordinal))
-            {
-                throw new ArgumentException("Missing value for --" + key);
-            }
-
-            var value = args[index];
-            if (key == "header")
-            {
-                headers.Add(ParseHeader(value));
-            }
-            else if (!values.TryAdd(key, value))
-            {
-                throw new ArgumentException("Duplicate option --" + key);
-            }
-        }
-
-        var document = Required(values, "document");
-        var baseUrl = Required(values, "base-url");
+        var options = CommandOptions.Parse(args, "header");
+        options.Allow("document", "base-url", "header", "timeout", "output", "allow-remote", "allow-writes");
+        var document = options.Required("document");
+        var baseUrl = options.Required("base-url");
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
             throw new ArgumentException("--base-url must be an absolute http or https URL.");
         }
 
-        if (!flags.Contains("allow-remote") && !IsLocal(uri.Host))
+        if (!options.Has("allow-remote") && !IsLocal(uri.Host))
         {
             throw new ArgumentException("--base-url must name a local host (localhost, 127.0.0.1, ::1, *.localhost, or *.test). Pass --allow-remote to probe another host.");
         }
 
+        var headers = options.GetAll("header").Select(ParseHeader).ToImmutableArray();
         return new ConformanceOptions(
             document,
             uri,
-            headers.ToImmutable(),
-            ParseTimeout(values.GetValueOrDefault("timeout", "10")),
-            flags.Contains("allow-writes"),
-            values.GetValueOrDefault("output"));
-    }
-
-    private static string Required(Dictionary<string, string> values, string key)
-    {
-        return values.TryGetValue(key, out var value) ? value : throw new ArgumentException("Required option --" + key);
+            headers,
+            ParseTimeout(options.Get("timeout") ?? "10"),
+            options.Has("allow-writes"),
+            options.Get("output"));
     }
 
     private static TimeSpan ParseTimeout(string text)
