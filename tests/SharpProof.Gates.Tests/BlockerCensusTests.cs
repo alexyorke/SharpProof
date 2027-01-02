@@ -1428,7 +1428,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public struct Pt { public int X; } public struct Box(Pt point) { public int Read() { return point.X; } }",
-        "UnsupportedOperationKind: ParameterReference of struct"
+        "(lowers exactly)"
     )]
     public void AStructPrimaryConstructorParameterIsReadAsAnUnconstrainedValue(string source, string label)
     {

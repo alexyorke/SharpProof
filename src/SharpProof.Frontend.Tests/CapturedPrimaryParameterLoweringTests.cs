@@ -189,6 +189,21 @@ public sealed class CapturedPrimaryParameterLoweringTests
     [TestCase(
         "int Target(Box box) { var copy = box; return box.Read() + copy.Read(); } public readonly struct Box(int limit) { public int Read() { return limit; } }"
     )]
+    [TestCase(
+        "int Target(Box box) { return box.Read(); } public readonly struct Box(Pt point) { public int Read() { return point.X; } } public struct Pt { public int X; }"
+    )]
+    [TestCase(
+        "int Target(Box box) => box.Read(); public sealed class Box(RoPt point) { public int Read() => point.X; } public readonly struct RoPt { public readonly int X; }"
+    )]
+    [TestCase(
+        "int Target(Box box) => box.Read(); public readonly struct Box(RoPt point) { public int Read() => point.X; } public readonly struct RoPt { public readonly int X; }"
+    )]
+    [TestCase(
+        "System.Guid Target(Box box) => box.Id(); public sealed class Box(System.Guid id) { public System.Guid Id() => id; }"
+    )]
+    [TestCase(
+        "int Target(Box box) => box.Read(); public sealed class Box(Pt point) { public int Read() => point.X; } public struct Pt { public int X; }"
+    )]
     public void ReadOfAStructPrimaryConstructorParameterLowersExactly(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
@@ -215,7 +230,19 @@ public sealed class CapturedPrimaryParameterLoweringTests
         "void Target(Box<int> box) => box.Reset(); public sealed class Box<T>(T value) { public void Reset() { Replace(ref value); } static void Replace(ref T target) { target = default; } }"
     )]
     [TestCase(
-        "int Target(Box box) { return box.Read(); } public readonly struct Box(Pt point) { public int Read() { return point.X; } } public struct Pt { public int X; }"
+        "void Target(Box box) { box.Reset(); } public sealed class Box(Pt point) { public void Reset() { point.X = 0; } } public struct Pt { public int X; }"
+    )]
+    [TestCase(
+        "void Target(Box box) { box.Bump(); } public sealed class Box(Pt point) { public void Bump() { point.X++; } } public struct Pt { public int X; }"
+    )]
+    [TestCase(
+        "void Target(Box box) { box.Call(); } public sealed class Box(Pt point) { public void Call() { point.Inc(); } } public struct Pt { public int X; public void Inc() { X++; } }"
+    )]
+    [TestCase(
+        "void Target(Box box) { box.Reset(); } public sealed class Box(Pt point) { public void Reset() { point = default; } } public struct Pt { public int X; }"
+    )]
+    [TestCase(
+        "void Target(Box box) { box.Reset(); } public sealed class Box(RoPt point) { public void Reset() { point = default; } } public readonly struct RoPt { public readonly int X; }"
     )]
     public void WriteToAStructPrimaryConstructorParameterOrAStructParameterStillAbstains(string members)
     {
