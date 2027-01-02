@@ -965,6 +965,154 @@ public sealed class ExportedCallPreconditionTests
         );
     }
 
+    [Test]
+    public async Task AliasedAssembliesWithSameIdentityDoNotShareExportedPreconditions()
+    {
+        using var firstDirectory = new TempDirectory("sharpproof-exported-alias-a-");
+        using var secondDirectory = new TempDirectory("sharpproof-exported-alias-b-");
+        const string firstSource = """
+            using SharpProof.Attributes;
+            public static class Remote
+            {
+                public static int Take(int n)
+                {
+                    Contract.Requires(n > 0);
+                    return n;
+                }
+            }
+            """;
+        const string secondSource = """
+            using SharpProof.Attributes;
+            public static class Remote
+            {
+                public static int Take(int n)
+                {
+                    Contract.Requires(n > 100);
+                    return n;
+                }
+            }
+            """;
+        var first = await BuildAsync(firstDirectory, firstSource);
+        var second = await BuildAsync(secondDirectory, secondSource);
+        var consumerSource = """
+            extern alias A;
+            extern alias B;
+            public static class Consumer
+            {
+                public static int CallA() => A::Remote.Take(50);
+                public static int CallB() => B::Remote.Take(50);
+            }
+            """;
+        var compilation = Compile(
+            "Consumer",
+            "Consumer.cs",
+            consumerSource,
+            first.Reference.WithAliases(["A"]),
+            second.Reference.WithAliases(["B"])
+        );
+        ImmutableArray<AdditionalText> files =
+        [
+            new MemoryAdditionalText("/library0/obj/SharpProof/contracts-export.json", first.Export),
+        ];
+        var exports = CompilerContractExports.Load(compilation, files, "/project", TestContext.CurrentContext.CancellationToken);
+        var discovery = new ClaimManifestBuilder(compilation) { ContractExports = exports }.Build();
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net10.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken,
+            files,
+            contractExports: exports
+        );
+        var response = await VerifyAsync(artifact);
+        var callAClaims = CallClaims(response, "CallA");
+        var callBClaims = CallClaims(response, "CallB");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(
+                callAClaims.Any(static pair => pair.Result.Outcome == WorkerClaimOutcome.Proven),
+                Is.False,
+                "An export for an ambiguous assembly identity must not be accepted."
+            );
+            Assert.That(
+                callBClaims.Any(static pair => pair.Result.Outcome == WorkerClaimOutcome.Proven),
+                Is.False,
+                "An export stamped for alias A must never prove a call into alias B's distinct binary."
+            );
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(2));
+        }
+    }
+
+    [Test]
+    public async Task AliasedIdenticalAssembliesWithSameIdentityRetainExportedPreconditions()
+    {
+        using var firstDirectory = new TempDirectory("sharpproof-exported-same-a-");
+        using var secondDirectory = new TempDirectory("sharpproof-exported-same-b-");
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Remote
+            {
+                public static int Take(int n)
+                {
+                    Contract.Requires(n > 0);
+                    return n;
+                }
+            }
+            """;
+        var first = await BuildAsync(firstDirectory, source);
+        var duplicatePath = Path.Combine(secondDirectory.FullName, "RemoteLibrary.ref.dll");
+        File.Copy(first.ImagePath, duplicatePath);
+        var consumerSource = """
+            extern alias A;
+            extern alias B;
+            public static class Consumer
+            {
+                public static int CallA() => A::Remote.Take(50);
+                public static int CallB() => B::Remote.Take(50);
+            }
+            """;
+        var compilation = Compile(
+            "Consumer",
+            "Consumer.cs",
+            consumerSource,
+            first.Reference.WithAliases(["A"]),
+            MetadataReference.CreateFromFile(duplicatePath).WithAliases(["B"])
+        );
+        ImmutableArray<AdditionalText> files =
+        [
+            new MemoryAdditionalText("/library0/obj/SharpProof/contracts-export.json", first.Export),
+        ];
+        var exports = CompilerContractExports.Load(compilation, files, "/project", TestContext.CurrentContext.CancellationToken);
+        var discovery = new ClaimManifestBuilder(compilation) { ContractExports = exports }.Build();
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net10.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken,
+            files,
+            contractExports: exports
+        );
+        var response = await VerifyAsync(artifact);
+        var callAClaims = CallClaims(response, "CallA");
+        var callBClaims = CallClaims(response, "CallB");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(callAClaims, Is.Not.Empty);
+            Assert.That(callBClaims, Is.Not.Empty);
+            Assert.That(callAClaims.Select(static row => row.Result.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(callBClaims.Select(static row => row.Result.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+        }
+    }
+
     private sealed class MemoryAdditionalText(string path, string content) : AdditionalText, ICompilerAdditionalTextSnapshot
     {
         private readonly SourceText _text = SourceText.From(
