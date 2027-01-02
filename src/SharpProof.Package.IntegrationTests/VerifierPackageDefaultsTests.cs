@@ -55,11 +55,10 @@ public sealed class VerifierPackageDefaultsTests
 
         using var directory = new TempDirectory("sharpproof-verifier-defaults-");
         await WriteConsumerAsync(directory.FullName, framework, profile: null, Source, packageId);
-        await RestoreAsync(directory.FullName);
-        await AssertPropertiesAsync(directory.FullName, "strict", verify: true, packageId);
-        var build = await RunDotNetAsync(directory.FullName, ["build", "Consumer.csproj", "-c", "Release", "--no-restore", "--nologo"]);
+        var (build, snapshot) = await BuildWithDefaultsProbeAsync(directory.FullName, "Consumer.csproj");
 
         Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
+        AssertSnapshotProperties(snapshot, "strict", verify: true, packageId);
 
         var resultPath = Path.Combine(directory.FullName, "obj", "Release", framework, "SharpProof", "result.json");
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken));
@@ -81,11 +80,10 @@ public sealed class VerifierPackageDefaultsTests
 
         using var directory = new TempDirectory("sharpproof-verifier-profile-");
         await WriteConsumerAsync(directory.FullName, "net10.0", profile, Source, packageId);
-        await RestoreAsync(directory.FullName);
-        await AssertPropertiesAsync(directory.FullName, profile, verify: false, packageId);
-        var build = await RunDotNetAsync(directory.FullName, ["build", "Consumer.csproj", "-c", "Release", "--no-restore", "--nologo"]);
+        var (build, snapshot) = await BuildWithDefaultsProbeAsync(directory.FullName, "Consumer.csproj");
 
         Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
+        AssertSnapshotProperties(snapshot, profile, verify: false, packageId);
         Assert.That(File.Exists(Path.Combine(directory.FullName, "obj", "Release", "net10.0", "SharpProof", "result.json")), Is.False);
     }
 
@@ -109,8 +107,10 @@ public sealed class VerifierPackageDefaultsTests
             Source.Replace("return value;", "return 0;", StringComparison.Ordinal),
             packageId
         );
-        await RestoreAsync(directory.FullName);
-        var build = await RunDotNetAsync(directory.FullName, ["build", "Consumer.csproj", "-c", "Release", "--no-restore", "--nologo"]);
+        var build = await RunDotNetAsync(
+            directory.FullName,
+            ["build", "Consumer.csproj", "-c", "Release", "-p:RestorePackagesPath=" + s_packageCache.FullName, "--nologo"]
+        );
 
         Assert.That(build.ExitCode, Is.Not.Zero, build.CombinedOutput);
         Assert.That(
@@ -144,28 +144,12 @@ public sealed class VerifierPackageDefaultsTests
                 new XElement("SharpProofAssumptionPolicy", "allow")
             );
         await File.WriteAllTextAsync(path, project.ToString(), new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
-        await RestoreAsync(directory.FullName);
-        var evaluation = await RunDotNetAsync(
-            directory.FullName,
-            [
-                "msbuild",
-                "Consumer.csproj",
-                "--nologo",
-                "-getProperty:SharpProofProfile,SharpProofVerify,SharpProofVerifyPolicy,SharpProofAssumptionPolicy",
-            ]
-        );
+        var (build, snapshot) = await BuildWithDefaultsProbeAsync(directory.FullName, "Consumer.csproj");
 
-        Assert.That(evaluation.ExitCode, Is.Zero, evaluation.CombinedOutput);
-
-        using var document = JsonDocument.Parse(evaluation.Output);
-        var properties = document.RootElement.GetProperty("Properties");
-
-        Assert.That(properties.GetProperty("SharpProofProfile").GetString(), Is.EqualTo("strict"));
-        Assert.That(properties.GetProperty("SharpProofVerify").GetString(), Is.EqualTo("false"));
-        Assert.That(properties.GetProperty("SharpProofVerifyPolicy").GetString(), Is.EqualTo("advisory"));
-        Assert.That(properties.GetProperty("SharpProofAssumptionPolicy").GetString(), Is.EqualTo("allow"));
-
-        var build = await RunDotNetAsync(directory.FullName, ["build", "Consumer.csproj", "-c", "Release", "--no-restore", "--nologo"]);
+        Assert.That(snapshot.Properties["SharpProofProfile"], Is.EqualTo("strict"));
+        Assert.That(snapshot.Properties["SharpProofVerify"], Is.EqualTo("false"));
+        Assert.That(snapshot.Properties["SharpProofVerifyPolicy"], Is.EqualTo("advisory"));
+        Assert.That(snapshot.Properties["SharpProofAssumptionPolicy"], Is.EqualTo("allow"));
 
         Assert.That(build.ExitCode, Is.Not.Zero, build.CombinedOutput);
         Assert.That(build.CombinedOutput, Does.Contain("SharpProofProfile=strict requires SharpProofVerify=true"));
@@ -210,10 +194,9 @@ public sealed class VerifierPackageDefaultsTests
         {
             await project.SaveAsync(output, SaveOptions.None, TestContext.CurrentContext.CancellationToken);
         }
-        await RestoreAsync(library);
         var pack = await RunDotNetAsync(
             library,
-            ["pack", "Consumer.csproj", "-c", "Release", "--no-restore", "--nologo", "-o", libraryFeed]
+            ["pack", "Consumer.csproj", "-c", "Release", "-p:RestorePackagesPath=" + s_packageCache.FullName, "--nologo", "-o", libraryFeed]
         );
 
         Assert.That(pack.ExitCode, Is.Zero, pack.CombinedOutput);
@@ -290,23 +273,11 @@ public sealed class VerifierPackageDefaultsTests
     private static async Task AssertNoSharpProofBuildAsync(string root)
     {
         ArgumentNullException.ThrowIfNull(root);
-        var evaluation = await RunDotNetAsync(
-            root,
-            [
-                "msbuild",
-                "Application.csproj",
-                "--nologo",
-                "-getProperty:SharpProofProfile,SharpProofVerify,_SharpProofVerifierPackagePresent",
-            ]
-        );
-        Assert.That(evaluation.ExitCode, Is.Zero, evaluation.CombinedOutput);
-        using var document = JsonDocument.Parse(evaluation.Output);
-        foreach (var property in document.RootElement.GetProperty("Properties").EnumerateObject())
-        {
-            Assert.That(property.Value.GetString(), Is.Empty, property.Name);
-        }
-        var build = await RunDotNetAsync(root, ["build", "Application.csproj", "-c", "Release", "--no-restore", "--nologo"]);
+        var (build, snapshot) = await BuildWithDefaultsProbeAsync(root, "Application.csproj");
         Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
+        Assert.That(snapshot.Properties["SharpProofProfile"], Is.Empty, "SharpProofProfile");
+        Assert.That(snapshot.Properties["SharpProofVerify"], Is.Empty, "SharpProofVerify");
+        Assert.That(snapshot.Properties["_SharpProofVerifierPackagePresent"], Is.Empty, "_SharpProofVerifierPackagePresent");
         Assert.That(Directory.Exists(Path.Combine(root, "obj", "Release", "net10.0", "SharpProof")), Is.False, build.CombinedOutput);
     }
 
@@ -336,11 +307,91 @@ public sealed class VerifierPackageDefaultsTests
         await File.WriteAllTextAsync(Path.Combine(root, "Subject.cs"), source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
     }
 
-    private static async Task RestoreAsync(string root)
+    private sealed record BuildDefaultsSnapshot(
+        ImmutableDictionary<string, string> Properties,
+        ImmutableArray<string> PackageReferences
+    );
+
+    private static async Task<(ProcessRunnerResult Build, BuildDefaultsSnapshot Snapshot)> BuildWithDefaultsProbeAsync(
+        string root,
+        string projectFile
+    )
     {
         ArgumentNullException.ThrowIfNull(root);
-        var restore = await RunDotNetAsync(root, ["restore", "Consumer.csproj", "--packages", s_packageCache.FullName, "--nologo"]);
-        Assert.That(restore.ExitCode, Is.Zero, restore.CombinedOutput);
+        ArgumentNullException.ThrowIfNull(projectFile);
+        var probeTargetsPath = Path.Combine(root, "defaults-probe.targets");
+        var probeOutputPath = Path.Combine(root, "defaults-probe.txt");
+        const string ProbeTargets = """
+            <Project>
+              <Target Name="_SharpProofTestCaptureDefaults"
+                      BeforeTargets="_CheckForInvalidConfigurationAndPlatform;PrepareForBuild"
+                      Condition="'$(MSBuildProjectFile)' == '$(_SharpProofTestProbeProject)'">
+                <ItemGroup>
+                  <_SharpProofTestExplicitPkgRef Include="@(PackageReference)" Condition="'%(PackageReference.IsImplicitlyDefined)' != 'true'" />
+                  <_SharpProofTestProbeLine Include="SharpProofProfile=$(SharpProofProfile)" />
+                  <_SharpProofTestProbeLine Include="SharpProofVerify=$(SharpProofVerify)" />
+                  <_SharpProofTestProbeLine Include="SharpProofVerifyPolicy=$(SharpProofVerifyPolicy)" />
+                  <_SharpProofTestProbeLine Include="SharpProofAssumptionPolicy=$(SharpProofAssumptionPolicy)" />
+                  <_SharpProofTestProbeLine Include="_SharpProofVerifierPackagePresent=$(_SharpProofVerifierPackagePresent)" />
+                  <_SharpProofTestProbeLine Include="@(_SharpProofTestExplicitPkgRef->'PackageReference=%(Identity)')" />
+                </ItemGroup>
+                <WriteLinesToFile File="$(_SharpProofTestProbeOutput)" Lines="@(_SharpProofTestProbeLine)" Overwrite="true" Encoding="UTF-8" />
+              </Target>
+            </Project>
+            """;
+        await File.WriteAllTextAsync(probeTargetsPath, ProbeTargets, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+        var build = await RunDotNetAsync(
+            root,
+            [
+                "build",
+                projectFile,
+                "-c",
+                "Release",
+                "-p:RestorePackagesPath=" + s_packageCache.FullName,
+                "-p:CustomAfterMicrosoftCommonTargets=" + probeTargetsPath,
+                "-p:_SharpProofTestProbeOutput=" + probeOutputPath,
+                "-p:_SharpProofTestProbeProject=" + projectFile,
+                "--nologo",
+            ]
+        );
+        Assert.That(File.Exists(probeOutputPath), Is.True, "Defaults probe output was not written.\n" + build.CombinedOutput);
+        var properties = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
+        var packageReferences = ImmutableArray.CreateBuilder<string>();
+        foreach (var line in await File.ReadAllLinesAsync(probeOutputPath, TestContext.CurrentContext.CancellationToken))
+        {
+            var separator = line.IndexOf('=', StringComparison.Ordinal);
+            if (separator < 0)
+            {
+                continue;
+            }
+            var key = line[..separator];
+            var value = line[(separator + 1)..];
+            if (key == "PackageReference")
+            {
+                packageReferences.Add(value);
+            }
+            else
+            {
+                properties[key] = value;
+            }
+        }
+        return (build, new BuildDefaultsSnapshot(properties.ToImmutable(), packageReferences.ToImmutable()));
+    }
+
+    private static void AssertSnapshotProperties(BuildDefaultsSnapshot snapshot, string profile, bool verify, string packageId)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(packageId);
+        Assert.That(snapshot.Properties["SharpProofProfile"], Is.EqualTo(profile));
+        Assert.That(snapshot.Properties["SharpProofVerify"], Is.EqualTo(verify ? "true" : "false"));
+        if (verify)
+        {
+            Assert.That(snapshot.Properties["SharpProofVerifyPolicy"], Is.EqualTo("require-proven"));
+            Assert.That(snapshot.Properties["SharpProofAssumptionPolicy"], Is.EqualTo("error"));
+        }
+        Assert.That(snapshot.PackageReferences, Has.Length.EqualTo(1));
+        Assert.That(snapshot.PackageReferences[0], Is.EqualTo(packageId));
     }
 
     private static async Task AssertPropertiesAsync(string root, string profile, bool verify, string packageId)
