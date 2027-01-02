@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
@@ -303,6 +304,62 @@ public sealed class StructConstructorEffectTests
             "ForgetOutputs did not emit IrWriteRegion.Local for the forwarded by-ref parameter.");
     }
 
+    [Test]
+    public async Task ChainedOutConstructorForwardsTheLocationAndInvalidatesTheParameter()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", """
+            public struct Holder
+            {
+                private readonly System.DateTimeOffset stamp;
+                public Holder(out int source) : this(out source, 0) { }
+                private Holder(out int source, int tag) { source = tag; }
+            }
+            """);
+        var (constructor, graph) = await ConstructorGraph(subject, "Holder");
+        var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true, admitsReferences: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain("Holder"));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var callIndex = Array.FindIndex(instructions, instruction => ReferenceEquals(instruction, call));
+        var sourceVar = lowered.Variables.Single(static binding => binding.Symbol.Name == "source").Variable;
+        Assert.That(instructions.Skip(callIndex + 1).OfType<IrAssignInstruction>().Any(assign => assign.Target == sourceVar), Is.True,
+            "Forwarded out parameter 'source' was NOT invalidated after the opaque chained ctor call.");
+        Assert.That(Lower(new IrFactory(), constructor, graph!, opaqueCalls: false, admitsReferences: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public async Task ChainedMixedRefAndOutConstructorForwardsBothLocations()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", """
+            public struct Holder
+            {
+                private readonly System.DateTimeOffset stamp;
+                public Holder(ref int source, out int other, int tag) : this(ref source, out other) { }
+                private Holder(ref int source, out int other) { source = 99; other = 1; }
+            }
+            """);
+        var (constructor, graph) = await DelegatingConstructorGraph(subject, "Holder");
+        var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true, admitsReferences: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain("Holder"));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var callIndex = Array.FindIndex(instructions, instruction => ReferenceEquals(instruction, call));
+        var afterCall = instructions.Skip(callIndex + 1).ToArray();
+        foreach (var name in new[] { "source", "other" })
+        {
+            var variable = lowered.Variables.Single(binding => binding.Symbol.Name == name).Variable;
+            Assert.That(afterCall.OfType<IrAssignInstruction>().Any(assign => assign.Target == variable), Is.True,
+                $"Forwarded parameter '{name}' was NOT invalidated after the opaque chained ctor call.");
+        }
+        Assert.That(Lower(new IrFactory(), constructor, graph!, opaqueCalls: false, admitsReferences: true).IsExact, Is.False);
+    }
+
     [TestCase("""
         public struct Holder
         {
@@ -315,7 +372,7 @@ public sealed class StructConstructorEffectTests
         public struct Holder
         {
             private readonly System.DateTimeOffset stamp;
-            public Holder(out int source) : this(out source, 0) { }
+            public Holder(int source) : this(out source, 0) { }
             private Holder(out int source, int tag) { source = tag; }
         }
         """, false)]
@@ -341,6 +398,28 @@ public sealed class StructConstructorEffectTests
         var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true, admitsReferences: true,
             prepareCallee: rejectPreconditions ? static _ => false : null);
         Assert.That(lowered.IsExact, Is.False);
+    }
+
+    private static async Task<(IMethodSymbol, ControlFlowGraph?)> DelegatingConstructorGraph(TypedProgramSubject subject, string name)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName(name)!;
+        IMethodSymbol? constructor = null;
+        SyntaxNode? syntax = null;
+        foreach (var candidate in type.InstanceConstructors)
+        {
+            foreach (var reference in candidate.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax(token) is ConstructorDeclarationSyntax { Initializer: not null } declaration)
+                {
+                    constructor = candidate;
+                    syntax = declaration;
+                }
+            }
+        }
+        Assert.That(constructor, Is.Not.Null);
+        var model = subject.Compilation.GetSemanticModel(syntax!.SyntaxTree);
+        return (constructor!, SourceBodyGraphs.CreateGraph(syntax, constructor!, model, token));
     }
 
     private static async Task<(IMethodSymbol, ControlFlowGraph?)> ConstructorGraph(TypedProgramSubject subject, string name)

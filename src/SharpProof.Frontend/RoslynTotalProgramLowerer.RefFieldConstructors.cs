@@ -5,7 +5,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? TryRefFieldConstructorChain(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         var constructor = invocation.TargetMethod;
-        if (!invocation.Arguments.Any(static argument => argument.Parameter is { RefKind: RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter }) ||
+        if (!invocation.Arguments.Any(static argument => argument.Parameter is { RefKind: not RefKind.None }) ||
             _calls?.HasNoPreconditions(_context, constructor) != true)
         { return null; }
 
@@ -14,7 +14,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? exposedOutputs = null;
         foreach (var argument in invocation.Arguments)
         {
-            if (argument.Parameter is not { RefKind: not RefKind.Out } parameter)
+            if (argument.Parameter is not { } parameter)
             { return null; }
             var value = parameter.RefKind == RefKind.None
                 ? _expressions.LowerBodyValue(argument.Value, block, depth + 1)
@@ -34,9 +34,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private IrVarId? TryChainedReferenceOutputLocal(IOperation operation)
     {
-        var root = CSharpOperationSemantics.StructFieldChainRoot(operation);
-        if (root is not IFieldReferenceOperation)
-        { operation = root; }
+        operation = CSharpOperationSemantics.StructFieldChainRoot(operation);
         while (operation is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, Conversion.IsIdentity: true })
         {
             operation = operation is IParenthesizedOperation parenthesized
