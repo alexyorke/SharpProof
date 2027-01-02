@@ -152,16 +152,14 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task VerificationPublishesCompilerManifestPerTargetFramework()
     {
-        await RequireContainerWorkerAsync();
-        using var project = await ConsumerProject.CreateAsync(IdentitySource);
-
-        var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
+        var project = shared.Project;
 
         Assert.That(File.Exists(project.CompilerManifestPath), Is.True);
 
-        var manifest = await File.ReadAllTextAsync(project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken);
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
+        var manifest = System.Text.Encoding.UTF8.GetString(shared.ManifestBytes.AsSpan());
+        var request = WorkerProtocolJson.DeserializeRequest(System.Text.Encoding.UTF8.GetString(shared.RequestBytes.AsSpan()))!;
+        var response = WorkerProtocolJson.DeserializeResponse(System.Text.Encoding.UTF8.GetString(shared.ResultBytes.AsSpan()))!;
         await AssertPublicationBindingAsync(request, response);
 
         using (Assert.EnterMultipleScope())
@@ -358,9 +356,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task MissingCompilerManifestFailsBeforeWorkerLaunch()
     {
-        await RequireContainerWorkerAsync();
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: false, []));
+        await CopyRestoredAssetsAsync(shared, project);
 
         var build = await project.RunVerificationTargetAsync([]);
 
@@ -377,11 +375,11 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task PrepublicationFailuresInvalidatePriorStableResult()
     {
-        await RequireContainerWorkerAsync();
+        var shared = await GetSharedVerifiedIdentityProjectAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var sarifPath = project.VerifyOutputPath("net8.0", "stale-result.sarif");
-        var baseline = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifySarifFile", sarifPath)]));
-        var stableResult = (await File.ReadAllBytesAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        await CopyVerifiedTripleAsync(shared, project);
+        var stableResult = shared.ResultBytes;
 
         await AssertInvalidatedAsync([("_SharpProofCompilerManifestPath", project.CompilerManifestPath + ".missing")]);
         await AssertInvalidatedAsync([
