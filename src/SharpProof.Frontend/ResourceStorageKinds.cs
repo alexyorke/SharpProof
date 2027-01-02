@@ -6,12 +6,11 @@ internal static class ResourceStorageKinds
     {
         return type switch
         {
-            SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte => ResourceStorageKind.Byte,
-            SpecialType.System_Char or SpecialType.System_Int16 or SpecialType.System_UInt16 => ResourceStorageKind.Word16,
-            SpecialType.System_Int32 or SpecialType.System_UInt32 => ResourceStorageKind.Word32,
-            SpecialType.System_Int64 or SpecialType.System_UInt64 => ResourceStorageKind.Word64,
+            SpecialType.System_Boolean => ResourceStorageKind.Byte,
+            SpecialType.System_IntPtr or SpecialType.System_UIntPtr => ResourceStorageKind.NativeInteger,
             SpecialType.System_Single when includeFloatingPoint => ResourceStorageKind.Word32,
             SpecialType.System_Double when includeFloatingPoint => ResourceStorageKind.Word64,
+            _ when CSharpOperationSemantics.TryGetScalarInteger(type, out var integer) => integer.BitWidth switch { 8 => ResourceStorageKind.Byte, 16 => ResourceStorageKind.Word16, 32 => ResourceStorageKind.Word32, _ => ResourceStorageKind.Word64 },
             _ => ResourceStorageKind.Unspecified
         };
     }
