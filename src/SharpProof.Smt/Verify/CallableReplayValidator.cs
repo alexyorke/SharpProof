@@ -90,7 +90,8 @@ internal static class CallableReplayValidator
                 { return AbstentionReason.UnrepresentedIdentity; }
                 return otherPath || execution.Status == IrProgramExecutionStatus.Unsupported &&
                     (execution.Instruction is IrLockInstruction ||
-                        execution.Instruction is IrCallInstruction call && context.RegisteredCalls.Contains(call.Id))
+                        execution.Instruction is IrCallInstruction call && context.RegisteredCalls.Contains(call.Id) ||
+                        execution.Unsupported?.Reason == IrUnsupportedReason.OpaqueTerm)
                     ? AbstentionReason.CounterexampleNotReplayable
                     : AbstentionReason.CounterexampleReplayFailed;
             }
