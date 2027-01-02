@@ -20,6 +20,20 @@ internal sealed partial class BvEncoder
         _referenceFacts.Add(fact);
     }
 
+    private void AddDistinctFromKnownReferences(Expr value, SmtQueryResourceMeter meter)
+    {
+        foreach (var literal in _stringLiteralOrder)
+        {
+            meter.Consume();
+            AddDistinctReferenceFact(value, literal.Value);
+        }
+        foreach (var empty in _emptyArrayOrder)
+        {
+            meter.Consume();
+            AddDistinctReferenceFact(value, empty.Value);
+        }
+    }
+
     internal BoolExpr? SmallReferenceBound(VerificationQuery query, SmtQueryResourceMeter meter)
     {
         meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
@@ -148,23 +162,23 @@ internal sealed partial class BvEncoder
     {
         RepositoryParameterGuard.ThrowIfInvalid(first.IsDefault, nameof(first));
         RepositoryParameterGuard.ThrowIfInvalid(second.IsDefault, nameof(second));
-        return first == second || IsBase(first, second) || IsBase(second, first) ||
+        return first == second || IsNominalBase(first, second, meter) || IsNominalBase(second, first, meter) ||
             IsPointerReference(first) && IsPointerReference(second) ||
             factory.IsInterfaceReferenceType(first) && factory.IsInterfaceReferenceType(second) ||
             factory.GetImplementedReferenceInterfaces(first).Contains(second) || factory.GetImplementedReferenceInterfaces(second).Contains(first);
+    }
 
-        bool IsBase(IrTypeId ancestor, IrTypeId descendant)
+    private bool IsNominalBase(IrTypeId ancestor, IrTypeId descendant, SmtQueryResourceMeter meter)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(ancestor.IsDefault, nameof(ancestor));
+        RepositoryParameterGuard.ThrowIfInvalid(descendant.IsDefault, nameof(descendant));
+        for (IrTypeId? current = descendant; current.HasValue && factory.TryGetClosedClassReferenceBase(current.Value, out var parent); current = parent)
         {
-            RepositoryParameterGuard.ThrowIfInvalid(ancestor.IsDefault, nameof(ancestor));
-            RepositoryParameterGuard.ThrowIfInvalid(descendant.IsDefault, nameof(descendant));
-            for (IrTypeId? current = descendant; current.HasValue && factory.TryGetClosedClassReferenceBase(current.Value, out var parent); current = parent)
-            {
-                meter.Consume();
-                if (current == ancestor)
-                { return true; }
-            }
-            return false;
+            meter.Consume();
+            if (current == ancestor)
+            { return true; }
         }
+        return false;
     }
 
     private const int MaximumNominalWitnessTypes = 64;
@@ -178,16 +192,7 @@ internal sealed partial class BvEncoder
         AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
         AddReferenceFact(owner.Own(context.MkEq(EncodeLength(value, meter),
             owner.Own(context.MkBV(factory.GetString(term.Value).Length, 32)))));
-        foreach (var literal in _stringLiteralOrder)
-        {
-            meter.Consume();
-            AddDistinctReferenceFact(value, literal.Value);
-        }
-        foreach (var empty in _emptyArrayOrder)
-        {
-            meter.Consume();
-            AddDistinctReferenceFact(value, empty.Value);
-        }
+        AddDistinctFromKnownReferences(value, meter);
         _stringLiterals.Add(term.Value, value);
         _stringLiteralOrder.Add(new(term.Value, value));
         if (_text != null)
@@ -238,29 +243,10 @@ internal sealed partial class BvEncoder
         var value = owner.Own(context.MkConst("empty" + term.Type.Value.ToString(CultureInfo.InvariantCulture), ReferenceSort));
         AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
         AddReferenceFact(owner.Own(context.MkEq(EncodeLength(value, meter), owner.Own(context.MkBV(0, 32)))));
-        foreach (var previous in _emptyArrayOrder)
-        {
-            meter.Consume();
-            if (HaveDistinctScalarElements(term.Type, previous.Key))
-            { AddDistinctReferenceFact(value, previous.Value); }
-        }
-        foreach (var literal in _stringLiteralOrder)
-        {
-            meter.Consume();
-            AddDistinctReferenceFact(value, literal.Value);
-        }
+        AddDistinctFromKnownReferences(value, meter);
         _emptyArrays.Add(term.Type, value);
         _emptyArrayOrder.Add(new(term.Type, value));
         return value;
-    }
-
-    private bool HaveDistinctScalarElements(IrTypeId left, IrTypeId right)
-    {
-        var first = factory.GetTypeInfo(left).ElementType ?? throw new UnsupportedIrEncodingException();
-        var second = factory.GetTypeInfo(right).ElementType ?? throw new UnsupportedIrEncodingException();
-        return first != second &&
-            IsBooleanIntegerOrString(factory.GetTypeInfo(first)) &&
-            IsBooleanIntegerOrString(factory.GetTypeInfo(second));
     }
 
     private void AddDistinctReferenceFact(Expr left, Expr right)
@@ -484,19 +470,6 @@ internal sealed partial class BvEncoder
             state.RuntimeType = known;
         }
 
-        bool IsClassBase(IrTypeId ancestor, IrTypeId descendant)
-        {
-            RepositoryParameterGuard.ThrowIfInvalid(ancestor.IsDefault, nameof(ancestor));
-            RepositoryParameterGuard.ThrowIfInvalid(descendant.IsDefault, nameof(descendant));
-            for (IrTypeId? current = descendant; current.HasValue && factory.TryGetClosedClassReferenceBase(current.Value, out var parent); current = parent)
-            {
-                meter.Consume();
-                if (current == ancestor)
-                { return true; }
-            }
-            return false;
-        }
-
         IrValue Decode(IrTypeId type, Expr evaluated)
         {
             var info = factory.GetTypeInfo(type);
@@ -532,10 +505,7 @@ internal sealed partial class BvEncoder
                 foreach (var previous in previousTypes)
                 {
                     meter.Consume();
-                    if (type != previous && !IsClassBase(type, previous) && !IsClassBase(previous, type) &&
-                        !(IsPointerReference(type) && IsPointerReference(previous)) &&
-                        !(factory.IsInterfaceReferenceType(type) && factory.IsInterfaceReferenceType(previous)) &&
-                        !factory.GetImplementedReferenceInterfaces(type).Contains(previous) && !factory.GetImplementedReferenceInterfaces(previous).Contains(type))
+                    if (type != previous && !KnownNominalCompatibility(type, previous, meter))
                     { throw new UnsupportedIrEncodingException(); }
                 }
                 if (!previousTypes.Contains(type))
