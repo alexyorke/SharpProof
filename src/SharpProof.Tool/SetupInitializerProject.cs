@@ -4,8 +4,6 @@ namespace SharpProof.Tool;
 
 internal static class SetupInitializerProject
 {
-    private static readonly string[] PackageOperations = ["Include", "Update", "Remove"];
-
     internal static async Task PlanAsync(SetupInitializerFiles files, string projectPath, string verification, string version, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(files);
@@ -32,7 +30,7 @@ internal static class SetupInitializerProject
                 return element.Name.LocalName.StartsWith("SharpProof", StringComparison.OrdinalIgnoreCase) && !element.Name.LocalName.Equals("SharpProofProjectOutputKey", StringComparison.OrdinalIgnoreCase) ||
                     element.Name.LocalName.Equals("ManagePackageVersionsCentrally", StringComparison.OrdinalIgnoreCase) ||
                     (element.Name.LocalName.Equals("PackageReference", StringComparison.OrdinalIgnoreCase) || element.Name.LocalName.Equals("PackageVersion", StringComparison.OrdinalIgnoreCase)) &&
-                    PackageOperations.Any(name =>
+                    new[] { "Include", "Update", "Remove" }.Any(name =>
                         element.Attribute(name ?? throw new ArgumentNullException(nameof(name)))?.Value.Split(';').Any(static value =>
                             (value ?? throw new ArgumentNullException(nameof(value))).Trim().StartsWith("SharpProof", StringComparison.OrdinalIgnoreCase) || value.IndexOfAny(['$', '@', '*', '?']) >= 0) == true);
             }))
@@ -50,8 +48,6 @@ internal static class SetupInitializerProject
             { throw new InvalidOperationException("Central package management must use a literal true or false value."); }
         }
         var managed = (projectManaged ?? centralManaged)?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
-        if (central != null && projectManaged == null && centralManaged == null)
-        { throw new InvalidOperationException("Central package version activation is ambiguous."); }
         if (managed && central == null)
         {
             centralPath = Path.Combine(directory, "Directory.Packages.props");
