@@ -1207,7 +1207,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !CSharpOperationSemantics.ConstructorDispatchesOnThis(method, _compilation, cancellationToken) &&
                     HasNoBeforeFieldInitStaticAccess(method, declaration)));
         var beforeFieldInitStatic = mayTakeUncheckedInitializer && UnknownInitializerCalls &&
-            (method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
+            (method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
+                    MethodKind.UserDefinedOperator or MethodKind.Conversion &&
                 (!method.IsAsync || opaqueAwait || detached) && (!contractOnly || unexpanded) &&
                 HasNoExplicitStaticConstructor(method.ContainingType) &&
                 (iterator || HasNoBeforeFieldInitStaticAccess(method, declaration)) ||
@@ -1570,7 +1571,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             target = target.PartialImplementationPart ?? target;
             return IsSafeSourceType(target.ContainingType) ||
                 (target.IsStatic
-                    ? target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.LocalFunction &&
+                    ? target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.LocalFunction or
+                            MethodKind.UserDefinedOperator or MethodKind.Conversion &&
                         (!target.IsAsync || TotalLoweringContext.HasSupportedTaskBuilder(target)) && !target.IsExtern &&
                         !target.IsAbstract && !target.IsVirtual && !target.IsPartialDefinition &&
                         HasNoExplicitStaticConstructor(target.ContainingType)
@@ -1678,22 +1680,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return IsSafeSourceConstructor(constructor, depth); }
             if (node is IPropertyReferenceOperation { Property: { IsStatic: true } staticProperty } staticPropRef)
             { return IsSafeStaticPropertyRead(staticPropRef, staticProperty); }
-            var initializedType = node switch
-            {
-                IFieldReferenceOperation { Field: { IsStatic: true, HasConstantValue: false } field } => field.ContainingType,
-                IEventReferenceOperation { Event: { IsStatic: true } evt } => evt.ContainingType,
-                IMethodReferenceOperation { Method: { IsStatic: true } target } => target.ContainingType,
-                IBinaryOperation { OperatorMethod: { } op } => op.ContainingType,
-                IUnaryOperation { OperatorMethod: { } op } => op.ContainingType,
-                IConversionOperation { OperatorMethod: { } op } => op.ContainingType,
-                ICompoundAssignmentOperation { OperatorMethod: { } op } => op.ContainingType,
-                IIncrementOrDecrementOperation { OperatorMethod: { } op } => op.ContainingType,
-                _ => null
-            };
-            if (initializedType != null)
-            { return IsSafeSourceType(initializedType); }
             return node switch
             {
+                IFieldReferenceOperation { Field: { IsStatic: true, HasConstantValue: false } field } => IsSafeSourceType(field.ContainingType),
+                IEventReferenceOperation { Event: { IsStatic: true } evt } => IsSafeSourceType(evt.ContainingType),
+                IMethodReferenceOperation { Method: { IsStatic: true } target } => IsSafeSourceType(target.ContainingType),
+                IBinaryOperation { OperatorMethod: { } op } => IsSafeSourceMethod(op),
+                IUnaryOperation { OperatorMethod: { } op } => IsSafeSourceMethod(op),
+                IConversionOperation { OperatorMethod: { } op } => IsSafeSourceMethod(op),
+                ICompoundAssignmentOperation { OperatorMethod: { } op } => IsSafeSourceMethod(op),
+                IIncrementOrDecrementOperation { OperatorMethod: { } op } => IsSafeSourceMethod(op),
                 IPropertyReferenceOperation { Property: { IsStatic: false } property } propRef =>
                     !CSharpOperationSemantics.IsBaseAccess(propRef.Instance) &&
                         (property.IsVirtual || property.IsOverride || property.IsAbstract ||
