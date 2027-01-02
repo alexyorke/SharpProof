@@ -322,13 +322,60 @@ internal sealed class RootParameterClosurePlanTests
     }
 
     [Test]
-    public void DeferredSiblingFramesCannotBorrowTheSingleChainPlacementRule()
+    public void DeferredSiblingFramesShareOnlyRootStorage()
     {
         var (compilation, method) = Compile(
             "Func<Action>",
             "int value",
             "=>()=>{int later=0;Action first=()=>GC.KeepAlive(value+later);Action second=()=>GC.KeepAlive(value+later);return first;};"
         );
+        var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(plan, Is.Not.Null);
+        Assert.That(plan!.Captures.Select(static capture => capture.Name), Is.EqualTo(new[] { "value" }));
+        Assert.That(plan.Fields, Is.EqualTo(new[] { ResourceStorageKind.Word32 }));
+    }
+
+    [TestCase(
+        "Func<int>",
+        "=>()=>{int later=0;Func<int> first=()=>value;Func<int> second=()=>value+later;return first()+second();};",
+        1
+    )]
+    [TestCase(
+        "Func<int,int>",
+        "=>x=>{Func<int> first=()=>value+x;Func<int> second=()=>value;return first()+second();};",
+        1
+    )]
+    [TestCase(
+        "Func<int>",
+        "=>()=>{Func<int> first=()=>{int a=0;return((Func<int>)(()=>value+a))();};Func<int> second=()=>{int b=0;return((Func<int>)(()=>value+b))();};return first()+second();};",
+        2
+    )]
+    [TestCase(
+        "Func<int>",
+        "=>()=>{int later=0;Func<int> outer=()=>{Func<int> inner=()=>value;return inner()+later;};return outer();};",
+        1
+    )]
+    public void DeferredSiblingTreesCountOnlyRootOnlyCacheSlots(string result, string body, int cacheSlots)
+    {
+        var (compilation, method) = Compile(result, "int value", body);
+        var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(plan, Is.Not.Null);
+        Assert.That(plan!.Captures.Select(static capture => capture.Name), Is.EqualTo(new[] { "value" }));
+        var expected = Enumerable.Repeat(ResourceStorageKind.Reference, cacheSlots).Prepend(ResourceStorageKind.Word32);
+        Assert.That(plan.Fields, Is.EqualTo(expected));
+    }
+
+    [TestCase(
+        "=>()=>{int later=0;Action first=()=>GC.KeepAlive(value+later);Action second=()=>later=1;return first;};"
+    )]
+    [TestCase(
+        "=>()=>{int later=0;Action first=()=>GC.KeepAlive(value+later);Action second=()=>value=1;return first;};"
+    )]
+    public void DeferredSiblingMutationOfAnyCapturedVariableRejectsThePlan(string body)
+    {
+        var (compilation, method) = Compile("Func<Action>", "int value", body);
 
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
