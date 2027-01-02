@@ -180,6 +180,51 @@ public sealed class UnknownInitializerCallTests
         Assert.That(response.ClaimResults.Select(static result => result.Outcome), Does.Not.Contain(WorkerClaimOutcome.Refuted));
     }
 
+    [TestCase("_ = b.Value; _ = r.ReadMore(1); return 1;", true, true)]
+    [TestCase("int before = b.Value; _ = r.ReadMore(1); return before;", true, false)]
+    [TestCase("int before = b.Value; _ = r.Maybe(choose) + r.ReadMore(1); return before;", true, false)]
+    [TestCase("int before = b.Value; _ = r.ReadMore(1); return before;", false, true)]
+    public async Task DeferredInstanceEstablishingCallOrdersInitializerBeforeEarlierHeapRead(
+        string body, bool beforeFieldInit, bool expectProven)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var init = beforeFieldInit
+            ? "public static readonly int First = Mutate();"
+            : "public static readonly int First; static DeferredReader() { First = Mutate(); }";
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Box { public int Value; public static Box Shared; }
+            public sealed class DeferredReader
+            {
+                {{init}}
+                private static int Mutate() { if (Box.Shared != null) { Box.Shared.Value++; } return 1; }
+                public int Maybe(bool choose) => choose ? First : 0;
+                public int ReadMore(int x) => First + x;
+            }
+            public static class C
+            {
+                public static int M(DeferredReader r, Box b, bool choose)
+                {
+                    Contract.Requires(r != null);
+                    Contract.Requires(b != null);
+                    Contract.Requires(b.Value == 1);
+                    Contract.Ensures(Contract.Result<int>() == 1);
+                    {{body}}
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) && claim.Kind == WorkerClaimKind.Postcondition);
+        var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
+
+        Assert.That(result.Outcome, Is.EqualTo(expectProven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), result.Reason.ToString());
+        if (!expectProven && !body.Contains("Maybe", System.StringComparison.Ordinal))
+        { Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody)); }
+    }
+
     private static async Task<WorkerClaimResult> VerifyAsync(string body, string requires = "")
     {
         var source =
