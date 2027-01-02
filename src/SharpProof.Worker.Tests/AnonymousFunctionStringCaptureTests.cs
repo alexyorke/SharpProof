@@ -284,6 +284,64 @@ public sealed class AnonymousFunctionStringCaptureTests
         }
     }
 
+    [TestCase(">= 0", true)]
+    [TestCase("> 0", false)]
+    public async Task ByRefOwnerForgetsCapturedStringAfterCallback(string comparison, bool proven)
+    {
+        var result = await ResultForSourceAsync(
+            "using SharpProof.Attributes; public static class C { public static int M(string n, System.Action<System.Func<int>> sink) { "
+                + "Contract.Requires(n != null && n.Length > 0); Contract.Ensures(Contract.Result<int>() " + comparison + "); "
+                + "int flag = 0; return Helper(n, sink, in flag); } "
+                + "static int Helper(string s, System.Action<System.Func<int>> sink, in int flag) { "
+                + "int fallback = flag; int length = s.Length; System.Func<int> f = () => s.Length; sink(f); return s == null ? fallback : length; } }"
+        );
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason + " " + result.Diagnostic);
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody), result.Diagnostic?.ToString());
+    }
+
+    [Test]
+    public async Task CallerCopySurvivingRefStringCalleeIsNotProven()
+    {
+        var result = await ResultForSourceAsync(
+            "using SharpProof.Attributes; public static class C { public static string M(string n, System.Action<System.Action> hook) { "
+                + "Contract.Requires(n == \"before\"); Contract.Ensures(Contract.Result<string>() == \"before\"); "
+                + "string copy = n; Helper(n, ref n, hook); return copy; } "
+                + "static void Helper(string captured, ref string alias, System.Action<System.Action> hook) { "
+                + "hook(() => System.GC.KeepAlive(captured)); } }"
+        );
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase(">= 0", true)]
+    [TestCase("> 0", false)]
+    public async Task LocalStringSplitAcrossBranchesForgetsOnlyTheCapturingBranch(string comparison, bool proven)
+    {
+        var result = await ResultForSourceAsync(
+            "using SharpProof.Attributes; public static class C { public static int M(string n, bool pick, System.Action<System.Func<string>> hook) { "
+                + "Contract.Requires(n != null && n.Length > 0); Contract.Ensures(Contract.Result<int>() " + comparison + "); "
+                + "string word = n; int length = word.Length; if (pick) hook(() => word); else word = \"other\"; "
+                + "return word == null ? 0 : length; } }"
+        );
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason + " " + result.Diagnostic);
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody), result.Diagnostic?.ToString());
+    }
+
+    [TestCase(">= 0", true)]
+    [TestCase("> 0", false)]
+    public async Task IndexerGetterForgetsCapturedStringAfterCallback(string comparison, bool proven)
+    {
+        var result = await ResultForSourceAsync(
+            "using SharpProof.Attributes; public sealed class Box { "
+                + "public int this[string s, System.Action<System.Func<int>> sink] { get { "
+                + "int length = s.Length; System.Func<int> f = () => s.Length; sink(f); return s == null ? 0 : length; } } } "
+                + "public static class C { public static int M(Box box, string n, System.Action<System.Func<int>> sink) { "
+                + "Contract.Requires(box != null && n != null && n.Length > 0); Contract.Ensures(Contract.Result<int>() " + comparison + "); "
+                + "return box[n, sink]; } }"
+        );
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason + " " + result.Diagnostic);
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody), result.Diagnostic?.ToString());
+    }
+
     private static Task<WorkerClaimResult> ResultAsync(string body)
     {
         var source =
