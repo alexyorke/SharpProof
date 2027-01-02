@@ -164,17 +164,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 if (read is IMemberReferenceOperation member)
                 { _expressions.PlanFieldInitialization(member, observations, entry); }
-                else if (read is IInvocationOperation structCall &&
-                    IsStructCallOnParameterOrLocalReceiver(structCall) && IsDeferredEstablishingCall(structCall))
-                { _expressions.PlanDeferredInitialization(structCall, structCall.TargetMethod.ContainingType, observations, entry); }
-                else if (read is IInvocationOperation { TargetMethod: { } targetMethod } establishingCall &&
-                    // A beforefieldinit initializer may run before a heap-field
-                    // observation, so only array-element observations of entry
-                    // inputs may precede the deferred initializer here.
-                    observations.All(static observation => observation is IArrayElementReferenceOperation) &&
-                    IsAssignedToDiscard(establishingCall) &&
-                    IsDeferredEstablishingCall(establishingCall))
-                { _expressions.PlanDeferredInitialization(establishingCall, targetMethod.ContainingType, observations, entry); }
+                else if (read is IInvocationOperation establishingCall && IsDeferredEstablishingCall(establishingCall) &&
+                    observations.All(static observation => observation is not IObjectCreationOperation))
+                { _expressions.PlanDeferredInitialization(establishingCall, establishingCall.TargetMethod.ContainingType, observations, entry); }
             }
             else if (observations != null && read == null)
             { TryPlanConditionalArmRead(graph, first, observations, entry); }
@@ -600,13 +592,8 @@ internal sealed partial class RoslynTotalProgramLowerer
     // observation. The deferred guard covers evaluating the call.
     private bool IsObservationInvocation(IInvocationOperation invocation)
     {
-        // An instance call on a struct that reads its own static storage is
-        // planned by the deferred struct-call path below, not as an observation.
-        if (IsStructCallOnParameterOrLocalReceiver(invocation) && ReadsOwnStaticStorage(invocation))
-        { return false; }
-        // A discarded establishing call that reads its owner's own storage
-        // is planned by the deferred establishing-call path, not consumed here.
-        if (IsAssignedToDiscard(invocation) && ReadsOwnStaticStorage(invocation))
+        if ((IsStructCallOnParameterOrLocalReceiver(invocation) || IsAssignedToDiscard(invocation)) &&
+            ReadsOwnStaticStorage(invocation))
         { return false; }
         return invocation.TargetMethod is { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } &&
             IsEmittedInvocation(invocation) &&

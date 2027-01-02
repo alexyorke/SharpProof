@@ -3701,7 +3701,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => Seed + n; public class Segment { public static int M(int[] data) => data[0] + Header(1); } }",
-        "UnsupportedOperationKind: call source class static [type-initializer] [same-type]"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => n == 0 ? 0 : Header(n - 1); public class Segment { public static int M(int n) => Header(n); } }",
