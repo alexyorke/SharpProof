@@ -96,18 +96,7 @@ internal sealed class CompilerSemanticSession
             }
         }
 
-        if (method.MethodKind is not (
-                MethodKind.Ordinary or
-                MethodKind.Constructor or
-                MethodKind.StaticConstructor or
-                MethodKind.PropertyGet or
-                MethodKind.PropertySet or
-                MethodKind.EventAdd or
-                MethodKind.EventRemove or
-                MethodKind.LocalFunction or
-                MethodKind.ExplicitInterfaceImplementation or
-                MethodKind.UserDefinedOperator or
-                MethodKind.Conversion))
+        if (!ContractBinder.IsSupportedTargetKind(method.MethodKind))
         {
             return false;
         }

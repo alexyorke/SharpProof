@@ -1824,4 +1824,48 @@ public sealed class CallPreconditionClaimTests
 
         Assert.That(result.Outcome.ToString(), Is.EqualTo(expected));
     }
+
+    [TestCase(
+        "public static int operator +(Subject left, int right) => F(right);",
+        "op_Addition",
+        "Refuted",
+        TestName = "UserDefinedOperatorUnchecked"
+    )]
+    [TestCase(
+        "public static int operator +(Subject left, int right) => right > 0 ? F(right) : 0;",
+        "op_Addition",
+        "Proven",
+        TestName = "UserDefinedOperatorGuarded"
+    )]
+    [TestCase(
+        "public static implicit operator int(Subject value) => F(0);",
+        "op_Implicit",
+        "Refuted",
+        TestName = "ConversionOperatorUnchecked"
+    )]
+    [TestCase(
+        "public static implicit operator int(Subject value) => F(1);",
+        "op_Implicit",
+        "Proven",
+        TestName = "ConversionOperatorGuarded"
+    )]
+    public async Task OperatorAndConversionCallersAreDiscoveredAndChecked(string caller, string methodName, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(expected);
+
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Subject {
+                public static int F(int n) { Contract.Requires(n > 0); return n; }
+                {{caller}}
+            }
+            """;
+
+        var response = await VerifyAsync(source);
+        var (_, result) = SingleCallClaim(response, "Subject." + methodName);
+
+        Assert.That(result.Outcome.ToString(), Is.EqualTo(expected));
+    }
 }
