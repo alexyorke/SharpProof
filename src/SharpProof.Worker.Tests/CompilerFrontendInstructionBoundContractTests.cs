@@ -186,6 +186,24 @@ public sealed class CompilerFrontendInstructionBoundContractTests
         Observe(source, total, count);
     }
 
+    [Test]
+    public void GenericContainerContractCallersSeedAndLower()
+    {
+        (string Source, string MethodName)[] probes =
+        [
+            ("using SharpProof.Attributes; public class Box<T> { public void M(T value) { Helper(value); } static void Helper(object? v) { Contract.Requires(v != null); } }", "M"),
+            ("using SharpProof.Attributes; public class Box<T> { public T M(T value) { Helper(value); return value; } static void Helper(object? v) { Contract.Requires(v != null); } }", "M")
+        ];
+        foreach (var (source, methodName) in probes)
+        {
+            var compilation = Compile(source);
+            var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Box`1")!.GetMembers(methodName).Single();
+            var preparation = Prepare(compilation, method);
+            Assert.That(preparation.Entry.CallableId, Is.EqualTo(SemanticClaimIdentity.CreateCallableId(method)));
+            Assert.That(preparation.Total, Is.Not.Null);
+        }
+    }
+
     private static void CheckAccessor(string source, bool getter)
     {
         ArgumentNullException.ThrowIfNull(source);
