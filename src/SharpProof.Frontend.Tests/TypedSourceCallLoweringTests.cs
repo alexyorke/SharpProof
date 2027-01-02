@@ -2619,7 +2619,7 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [Test]
-    public void AnArrayLoopCanLowerAtTheRootAndInlineItsEnumeratorIntoACaller()
+    public void AnArrayLoopCanLowerAtTheRootWithoutInliningItsEnumeratorIntoACaller()
     {
         const string body = "{ int n = 0; foreach (var item in data) n += item; return n; }";
         using var root = TypedProgramSubject.Create("int Target(int[] data) " + body);
@@ -2631,9 +2631,9 @@ public sealed class TypedSourceCallLoweringTests
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
 
-        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
 
-        Assert.That(calls.Any(call => caller.Factory.GetString(caller.Factory.GetMemberInfo(call.Member).Name).Contains("GetEnumerator")), Is.True);
+        Assert.That(caller.Factory.GetString(caller.Factory.GetMemberInfo(call.Member).Name), Does.Contain("Sum"));
     }
 
     [TestCase("string", "n += k.Length;")]

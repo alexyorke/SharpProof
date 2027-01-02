@@ -67,7 +67,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private bool CanWidenArray(IConversionOperation upcast)
     {
         return upcast.Parent is not IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" } ||
-            _context.AdmitsUnknownInitializerCalls || AllowOpaqueCalls;
+            _context.AdmitsUnknownInitializerCalls || (!AdmitsArrayWidening && AllowOpaqueCalls);
     }
 
     private bool AdmitElementwiseArray(IOperation array)
