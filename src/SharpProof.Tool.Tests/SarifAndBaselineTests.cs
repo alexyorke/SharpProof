@@ -118,6 +118,56 @@ public sealed class SarifAndBaselineTests
     }
 
     [Test]
+    public async Task LoadExplainableAsyncFailsClosedWhenOnlyOneCompanionEvidenceFileExists()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-evidence-partial-");
+        try
+        {
+            var response = CreateResponse("C.cs", [("c-proven", WorkerClaimOutcome.Proven, WorkerClaimReason.None, [])]);
+            var resultJson = WorkerProtocolJson.SerializeResponse(response);
+
+            // Positive control: standalone result.json with neither companion file is still accepted.
+            var standaloneDir = Directory.CreateDirectory(Path.Combine(root.FullName, "standalone")).FullName;
+            var standaloneResult = Path.Combine(standaloneDir, "result.json");
+            await File.WriteAllTextAsync(standaloneResult, resultJson, ct);
+            var loaded = await EvidenceSet.LoadExplainableAsync(standaloneResult, null, null, ct);
+            Assert.That(loaded.ClaimResults, Has.Length.EqualTo(1));
+            Assert.That(loaded.ClaimResults[0].ClaimId, Is.EqualTo("c-proven"));
+
+            // Negative control 1: result.json + request.json without compiler-manifest.json must fail closed.
+            var requestOnlyDir = Directory.CreateDirectory(Path.Combine(root.FullName, "request-only")).FullName;
+            var requestOnlyResult = Path.Combine(requestOnlyDir, "result.json");
+            await File.WriteAllTextAsync(requestOnlyResult, resultJson, ct);
+            var requestJson = WorkerProtocolJson.SerializeRequest(
+                new WorkerVerifyRequest
+                {
+                    CompilerManifest = new WorkerFileReference { Path = "compiler-manifest.json", Sha256 = new string('a', 64) },
+                }
+            );
+            await File.WriteAllTextAsync(Path.Combine(requestOnlyDir, "request.json"), requestJson, ct);
+            await Assert.ThatAsync(
+                async () => await EvidenceSet.LoadExplainableAsync(requestOnlyResult, null, null, ct),
+                Throws.TypeOf<FileNotFoundException>()
+            );
+
+            // Negative control 2: result.json + compiler-manifest.json without request.json must fail closed.
+            var manifestOnlyDir = Directory.CreateDirectory(Path.Combine(root.FullName, "manifest-only")).FullName;
+            var manifestOnlyResult = Path.Combine(manifestOnlyDir, "result.json");
+            await File.WriteAllTextAsync(manifestOnlyResult, resultJson, ct);
+            await File.WriteAllTextAsync(Path.Combine(manifestOnlyDir, "compiler-manifest.json"), "{}", ct);
+            await Assert.ThatAsync(
+                async () => await EvidenceSet.LoadExplainableAsync(manifestOnlyResult, null, null, ct),
+                Throws.TypeOf<InvalidDataException>()
+            );
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
     public async Task BaselineRatchetRoundTripsAndEnforcesAllRegressionAndResolutionRules()
     {
         var ct = TestContext.CurrentContext.CancellationToken;
