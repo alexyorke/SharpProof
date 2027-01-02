@@ -317,6 +317,115 @@ public sealed class DocumentedValidationParserTests
         Assert.That(document.Declarations("POST", "/bulk-inline", "rate", DeclarationScope.Elements)[0].Schema.Maximum, Is.EqualTo(3));
     }
 
+    [Test]
+    public void LocalSchemaReferencesAreResolvedInParametersPropertiesAndChains()
+    {
+        const string json = """
+            {"openapi":"3.1.0","paths":{
+              "/p":{"get":{"parameters":[
+                {"name":"size","in":"query","schema":{"$ref":"#/components/schemas/PageSize"}},
+                {"name":"limit","in":"query","schema":{"$ref":"#/components/schemas/LimitAlias"}},
+                {"name":"note","in":"query","schema":{"$ref":"#/components/schemas/NullableNote"}}
+              ]}},
+              "/items":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CreateItemAlias"}}}}}},
+              "/bulk":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"array","items":{"$ref":"#/components/schemas/ItemAlias"}}}}}}}
+            },
+            "components":{"schemas":{
+              "PageSize":{"type":"integer","minimum":1,"maximum":100},
+              "LimitAlias":{"$ref":"#/components/schemas/PageSize"},
+              "NullableNote":{"type":"string","nullable":true},
+              "Quantity":{"type":"integer","minimum":1,"maximum":50},
+              "QuantityAlias":{"$ref":"#/components/schemas/Quantity"},
+              "CreateItem":{"type":"object","properties":{"quantity":{"$ref":"#/components/schemas/Quantity"},"aliasQuantity":{"$ref":"#/components/schemas/QuantityAlias"}}},
+              "CreateItemAlias":{"$ref":"#/components/schemas/CreateItem"},
+              "ItemAlias":{"$ref":"#/components/schemas/CreateItem"}
+            }}}
+            """;
+        var document = OpenApiDocumentReader.Find(
+            ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("openapi.json", json)),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(document, Is.Not.Null);
+        using (Assert.EnterMultipleScope())
+        {
+            Known(document!, "size", 1, 100);
+            Known(document!, "limit", 1, 100);
+            Nullable(document!, "note");
+            Assert.That(document!.TryGetParameter("GET", "/p", "note", out var note), Is.True);
+            Assert.That(note.Unknown, Is.False);
+
+            var quantity = document.Declarations("POST", "/items", "quantity", DeclarationScope.Members);
+            Assert.That(quantity, Has.Length.EqualTo(1));
+            Assert.That(quantity[0].Schema.Unknown, Is.False);
+            Assert.That(quantity[0].Schema.Minimum, Is.EqualTo(1));
+            Assert.That(quantity[0].Schema.Maximum, Is.EqualTo(50));
+
+            var aliasQuantity = document.Declarations("POST", "/items", "aliasQuantity", DeclarationScope.Members);
+            Assert.That(aliasQuantity, Has.Length.EqualTo(1));
+            Assert.That(aliasQuantity[0].Schema.Unknown, Is.False);
+            Assert.That(aliasQuantity[0].Schema.Minimum, Is.EqualTo(1));
+            Assert.That(aliasQuantity[0].Schema.Maximum, Is.EqualTo(50));
+
+            var bulkQuantity = document.Declarations("POST", "/bulk", "quantity", DeclarationScope.Elements);
+            Assert.That(bulkQuantity, Has.Length.EqualTo(1));
+            Assert.That(bulkQuantity[0].Schema.Unknown, Is.False);
+            Assert.That(bulkQuantity[0].Schema.Minimum, Is.EqualTo(1));
+            Assert.That(bulkQuantity[0].Schema.Maximum, Is.EqualTo(50));
+        }
+    }
+
+    [Test]
+    public void UnsafeSchemaReferencesStayUnknown()
+    {
+        const string json = """
+            {"openapi":"3.1.0","paths":{
+              "/p":{"get":{"parameters":[
+                {"name":"selfCycle","in":"query","schema":{"$ref":"#/components/schemas/Self"}},
+                {"name":"twoCycle","in":"query","schema":{"$ref":"#/components/schemas/CycleA"}},
+                {"name":"missing","in":"query","schema":{"$ref":"#/components/schemas/DoesNotExist"}},
+                {"name":"external","in":"query","schema":{"$ref":"https://example.com/External.json"}},
+                {"name":"siblingBound","in":"query","schema":{"$ref":"#/components/schemas/PageSize","minimum":10}},
+                {"name":"siblingNull","in":"query","schema":{"$ref":"#/components/schemas/PageSize","nullable":true}},
+                {"name":"chainToCycle","in":"query","schema":{"$ref":"#/components/schemas/ChainCycle"}},
+                {"name":"chainToSibling","in":"query","schema":{"$ref":"#/components/schemas/ChainSibling"}},
+                {"name":"composed","in":"query","schema":{"$ref":"#/components/schemas/AnyOfInt"}}
+              ]}},
+              "/cyclicBody":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CycleA"}}}}}},
+              "/siblingBody":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Item","description":"extra"}}}}}}
+            },
+            "components":{"schemas":{
+              "PageSize":{"type":"integer","minimum":1,"maximum":100},
+              "Self":{"$ref":"#/components/schemas/Self"},
+              "CycleA":{"$ref":"#/components/schemas/CycleB"},
+              "CycleB":{"$ref":"#/components/schemas/CycleA"},
+              "ChainCycle":{"$ref":"#/components/schemas/CycleA"},
+              "ChainSibling":{"$ref":"#/components/schemas/PageSize","maximum":5},
+              "AnyOfInt":{"anyOf":[{"type":"integer","minimum":1}]},
+              "Item":{"type":"object","properties":{"count":{"type":"integer","minimum":1,"maximum":5}}}
+            }}}
+            """;
+        var document = OpenApiDocumentReader.Find(
+            ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("openapi.json", json)),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(document, Is.Not.Null);
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var name in new[]
+            {
+                "selfCycle", "twoCycle", "missing", "external",
+                "siblingBound", "siblingNull", "chainToCycle", "chainToSibling", "composed"
+            })
+            {
+                Unknown(document!, name);
+            }
+            Assert.That(document!.Declarations("POST", "/cyclicBody", "count", DeclarationScope.Members), Is.Empty);
+            Assert.That(document.Declarations("POST", "/siblingBody", "count", DeclarationScope.Members), Is.Empty);
+        }
+    }
+
     private static void Known(OpenApiDocument document, string name, long? minimum, long? maximum)
     {
         Assert.That(document.TryGetParameter("GET", "/p", name, out var schema), Is.True, name);

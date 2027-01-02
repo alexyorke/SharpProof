@@ -462,6 +462,56 @@ public sealed class DocumentedValidationEndpointTests
     }
 
     [Test]
+    public async Task RequestBodyPropertyWithLocalSchemaRefIsCompared()
+    {
+        const string openApi = """
+            {"openapi":"3.0.1","paths":{"/items":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CreateItem"}}}}}}},"components":{"schemas":{"Quantity":{"type":"integer","minimum":1,"maximum":100},"QuantityAlias":{"$ref":"#/components/schemas/Quantity"},"CreateItem":{"type":"object","properties":{"quantity":{"$ref":"#/components/schemas/QuantityAlias"}}}}}}
+            """;
+        const string unguarded = """
+            public sealed class CreateItemRequest
+            {
+                public int Quantity { get; set; }
+            }
+            public sealed class CreateItemEndpoint : Endpoint<CreateItemRequest>
+            {
+                public override void Configure() { Post("/items"); }
+                public override Task HandleAsync(CreateItemRequest req, CancellationToken ct) => Task.CompletedTask;
+            }
+            """;
+        var unguardedDiagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + unguarded,
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", openApi)
+        );
+        AnalyzerTestHost.AssertIds(unguardedDiagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(
+            unguardedDiagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items"
+        );
+
+        const string guarded = """
+            public sealed class CreateItemRequest
+            {
+                [System.ComponentModel.DataAnnotations.Range(1, 100)]
+                public int Quantity { get; set; }
+            }
+            public sealed class CreateItemEndpoint : Endpoint<CreateItemRequest>
+            {
+                public override void Configure() { Post("/items"); }
+                public override Task HandleAsync(CreateItemRequest req, CancellationToken ct) => Task.CompletedTask;
+            }
+            """;
+        var guardedDiagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + Startup("c.Validation.EnableDataAnnotationsSupport = true;") + guarded,
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", openApi)
+        );
+        AnalyzerTestHost.AssertIds(guardedDiagnostics, []);
+    }
+
+    [Test]
     public async Task AnEndpointWithoutARequestHasNoPropertiesToCompare()
     {
         const string source = """

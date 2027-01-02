@@ -200,7 +200,7 @@ internal static class OpenApiDocumentReader
                     continue;
                 }
 
-                var inherited = Parameters(item);
+                var inherited = Parameters(item, schemas);
                 foreach (var verb in Verbs)
                 {
                     if (item.TryGetValue(verb, out var operation) && operation is Dictionary<string, object?> body)
@@ -208,7 +208,7 @@ internal static class OpenApiDocumentReader
                         var key = OpenApiDocument.Key(verb, HttpEntryCatalog.NormalizeRoute(path));
                         var source = new OpenApiOperationSource(
                             name,
-                            inherited.SetItems(Parameters(body)),
+                            inherited.SetItems(Parameters(body, schemas)),
                             RequestBody(body, schemas),
                             RequestBodyElements(body, schemas));
                         operations[key] = operations.TryGetValue(key, out var existing)
@@ -230,7 +230,9 @@ internal static class OpenApiDocumentReader
                 : null;
     }
 
-    private static ImmutableDictionary<(string Name, string Source), OpenApiSchema> Parameters(Dictionary<string, object?> operation)
+    private static ImmutableDictionary<(string Name, string Source), OpenApiSchema> Parameters(
+        Dictionary<string, object?> operation,
+        Dictionary<string, object?>? schemas)
     {
         var parameters = ImmutableDictionary.CreateBuilder<(string Name, string Source), OpenApiSchema>();
         if (!operation.TryGetValue("parameters", out var list) || list is not List<object?> items)
@@ -249,7 +251,7 @@ internal static class OpenApiDocumentReader
 
             var source = parameter.TryGetValue("in", out var location) && location is string text ? text : string.Empty;
             parameters[(parameterName.ToUpperInvariant(), source)] = parameter.TryGetValue("schema", out var schema)
-                ? ReadSchema(schema)
+                ? ReadSchema(schema, schemas)
                 : new OpenApiSchema(null, null, false, true);
         }
 
@@ -299,7 +301,7 @@ internal static class OpenApiDocumentReader
         {
             foreach (var property in propertySchemas)
             {
-                AddProperty(properties, property.Key, ReadSchema(property.Value));
+                AddProperty(properties, property.Key, ReadSchema(property.Value, schemas));
             }
         }
 
@@ -352,30 +354,40 @@ internal static class OpenApiDocumentReader
 
     private static Dictionary<string, object?>? Resolve(object? schema, Dictionary<string, object?>? schemas)
     {
-        if (schema is not Dictionary<string, object?> direct)
+        if (schema is not Dictionary<string, object?> current)
         {
             return null;
         }
 
-        if (!direct.TryGetValue("$ref", out var reference))
+        HashSet<string>? visited = null;
+        while (current.TryGetValue("$ref", out var reference))
         {
-            return direct;
+            if (current.Count > 1 ||
+                reference is not string referenceText ||
+                !referenceText.StartsWith(SchemaReferencePrefix, StringComparison.Ordinal) ||
+                schemas is null)
+            {
+                return null;
+            }
+
+            var targetName = referenceText.Substring(SchemaReferencePrefix.Length);
+            visited ??= new HashSet<string>(StringComparer.Ordinal);
+            if (!visited.Add(targetName) ||
+                !schemas.TryGetValue(targetName, out var target) ||
+                target is not Dictionary<string, object?> resolved)
+            {
+                return null;
+            }
+
+            current = resolved;
         }
 
-        return reference is string referenceText &&
-            referenceText.StartsWith(SchemaReferencePrefix, StringComparison.Ordinal) &&
-            schemas is not null &&
-            schemas.TryGetValue(referenceText.Substring(SchemaReferencePrefix.Length), out var target) &&
-            target is Dictionary<string, object?> resolved &&
-            !resolved.ContainsKey("$ref")
-                ? resolved
-                : null;
+        return current;
     }
 
-    private static OpenApiSchema ReadSchema(object? value)
+    private static OpenApiSchema ReadSchema(object? value, Dictionary<string, object?>? schemas)
     {
-        if (value is not Dictionary<string, object?> schema ||
-            schema.ContainsKey("$ref") ||
+        if (Resolve(value, schemas) is not { } schema ||
             schema.ContainsKey("allOf") ||
             schema.ContainsKey("anyOf") ||
             schema.ContainsKey("oneOf") ||
