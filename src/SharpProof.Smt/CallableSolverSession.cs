@@ -98,13 +98,16 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
             {
                 return BackendCheckResult.Unknown(BackendFailureReason.Incomplete);
             }
+            var smallReferencesIndex = -1;
             if (status == Status.SATISFIABLE && SmallReferenceWitnesses(query, meter) is { } smallReferences)
             {
+                smallReferencesIndex = selectors.Count;
                 selectors.Add(smallReferences);
                 status = Check(selectors, meter);
                 if (status != Status.SATISFIABLE)
                 {
-                    selectors.RemoveAt(selectors.Count - 1);
+                    selectors.RemoveAt(smallReferencesIndex);
+                    smallReferencesIndex = -1;
                     status = Check(selectors, meter);
                 }
             }
@@ -118,6 +121,11 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
                     {
                         selectors.Add(nominal);
                         var retry = Check(selectors, meter);
+                        if (retry == Status.UNSATISFIABLE && smallReferencesIndex >= 0)
+                        {
+                            selectors.RemoveAt(smallReferencesIndex);
+                            retry = Check(selectors, meter);
+                        }
                         if (retry == Status.SATISFIABLE)
                         { return CreateModel(query, meter); }
                         if (retry == Status.UNKNOWN)
