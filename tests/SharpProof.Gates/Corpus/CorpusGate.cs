@@ -351,18 +351,17 @@ internal static class CorpusGate
 
         failures.AddRange(
             ValidateMetamorphicConsistency(cases, observations));
-        var cacheFailures = await VerifyCacheReplayAsync(
+        var cacheReplayTask = VerifyCacheReplayAsync(
                 cases,
                 observations,
-                cancellationToken)
-            .ConfigureAwait(false);
-        failures.AddRange(cacheFailures);
-        var replayFailures = await VerifyFreshReplayAsync(
+                cancellationToken);
+        var freshReplayTask = VerifyFreshReplayAsync(
                 cases,
                 observations,
-                cancellationToken)
-            .ConfigureAwait(false);
-        failures.AddRange(replayFailures);
+                cancellationToken);
+        await Task.WhenAll(cacheReplayTask, freshReplayTask).ConfigureAwait(false);
+        failures.AddRange(cacheReplayTask.Result);
+        failures.AddRange(freshReplayTask.Result);
 
         var casesById = casesByIdBuilder.ToImmutable();
         var unknownCount = 0;
@@ -714,13 +713,17 @@ internal static class CorpusGate
         ImmutableArray<CorpusCase> syntheticCases,
         CancellationToken cancellationToken)
     {
-        var observations = ImmutableArray.CreateBuilder<CorpusObservation>(syntheticCases.Length);
-        foreach (var item in syntheticCases)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            observations.Add(await ObserveCaseAsync(item, cancellationToken).ConfigureAwait(false));
-        }
-        return observations.ToImmutable();
+        var observations = new CorpusObservation[syntheticCases.Length];
+        var maxConcurrency = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        await Parallel.ForAsync(
+            0,
+            syntheticCases.Length,
+            new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = cancellationToken },
+            async (index, ct) =>
+            {
+                observations[index] = await ObserveCaseAsync(syntheticCases[index], ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        return [.. observations];
     }
 
     private static CorpusObservation Observe(
@@ -776,36 +779,42 @@ internal static class CorpusGate
     {
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(firstPass.IsDefault, nameof(firstPass), "Array must be initialized.");
+        var selected = cases.Where(static item => item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
         var byId = firstPass.ToImmutableDictionary(
             static observation => observation.CaseId,
             StringComparer.Ordinal);
-        var failures = ImmutableArray.CreateBuilder<string>();
-        foreach (var item in cases.Where(static item => item.Origin == CorpusOrigin.SyntheticMetamorphic))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var compilation = AnalyzerGateHost.CreateCompilation(
-                item.Source,
-                $"CacheReplay_{item.SeedId}");
-            var nativeOutcome = byId[item.Id].NativeOutcome;
-            var first = Observe(
-                item,
-                await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
-                        compilation,
-                        item.Mode,
-                        cancellationToken)
-                    .ConfigureAwait(false),
-                nativeOutcome);
-            var second = Observe(
-                item,
-                await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
-                        compilation,
-                        item.Mode,
-                        cancellationToken)
-                    .ConfigureAwait(false),
-                nativeOutcome);
-            failures.AddRange(CorpusObservationComparison.CompareCached(byId[item.Id], first, second));
-        }
-        return failures.ToImmutable();
+        var perCase = new ImmutableArray<string>[selected.Length];
+        var maxConcurrency = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        await Parallel.ForAsync(
+            0,
+            selected.Length,
+            new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = cancellationToken },
+            async (index, ct) =>
+            {
+                var item = selected[index];
+                var compilation = AnalyzerGateHost.CreateCompilation(
+                    item.Source,
+                    $"CacheReplay_{item.SeedId}");
+                var nativeOutcome = byId[item.Id].NativeOutcome;
+                var first = Observe(
+                    item,
+                    await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
+                            compilation,
+                            item.Mode,
+                            ct)
+                        .ConfigureAwait(false),
+                    nativeOutcome);
+                var second = Observe(
+                    item,
+                    await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
+                            compilation,
+                            item.Mode,
+                            ct)
+                        .ConfigureAwait(false),
+                    nativeOutcome);
+                perCase[index] = CorpusObservationComparison.CompareCached(byId[item.Id], first, second);
+            }).ConfigureAwait(false);
+        return [.. perCase.SelectMany(static items => items)];
     }
 
     private static async Task<ImmutableArray<string>> VerifyFreshReplayAsync(
@@ -820,13 +829,17 @@ internal static class CorpusGate
         var expected = firstPass.ToImmutableDictionary(
             static observation => observation.CaseId,
             StringComparer.Ordinal);
-        var observations = ImmutableArray.CreateBuilder<CorpusObservation>(selected.Length);
-        foreach (var item in selected)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            observations.Add(await ReplayCaseAsync(item, expected[item.Id].NativeOutcome, cancellationToken).ConfigureAwait(false));
-        }
-        return CorpusObservationComparison.CompareFresh(expected, observations);
+        var observations = new CorpusObservation[selected.Length];
+        var maxConcurrency = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        await Parallel.ForAsync(
+            0,
+            selected.Length,
+            new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = cancellationToken },
+            async (index, ct) =>
+            {
+                observations[index] = await ReplayCaseAsync(selected[index], expected[selected[index].Id].NativeOutcome, ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        return CorpusObservationComparison.CompareFresh(expected, [.. observations]);
     }
 
     private static async Task<ImmutableDictionary<string, CorpusObservation>> LoadSnapshotAsync(
