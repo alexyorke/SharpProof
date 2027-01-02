@@ -194,12 +194,14 @@ internal sealed class CompilerSemanticSession
         var hasNonNamedPrecondition = false;
         HashSet<string>? candidateNames = null;
         HashSet<SyntaxToken>? declarationTokens = null;
+        var hasGlobalUsingAlias = HasGlobalUsingAlias();
 
         foreach (var tree in Compilation.SyntaxTrees)
         {
             _cancellationToken.ThrowIfCancellationRequested();
             if (!TryScanTreePreconditionCandidates(
                     tree,
+                    hasGlobalUsingAlias,
                     exactSourcePreconditions,
                     ref hasNonNamedPrecondition,
                     ref candidateNames,
@@ -261,15 +263,33 @@ internal sealed class CompilerSemanticSession
         return false;
     }
 
+    private bool HasGlobalUsingAlias()
+    {
+        foreach (var tree in Compilation.SyntaxTrees)
+        {
+            _cancellationToken.ThrowIfCancellationRequested();
+            if (tree.GetRoot(_cancellationToken) is CompilationUnitSyntax unit)
+            {
+                foreach (var directive in unit.Usings)
+                {
+                    if (directive.Alias != null && directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+                    { return true; }
+                }
+            }
+        }
+        return false;
+    }
+
     private bool TryScanTreePreconditionCandidates(
         SyntaxTree tree,
+        bool hasGlobalUsingAlias,
         HashSet<IMethodSymbol> exactSourcePreconditions,
         ref bool hasNonNamedPrecondition,
         ref HashSet<string>? candidateNames,
         ref HashSet<SyntaxToken>? declarationTokens)
     {
         var root = tree.GetRoot(_cancellationToken);
-        var hasUsingAlias = false;
+        var hasUsingAlias = hasGlobalUsingAlias;
         SemanticModel? model = null;
         HashSet<SyntaxNode>? checkedOwners = null;
 
