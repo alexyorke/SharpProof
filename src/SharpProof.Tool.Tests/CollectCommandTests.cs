@@ -153,62 +153,17 @@ public sealed class CollectCommandTests
         Directory.CreateDirectory(root);
         try
         {
-            var sourcePath = Path.Combine(root, "Subject.cs");
-            await File.WriteAllTextAsync(sourcePath, "public class Subject {}", new UTF8Encoding(false), ct);
-            var inlineOut = Path.Combine(root, "inline-manifest.json");
-            var shortOut = Path.Combine(root, "short-manifest.json");
-
-            using var stdout = new StringWriter();
-            using var stderr = new StringWriter();
-            var inlineExit = await DeveloperCommands.RunAsync(
-                [
-                    "collect",
-                    "--output=" + inlineOut,
-                    "--assembly-name=InlineSubject",
-                    "--target-framework=net472",
-                    "--source=" + sourcePath,
-                    "--reference=" + typeof(object).Assembly.Location,
-                    "--define=A",
-                    "--define=B;C",
-                ],
-                stdout,
-                stderr,
-                ct
-            );
-            var shortExit = await DeveloperCommands.RunAsync(
-                [
-                    "collect",
-                    "-o",
-                    shortOut,
-                    "--assembly-name",
-                    "ShortSubject",
-                    "--target-framework",
-                    "net472",
-                    "--source",
-                    sourcePath,
-                    "--reference",
-                    typeof(object).Assembly.Location,
-                ],
-                stdout,
-                stderr,
-                ct
-            );
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(inlineExit, Is.Zero, stderr.ToString());
-                Assert.That(shortExit, Is.Zero, stderr.ToString());
-                Assert.That(await File.ReadAllTextAsync(inlineOut, ct), Does.Contain("InlineSubject"));
-                Assert.That(await File.ReadAllTextAsync(shortOut, ct), Does.Contain("ShortSubject"));
-            }
+            var src = Path.Combine(root, "Subject.cs");
+            await File.WriteAllTextAsync(src, "public class Subject {}", new UTF8Encoding(false), ct);
+            var (inlineOut, shortOut, refLoc) = (Path.Combine(root, "inline-manifest.json"), Path.Combine(root, "short-manifest.json"), typeof(object).Assembly.Location);
+            using StringWriter stdout = new(), stderr = new();
+            var inlineExit = await DeveloperCommands.RunAsync(["collect", "--output=" + inlineOut, "--assembly-name=InlineSubject", "--target-framework=net472", "--source=" + src, "--reference=" + refLoc, "--define=A", "--define=B;C"], stdout, stderr, ct);
+            var shortExit = await DeveloperCommands.RunAsync(["collect", "-o", shortOut, "--assembly-name", "ShortSubject", "--target-framework", "net472", "--source", src, "--reference", refLoc], stdout, stderr, ct);
+            Assert.That((inlineExit, shortExit), Is.EqualTo((0, 0)), stderr.ToString());
+            Assert.That(await File.ReadAllTextAsync(inlineOut, ct), Does.Contain("InlineSubject"));
+            Assert.That(await File.ReadAllTextAsync(shortOut, ct), Does.Contain("ShortSubject"));
         }
-        finally
-        {
-            if (Directory.Exists(root))
-            {
-                Directory.Delete(root, recursive: true);
-            }
-        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
     }
 
     [TestCase("--output|a.json|-o|b.json|--assembly-name|S|--source|S.cs", "Duplicate option --output")]
@@ -219,13 +174,8 @@ public sealed class CollectCommandTests
     public async Task CollectRejectsAmbiguousOrDuplicateSingleOptions(string command, string diagnostic)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var ct = TestContext.CurrentContext.CancellationToken;
-        using var stdout = new StringWriter();
-        using var stderr = new StringWriter();
-
-        var exitCode = await DeveloperCommands.RunAsync(["collect", .. command.Split('|')], stdout, stderr, ct);
-
-        Assert.That(exitCode, Is.EqualTo(2));
+        using StringWriter stdout = new(), stderr = new();
+        Assert.That(await DeveloperCommands.RunAsync(["collect", .. command.Split('|')], stdout, stderr, TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
         Assert.That(stderr.ToString(), Does.Contain(diagnostic));
     }
 }
