@@ -137,7 +137,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (target is IImplicitIndexerReferenceOperation
             { IndexerSymbol: IPropertySymbol { GetMethod: { ReturnsByRef: true } indexer } } implicitTarget &&
             CSharpOperationSemantics.IsBoundFrameworkType(indexer.ContainingType, "System.Span`1", _context.Compilation ?? implicitTarget.SemanticModel?.Compilation) &&
-            ImplicitIndexerRead(implicitTarget, block, depth) is { } old)
+            ImplicitIndexerAccess(implicitTarget, block, depth) is { } old)
         { return MutateDereference(operation, indexer, block, depth, IrOpaqueCallEffects.Writes, old); }
         var element = target switch
         {

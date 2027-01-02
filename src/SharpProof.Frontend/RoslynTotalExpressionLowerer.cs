@@ -1030,11 +1030,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (operation is IImplicitIndexerReferenceOperation slice && LowerSlice(slice, block, depth) is { } sliced)
         { return sliced; }
         if (operation is IImplicitIndexerReferenceOperation implicitIndexer &&
-            ImplicitIndexerRead(implicitIndexer, block, depth) is { } indexed)
+            ImplicitIndexerAccess(implicitIndexer, block, depth) is { } indexed)
         { return indexed; }
-        if (operation is ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation builderTarget } builderStore &&
-            StringBuilderFromEndStore(builderStore, builderTarget, block, depth) is { } storedCharacter)
-        { return storedCharacter; }
+        if (operation is ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation indexerTarget } indexerStore &&
+            ImplicitIndexerAccess(indexerTarget, block, depth, indexerStore) is { } storedElement)
+        { return storedElement; }
         if (TryLowerUserOperator(operation, block, depth) is { } userOperatorResult)
         { return userOperatorResult; }
         if (operation is IParameterReferenceOperation primaryRead &&

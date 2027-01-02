@@ -28,7 +28,7 @@ public sealed class ListStateDomainBoundaryTests
     [TestCase("void Target(System.Collections.Generic.List<object> data, object value) { data[^2] = value; }", true)]
     [TestCase("void Target(System.Collections.Generic.List<int> data, int n) { data[^1] = n; }", true)]
     [TestCase("void Target(System.Collections.Generic.List<Item> data, Item value) { data[^1] = value; } public interface Item { }", true)]
-    [TestCase("void Target(System.Collections.Generic.IList<object> data, object value) { data[^1] = value; }", false)]
+    [TestCase("void Target(System.Collections.Generic.IList<object> data, object value) { data[^1] = value; }", true)]
     [TestCase("void Target(System.Collections.Generic.List<object> data, object value, int n) { data[^n] = value; }", true)]
     public void FromEndStoreRequiresModeledListStorage(string member, bool exact)
     {

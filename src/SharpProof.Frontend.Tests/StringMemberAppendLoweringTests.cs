@@ -26,7 +26,7 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("void Target(System.Collections.Generic.List<string> d) { d[^1] = d[^1].TrimEnd(); }")]
     [TestCase("void Target(System.Collections.Generic.List<string> d, nint n) { d[^1] = (n + 1).ToString(); }")]
     [TestCase("void Target(System.Collections.Generic.List<string> d, int n, string s) { d[^n] = s; }")]
-    [TestCase("void Target(System.Collections.Generic.IList<string> d, string s) { d[^1] = s; }", false)]
+    [TestCase("void Target(System.Collections.Generic.IList<string> d, string s) { d[^1] = s; }", true)]
     [TestCase("void Target(System.Collections.Generic.List<string> d, string s) { d[^2] += s; }")]
     [TestCase("void Target(System.Collections.Generic.List<string> d, bool c) { d[^1] = c ? \"a\" : \"b\"; }", false)]
     [TestCase("string Target(System.Collections.Generic.List<string> d, string s) => d[^1] += \", \" + s;")]
