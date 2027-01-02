@@ -112,17 +112,22 @@ internal static partial class AnalyzerFeaturePipeline
             rejectedCallableApi, method, session, context.ReportDiagnostic, context.CancellationToken);
         var selection = GetSelection(
             method, session, context.ReportDiagnostic, context.CancellationToken);
-        if (IsConcreteSemicolonAccessor(method, context.CancellationToken) &&
-            selection.Any)
+        var isConcreteSemicolonAccessor =
+            IsConcreteSemicolonAccessor(method, context.CancellationToken);
+        if (!selection.Any ||
+            (!isConcreteSemicolonAccessor && !IsAbstractOrExtern(method)))
         {
-            if (TryRecordSuppressed(method, selection, session))
-            {
-                return;
-            }
+            return;
+        }
 
-            if (AutoPropertyFacts.IsAccessor(
-                    method,
-                    context.CancellationToken))
+        if (TryRecordSuppressed(method, selection, session))
+        {
+            return;
+        }
+
+        if (isConcreteSemicolonAccessor)
+        {
+            if (method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet)
             {
                 var declaration = method.DeclaringSyntaxReferences
                     .FirstOrDefault()?
@@ -139,67 +144,56 @@ internal static partial class AnalyzerFeaturePipeline
                 }
                 return;
             }
-
-            session.RegisterSelectedSemicolonAccessor(method);
         }
-        if (!IsAbstractOrExtern(method) || !selection.Any)
+        else
         {
-            return;
-        }
-
-        if (TryRecordSuppressed(method, selection, session))
-        {
-            return;
-        }
-        if (TryRecordRejectedContractAbstention(
-                method,
-                rejectedContractApi,
-                session))
-        {
-            return;
-        }
-        var contractSource = session.ResolveContractSource(method);
-        if (IsAbstractOrExtern(method) &&
-            contractSource.UsesCompanion &&
-            contractSource.Failure == ContractBindingFailure.None &&
-            !contractSource.HasValidDirectClause)
-        {
-            session.RecordSemanticOutcome(
-                method,
-                AnalyzerSemanticOutcome.NotApplicable);
-            return;
-        }
-        if (!selection.Contracts &&
-            selection.Effects &&
-            session.ResolveEffectContract(method) is
-            { Kind: EffectContractResolutionKind.Valid })
-        {
-            var outcome = EffectContractDiagnostics.Analyze(
-                method,
-                method.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken),
-                session,
-                context.ReportDiagnostic,
-                context.CancellationToken);
-            session.RecordSemanticOutcome(
-                method,
-                outcome == AnalyzerSemanticOutcome.NotApplicable
-                    ? AnalyzerSemanticOutcome.Proven
-                : outcome);
-            return;
-        }
-        if (!selection.Contracts && selection.Effects)
-        {
-            ReportSelectedAnalysisIncomplete(
-                context.ReportDiagnostic,
-                AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(
+            if (TryRecordRejectedContractAbstention(
                     method,
-                    context.CancellationToken),
-                method.Name,
-                "BodylessEffectContractNotEnforced");
-            session.RecordSemanticOutcome(
-                method,
-                AnalyzerSemanticOutcome.NotApplicable);
-            return;
+                    rejectedContractApi,
+                    session))
+            {
+                return;
+            }
+            var contractSource = session.ResolveContractSource(method);
+            if (contractSource.UsesCompanion &&
+                contractSource.Failure == ContractBindingFailure.None &&
+                !contractSource.HasValidDirectClause)
+            {
+                session.RecordSemanticOutcome(
+                    method,
+                    AnalyzerSemanticOutcome.NotApplicable);
+                return;
+            }
+            if (!selection.Contracts && selection.Effects)
+            {
+                if (session.ResolveEffectContract(method) is
+                    { Kind: EffectContractResolutionKind.Valid })
+                {
+                    var outcome = EffectContractDiagnostics.Analyze(
+                        method,
+                        method.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken),
+                        session,
+                        context.ReportDiagnostic,
+                        context.CancellationToken);
+                    session.RecordSemanticOutcome(
+                        method,
+                        outcome == AnalyzerSemanticOutcome.NotApplicable
+                            ? AnalyzerSemanticOutcome.Proven
+                            : outcome);
+                    return;
+                }
+                ReportSelectedAnalysisIncomplete(
+                    context.ReportDiagnostic,
+                    AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(
+                        method,
+                        context.CancellationToken),
+                    method.Name,
+                    "BodylessEffectContractNotEnforced");
+                session.RecordSemanticOutcome(
+                    method,
+                    AnalyzerSemanticOutcome.NotApplicable);
+                return;
+            }
         }
         ReportSelectedAnalysisIncomplete(
             context.ReportDiagnostic,
@@ -427,27 +421,6 @@ internal static partial class AnalyzerFeaturePipeline
                 session,
                 context.ReportDiagnostic,
                 context.CancellationToken));
-    }
-
-    internal static void ReconcileSelectedSemicolonAccessors(
-        CompilationAnalysisContext context,
-        AnalyzerSession session)
-    {
-        session = RepositoryParameterGuard.NotNull(session, nameof(session));
-        foreach (var method in session.GetUnrecordedSelectedSemicolonAccessors())
-        {
-            context.CancellationToken.ThrowIfCancellationRequested();
-            ReportSelectedAnalysisIncomplete(
-                context.ReportDiagnostic,
-                AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(
-                    method,
-                    context.CancellationToken),
-                method.Name,
-                "MissingOperationRoot");
-            session.RecordSemanticOutcome(
-                method,
-                AnalyzerSemanticOutcome.Abstained);
-        }
     }
 
     private static bool IsNestedCallable(IMethodSymbol method)
