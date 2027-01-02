@@ -103,6 +103,47 @@ public sealed class WorkerVcLoopInvariantTests
                 while (i < n) { i++; }
                 return i;
             }
+            [DoesNotThrow]
+            public static int ReverseSum([NonNull] int[] values) {
+                var total = 0;
+                for (var i = values.Length - 1; i >= 0; i--) { total += values[i]; }
+                return total;
+            }
+            [DoesNotThrow]
+            public static int ReverseSumOutOfBounds([NonNull] int[] values) {
+                var total = 0;
+                for (var i = values.Length; i >= 0; i--) { total += values[i]; }
+                return total;
+            }
+            [EnforcePure]
+            public static int ReverseGuardedWrite(int n) {
+                Contract.Requires(n >= 0);
+                var total = 0;
+                for (var i = n - 1; i >= 0; i--) {
+                    if (i >= n) { s_counter = i; }
+                    total++;
+                }
+                return total;
+            }
+            [EnforcePure]
+            public static int ReverseGuardedWriteUnchecked(int n) {
+                var total = 0;
+                for (var i = n - 1; i >= 0; i--) {
+                    if (i >= n) { s_counter = i; }
+                    total++;
+                }
+                return total;
+            }
+            [EnforcePure]
+            public static int ReverseReachedWrite(int n) {
+                Contract.Requires(n >= 0);
+                var total = 0;
+                for (var i = n - 1; i >= 0; i--) {
+                    if (i == n - 1) { s_counter = i; }
+                    total++;
+                }
+                return total;
+            }
         }
         """;
 
@@ -185,6 +226,27 @@ public sealed class WorkerVcLoopInvariantTests
     public void FalsePostconditionAfterALoopIsRefuted()
     {
         Assert.That(Claim("NeedsNoNegative").Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+    }
+
+    [TestCase("ReverseSum")]
+    [TestCase("ReverseGuardedWrite")]
+    public void ReverseLoopStrictUpperBoundInvariantProvesClaim(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        var claim = Claim(method);
+
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    [TestCase("ReverseSumOutOfBounds")]
+    [TestCase("ReverseGuardedWriteUnchecked")]
+    [TestCase("ReverseReachedWrite")]
+    public void ReverseLoopViolatingClaimIsRefuted(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        Assert.That(Claim(method).Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
     [Test]

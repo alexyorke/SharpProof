@@ -33,7 +33,7 @@ internal static class LoopInvariantCandidates
                 {
                     conditions.Add(factory.Binary(IrBinaryOperator.LessThanOrEqual, value, other));
                     conditions.Add(factory.Binary(IrBinaryOperator.LessThanOrEqual, other, value));
-                    conditions.Add(factory.Binary(IrBinaryOperator.Equal, value, other));
+                    conditions.Add(factory.Binary(IrBinaryOperator.LessThan, value, other));
                 }
             }
             invariants.AddRange(conditions.ToImmutable().Where(condition => condition is not IrBooleanTerm).Distinct()
