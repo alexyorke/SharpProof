@@ -78,7 +78,7 @@ internal static class QuotedLambdaBody
             if (method.Locations.Any(static location => location.IsInMetadata)) { return true; }
             if (sourceBodies.TryGetValue(method, out var complete)) { return complete; }
             if (method.IsAbstract || method.IsVirtual || method.IsOverride || method.IsExtern || method.IsAsync ||
-                method.ReturnsVoid || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
+                CSharpOperationSemantics.HasSynchronizedEntry(method) ||
                 method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None ||
                     !SupportedType(parameter.Type)) || method.DeclaringSyntaxReferences.Length != 1)
             { return false; }
@@ -128,14 +128,6 @@ internal static class QuotedLambdaBody
         { value = statement; }
         if (value == null)
         { return null; }
-        for (var i = 0; i < invoke.Parameters.Length; i++)
-        {
-            var parameter = invoke.Parameters[i];
-            var input = function.Symbol.Parameters[i];
-            if (parameter.RefKind != RefKind.None || input.RefKind != RefKind.None || !SupportedType(parameter.Type) ||
-                !SymbolEqualityComparer.Default.Equals(parameter.Type, input.Type))
-            { return null; }
-        }
         return value;
     }
 
@@ -193,10 +185,9 @@ internal static class QuotedLambdaBody
             IConversionOperation { OperatorMethod: null, Conversion: { Exists: true, IsUserDefined: false } } => true,
             IConversionOperation { OperatorMethod: { } op } => includeSourceBody(op),
             IBinaryOperation binary =>
-                (!binary.IsLifted || binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals) &&
                 (binary.OperatorMethod == null || includeSourceBody(binary.OperatorMethod)) &&
                 CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
-            IUnaryOperation { IsLifted: false } unary =>
+            IUnaryOperation unary =>
                 (unary.OperatorMethod == null || includeSourceBody(unary.OperatorMethod)) &&
                 CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
             _ => false
