@@ -182,18 +182,14 @@ public static partial class Inference
 
     private static bool Eligible(MethodDeclarationSyntax method, IMethodSymbol symbol)
     {
-        return symbol.MethodKind == MethodKind.Ordinary && symbol.IsStatic && !symbol.IsAsync
-            && !symbol.IsExtern && !symbol.ReturnsVoid && symbol.RefKind == RefKind.None
+        return symbol.MethodKind == MethodKind.Ordinary && symbol.IsStatic && !symbol.IsExtern
+            && symbol.RefKind == RefKind.None && !(symbol.IsAsync && symbol.ReturnsVoid)
             && symbol.Arity == 0 && symbol.PartialDefinitionPart is null
             && symbol.PartialImplementationPart is null
             && (method.Body is not null || method.ExpressionBody is not null)
             && method.TypeParameterList is null && method.ConstraintClauses.Count == 0
-            && method.AttributeLists.Count == 0
-            && method.ParameterList.Parameters.All(parameter =>
-                parameter.Default is null && parameter.AttributeLists.Count == 0
-                && parameter.Modifiers.Count == 0)
             && symbol.Parameters.All(parameter /* SPINT001: all values valid - Roslyn parameter symbols are nonnull. */ =>
-                parameter.RefKind == RefKind.None && !parameter.IsOptional && !parameter.IsParams);
+                !parameter.IsParams);
     }
 
     private static IMethodSymbol[] DirectTargets(
@@ -263,6 +259,22 @@ public static partial class Inference
                     || !PreservesUserOperations(oldRoot, newRoot, oldModel, newModel))
                 { return false; }
 
+                bool SameBoundTarget(IMethodSymbol? oldMethod, IMethodSymbol? newMethod, SyntaxNode oldNode)
+                {
+                    if (oldMethod is null || newMethod is null)
+                    { return false; }
+                    var insideGroup = tree == oldTree && members.Any(item => item.Method.Span.Contains(oldNode.Span));
+                    var memberIndex = Array.FindIndex(members, item =>
+                        SymbolEqualityComparer.Default.Equals(item.Symbol.OriginalDefinition, oldMethod.OriginalDefinition));
+                    if (memberIndex >= 0)
+                    {
+                        return SymbolEqualityComparer.Default.Equals(changedSymbols[memberIndex], newMethod.OriginalDefinition)
+                            && (insideGroup || SameCallSignature(oldMethod, newMethod));
+                    }
+                    return ProtocolMember(oldMethod.ReducedFrom ?? oldMethod) == ProtocolMember(newMethod.ReducedFrom ?? newMethod)
+                        && (insideGroup || SameCallSignature(oldMethod, newMethod));
+                }
+
                 var oldCalls = oldRoot.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
                 var newCalls = newRoot.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
                 if (oldCalls.Length != newCalls.Length)
@@ -279,22 +291,10 @@ public static partial class Inference
                         { return false; }
                         continue;
                     }
-                    var oldTarget = (oldOperation as IInvocationOperation)?.TargetMethod;
-                    var newTarget = (newOperation as IInvocationOperation)?.TargetMethod;
-                    if (oldTarget is null || newTarget is null)
-                    { return false; }
-                    var insideGroup = tree == oldTree && members.Any(item => item.Method.Span.Contains(oldCalls[i].Span));
-                    var memberIndex = Array.FindIndex(members, item =>
-                        SymbolEqualityComparer.Default.Equals(item.Symbol.OriginalDefinition, oldTarget.OriginalDefinition));
-                    if (memberIndex >= 0)
-                    {
-                        if (!SymbolEqualityComparer.Default.Equals(changedSymbols[memberIndex], newTarget.OriginalDefinition)
-                            || !insideGroup && !SameCallSignature(oldTarget, newTarget))
-                        { return false; }
-                    }
-                    else if ((oldTarget.ReducedFrom ?? oldTarget).OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)
-                            != (newTarget.ReducedFrom ?? newTarget).OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)
-                        || !insideGroup && !SameCallSignature(oldTarget, newTarget))
+                    if (!SameBoundTarget(
+                        (oldOperation as IInvocationOperation)?.TargetMethod,
+                        (newOperation as IInvocationOperation)?.TargetMethod,
+                        oldCalls[i]))
                     { return false; }
                 }
 
@@ -323,18 +323,7 @@ public static partial class Inference
                         ?? oldModel.GetSymbolInfo(oldGroups[i], cancellationToken).Symbol as IMethodSymbol;
                     var newMethod = (newModel.GetOperation(newGroups[i], cancellationToken) as IMethodReferenceOperation)?.Method
                         ?? newModel.GetSymbolInfo(newGroups[i], cancellationToken).Symbol as IMethodSymbol;
-                    if (oldMethod is null || newMethod is null)
-                    { return false; }
-                    var insideGroup = tree == oldTree && members.Any(item => item.Method.Span.Contains(oldGroups[i].Span));
-                    var memberIndex = Array.FindIndex(members, item =>
-                        SymbolEqualityComparer.Default.Equals(item.Symbol.OriginalDefinition, oldMethod.OriginalDefinition));
-                    if (memberIndex >= 0)
-                    {
-                        if (!SymbolEqualityComparer.Default.Equals(changedSymbols[memberIndex], newMethod.OriginalDefinition)
-                            || !insideGroup && !SameCallSignature(oldMethod, newMethod))
-                        { return false; }
-                    }
-                    else if (ProtocolMember(oldMethod.ReducedFrom ?? oldMethod) != ProtocolMember(newMethod.ReducedFrom ?? newMethod))
+                    if (!SameBoundTarget(oldMethod, newMethod, oldGroups[i]))
                     { return false; }
                 }
 
