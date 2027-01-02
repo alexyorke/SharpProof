@@ -216,4 +216,55 @@ public sealed class CSharpConstructLoweringTests
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
+
+    [TestCase("int Target(Point p) => p switch { { X: 0, Y: 0 } => 1, { X: 1, Y: 0 } => 2, _ => 0 }; public sealed class Point { public int X { get; } public int Y { get; } }")]
+    [TestCase("int Target(MutableBox b) => b switch { { Value: 0 } => 1, { Value: 1 } => 2, _ => 0 }; public sealed class MutableBox { public int Value { get; set; } }")]
+    [TestCase("int Target(Point p) { switch (p) { case { X: 0 }: return 1; case { X: 1 }: return 2; default: return 0; } } public sealed class Point { public int X { get; } }")]
+    [TestCase("int Target(Point p) => p switch { { X: 0 } when Check(p) => 1, { X: 1 } => 2, _ => 0 }; public sealed class Point { public int X { get; } } static bool Check(Point p) => true;")]
+    public void FieldBackedPropertyPatternsInSwitchesLowerExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, SharedTypes);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowered.IsExact, Is.True, string.Join(", ", lowered.Abstentions.Select(static abstention => abstention.Reason)));
+    }
+
+    [TestCase("int Target(MutableBox b) => b switch { { Value: 0 } when Check(b) => 1, { Value: 1 } => 2, _ => 0 }; public sealed class MutableBox { public int Value { get; set; } } static bool Check(MutableBox b) => true;")]
+    [TestCase("int Target(Counter c) => c switch { { Next: 0 } => 1, { Next: 1 } => 2, _ => 0 };")]
+    [TestCase("int Target(VirtualBox b) => b switch { { Value: 0 } => 1, { Value: 1 } => 2, _ => 0 }; public class VirtualBox { public virtual int Value { get; } }")]
+    public void MutableOrDispatchablePropertyPatternsInSwitchesStayRefused(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, SharedTypes);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
 }
