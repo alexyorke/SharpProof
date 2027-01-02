@@ -51,7 +51,13 @@ internal static class DeconstructionChecks
             ("ConstraintDeconstructShadowing", "static int M(Pair pair) {var(value,flag)=pair;return value;} } interface IDeconstruct {void Deconstruct(out int value,out bool flag);} class Pair:IDeconstruct {void IDeconstruct.Deconstruct(out int value,out bool flag){value=2;flag=true;}} static class Extensions {public static void Deconstruct<T>(this T pair,out int value,out bool flag) where T:IDeconstruct {value=1;flag=true;} } class Tail {", "Rejected", null),
             ("MaybeNullReturnFlow", "static int M(int x)=>Id(x); [return:System.Diagnostics.CodeAnalysis.MaybeNull] static T Id<T>(T x)=>x;", "Suggestion", "T1? M<T1>(T1 x)"),
             ("MaybeNullReturnFlowKeepsExistingWarning", "static int M(int x) {string? note=null;string Local()=>note;return Id(x);} [return:System.Diagnostics.CodeAnalysis.MaybeNull] static T Id<T>(T x)=>x;", "Suggestion", "T1? M<T1>(T1 x)"),
-            ("NestedTupleResult", "static (int,(int,bool)) M((int,System.Collections.Generic.KeyValuePair<int,bool>) pair,int x,int y,bool z)=>(x,(y,z))=pair;", "Suggestion", "(T1, (T2, T3)) M<T1, T2, T3>((T1, global::System.Collections.Generic.KeyValuePair<T2, T3>) pair, T1 x, T2 y, T3 z)")
+            ("NestedTupleResult", "static (int,(int,bool)) M((int,System.Collections.Generic.KeyValuePair<int,bool>) pair,int x,int y,bool z)=>(x,(y,z))=pair;", "Suggestion", "(T1, (T2, T3)) M<T1, T2, T3>((T1, global::System.Collections.Generic.KeyValuePair<T2, T3>) pair, T1 x, T2 y, T3 z)"),
+            ("ObjectElementTuple", "static object M((object,string) value){object x;(x,_)=value;return x;}", "Suggestion", "object M<T1, T2>((T1, T2) value) where T1 : notnull"),
+            ("StringElementToObject", "static object M((string,int) value){object x;(x,_)=value;return x;}", "Suggestion", "object M<T1, T2>((T1, T2) value) where T1 : notnull"),
+            ("NestedObjectElement", "static object M(((object,string),int) value){object x;((x,_),_)=value;return x;}", "Suggestion", "object M<T1, T2, T3>(((T1, T2), T3) value) where T1 : notnull"),
+            ("ForeachObjectElement", "static object M(System.Collections.Generic.List<(object,string)> values){foreach((object x,_) in values){return x;}return null;}", "Suggestion", "object M<T1, T2>(global::System.Collections.Generic.List<(T1, T2)> values) where T1 : notnull"),
+            ("ObjectElementVarTuple", "static object M((object,string) value){(object x,_)=value;return x;}", "Suggestion", "object M<T1, T2>((T1, T2) value) where T1 : notnull"),
+            ("EnumElementToObject", "static object M((System.DayOfWeek,string) value){object x;(x,_)=value;return x;}", "Suggestion", "object M<T1, T2>((T1, T2) value) where T1 : notnull")
         ];
         var failures = new List<string>();
         foreach (var test in tests)

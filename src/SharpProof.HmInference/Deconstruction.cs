@@ -205,14 +205,9 @@ public static partial class Inference
         {
             if (root is null)
             { throw new ArgumentNullException(nameof(root)); }
-            var sites = new List<SyntaxNode>();
-            foreach (var node in root.DescendantNodes())
-            {
-                if (node is AssignmentExpressionSyntax { Left: TupleExpressionSyntax or DeclarationExpressionSyntax }
-                    or ForEachVariableStatementSyntax)
-                { sites.Add(node); }
-            }
-            return sites.ToArray();
+            return root.DescendantNodes().Where(node =>
+                node is AssignmentExpressionSyntax { Left: TupleExpressionSyntax or DeclarationExpressionSyntax }
+                or ForEachVariableStatementSyntax /* SPINT001: all values valid - Descendant syntax nodes are nonnull. */).ToArray();
         }
 
         private static DeconstructionInfo DeconstructionBinding(SemanticModel semantic, SyntaxNode node)
@@ -262,14 +257,9 @@ public static partial class Inference
             { throw new ArgumentNullException(nameof(changedTree)); }
             var originals = DeconstructionSites(before);
             var candidates = DeconstructionSites(after);
-            if (originals.Length != candidates.Length)
-            { return false; }
-            for (var i = 0; i < originals.Length; i++)
-            {
-                if (!SameDeconstructionBinding(DeconstructionBinding(beforeModel, originals[i]), DeconstructionBinding(afterModel, candidates[i]), changedMethod, changedTree))
-                { return false; }
-            }
-            return true;
+            return originals.Length == candidates.Length && originals.Select((_, i /* SPINT001: all values valid - Index addresses the equally sized candidate array. */) =>
+                SameDeconstructionBinding(DeconstructionBinding(beforeModel, originals[i]), DeconstructionBinding(afterModel, candidates[i]), changedMethod, changedTree))
+                .All(static matched /* SPINT001: all values valid - Every matched flag is a valid comparison outcome. */ => matched);
         }
 
         private bool SameDeconstructionBinding(DeconstructionInfo before, DeconstructionInfo after, MethodDeclarationSyntax changedMethod, SyntaxTree changedTree)
@@ -294,14 +284,23 @@ public static partial class Inference
             if (before.Conversion.HasValue != after.Conversion.HasValue)
             { return false; }
             if (before.Conversion.HasValue && !SameProtocolConversion(before.Conversion.Value, after.Conversion!.Value))
-            { return false; }
+            {
+                // Generalizing an element type reclassifies its conversion to a
+                // supertype target (typically object) as boxing. An implicit,
+                // operator-free widening conversion preserves the assigned value.
+                var original = before.Conversion.Value;
+                var changed = after.Conversion.Value;
+                if (!(changed.IsImplicit && changed.MethodSymbol is null && !changed.IsNumeric && !changed.IsUnboxing
+                    && !changed.IsNullable && !changed.IsInlineArray && (original.IsIdentity || original.IsReference)))
+                { return false; }
+            }
             if (before.Nested.IsDefault || after.Nested.IsDefault)
             { return before.Nested.IsDefault && after.Nested.IsDefault; }
             if (before.Nested.Length != after.Nested.Length)
             { return false; }
-            for (var i = 0; i < before.Nested.Length; i++)
-            { if (!SameDeconstructionBinding(before.Nested[i], after.Nested[i], changedMethod, changedTree)) { return false; } }
-            return true;
+            return before.Nested.Select((_, i /* SPINT001: all values valid - Index addresses the equally sized nested array. */) =>
+                SameDeconstructionBinding(before.Nested[i], after.Nested[i], changedMethod, changedTree))
+                .All(static matched /* SPINT001: all values valid - Every matched flag is a valid comparison outcome. */ => matched);
         }
     }
 }
