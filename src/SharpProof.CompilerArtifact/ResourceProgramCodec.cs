@@ -269,15 +269,17 @@ internal static class ResourceProgramCodec
                 Fields(creditNode, "initial", "deposit", "width", "checked");
                 var initialText = Text(creditNode.GetProperty("initial"));
                 var depositText = Text(creditNode.GetProperty("deposit"));
+                var creditWidth = Integer(creditNode.GetProperty("width"));
                 var overflow = creditNode.GetProperty("checked");
-                if (!long.TryParse(initialText, NumberStyles.None, CultureInfo.InvariantCulture, out var initial) ||
+                if (creditWidth is not (32 or 64) ||
+                    !long.TryParse(initialText, NumberStyles.None, CultureInfo.InvariantCulture, out var initial) ||
                     initial.ToString(CultureInfo.InvariantCulture) != initialText ||
                     !long.TryParse(depositText, NumberStyles.None, CultureInfo.InvariantCulture, out var deposit) || deposit <= 0 ||
                     deposit.ToString(CultureInfo.InvariantCulture) != depositText ||
                     overflow.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 { throw new InvalidDataException("Resource credit shape is invalid."); }
                 return ResourceProgram.CreditLoop(decodedRank, new ResourceCreditShape(initial, deposit,
-                    Integer(creditNode.GetProperty("width")), overflow.GetBoolean()),
+                    creditWidth, overflow.GetBoolean()),
                     Read(children[0], depth + 1, ref remaining, cancellation), Read(children[1], depth + 1, ref remaining, cancellation));
             }
             return ResourceProgram.Repeat(decodedRank, repeat, Read(children[0], depth + 1, ref remaining, cancellation));
