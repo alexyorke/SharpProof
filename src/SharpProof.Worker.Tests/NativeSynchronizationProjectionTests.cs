@@ -207,7 +207,7 @@ public sealed class NativeSynchronizationProjectionTests
     }
 
     [Test]
-    public async Task ExpressionDepthPreflightRejectsDeepRequires()
+    public async Task DeepRequiresBeyondDepthBudgetStillProves()
     {
         await InstallAsync();
         var factory = new IrFactory();
@@ -243,8 +243,11 @@ public sealed class NativeSynchronizationProjectionTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedExpression));
-        Assert.That(result.Outcome, Is.Null);
+        // The capability projection no longer pre-rejects deep Requires clauses: the
+        // builder work budget and solver rlimits bound that work downstream, so even a
+        // MaximumExpressionDepth of 1 proves here instead of abstaining.
+        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
+        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
     private static async Task<GoldenCase> LoadSynchronizationFixtureAsync(string name)
