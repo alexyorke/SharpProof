@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SharpProof.Specs;
 
 namespace SharpProof.Compiler.Semantics.Test;
@@ -199,6 +200,32 @@ public sealed class EffectBoundaryCoverageTests
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
 
         Assert.That(TrustedBoundaryPolicy.ForCompilation(compilation).AuthorizesDeclaredContracts(method), Is.False);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task LocalFunctionTrustFollowsTheEnclosingMethodScope(bool trusted)
+    {
+        var source =
+            "using SharpProof.Attributes; class C { "
+            + (trusted ? "[SharpProofTrusted(\"reviewed boundary\")] " : "")
+            + "public void M() { void Local() { } Local(); } }";
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var compilation = CSharpCompilation.Create(
+            "TrustedLocalScope",
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var local = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var localSymbol = (IMethodSymbol)model.GetDeclaredSymbol(local)!;
+
+        Assert.That(
+            TrustedBoundaryPolicy.ForCompilation(compilation).AuthorizesDeclaredContracts(localSymbol),
+            Is.EqualTo(trusted));
     }
 
     [Test]
