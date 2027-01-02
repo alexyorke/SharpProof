@@ -97,13 +97,13 @@ def is_test_path(path: str) -> bool:
 
 def has_soundness_or_bugfix_exemption(body: str) -> bool:
     if re.search(
-        r"\|\s*change\s+class\s*\|\s*\*{0,2}\s*(?:soundness|bug)[- ]fix\s*\*{0,2}\s*\|",
+        r"\|\s*change\s+class\s*\|\s*\*{0,2}\s*(?:(?:soundness|bug)[- ]fix|(?:test[- ])?perf(?:-fix)?)\s*\*{0,2}\s*\|",
         body,
         re.IGNORECASE,
     ):
         return True
     if re.search(
-        r"^\s*(?:[-*]\s*)?\*{0,2}change\s+class\*{0,2}\s*:\s*\*{0,2}\s*(?:soundness|bug)[- ]fix\s*\*{0,2}\b",
+        r"^\s*(?:[-*]\s*)?\*{0,2}change\s+class\*{0,2}\s*:\s*\*{0,2}\s*(?:(?:soundness|bug)[- ]fix|(?:test[- ])?perf(?:-fix)?)\s*\*{0,2}\b",
         body,
         re.IGNORECASE | re.MULTILINE,
     ):

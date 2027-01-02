@@ -85,6 +85,22 @@ class CheckPrCoverageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         self.assertIn("FAIL:", result.stderr)
 
+    def test_perf_class_passes_with_tests_added(self) -> None:
+        result = self.run_cli(
+            "| Change class | perf |\n| Declarations newly exact | 0 |\n",
+            "17\t3\tsrc/SharpProof.BuildTasks/RunVerifier.cs\n251\t5\tsrc/SharpProof.Package.IntegrationTests/BuildTaskTests.cs\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("PASS: soundness/bug-fix exemption", result.stdout)
+
+    def test_perf_class_fails_without_tests_added(self) -> None:
+        result = self.run_cli(
+            "| Change class | perf |\n| Declarations newly exact | 0 |\n",
+            "17\t3\tsrc/SharpProof.BuildTasks/RunVerifier.cs\n",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("FAIL:", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
