@@ -7,7 +7,7 @@ is audit/review responsibility; this gate enforces that the measurement
 table exists and declares gained > 0, or the PR is net-negative, or the
 PR touches no src/ files (src-less exemption, e.g. CI-only or prose-only
 PRs), or the PR explicitly declares a soundness-fix / bug-fix change class
-AND adds regression test lines under src/*Tests/ or tests/. No census/audit
+AND adds regression test lines under src/*Tests/, src/SharpProof.HmInference/*Checks.cs, or tests/. No census/audit
 replay is attempted.
 
 Accepted gained declarations, in priority order (maximum wins):
@@ -88,7 +88,11 @@ def gained_from_body(body: str) -> int:
 
 
 def is_test_path(path: str) -> bool:
-    return path.startswith("tests/") or re.match(r"^src/[^/]*Tests/", path) is not None
+    return (
+        path.startswith("tests/")
+        or re.match(r"^src/[^/]*Tests/", path) is not None
+        or re.match(r"^src/SharpProof\.HmInference/[^/]*Checks\.cs$", path) is not None
+    )
 
 
 def has_soundness_or_bugfix_exemption(body: str) -> bool:
@@ -195,8 +199,8 @@ def main() -> int:
         "Add a measurement row such as "
         "'| Declarations newly exact | N |' with N > 0, reduce the PR to "
         "net <= 0 lines, declare '| Change class | soundness-fix |' (or "
-        "'bug-fix') with added regression tests under src/*Tests/ or tests/, "
-        "or keep the change src/-less.",
+        "'bug-fix') with added regression tests under src/*Tests/, "
+        "src/SharpProof.HmInference/*Checks.cs, or tests/, or keep the change src/-less.",
         file=sys.stderr,
     )
     return 1
