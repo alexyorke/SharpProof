@@ -427,4 +427,168 @@ public sealed class PreconditionReachabilityTests
 
         Assert.That(consumerSession.MayReachCallPrecondition(callDep, callDepSyntax, token), Is.True);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task MayReachCallPreconditionTracksGlobalUsingTypeAliasAcrossTrees(bool globalUsingFirst)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var minimalRefs = TestMetadataReferences.ForFileNames(
+            ["System.Runtime.dll", "System.Private.CoreLib.dll", "netstandard.dll"],
+            sort: false
+        );
+        var parseOptions = new CSharpParseOptions(LanguageVersion.CSharp12);
+        var globalUsingTree = CSharpSyntaxTree.ParseText(
+            "global using NN = SharpProof.Attributes.NonNullAttribute;",
+            parseOptions
+        );
+        var targetTree = CSharpSyntaxTree.ParseText(
+            """
+            public static class Target
+            {
+                public static int Checked([NN] string s) => s.Length;
+                public static int Caller(string s) => Checked(s);
+                public static int Unrelated(int x) => x + 1;
+            }
+            """,
+            parseOptions
+        );
+        SyntaxTree[] trees = globalUsingFirst ? [globalUsingTree, targetTree] : [targetTree, globalUsingTree];
+        var compilation = CSharpCompilation.Create(
+            "GlobalUsingTypeAliasSubject",
+            trees,
+            minimalRefs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var session = new CompilerSemanticSession(compilation, token);
+        var (checkedMethod, _) = await FindMethodAsync(compilation, targetTree, "Checked");
+        var (caller, callerSyntax) = await FindMethodAsync(compilation, targetTree, "Caller");
+        var (unrelated, unrelatedSyntax) = await FindMethodAsync(compilation, targetTree, "Unrelated");
+
+        Assert.That(session.MayReachCallPrecondition(caller, callerSyntax, token), Is.True);
+        Assert.That(session.HasPotentialCallPreconditions(checkedMethod), Is.True);
+        Assert.That(session.MayReachCallPrecondition(unrelated, unrelatedSyntax, token), Is.False);
+        Assert.That(session.HasPotentialCallPreconditions(unrelated), Is.False);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task MayReachCallPreconditionTracksGlobalUsingNamespaceAliasAcrossTrees(bool globalUsingFirst)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var minimalRefs = TestMetadataReferences.ForFileNames(
+            ["System.Runtime.dll", "System.Private.CoreLib.dll", "netstandard.dll"],
+            sort: false
+        );
+        var parseOptions = new CSharpParseOptions(LanguageVersion.CSharp12);
+        var globalUsingTree = CSharpSyntaxTree.ParseText(
+            "global using SPA = SharpProof.Attributes;",
+            parseOptions
+        );
+        var targetTree = CSharpSyntaxTree.ParseText(
+            """
+            public static class Target
+            {
+                public static int Checked([SPA::NonNull] string s) => s.Length;
+                public static int Caller(string s) => Checked(s);
+            }
+            """,
+            parseOptions
+        );
+        SyntaxTree[] trees = globalUsingFirst ? [globalUsingTree, targetTree] : [targetTree, globalUsingTree];
+        var compilation = CSharpCompilation.Create(
+            "GlobalUsingNamespaceAliasSubject",
+            trees,
+            minimalRefs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var session = new CompilerSemanticSession(compilation, token);
+        var (checkedMethod, _) = await FindMethodAsync(compilation, targetTree, "Checked");
+        var (caller, callerSyntax) = await FindMethodAsync(compilation, targetTree, "Caller");
+
+        Assert.That(session.MayReachCallPrecondition(caller, callerSyntax, token), Is.True);
+        Assert.That(session.HasPotentialCallPreconditions(checkedMethod), Is.True);
+    }
+
+    [Test]
+    public async Task MayReachCallPreconditionTracksUncalledGlobalUsingAliasPrecondition()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var minimalRefs = TestMetadataReferences.ForFileNames(
+            ["System.Runtime.dll", "System.Private.CoreLib.dll", "netstandard.dll"],
+            sort: false
+        );
+        var parseOptions = new CSharpParseOptions(LanguageVersion.CSharp12);
+        var globalUsingTree = CSharpSyntaxTree.ParseText(
+            "global using NN = SharpProof.Attributes.NonNullAttribute;",
+            parseOptions
+        );
+        var targetTree = CSharpSyntaxTree.ParseText(
+            """
+            public static class Target
+            {
+                public static int Checked([NN] string s) => s.Length;
+                public static int Unrelated(int x) => x + 1;
+            }
+            """,
+            parseOptions
+        );
+        var compilation = CSharpCompilation.Create(
+            "UncalledGlobalUsingAliasSubject",
+            [targetTree, globalUsingTree],
+            minimalRefs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var session = new CompilerSemanticSession(compilation, token);
+        var (checkedMethod, _) = await FindMethodAsync(compilation, targetTree, "Checked");
+        var (unrelated, unrelatedSyntax) = await FindMethodAsync(compilation, targetTree, "Unrelated");
+
+        Assert.That(session.MayReachCallPrecondition(unrelated, unrelatedSyntax, token), Is.False);
+        Assert.That(session.HasPotentialCallPreconditions(checkedMethod), Is.True);
+    }
+
+    [Test]
+    public async Task MayReachCallPreconditionGlobalUsingNonContractAliasIsNegativeControl()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var minimalRefs = TestMetadataReferences.ForFileNames(
+            ["System.Runtime.dll", "System.Private.CoreLib.dll", "netstandard.dll"],
+            sort: false
+        );
+        var parseOptions = new CSharpParseOptions(LanguageVersion.CSharp12);
+        var globalUsingTree = CSharpSyntaxTree.ParseText(
+            "global using MyTag = CustomTags.MyTagAttribute;",
+            parseOptions
+        );
+        var targetTree = CSharpSyntaxTree.ParseText(
+            """
+            namespace CustomTags
+            {
+                public sealed class MyTagAttribute : System.Attribute { }
+            }
+            public static class Target
+            {
+                public static int NotChecked([MyTag] string s) => s.Length;
+                public static int Caller(string s) => NotChecked(s);
+            }
+            """,
+            parseOptions
+        );
+        var compilation = CSharpCompilation.Create(
+            "GlobalUsingNonContractAliasSubject",
+            [targetTree, globalUsingTree],
+            minimalRefs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var session = new CompilerSemanticSession(compilation, token);
+        var (notChecked, _) = await FindMethodAsync(compilation, targetTree, "NotChecked");
+        var (caller, callerSyntax) = await FindMethodAsync(compilation, targetTree, "Caller");
+
+        Assert.That(session.MayReachCallPrecondition(caller, callerSyntax, token), Is.False);
+        Assert.That(session.HasPotentialCallPreconditions(notChecked), Is.False);
+    }
 }
