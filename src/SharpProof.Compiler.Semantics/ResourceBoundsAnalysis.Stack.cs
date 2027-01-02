@@ -49,8 +49,9 @@ internal sealed partial class ResourceBoundsAnalysis
         var variables = ImmutableArray.CreateBuilder<ResourceStorageKind>();
         foreach (var parameter in method.Parameters)
         {
-            if (parameter.RefKind != RefKind.None || !TryAddDeclaredStorage(parameter.Type, variables))
+            if (parameter.RefKind != RefKind.None || !SupportedType(parameter.Type))
             { return null; }
+            variables.Add(parameter.Type.IsReferenceType ? ResourceStorageKind.Reference : Storage(parameter.Type));
         }
         var pending = new Stack<IOperation>();
         if (body != null)
@@ -67,8 +68,9 @@ internal sealed partial class ResourceBoundsAnalysis
             { continue; }
             if (current is IVariableDeclaratorOperation variable && locals.Add(variable.Symbol))
             {
-                if (variable.Symbol.RefKind != RefKind.None || !TryAddDeclaredStorage(variable.Symbol.Type, variables))
+                if (variable.Symbol.RefKind != RefKind.None || !SupportedType(variable.Symbol.Type))
                 { return null; }
+                variables.Add(variable.Symbol.Type.IsReferenceType ? ResourceStorageKind.Reference : Storage(variable.Symbol.Type));
             }
             if (variables.Count > ResourceActivationShape.MaximumVariables)
             { return null; }

@@ -182,6 +182,87 @@ public sealed partial class ResourceBoundsTests
         Assert.That(result.Bounds.Elements.Text, Is.EqualTo("0"));
     }
 
+    [TestCase("var a = new string[n];", "0", "1", "max(0, n)")]
+    [TestCase("var a = new object[values.Length];", "0", "1", "values.Length")]
+    [TestCase("var a = new int[n][];", "0", "1", "max(0, n)")]
+    [TestCase("var a = new System.DayOfWeek[n];", "0", "1", "max(0, n)")]
+    [TestCase("for (int i = 0; i < n; i++) { var a = new string[2]; }", "max(0, n)", "max(0, n)", "(max(0, n) * 2)")]
+    [TestCase("var a = new object[] { new int[2], new int[3] };", "0", "3", "7")]
+    public void ReferenceAndEnumArrayElementsAreProven(string body, string loops, string arrays, string elements)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(loops);
+        ArgumentNullException.ThrowIfNull(arrays);
+        ArgumentNullException.ThrowIfNull(elements);
+
+        var result = Analyze(body);
+
+        Assert.That(result.Proven, Is.True, result.UnknownReason);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Bounds!.LoopIterations.Text, Is.EqualTo(loops));
+            Assert.That(result.Bounds.Arrays.Text, Is.EqualTo(arrays));
+            Assert.That(result.Bounds.Elements.Text, Is.EqualTo(elements));
+            Assert.That(result.UnknownReason, Is.Null);
+        }
+    }
+
+    [TestCase("new string[3]", "Reference")]
+    [TestCase("new int[3][]", "Reference")]
+    [TestCase("new System.DayOfWeek[3]", "Word32")]
+    public void ArrayElementStorageFollowsTheDeclaredStorageRule(string creation, string storage)
+    {
+        ArgumentNullException.ThrowIfNull(creation);
+        ArgumentNullException.ThrowIfNull(storage);
+
+        var result = Analyze("var a = " + creation + ";", "");
+
+        Assert.That(result.Proven, Is.True, result.UnknownReason);
+        var allocation = result.Bounds!.Program.Children.Single().Allocation;
+
+        Assert.That(allocation, Is.Not.Null);
+        Assert.That(allocation!.Storage.ToString(), Is.EqualTo(storage));
+    }
+
+    [Test]
+    public void EnumParametersAndLocalsUseUnderlyingStorage()
+    {
+        var result = Analyze(
+            "var a = new System.DayOfWeek[n]; System.DayOfWeek next = day; next++;",
+            "System.DayOfWeek day, int n"
+        );
+
+        Assert.That(result.Proven, Is.True, result.UnknownReason);
+        Assert.That(result.Bounds!.Arrays.Text, Is.EqualTo("1"));
+        Assert.That(result.Bounds.Elements.Text, Is.EqualTo("max(0, n)"));
+    }
+
+    [TestCase("var a = new decimal[n];")]
+    [TestCase("var a = new int?[n];")]
+    public void ArrayElementsWithoutDeclaredStorageStayUnknown(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var result = Analyze(body);
+
+        Assert.That(result.Proven, Is.False);
+        Assert.That(result.Bounds, Is.Null);
+        Assert.That(result.UnknownReason, Is.EqualTo("UnsupportedOperation:ArrayCreation"));
+    }
+
+    [Test]
+    public void StructArrayElementsWithoutDeclaredStorageStayUnknown()
+    {
+        var result = AnalyzeSource(
+            "public struct Point { public int X; } "
+                + "public static class Subject { public static void Root(int n) { var a = new Point[n]; } }"
+        );
+
+        Assert.That(result.Proven, Is.False);
+        Assert.That(result.Bounds, Is.Null);
+        Assert.That(result.UnknownReason, Is.EqualTo("UnsupportedOperation:ArrayCreation"));
+    }
+
     [Test]
     public void DiscardAssignmentsPreserveTheirArrayAllocationCosts()
     {
