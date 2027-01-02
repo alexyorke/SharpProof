@@ -59,7 +59,7 @@ public sealed class ContractBinderAsyncEnsuresTests
     }
 
     [Test]
-    public void ParamOnlyEnsuresOnAsyncVoidBindsWithRootAdmission()
+    public void ParamOnlyEnsuresOnAsyncVoidStaysRejected()
     {
         var (compilation, target) = Create(
             "public static async void M(int x) { Contract.Ensures(x > 0); await Task.Yield(); }"
@@ -69,8 +69,7 @@ public sealed class ContractBinderAsyncEnsuresTests
 
         var result = new TotalContractBinder(compilation, factory).BindTotal(context);
 
-        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.None), result.Failure.ToString());
-        Assert.That(result.Clauses.Select(static clause => clause.Kind), Is.EqualTo(new[] { BoundContractKind.Ensures }));
+        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedTarget), result.Failure.ToString());
     }
 
     private static (CSharpCompilation Compilation, IMethodSymbol Target) Create(string body)

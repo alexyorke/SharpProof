@@ -173,6 +173,9 @@ internal sealed class TotalContractBinder
             cancellationToken, out var resolution);
         if (failure != ContractBindingFailure.None)
         { return Fail(failure); }
+        if (context.Target.IsAsync && context.Target.ReturnsVoid && !requiresOnly &&
+            resolution.Inventory.Clauses.Any(static occurrence => occurrence.IsValid && occurrence.Kind == BoundContractKind.Ensures))
+        { return Fail(ContractBindingFailure.UnsupportedTarget); }
         var candidates = resolution.Inventory.Clauses
             .Where(static occurrence => occurrence.IsValid)
             .Select(static occurrence => new ContractInvocationCandidate(
