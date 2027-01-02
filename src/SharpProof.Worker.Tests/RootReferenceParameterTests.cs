@@ -214,7 +214,6 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(out Cell x, System.Action a) { x = new Cell(1); return 1 / x.Peek(a); }")]
     [TestCase("public static void M(out Cell x) { Contract.Ensures(Contract.ValueAtReturn(out x).Number == 1); x = new Cell(1); }")]
     [TestCase("public static void M(out Cell x) { Contract.Ensures(Contract.ValueAtReturn(out x).Number == 2); x = new Cell(1); }")]
-    [TestCase("public static int M(out Cell x) { Contract.Ensures(Contract.Result<int>() == 0); x = default; return 1; }")]
     public async Task UnmodeledOutStructUsesAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -319,12 +318,20 @@ public sealed class RootReferenceParameterTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
 
-    [TestCase("public static int M(out int x) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; return S.F * 0; }")]
-    public async Task OutParameterClausesKeepTheMemoryFreeRule(string member)
+    [TestCase("public static int M(out Cell x) { Contract.Ensures(Contract.Result<int>() == 0); x = default; return 1; }")]
+    public async Task RefutedOutStructContractIsRefuted(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+    }
+
+    [TestCase("public static int M(out int x) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; return S.F * 0; }")]
+    public async Task OutParameterClausesUseGeneralAliasingModel(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
