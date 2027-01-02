@@ -189,4 +189,72 @@ public sealed class StringCastEncodingTests
         Assert.That(distinctFromWrongLiteral, Is.TypeOf<ProvenOutcome>(), distinctFromWrongLiteral.ToString());
         Assert.That(distinctFromSameLiteral, Is.Not.TypeOf<ProvenOutcome>(), distinctFromSameLiteral.ToString());
     }
+
+    [TestCase("int")]
+    [TestCase("byte")]
+    [TestCase("string")]
+    public async Task StringCastToSequenceDoesNotProveLength(string elementKind)
+    {
+        var factory = new IrFactory();
+        var elementType = elementKind switch
+        {
+            "int" => factory.IntegerType,
+            "byte" => factory.GetOrCreateIntegerType(8, false),
+            "string" => factory.StringType,
+            _ => throw new ArgumentOutOfRangeException(nameof(elementKind)),
+        };
+        var sequenceType = factory.GetOrCreateSequenceType(elementType);
+        var cast = factory.Cast(sequenceType, factory.String("ab"));
+        var claim = factory.Binary(IrBinaryOperator.Equal, factory.Length(cast), factory.Integer(2));
+        var query = new VerificationQuery(
+            factory,
+            [],
+            new Goal(factory, claim, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
+            []
+        );
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+
+        var outcome = await new ProofKernel(session).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(outcome, Is.Not.TypeOf<ProvenOutcome>(), outcome.ToString());
+    }
+
+    [Test]
+    public async Task StringCastToUnrelatedReferenceDoesNotProveNonNull()
+    {
+        var factory = new IrFactory();
+        var unrelated = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Test::Unrelated");
+        var cast = factory.Cast(unrelated, factory.String("ab"));
+        var claim = factory.Binary(IrBinaryOperator.NotEqual, cast, factory.Null(unrelated));
+        var query = new VerificationQuery(
+            factory,
+            [],
+            new Goal(factory, claim, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
+            []
+        );
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+
+        var outcome = await new ProofKernel(session).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(outcome, Is.Not.TypeOf<ProvenOutcome>(), outcome.ToString());
+    }
+
+    [Test]
+    public async Task StringCastToObjectRoundTripPreservesLiteralLength()
+    {
+        var factory = new IrFactory();
+        var roundTripped = factory.Cast(factory.StringType, factory.Cast(factory.ObjectType, factory.String("ab")));
+        var claim = factory.Binary(IrBinaryOperator.Equal, factory.Length(roundTripped), factory.Integer(2));
+        var query = new VerificationQuery(
+            factory,
+            [],
+            new Goal(factory, claim, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
+            []
+        );
+        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
+
+        var outcome = await new ProofKernel(session).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(outcome, Is.TypeOf<ProvenOutcome>(), outcome.ToString());
+    }
 }
