@@ -69,6 +69,42 @@ public sealed class DocumentedValidationReviewTests
     }
 
     [Test]
+    public async Task AnAcceptedIntervalClaimOnAnUnboundedPropertyIsReported()
+    {
+        var diagnostics = await AnalyzeWithFileAsync(
+            """
+            public sealed class Request {
+                /// <summary>Page number, zero through one hundred.</summary>
+                public int page { get; set; }
+            }
+            """,
+            Entry("accepted", "interval", 0, 100, "zero through one hundred")
+        );
+
+        AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "Property 'page' is documented as 'zero through one hundred', but no DataAnnotation bounds it"
+        );
+    }
+
+    [Test]
+    public async Task AnAcceptedFullDomainIntervalClaimOnAnUnboundedPropertyIsConsistent()
+    {
+        var diagnostics = await AnalyzeWithFileAsync(
+            """
+            public sealed class Request {
+                /// <summary>Page number, zero through one hundred.</summary>
+                public byte page { get; set; }
+            }
+            """,
+            Entry("accepted", "interval", 0, 255, "zero through two hundred fifty-five")
+        );
+
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
     public async Task AnAmbiguousEntryIsReportedAndNotChecked()
     {
         var diagnostics = await AnalyzeWithFileAsync(Source, Entry("ambiguous", "interval", 0, 100, "zero through one hundred"));

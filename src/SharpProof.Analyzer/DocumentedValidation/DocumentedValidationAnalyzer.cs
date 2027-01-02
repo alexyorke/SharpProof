@@ -16,7 +16,7 @@ internal static class DocumentedValidationAnalyzer
 
     private static readonly Reasons PropertyReasons = new(
         string.Empty,
-        string.Empty,
+        "no DataAnnotation bounds it",
         "its DataAnnotations admit ");
 
     internal static void Validate(CompilationAnalysisContext context, Func<AnalyzerSession> sessionFactory)
@@ -451,7 +451,7 @@ internal static class DocumentedValidationAnalyzer
         {
             var claims = ReviewClaims(sidecar, subject, property.Name, text, location, report);
             var intervalClaims = claims.Where(static claim => claim.Kind == DocumentedClaimKind.Interval).ToImmutableArray();
-            if (hasBounds && !intervalClaims.IsEmpty)
+            if (!intervalClaims.IsEmpty)
             {
                 CompareInterval(subject, property.Type, intervalClaims, range, location, report, PropertyReasons);
                 return;
