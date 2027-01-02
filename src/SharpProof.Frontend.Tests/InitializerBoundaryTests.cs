@@ -83,6 +83,69 @@ public sealed class InitializerBoundaryTests
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(234)));
     }
 
+    [Test]
+    public void CustomExceptionWithSideEffectFreeMembersLowersExactly()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            int Target(int x)
+            {
+                if (x < 0)
+                {
+                    throw new Failure("negative");
+                }
+                return x + Failure.Code;
+            }
+            """,
+            """
+            public sealed class Failure : System.InvalidOperationException
+            {
+                public const int Code = 1;
+                public int Tag { get; }
+                public static int Helper(int x) => x + 1;
+                public Failure(string text) : base(text) { }
+            }
+            """
+        );
+        var lowered = subject.Lower();
+
+        Assert.That(subject.Invoke([5]), Is.EqualTo(6));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [5]);
+        Assert.That(replay.Status, Is.EqualTo(SharpProof.Ir.IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(6)));
+        var thrown = subject.Execute(lowered, [-1]);
+        Assert.That(thrown.Status, Is.EqualTo(SharpProof.Ir.IrProgramExecutionStatus.Exception));
+    }
+
+    [Test]
+    public void CustomExceptionWithFieldInitializerIsNotForwarded()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            int Target(int x)
+            {
+                if (x < 0)
+                {
+                    throw new InitializedFailure("negative");
+                }
+                return x;
+            }
+            """,
+            """
+            public sealed class InitializedFailure : System.InvalidOperationException
+            {
+                public int Tag = Trigger();
+                public static int Trigger() => throw new System.Exception("init");
+                public InitializedFailure(string text) : base(text) { }
+            }
+            """
+        );
+        var lowered = subject.Lower();
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase(
         "public sealed class Failure<T> : System.Exception { public Failure(string detail = \"bad\") : base(message: detail) { } }",
         "new Failure<int>()",
@@ -124,6 +187,46 @@ public sealed class InitializerBoundaryTests
         "new Failure<int>(\"bad\")",
         false
     )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public const int Code = 1; public int Tag { get; } public static int Helper(int x) => x + 1; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        true
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public int Tag; public int Read() => Tag; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        true
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public int Tag = 1; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public int Tag { get; } = 1; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public static int Count; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public event System.Action? E = Trigger(); public static System.Action? Trigger() => throw new System.Exception(\"init\"); public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { ~Failure() { System.Console.WriteLine(); } public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        false
+    )]
+    [TestCase(
+        "public sealed class Failure : System.InvalidOperationException { public static event System.Action? E; public Failure(string text) : base(text) { } }",
+        "new Failure(\"bad\")",
+        true
+    )]
     public async Task ExceptionForwardingRequiresCorrespondingBoundArguments(string declarations, string expression, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(declarations);
@@ -132,7 +235,11 @@ public sealed class InitializerBoundaryTests
         CompilationAssert.NoErrors(compilation);
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
+        var syntax = (await tree.GetRootAsync(token))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(method => method.Identifier.Text == "Make")
+            .ExpressionBody!.Expression;
         var creation = (IObjectCreationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax, token)!;
         var target = CSharpOperationSemantics.ForwardedCoreExceptionConstructor(creation, compilation, token);
 
