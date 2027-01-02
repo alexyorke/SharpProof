@@ -308,4 +308,33 @@ public sealed class ResourceTransportBoundaryTests
         Assert.That(decoded, Is.EqualTo(expression));
         Assert.That(decoded.Evaluate(_ => size, token), Is.EqualTo(new BigInteger(expected)));
     }
+
+    [TestCase(0)]
+    [TestCase(-32)]
+    [TestCase(16)]
+    [TestCase(128)]
+    public void ProgramTransportRejectsUnsupportedCreditCounterWidths(int width)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var rank = new ResourceLoopRank(ResourceLoopKind.IncreasingAdd, ResourceExpression.Zero, Input(), 1, 32, false);
+        var program = ResourceProgram.CreditLoop(rank, new ResourceCreditShape(0, 1, 32, false), ResourceProgram.Zero, ResourceProgram.Zero);
+        var root = JsonNode.Parse(ResourceProgramCodec.Encode(program, token))!.AsObject();
+        root["program"]!["credit"]!["width"] = width;
+        var payload = Encoding.UTF8.GetBytes(root.ToJsonString());
+
+        Assert.Throws<InvalidDataException>((Action)(() => ResourceProgramCodec.Decode(payload, token)));
+    }
+
+    [TestCase(32)]
+    [TestCase(64)]
+    public void ProgramTransportAcceptsSupportedCreditCounterWidths(int width)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var rank = new ResourceLoopRank(ResourceLoopKind.IncreasingAdd, ResourceExpression.Zero, Input(), 1, width, false);
+        var program = ResourceProgram.CreditLoop(rank, new ResourceCreditShape(0, 1, width, false), ResourceProgram.Zero, ResourceProgram.Zero);
+        var decoded = ResourceProgramCodec.Decode(ResourceProgramCodec.Encode(program, token), token);
+
+        Assert.That(decoded.Credit, Is.Not.Null);
+        Assert.That(decoded.Credit!.CounterWidth, Is.EqualTo(width));
+    }
 }
