@@ -1426,10 +1426,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         var references = ReferenceArguments(callArguments, shared, ref mutatedStorage, out var opaqueReferences);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
         var opaqueReadOnly = false;
-        var readOnly = method.MethodKind is MethodKind.UserDefinedOperator or MethodKind.Conversion && !operands.IsDefault
-            ? ReadOnlyOperatorOperands(invocation, method, operands, operatorOperands.Adapt != null,
-                allowHeapStorage: expansionFailed && _expressions.AllowOpaqueCalls)
-            : ReadOnlyArguments(callArguments, references, shared, ref mutatedStorage, out opaqueReadOnly);
+        var readOnly = ReadOnlyArguments(callArguments, references, shared, ref mutatedStorage, out opaqueReadOnly,
+            method.MethodKind is MethodKind.UserDefinedOperator or MethodKind.Conversion && !operands.IsDefault
+                ? (invocation, method, operands, operatorOperands.Adapt != null, expansionFailed && _expressions.AllowOpaqueCalls)
+                : null);
         var protectedInputs = readOnly != null && !OutsideProtectedRegions();
         IrVarId? liveReceiver = null;
         IrVarId? writeBack = null;
@@ -2234,22 +2234,43 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
         ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared,
-        ref List<IrVarId>? mutatedStorage, out bool requiresUnexpanded)
+        ref List<IrVarId>? mutatedStorage, out bool requiresUnexpanded,
+        (IOperation Invocation, IMethodSymbol Method, ImmutableArray<IOperation> Operands, bool Adapted, bool AllowHeapStorage)? operatorCall = null)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         requiresUnexpanded = false;
         ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? admitted = null;
-        foreach (var argument in arguments)
+        var count = operatorCall is { } op ? op.Operands.Length : arguments.Length;
+        if (operatorCall is { } mismatch && mismatch.Method.Parameters.Length != count)
+        { return null; }
+        for (var index = 0; index < count; index++)
         {
-            if (argument.Parameter is not { } parameter || !parameter.RefKind.IsReadOnlyParameter())
-            { continue; }
-            switch (argument.Value)
+            var parameter = operatorCall is { } call ? call.Method.Parameters[index] : arguments[index].Parameter;
+            if (parameter == null || !parameter.RefKind.IsReadOnlyParameter())
+            {
+                if (operatorCall != null && parameter?.RefKind != RefKind.None)
+                { return null; }
+                continue;
+            }
+            var value = operatorCall is { } operands ? operands.Operands[index] : arguments[index].Value;
+            if (operatorCall is { } opCall)
+            {
+                if (opCall.Invocation is IBinaryOperation { IsLifted: true } || opCall.Adapted)
+                {
+                    (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                    continue;
+                }
+                if (parameter.Type.IsRefLikeType || !SymbolEqualityComparer.Default.Equals(parameter.Type, value.Type))
+                { return null; }
+            }
+            switch (value)
             {
                 case ILocalReferenceOperation or IParameterReferenceOperation:
-                    var owned = (argument.Value as IParameterReferenceOperation)?.Parameter;
-                    var sharing = owned is { RefKind: not RefKind.None };
-                    if (sharing && !(owned!.RefKind.IsReadOnlyParameter() && _context.OwnsParameter(owned) || _context.IsCallerStorageReference(owned)) ||
-                        !_expressions.TryReferenceArgumentStorage(argument.Value, out var storage))
+                    var owned = (value as IParameterReferenceOperation)?.Parameter;
+                    var sharing = operatorCall == null && owned is { RefKind: not RefKind.None };
+                    if (operatorCall is { } opCheck && IsCapturedVariable(value, opCheck.Invocation) ||
+                        sharing && !(owned!.RefKind.IsReadOnlyParameter() && _context.OwnsParameter(owned) || _context.IsCallerStorageReference(owned)) ||
+                        !_expressions.TryReferenceArgumentStorage(value, out var storage))
                     { return null; }
                     // A write through ref/out can change a subsequent read through in.
                     // Only an opaque call can forget this slot without assuming independent values.
@@ -2261,7 +2282,11 @@ internal sealed partial class RoslynTotalProgramLowerer
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, storage));
                     break;
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } self
-                    when !_context.Target.IsStatic && _context.Target.ContainingType.TypeKind == TypeKind.Struct &&
+                    when operatorCall != null && _expressions.IsImplicitThis(self) && _context.Receiver is { } opReceiver:
+                    (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, opReceiver.Current));
+                    break;
+                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } self
+                    when operatorCall == null && !_context.Target.IsStatic && _context.Target.ContainingType.TypeKind == TypeKind.Struct &&
                         SymbolEqualityComparer.Default.Equals(parameter.Type, self.Type) &&
                         (_context.Receiver is { } receiver ? references?.Any(reference => reference.Local == receiver.Current) != true
                             : _context.Target.MethodKind != MethodKind.Constructor):
@@ -2269,12 +2294,18 @@ internal sealed partial class RoslynTotalProgramLowerer
                         !CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType);
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, _context.Receiver?.Current));
                     break;
-                case var value when IsUnchangingPlace(value):
+                case IFlowCaptureReferenceOperation capture
+                    when operatorCall is { AllowHeapStorage: true } && !capture.IsInitialization:
+                    if (_context.CapturedHeapStorage(capture) is not { } capturedStorage)
+                    { return null; }
+                    (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, capturedStorage));
+                    break;
+                case var place when IsUnchangingPlace(place):
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     break;
                 case IFieldReferenceOperation or IArrayElementReferenceOperation when CSharpOperationSemantics.IsValueDomain(parameter.Type):
                     requiresUnexpanded = true;
-                    var root = CSharpOperationSemantics.StructFieldChainRoot(argument.Value);
+                    var root = CSharpOperationSemantics.StructFieldChainRoot(value);
                     if (_expressions.TryStructStorage(root, out var structStorage))
                     { (mutatedStorage ??= []).Add(structStorage); }
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
@@ -2284,57 +2315,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
         }
         return requiresUnexpanded && !_expressions.AllowOpaqueCalls ? null : admitted?.ToImmutable();
-    }
-
-    private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyOperatorOperands(IOperation invocation,
-        IMethodSymbol method, ImmutableArray<IOperation> operands, bool adapted, bool allowHeapStorage)
-    {
-        if (method.Parameters.Length != operands.Length)
-        { return null; }
-        ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? admitted = null;
-        for (var ordinal = 0; ordinal < operands.Length; ordinal++)
-        {
-            var parameter = method.Parameters[ordinal];
-            if (parameter.RefKind == RefKind.None)
-            { continue; }
-            var operand = operands[ordinal];
-            if (invocation is IBinaryOperation { IsLifted: true } && parameter.RefKind.IsReadOnlyParameter())
-            {
-                (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((ordinal, null));
-                continue;
-            }
-            if (!parameter.RefKind.IsReadOnlyParameter() || parameter.Type.IsRefLikeType)
-            { return null; }
-            if (adapted)
-            {
-                (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((ordinal, null));
-                continue;
-            }
-            if (!SymbolEqualityComparer.Default.Equals(parameter.Type, operand.Type))
-            { return null; }
-            IrVarId? local = null;
-            if (operand is ILocalReferenceOperation or IParameterReferenceOperation)
-            {
-                if (!_expressions.TryReferenceArgumentStorage(operand, out var storage) || IsCapturedVariable(operand, invocation))
-                { return null; }
-                local = storage;
-            }
-            else if (operand is IInstanceReferenceOperation && _expressions.IsImplicitThis(operand) && _context.Receiver is { } receiver)
-            { local = receiver.Current; }
-            else if (allowHeapStorage && operand is IFlowCaptureReferenceOperation capture && !capture.IsInitialization)
-            {
-                if (_context.CapturedHeapStorage(capture) is { } capturedStorage)
-                { local = capturedStorage; }
-                else
-                { return null; }
-            }
-            else if (!IsUnchangingPlace(operand) &&
-                !(allowHeapStorage && operand is IFieldReferenceOperation { Field: { IsStatic: true } or { ContainingType.IsReferenceType: true } } or
-                    IArrayElementReferenceOperation))
-            { return null; }
-            (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((ordinal, local));
-        }
-        return admitted?.ToImmutable();
     }
 
     private bool IsUnchangingPlace(IOperation value)
