@@ -74,7 +74,8 @@ internal static partial class WorkerProtocolJson
             errors,
             out _,
             out _,
-            out _);
+            out _,
+            allowNoneLocations: false);
         return errors.Result;
     }
 
