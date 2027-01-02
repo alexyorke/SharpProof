@@ -144,8 +144,7 @@ public static partial class Inference
             {
                 if (diagnostic is null)
                 { throw new ArgumentNullException(nameof(diagnostic)); }
-                return IsCompilationError(diagnostic) && diagnostic.Id is "CS0411" or "CS0029" or "CS0407" or "CS0123" or "CS0452" or "CS0453" or "CS0310" or "CS0311" or "CS0315" or "CS8377"
-                    || diagnostic.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error && diagnostic.Id is "CS8714" or "CS8634" or "CS8631" or "CS8603" or "CS8604" or "CS8619" or "CS8620" or "CS8625" or "CS8621" or "CS8622";
+                return diagnostic.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning;
             }).ToArray();
             if (failures.Length == 0)
             { return; }
@@ -168,31 +167,21 @@ public static partial class Inference
                     if (semantic.GetOperation(calls[i], cancellationToken) is not IInvocationOperation call
                         || !SameMethodDefinition(call.TargetMethod, originalMethod))
                     { continue; }
-                    var signatureFailure = failures.Any(diagnostic =>
+                    var afterSemantic = changedCompilation.GetSemanticModel(afterTree);
+                    var operation = afterSemantic.GetOperation(afterCalls[i], cancellationToken) as IInvocationOperation;
+                    var binding = afterSemantic.GetSymbolInfo(afterCalls[i].Expression, cancellationToken);
+                    var selected = operation?.TargetMethod ?? binding.Symbol as IMethodSymbol;
+                    var candidates = selected is null ? binding.CandidateSymbols.OfType<IMethodSymbol>() : [selected];
+                    foreach (var candidate in candidates)
                     {
-                        if (diagnostic is null)
-                        { throw new ArgumentNullException(nameof(diagnostic)); }
-                        return diagnostic.Id is "CS0452" or "CS0453" or "CS0310" or "CS0311" or "CS0315" or "CS8377" or "CS8714" or "CS8634" or "CS8631" or "CS8603" or "CS8604" or "CS8619" or "CS8620" or "CS8625"
-                            && diagnostic.Location.SourceTree == afterTree && afterCalls[i].Span.Contains(diagnostic.Location.SourceSpan);
-                    });
-                    if (signatureFailure)
-                    {
-                        var afterSemantic = changedCompilation.GetSemanticModel(afterTree);
-                        var operation = afterSemantic.GetOperation(afterCalls[i], cancellationToken) as IInvocationOperation;
-                        var binding = afterSemantic.GetSymbolInfo(afterCalls[i].Expression, cancellationToken);
-                        var selected = operation?.TargetMethod ?? binding.Symbol as IMethodSymbol;
-                        var candidates = selected is null ? binding.CandidateSymbols.OfType<IMethodSymbol>() : [selected];
-                        foreach (var candidate in candidates)
+                        if (!ImplementationMethod(candidate).DeclaringSyntaxReferences.Any(reference =>
                         {
-                            if (!ImplementationMethod(candidate).DeclaringSyntaxReferences.Any(reference =>
-                            {
-                                if (reference is null)
-                                { throw new ArgumentNullException(nameof(reference)); }
-                                return reference.SyntaxTree == changedTree && reference.GetSyntax(cancellationToken).GetAnnotations("HM.Candidate").Any();
-                            }))
-                            { continue; }
-                            RefineSuppliedSignature(call.TargetMethod, candidate, parameters, result, pins);
-                        }
+                            if (reference is null)
+                            { throw new ArgumentNullException(nameof(reference)); }
+                            return reference.SyntaxTree == changedTree && reference.GetSyntax(cancellationToken).GetAnnotations("HM.Candidate").Any();
+                        }))
+                        { continue; }
+                        RefineSuppliedSignature(call.TargetMethod, candidate, parameters, result, pins);
                     }
 
                     foreach (var argument in call.Arguments)
@@ -281,14 +270,8 @@ public static partial class Inference
                         _ => null
                     };
                     // Method-group symbols omit nullable inference annotations. Use the
-                    // conversion input contract when nullable warnings expose them.
-                    if (failures.Any(diagnostic =>
-                    {
-                        if (diagnostic is null)
-                        { throw new ArgumentNullException(nameof(diagnostic)); }
-                        return diagnostic.Id is "CS8621" or "CS8622"
-                            && diagnostic.Location.SourceTree == afterTree && groupSpan.Contains(diagnostic.Location.SourceSpan);
-                    }) && targetSignature is { } invoke
+                    // conversion input contract when a failure hits this group.
+                    if (targetSignature is { } invoke
                         && invoke.Parameters.Length == before.Parameters.Length)
                     {
                         var offset = before.ReducedFrom is null ? 0 : 1;
