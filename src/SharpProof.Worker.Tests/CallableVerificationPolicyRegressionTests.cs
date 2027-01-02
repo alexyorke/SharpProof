@@ -111,8 +111,8 @@ public sealed class CallableVerificationPolicyRegressionTests
             Outcome = WorkerClaimOutcome.Proven,
             Reason = WorkerClaimReason.None,
             Certainty = WorkerEffectEvidenceCertainty.TrustedCompleteBoundary,
-            EvidenceSha256 = new string('a', 64),
         };
+        CompilerEffectClaimArtifactCodec.Seal(evidence);
 
         var claim = EffectClaimResultAssembler.Assemble(
             target,
