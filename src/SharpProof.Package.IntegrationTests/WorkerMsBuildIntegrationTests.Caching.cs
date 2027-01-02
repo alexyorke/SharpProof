@@ -19,25 +19,20 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [Test]
     public async Task AssumptionSeverityIncludesUsedEvidence()
     {
-        await RequireContainerWorkerAsync();
-        using var project = await ConsumerProject.CreateAsync(
-            """
-            using SharpProof.Attributes;
-            public static class Subject {
-                public static long NonNegative(long value) {
-                    Contract.Assume(value >= 0);
-                    Contract.Ensures(Contract.Result<long>() >= 0);
-                    return value;
-                }
-            }
-            """
-        );
-
-        var allowed = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofAssumptionPolicy", "allow")]));
+        var shared = await GetSharedAdvisoryDiagnosticBatchAsync();
+        var allowed = shared.Build;
 
         Assert.That(allowed.Output, Does.Contain("info SP0048"));
 
-        var invocationManifest = await project.CopyCompilerManifestForInvocationAsync();
+        using var project = await ConsumerProject.CreateAsync(IdentitySource);
+        await CopyRestoredAssetsAsync(await GetSharedVerifiedIdentityProjectAsync(), project);
+        var invocationManifest = project.CompilerManifestPath + ".invocation";
+        Directory.CreateDirectory(Path.GetDirectoryName(invocationManifest)!);
+        await File.WriteAllBytesAsync(
+            invocationManifest,
+            await File.ReadAllBytesAsync(shared.Project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken),
+            TestContext.CurrentContext.CancellationToken
+        );
 
         var warning = await BuildOkAsync(
             project.RunVerificationTargetAsync([
