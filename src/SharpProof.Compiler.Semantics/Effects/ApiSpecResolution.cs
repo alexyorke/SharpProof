@@ -116,14 +116,12 @@ internal sealed class ApiSpecResolver(ApiSpecTable table)
     {
         var failures = ImmutableArray.CreateBuilder<ApiSpecResolutionFailure>();
         var resolved = ImmutableArray.CreateBuilder<(ApiSpecTemplate Template, ISymbol Symbol)>();
-        var containingTypes = ImmutableDictionary.CreateBuilder<string, ContainingTypeLookup>(StringComparer.Ordinal);
         var referenceFamilies = ImmutableDictionary.CreateBuilder<IAssemblySymbol, (ApiSpecReferenceFamily Family, string Path)>(SymbolEqualityComparer.Default);
         foreach (var template in _table.Templates)
         {
             var candidate = ResolveTemplate(
                 compilation,
                 template,
-                containingTypes,
                 referenceFamilies);
             if (candidate.Failure == null)
             {
@@ -165,18 +163,13 @@ internal sealed class ApiSpecResolver(ApiSpecTable table)
     private static (ISymbol? Symbol, ApiSpecResolutionFailure? Failure) ResolveTemplate(
         Compilation compilation,
         ApiSpecTemplate template,
-        ImmutableDictionary<string, ContainingTypeLookup>.Builder containingTypes,
         ImmutableDictionary<IAssemblySymbol, (ApiSpecReferenceFamily Family, string Path)>.Builder referenceFamilies)
     {
         var target = template.Target;
-        var containingTypeLookup = ResolveContainingType(
-            compilation,
-            target.ContainingTypeMetadataName,
-            containingTypes);
-        var containingType = containingTypeLookup.Type;
+        var containingType = compilation.GetTypeByMetadataName(target.ContainingTypeMetadataName);
         if (containingType == null)
         {
-            return containingTypeLookup.Alternatives.Length > 1
+            return compilation.GetTypesByMetadataName(target.ContainingTypeMetadataName).Length > 1
                 ? Unresolved(
                     template,
                     ApiSpecResolutionFailureKind.AmbiguousContainingType,
@@ -232,35 +225,6 @@ internal sealed class ApiSpecResolver(ApiSpecTable table)
                 ApiSpecResolutionFailureKind.AmbiguousMember,
                 "The documentation identifier resolved to multiple original definitions.")
         };
-    }
-
-    private static ContainingTypeLookup ResolveContainingType(
-        Compilation compilation,
-        string metadataName,
-        ImmutableDictionary<string, ContainingTypeLookup>.Builder containingTypes)
-    {
-        if (containingTypes.TryGetValue(metadataName, out var lookup))
-        {
-            return lookup;
-        }
-
-        var containingType = compilation.GetTypeByMetadataName(metadataName);
-        lookup = new ContainingTypeLookup(
-            containingType,
-            containingType == null
-                ? compilation.GetTypesByMetadataName(metadataName)
-                : ImmutableArray<INamedTypeSymbol>.Empty);
-        containingTypes.Add(metadataName, lookup);
-        return lookup;
-    }
-
-    private readonly struct ContainingTypeLookup(
-        INamedTypeSymbol? type,
-        ImmutableArray<INamedTypeSymbol> alternatives)
-    {
-        internal INamedTypeSymbol? Type { get; } = type;
-        internal ImmutableArray<INamedTypeSymbol> Alternatives { get; } =
-            (alternatives.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(alternatives)) : alternatives);
     }
 
     private static bool MatchesTarget(ISymbol symbol, ApiSpecTarget target)
@@ -348,13 +312,30 @@ internal sealed class ApiSpecResolver(ApiSpecTable table)
             }
         }
 
-        return assemblyName == "SharpProof.Attributes" &&
-            string.Equals(Path.GetFileName(path), "SharpProof.Attributes.dll",
-                StringComparison.OrdinalIgnoreCase) &&
-            ContractApiIdentityResolver.ForCompilation(compilation)
-                .IsResolvedContractAssembly(assembly)
-            ? ApiSpecReferenceFamily.SharpProofPackage
-            : ApiSpecReferenceFamily.Unspecified;
+        if (assemblyName == "SharpProof.Attributes")
+        {
+            return string.Equals(Path.GetFileName(path), "SharpProof.Attributes.dll",
+                    StringComparison.OrdinalIgnoreCase) &&
+                ContractApiIdentityResolver.ForCompilation(compilation)
+                    .IsResolvedContractAssembly(assembly)
+                ? ApiSpecReferenceFamily.SharpProofPackage
+                : ApiSpecReferenceFamily.Unspecified;
+        }
+        if (reference?.GetMetadata() is not AssemblyMetadata metadata)
+        { return ApiSpecReferenceFamily.Unspecified; }
+        if (!IsReferenceAssembly(metadata))
+        { return ApiSpecReferenceFamily.MicrosoftNetCoreRuntime; }
+        var framework = assembly.GetAttributes()
+            .FirstOrDefault(static attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "System.Runtime.Versioning.TargetFrameworkAttribute")
+            ?.ConstructorArguments.FirstOrDefault().Value as string;
+        return framework switch
+        {
+            { } text when text.StartsWith(".NETStandard", StringComparison.Ordinal) => ApiSpecReferenceFamily.NetStandardReferencePack,
+            { } text when text.StartsWith(".NETFramework", StringComparison.Ordinal) => ApiSpecReferenceFamily.NetFrameworkReferenceAssemblies,
+            { } text when text.StartsWith(".NETCoreApp", StringComparison.Ordinal) => ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack,
+            _ => ApiSpecReferenceFamily.Unspecified
+        };
     }
     internal static bool HasExpectedReferenceMetadata(
         PortableExecutableReference? reference, ApiSpecReferenceFamily family)
@@ -364,10 +345,7 @@ internal sealed class ApiSpecResolver(ApiSpecTable table)
             return false;
         }
 
-        var reader = metadata.GetModules()[0].GetMetadataReader();
-        var isReferenceAssembly = reader.GetAssemblyDefinition().GetCustomAttributes().Any(handle =>
-            IsAttribute(reader, reader.GetCustomAttribute(handle),
-                FrameworkTypeMetadataNames.ReferenceAssemblyAttribute));
+        var isReferenceAssembly = IsReferenceAssembly(metadata);
         return family switch
         {
             ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack or
@@ -377,18 +355,19 @@ internal sealed class ApiSpecResolver(ApiSpecTable table)
             _ => false
         };
     }
-    private static bool IsAttribute(
-        MetadataReader reader, CustomAttribute attribute, string metadataName)
+    private static bool IsReferenceAssembly(AssemblyMetadata metadata)
     {
-        return TryGetAttributeTypeName(
-                reader,
-                attribute,
-                out var typeNamespace,
-                out var typeName) &&
-            string.Equals(
-                reader.GetString(typeNamespace) + "." + reader.GetString(typeName),
-                metadataName,
-                StringComparison.Ordinal);
+        var reader = metadata.GetModules()[0].GetMetadataReader();
+        return reader.GetAssemblyDefinition().GetCustomAttributes().Any(handle =>
+            TryGetAttributeTypeName(
+                    reader,
+                    reader.GetCustomAttribute(handle),
+                    out var typeNamespace,
+                    out var typeName) &&
+                string.Equals(
+                    reader.GetString(typeNamespace) + "." + reader.GetString(typeName),
+                    FrameworkTypeMetadataNames.ReferenceAssemblyAttribute,
+                    StringComparison.Ordinal));
     }
 
     internal static bool TryGetAttributeTypeName(

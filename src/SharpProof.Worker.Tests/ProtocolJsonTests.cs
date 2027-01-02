@@ -551,6 +551,93 @@ internal sealed class ProtocolJsonTests
     }
 
     [Test]
+    public void MetadataCallableAndClaimLocationsValidate()
+    {
+        var locations = new WorkerSourceLocation
+        {
+            Path = "Subject.cs",
+            Start = 0,
+            Length = 1,
+            Line = 1,
+            Column = 1,
+        };
+        var noneLocation = new WorkerSourceLocation();
+        foreach (var (callableLocation, claimLocation, expectedValid) in new[]
+        {
+            (locations, locations, true),
+            (noneLocation, noneLocation, true),
+            (noneLocation, locations, true),
+            (new WorkerSourceLocation { Path = "Subject.cs", Start = 3 }, locations, false),
+        })
+        {
+            var manifest = new WorkerClaimManifest
+            {
+                Callables =
+                [
+                    new WorkerCallableManifestEntry
+                    {
+                        CallableId = "callable",
+                        SelectedFeatures = [WorkerSelectedFeature.Contracts],
+                        SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition],
+                        Location = callableLocation,
+                        ClaimIds = ["claim"],
+                    },
+                ],
+                Claims =
+                [
+                    new WorkerClaimManifestEntry
+                    {
+                        ClaimId = "claim",
+                        CallableId = "callable",
+                        Ordinal = 0,
+                        Kind = WorkerClaimKind.Postcondition,
+                        Evidence = WorkerClaimEvidence.DirectClause,
+                        Location = claimLocation,
+                    },
+                ],
+            };
+            WorkerProtocolJson.SealManifest(manifest);
+            var response = new WorkerVerifyResponse
+            {
+                InputHash = InputHash,
+                Manifest = manifest,
+                RunStatus = WorkerRunStatus.Complete,
+                FailureReason = WorkerRunFailureReason.None,
+                CallableResults =
+                [
+                    new WorkerCallableResult
+                    {
+                        CallableId = "callable",
+                        Coverage = WorkerCallableCoverage.Complete,
+                        Reason = WorkerCallableCoverageReason.None,
+                    },
+                ],
+                ClaimResults =
+                [
+                    new WorkerClaimResult
+                    {
+                        ClaimId = "claim",
+                        Outcome = WorkerClaimOutcome.Proven,
+                        Reason = WorkerClaimReason.None,
+                    },
+                ],
+                Summary = new WorkerVerificationSummary
+                {
+                    CacheStatus = WorkerCacheStatus.Miss,
+                    Versions = CreateExpectedVersions(),
+                },
+            };
+
+            Assert.That(
+                WorkerProtocolJson.Validate(response, InputHash, manifest).IsValid,
+                Is.EqualTo(expectedValid),
+                "callable location valid=" + WorkerProtocolJson.HasValidLocation(callableLocation)
+                    + ", claim location valid=" + WorkerProtocolJson.HasValidLocation(claimLocation)
+            );
+        }
+    }
+
+    [Test]
     [Platform("Linux")]
     public async Task BoundedUtf8FileReaderRejectsGrowthAfterOpen()
     {

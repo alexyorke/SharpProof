@@ -447,9 +447,8 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     }
 
     [TestCase("public static int Probe(int n)=>System.Math.Abs(n);", "TaskEmittedFaultBodyCallUnsupported")]
-    [TestCase("public static long Probe(int n)=>(long)n;", "TaskEmittedFaultBodyInstructionUnsupported")]
     [TestCase("private static volatile int Value; public static int Probe(int n)=>Value;", "TaskEmittedFaultBodyInstructionUnsupported")]
-    public void ScannerRejectsActuallyEmittedCallsConversionsAndPrefixes(string declaration, string reason)
+    public void ScannerRejectsActuallyEmittedCallsAndPrefixes(string declaration, string reason)
     {
         ArgumentNullException.ThrowIfNull(declaration);
         ArgumentNullException.ThrowIfNull(reason);
@@ -749,6 +748,38 @@ internal sealed class NativeTaskEmittedFaultSiteTests
         return new("CoreCLR", "8.0.32", "x64", 8);
     }
 
+    [Test]
+    public void ScannerAdmitsConversionAndWideConstantFamilies()
+    {
+        var code = CompileProbe(
+            OptimizationLevel.Debug,
+            "public static long Probe(int n,float f,double d,ulong u){"
+                + "long a=(long)n;float b=(float)n;double c=(double)n;ulong e=(ulong)f;"
+                + "long g=checked((long)u);ulong h=checked((ulong)n);"
+                + "long k=n+5000000000L;float m=f+1.5f;double o=d+1.5;"
+                + "return a+(long)b+(long)c+(long)e+g+(long)h+k+(long)m+(long)o;}"
+        );
+        var independent = DecodeIndependently(code);
+        var scan = CompilerTaskPrimitiveIlScanner.Scan(code, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(scan.UnknownReason, Is.Null);
+
+        var instructions = scan.Instructions!.Value;
+
+        Assert.That(
+            instructions.Select(static instruction => (instruction.Offset, instruction.OpCode, instruction.NextOffset)),
+            Is.EqualTo(independent.Select(static instruction => (instruction.Offset, instruction.OpCode, instruction.NextOffset)))
+        );
+        foreach (var instruction in instructions)
+        {
+            Assert.That(instruction.Faults, Is.EqualTo(ExpectedFaults(instruction.OpCode)), "IL offset " + instruction.Offset);
+        }
+        foreach (var opcode in new[] { 0x6a, 0x6b, 0x6c, 0x6e, 0x85, 0xba, 0x21, 0x22, 0x23 })
+        {
+            Assert.That(independent.Any(instruction => instruction.OpCode == opcode), Is.True, "Missing emitted opcode " + opcode);
+        }
+    }
+
     private static ImmutableArray<byte> CompileProbe(OptimizationLevel optimization, string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -823,24 +854,9 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     {
         return opcode switch
         {
-            0xd6
-            or 0xd7
-            or 0xd8
-            or 0xd9
-            or 0xda
-            or 0xdb
-            or 0x82
-            or 0x83
-            or 0x84
-            or 0x86
-            or 0x87
-            or 0x88
-            or 0xb3
-            or 0xb4
-            or 0xb5
-            or 0xb6
-            or 0xb7
-            or 0xb8 => CompilerTaskPrimitiveFaultKind.Overflow,
+            >= 0xd6 and <= 0xdb
+            or >= 0x82 and <= 0x89
+            or >= 0xb3 and <= 0xba => CompilerTaskPrimitiveFaultKind.Overflow,
             0x5b or 0x5d => CompilerTaskPrimitiveFaultKind.DivideByZero | CompilerTaskPrimitiveFaultKind.Overflow,
             0x5c or 0x5e => CompilerTaskPrimitiveFaultKind.DivideByZero,
             0x8d => CompilerTaskPrimitiveFaultKind.NewArray,

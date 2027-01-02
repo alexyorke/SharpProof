@@ -159,4 +159,49 @@ public sealed class AdvisoryRequiresDiagnosticsTests
             factory.Outcomes["Target"],
             Is.EqualTo(expectedUnknown ? AnalyzerSemanticOutcome.Unknown : AnalyzerSemanticOutcome.NotApplicable));
     }
+
+    [Test]
+    public async Task RemainderAndDivideViolationsAreReportedFromTightBounds()
+    {
+        var remainder = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "static int Need(int value) { Contract.Requires(value < 0); return value; } "
+                + "public static int M(int n) { if (n < 0) return 0; return Need(n % 10); } }",
+            "contracts",
+            ["SP0027"]
+        );
+        AnalyzerTestHost.AssertIds(remainder, ["SP0027"]);
+        AnalyzerTestHost.AssertMessageContains(remainder[0], "Call to 'Need' violates precondition 'value < 0'");
+
+        var divide = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "static int Need(int value) { Contract.Requires(value > 0); return value; } "
+                + "public static int M(int n) { if (n > 1) return 0; return Need(n / 2); } }",
+            "contracts",
+            ["SP0027"]
+        );
+        AnalyzerTestHost.AssertIds(divide, ["SP0027"]);
+        AnalyzerTestHost.AssertMessageContains(divide[0], "Call to 'Need' violates precondition 'value > 0'");
+    }
+
+    [Test]
+    public async Task CompliantRemainderAndDivideShapesStaySilent()
+    {
+        var remainder = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "static int Need(int value) { Contract.Requires(value >= 0); return value; } "
+                + "public static int M(int n) { if (n < 0) return 0; return Need(n % 10); } }",
+            "contracts",
+            ["SP0027"]
+        );
+        var divide = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "static int Need(int value) { Contract.Requires(value >= 0); return value; } "
+                + "public static int M(int n) { if (n < 0) return 0; return Need(n / 2); } }",
+            "contracts",
+            ["SP0027"]
+        );
+
+        Assert.That(remainder.Concat(divide), Is.Empty);
+    }
 }

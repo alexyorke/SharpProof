@@ -296,37 +296,6 @@ internal sealed class CoreIrAdvisoryInterpreter
 
             instructionCount += block.Instructions.Length;
         }
-        var reachable = ImmutableHashSet.CreateBuilder<IrBlockId>();
-        var pending = ImmutableStack<IrBlockId>.Empty;
-        pending = pending.Push(_program.Entry);
-        while (!pending.IsEmpty)
-        {
-            _token.ThrowIfCancellationRequested();
-            var current = pending.Peek();
-            pending = pending.Pop();
-            if (!reachable.Add(current))
-            {
-                continue;
-            }
-
-            switch (_program.GetBlock(current).Terminator)
-            {
-                case IrGotoInstruction go:
-                    pending = pending.Push(go.Target);
-                    break;
-                case IrBranchInstruction branch:
-                    pending = pending.Push(branch.WhenTrue);
-                    pending = pending.Push(branch.WhenFalse);
-                    break;
-                case IrThrowInstruction thrown:
-                    pending = pending.Push(thrown.Target);
-                    break;
-            }
-        }
-        foreach (var block in _program.Blocks)
-        {
-            _token.ThrowIfCancellationRequested();
-        }
         if (_variables.Length > 4096 || _variables.Distinct().Count() != _variables.Length)
         {
             return Incomplete("variable budget/ownership");

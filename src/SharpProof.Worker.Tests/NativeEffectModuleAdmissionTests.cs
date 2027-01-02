@@ -14,7 +14,7 @@ public sealed class NativeEffectModuleAdmissionTests
     [TestCase(false, true)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public async Task RequiresValueAndSafetyRespectTheUnchangedDefaultDepth(bool safety, bool beyond)
+    public async Task RequiresValueAndSafetyProveBeyondTheDefaultDepth(bool safety, bool beyond)
     {
         var budgets = new WorkerBudgets();
 
@@ -62,25 +62,21 @@ public sealed class NativeEffectModuleAdmissionTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.That(result.Outcome, beyond ? Is.Null : Is.TypeOf<ProvenOutcome>());
-        Assert.That(result.Reason, Is.EqualTo(beyond ? WorkerClaimReason.UnsupportedExpression : WorkerClaimReason.None));
+        // The effect-contract projection no longer pre-rejects deep Requires clauses in
+        // either the value or the safety term: the builder work budget and solver
+        // rlimits bound that work downstream, so depth 65 proves like depth 64.
+        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>());
+        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(result.AllocationWitness, Is.Null);
         Assert.That(result.WriteWitness, Is.Null);
         Assert.That(result.LockWitness, Is.Null);
         Assert.That(result.ExceptionWitness, Is.Null);
-        if (!beyond)
-        {
-            Assert.That(result.EntryModel.Keys, Is.EqualTo(ImmutableArray.Create(parameter.Entry)));
-            var execution = new IrProgramInterpreter(factory).Execute(candidate.Program, result.EntryModel);
-            Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-            Assert.That(execution.ConsumedApproximation, Is.False);
-            Assert.That(execution.Unsupported, Is.Null);
-            Assert.That(execution.Exception, Is.Null);
-        }
-        else
-        {
-            Assert.That(result.EntryModel, Is.Empty);
-        }
+        Assert.That(result.EntryModel.Keys, Is.EqualTo(ImmutableArray.Create(parameter.Entry)));
+        var execution = new IrProgramInterpreter(factory).Execute(candidate.Program, result.EntryModel);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.Unsupported, Is.Null);
+        Assert.That(execution.Exception, Is.Null);
     }
 
     [TestCase(false)]
