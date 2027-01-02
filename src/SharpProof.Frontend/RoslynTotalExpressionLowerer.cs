@@ -1238,7 +1238,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _ = CollectSplicedOperands(parts[lastHoisted], depth, hoistedLeaves);
             checkedThrough = offset + lastHoisted + hoistedLeaves.Count - 1;
         }
-        var deferredCalls = !deferred && leaves.Any(static leaf => CSharpOperationSemantics.FormattedConcatenationOperand(leaf) != null)
+        var deferredCalls = !deferred && !handled && leaves.Any(static leaf => CSharpOperationSemantics.FormattedConcatenationOperand(leaf) != null)
             ? new List<(IOperation Leaf, IMethodSymbol Method, IrTerm Argument, IrOpaqueCallEffects Effects, IrVarId Text)>() : null;
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();

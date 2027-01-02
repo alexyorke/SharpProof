@@ -165,6 +165,34 @@ public sealed class StringOperandLoweringTests
     }
 
     [Test]
+    public void HandledConcatenationFormatsOperandBeforePrefixLengthCheck()
+    {
+        const string declarations =
+            "namespace System { public struct Guid { public override string ToString() { Subject.Count++; return \"guid\"; } } } "
+            + "public sealed class Box { public string F; }";
+        using var subject = TypedProgramSubject.Create(
+            "string Target(System.Guid g, string s, Box b) => \"id \" + g + $\"{s}-{s}-{b.F}\"; public static int Count;",
+            declarations
+        );
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var blocks = lowered.Program.Blocks;
+        var instructions = blocks.SelectMany(static block => block.Instructions).ToList();
+        var callIndex = instructions.FindIndex(instruction =>
+            instruction is IrCallInstruction call &&
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).Contains("ToString", StringComparison.Ordinal));
+        var prefixCheckIndex = instructions.FindIndex(instruction =>
+            instruction is IrBranchInstruction branch &&
+            blocks.Single(block => block.Id == branch.WhenTrue).Name is { } name &&
+            subject.Factory.GetString(name) == "interpolation:prefix");
+        Assert.That(callIndex, Is.GreaterThanOrEqualTo(0));
+        Assert.That(prefixCheckIndex, Is.GreaterThan(callIndex));
+        var havocIndex = instructions.FindIndex(callIndex + 1, instruction => instruction is IrHavocInstruction);
+        Assert.That(havocIndex, Is.GreaterThan(callIndex).And.LessThan(prefixCheckIndex));
+    }
+
+    [Test]
     public void AFormattableStringHasNoInterpolationParts()
     {
         using var subject = TypedProgramSubject.Create("System.FormattableString Target(string s) => $\"a{s}\";");
