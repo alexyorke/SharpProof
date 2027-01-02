@@ -8,7 +8,6 @@ using SharpProof.Fuzz;
 namespace SharpProof.Fuzz.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class FuzzDefaultCliCoverageTests
 {
     [Test]
@@ -16,31 +15,22 @@ public sealed class FuzzDefaultCliCoverageTests
     public async Task DefaultExecutableCampaignReportsAllAgreementsAndRequiredCategories()
     {
         TestRepository.RequireCanonicalContainer();
-        var originalOutput = Console.Out;
-        var originalError = Console.Error;
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         var elapsed = Stopwatch.StartNew();
         int exitCode;
-        Console.SetOut(output);
-        Console.SetError(error);
         try
         {
-            var entryPoint = typeof(FuzzRunner).Assembly.EntryPoint;
-            Assert.That(entryPoint, Is.Not.Null);
             ImmutableArray<string> arguments = [];
-            var result = await Task.Run(() => entryPoint!.Invoke(null, [arguments.ToArray()]));
-            exitCode = result switch
-            {
-                Task<int> task => await task,
-                int completed => completed,
-                _ => throw new InvalidOperationException("Unexpected executable entrypoint result."),
-            };
+            exitCode = await FuzzRunner.RunCliAsync(
+                arguments,
+                output,
+                error,
+                TestContext.CurrentContext.CancellationToken
+            );
         }
         finally
         {
-            Console.SetOut(originalOutput);
-            Console.SetError(originalError);
             elapsed.Stop();
             await TestContext.Out.WriteLineAsync(
                 "Default Fuzz CLI elapsed milliseconds: " + elapsed.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture)
