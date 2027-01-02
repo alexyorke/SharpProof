@@ -21,6 +21,8 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
     [TestCase("instance-field-initializer-fault", true)]
     [TestCase("cross-type-explicit-cctor-field-fault", false)]
     [TestCase("cross-type-explicit-cctor-field-fault", true)]
+    [TestCase("readonly-int-array-collection-fault", false)]
+    [TestCase("readonly-int-array-collection-fault", true)]
     public async Task AuthoredInitializationFaultCannotBecomeCompleteExceptionProof(string scenario, bool published)
     {
         ArgumentNullException.ThrowIfNull(scenario);
@@ -50,6 +52,7 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
     [TestCase("mutable-constant", WorkerClaimOutcome.Proven)]
     [TestCase("callee-mutable-constant", WorkerClaimOutcome.Proven)]
     [TestCase("readonly-object", WorkerClaimOutcome.Proven)]
+    [TestCase("readonly-int-array-collection", WorkerClaimOutcome.Proven)]
     [TestCase("callee-empty-explicit", WorkerClaimOutcome.Proven)]
     [TestCase("callee-calling-explicit", WorkerClaimOutcome.Unknown)]
     [TestCase("base-constructor-fault", WorkerClaimOutcome.Unknown)]
@@ -110,6 +113,9 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
             "callee-mutable-constant" =>
                 "public static class Other { public static int State = 1; public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
             "readonly-object" => "public static class Subject { public static readonly object State = new object(); " + target + " }",
+            "readonly-int-array-collection" => "public static class Subject { private static readonly int[] Weights = [1, 2, 3]; " + target + " }",
+            "readonly-int-array-collection-fault" =>
+                "public static class Subject { private static readonly int[] Weights = [1, Fail()]; static int Fail() { throw new System.InvalidOperationException(\"collection\"); } [DoesNotThrow] public static int Target() { return Weights[0]; } }",
             "callee-empty-explicit" =>
                 "public static class Other { static Other() { } public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
             "callee-calling-explicit" =>
@@ -161,6 +167,7 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
                     or "field-initializer-fault"
                     or "instance-field-initializer-fault"
                     or "cross-type-explicit-cctor-field-fault"
+                    or "readonly-int-array-collection-fault"
                     or "base-constructor-fault"
             )
             {
