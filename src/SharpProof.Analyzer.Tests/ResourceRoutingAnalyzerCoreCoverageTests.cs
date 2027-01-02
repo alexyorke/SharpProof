@@ -68,7 +68,7 @@ public sealed class ResourceRoutingAnalyzerCoreCoverageTests
     {
         private readonly ConcurrentDictionary<string, byte> _seen = new(StringComparer.Ordinal);
         internal ImmutableArray<string> Seen => [.. _seen.Keys];
-        public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [ResourceBoundsDiagnostics.Rule];
+        public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [GeneratedDiagnosticDescriptors.ResourceBoundsRule];
 
         public override void Initialize(AnalysisContext context)
         {
