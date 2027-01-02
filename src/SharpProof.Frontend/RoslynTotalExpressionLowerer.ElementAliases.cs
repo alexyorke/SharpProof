@@ -84,7 +84,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 (CSharpOperationSemantics.IsSupportedFieldWrite(field, owner.ContainingAssembly) ||
                     field.ContainingType.IsReferenceType && CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
                     field.Type.TypeKind == TypeKind.Struct ||
-                    StructArrayElement(reference, writable: true) != null);
+                    IsSupportedStructFieldTarget(reference, context, ownerCaptured, writable: true));
         }
 
         void CollectGraphFacts(IOperation root)
@@ -242,7 +242,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (field.Field.IsStatic)
                 { return CSharpOperationSemantics.IsSupportedFieldRead(field.Field); }
                 return field.Instance != null && field.Field.ContainingType.IsReferenceType ||
-                    StructArrayElement(field, writable: local.RefKind == RefKind.Ref) != null;
+                    IsSupportedStructFieldTarget(field, context, capturedSymbols, writable: local.RefKind == RefKind.Ref);
 
             case IInvocationOperation or IPropertyReferenceOperation:
                 return ReferenceMember(value) is { Method: var method } && !IsSharpProofApi(method.ContainingNamespace) &&
@@ -266,6 +266,40 @@ internal sealed partial class RoslynTotalExpressionLowerer
             default:
                 return false;
         }
+    }
+
+    private static bool IsSupportedStructFieldTarget(IFieldReferenceOperation field, TotalLoweringContext context,
+        ImmutableArray<ISymbol> capturedSymbols, bool writable)
+    {
+        if (StructArrayElement(field, writable) != null)
+        { return true; }
+        IOperation? current = field;
+        while (current is IFieldReferenceOperation access && access.Field.ContainingType.TypeKind == TypeKind.Struct)
+        {
+            var member = access.Field;
+            if (member is not { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false,
+                    RefKind: RefKind.None, IsReadOnly: false } ||
+                member.ContainingType.IsReadOnly ||
+                !CSharpOperationSemantics.IsModeledStruct(member.ContainingType) ||
+                !CSharpOperationSemantics.HasIndependentFieldStorage(member))
+            { return false; }
+            current = access.Instance;
+        }
+        return current switch
+        {
+            ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsConst: false, IsFixed: false, IsForEach: false, IsUsing: false } targetLocal } =>
+                !capturedSymbols.IsDefault &&
+                SymbolEqualityComparer.Default.Equals(targetLocal.ContainingSymbol, context.Target) &&
+                !capturedSymbols.Contains(targetLocal, SymbolEqualityComparer.Default),
+            IParameterReferenceOperation { Parameter: { IsThis: false } targetParam } =>
+                !capturedSymbols.IsDefault &&
+                context.OwnsParameter(targetParam) &&
+                !capturedSymbols.Contains(targetParam, SymbolEqualityComparer.Default) &&
+                (targetParam.RefKind == RefKind.None || context.HasPrivateOutputSlot(targetParam)),
+            IFieldReferenceOperation { Field: { IsStatic: false, IsConst: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None, ContainingType.IsReferenceType: true } ownerField, Instance: not null } =>
+                CSharpOperationSemantics.HasIndependentFieldStorage(ownerField),
+            _ => false
+        };
     }
 
     private static IArrayElementReferenceOperation? StructArrayElement(IFieldReferenceOperation field, bool writable = false)
@@ -435,15 +469,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         place = null;
         var target = operation.Value;
-        if (target is IFieldReferenceOperation projected && StructArrayElement(projected, writable: declared.RefKind == RefKind.Ref) is { } elementTarget)
+        if (target is IFieldReferenceOperation projected && !projected.Field.IsStatic &&
+            projected.Instance != null && projected.Field.ContainingType.TypeKind == TypeKind.Struct)
         {
-            if (declared.RefKind == RefKind.Ref)
+            var elementTarget = StructArrayElement(projected, writable: declared.RefKind == RefKind.Ref);
+            if (declared.RefKind == RefKind.Ref || elementTarget == null)
             {
-                place = AddressOfPlace(operation, projected.Field, projected.Instance!, ref block, depth, out var failure);
+                place = AddressOfPlace(operation, projected.Field, projected.Instance, ref block, depth, out var failure);
                 if (place is { } projection)
                 { return new(ReadRoot(projection), block, FrontendSubsetClassification.Exact); }
                 if (failure is { } stopped)
                 { return stopped; }
+                if (elementTarget == null)
+                { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
             }
             target = elementTarget;
         }

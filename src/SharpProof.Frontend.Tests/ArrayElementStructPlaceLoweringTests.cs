@@ -16,7 +16,9 @@ public sealed class ArrayElementStructPlaceLoweringTests
     private const string Types =
         "public struct Counter { public int Count; public Counter(int c) { Count = c; } public void Bump() { Count++; } } "
         + "public struct Pair2 { public int Count; public long Total; } "
-        + "public struct Pair { public Counter Left; public int Right; }";
+        + "public struct Pair { public Counter Left; public int Right; }"
+        + "public sealed class Box { public Counter Value; public readonly Counter ReadOnlyValue; }"
+        + "public readonly struct ReadOnlyCounter { public readonly int Count; public ReadOnlyCounter(int c) { Count = c; } }";
 
     [TestCase("var a = new Counter[2]; a[0].Count = 3; a[1].Count = 4; return a[0].Count * 10 + a[1].Count;")]
     [TestCase("var a = new Counter[1]; a[0].Count = 10; a[0].Count += 2; return a[0].Count;")]
@@ -122,5 +124,61 @@ public sealed class ArrayElementStructPlaceLoweringTests
         );
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("Counter c = default; ref int r = ref c.Count; r = 5; return c.Count;")]
+    [TestCase("Counter c = new Counter(1); ref int r = ref c.Count; c.Count = 9; return r;")]
+    [TestCase("Counter c = new Counter(2); ref readonly int r = ref c.Count; c.Count = 7; return r;")]
+    [TestCase("Pair p = new Pair { Left = new Counter(1), Right = 2 }; ref int r = ref p.Left.Count; r += 3; return p.Left.Count * 10 + p.Right;")]
+    [TestCase("Counter c = new Counter(1); ref int r = ref c.Count; c = new Counter(8); return r;")]
+    [TestCase("var b = new Box { Value = new Counter(3) }; var other = b; ref int r = ref b.Value.Count; b = new Box { Value = new Counter(99) }; r += 4; return other.Value.Count * 100 + b.Value.Count;")]
+    public void RefLocalBoundToModeledStructFieldRunsLikeTheCompiledCode(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", Types);
+        var expected = subject.Invoke([]);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var result = subject.Execute(lowered, []);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), result.Unsupported?.Detail);
+        Assert.That(result.ConsumedApproximation, Is.False);
+        Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)expected!)));
+    }
+
+    [TestCase("int Target(Counter c) { ref int r = ref c.Count; r++; return c.Count; }")]
+    [TestCase("int Target(Counter c) { ref readonly int r = ref c.Count; return r; }")]
+    public void RefLocalBoundToStructParameterFieldLowersExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, Types, languageVersion: LanguageVersion.CSharp13);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target() { Counter c = default; System.Func<int> f = () => c.Count; ref int r = ref c.Count; r = 5; return f(); }")]
+    [TestCase("int Target(ReadOnlyCounter c) { ref readonly int r = ref c.Count; return r; }")]
+    [TestCase("int Target(in Counter c) { ref readonly int r = ref c.Count; return r; }")]
+    [TestCase("int Target(Box b) { ref readonly int r = ref b.ReadOnlyValue.Count; return r; }")]
+    public void UnsupportedStructFieldRefLocalsStayClosed(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, Types, languageVersion: LanguageVersion.CSharp13);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowered.IsExact, Is.False);
     }
 }
