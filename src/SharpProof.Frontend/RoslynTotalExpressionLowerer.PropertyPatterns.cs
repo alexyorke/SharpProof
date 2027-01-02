@@ -106,10 +106,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var value = LowerBodyValue(input, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        return CompleteRecursivePattern(operation, pattern, recursive, input, inputType, value.Value, value.Continuation, depth);
+        return CompleteRecursivePattern(operation, pattern.Pattern is INegatedPatternOperation, recursive, input, inputType, value.Value, value.Continuation, depth);
     }
 
-    private TotalBodyValue CompleteRecursivePattern(IOperation operation, IIsPatternOperation pattern, IRecursivePatternOperation recursive,
+    private TotalBodyValue CompleteRecursivePattern(IOperation operation, bool negated, IRecursivePatternOperation recursive,
         IOperation? input, ITypeSymbol inputType, IrTerm value, IrBlockId current, int depth, IrTerm? hasValue = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(current.IsDefault, nameof(current));
@@ -137,7 +137,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         _builder.Assign(outcome.Continuation, site, result, outcome.Value);
         _builder.Goto(outcome.Continuation, site, join);
         var matchedValue = _factory.Variable(result);
-        return Capture(operation, new(pattern.Pattern is INegatedPatternOperation ? Not(matchedValue) : matchedValue, join, FrontendSubsetClassification.Exact));
+        return Capture(operation, new(negated ? Not(matchedValue) : matchedValue, join, FrontendSubsetClassification.Exact));
     }
 
     private bool CanLowerRecursivePattern(ITypeSymbol inputType, IRecursivePatternOperation recursive)

@@ -18,6 +18,7 @@ public sealed class UnmodeledNullablePatternTests
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is null or { } ? 1 : 0;")]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is DateTime v ? v.Year : 0;")]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { Year: 2020 } ? 1 : 0;")]
+    [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { } v and { Year: 2020 } ? 1 : 0;")]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is not { Year: 2020 } ? 1 : 0;")]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { Year: 2020 } v ? v.Day : 0;")]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { } v ? v.Year + v.Month : 0;")]
@@ -37,19 +38,14 @@ public sealed class UnmodeledNullablePatternTests
         "[EnforcePure] public static int Target() => Read() is { } v ? v.Year : 0; private static DateTime? Read() { s_mark = 1; return null; }"
     )]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) { s_mark = 1; return d is null ? 1 : 0; }")]
+    [TestCase(
+        "[EnforcePure] public static int Target() => Read() is DateTimeOffset x and { Year: > 1 } ? 1 : 0; private static DateTimeOffset? Read() { s_mark = 1; return null; }"
+    )]
     public async Task AnImpureOperandOrStatementBesideThePatternIsAViolation(string member)
     {
         var result = await VerifyPurityAsync(member);
 
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
-    }
-
-    [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { } v and { Year: 2020 } ? 1 : 0;")]
-    public async Task APatternThatReadsAMemberOfTheValueStaysUnknown(string member)
-    {
-        var result = await VerifyPurityAsync(member);
-
-        Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>().And.Not.TypeOf<RefutedOutcome>(), result.Reason.ToString());
     }
 
     [TestCase("int x", Result + " == (x < 0 ? -1 : x)", "int? n = x < 0 ? null : x; return n is { } v ? v : -1;")]

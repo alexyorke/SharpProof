@@ -204,23 +204,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(result), operand.Continuation, FrontendSubsetClassification.Exact);
     }
 
-    private TotalBodyValue? NullableIsPattern(IIsPatternOperation operation, INamedTypeSymbol nullable, IrBlockId block, int depth)
-    {
-        var underlying = nullable.TypeArguments[0];
-        return WithParts(operation, operation.Value, block, depth, (parts, current) =>
-        {
-            var core = operation.Pattern is INegatedPatternOperation not ? not.Pattern : operation.Pattern;
-            if (core is IRecursivePatternOperation property && IsRecursivePatternCandidate(underlying, property))
-            {
-                if (property.DeclaredSymbol is ILocalSymbol local && !CanMatchPatternType(underlying, underlying, local))
-                { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
-                return CompleteRecursivePattern(operation, operation, property, null, underlying, parts.Value, current, depth, parts.HasValue);
-            }
-            return NullablePattern(operation.Pattern, nullable, underlying, parts, current, depth + 1) is { } matched
+    private TotalBodyValue? NullableIsPattern(IIsPatternOperation operation, INamedTypeSymbol nullable, IrBlockId block, int depth) =>
+        WithParts(operation, operation.Value, block, depth, (parts, current) =>
+            NullablePattern(operation.Pattern, nullable, nullable.TypeArguments[0], parts, ref current, depth + 1) is { } matched
                 ? Capture(operation, new(matched, current, FrontendSubsetClassification.Exact))
-                : Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind);
-        });
-    }
+                : Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind));
 
     private NullableParts UnknownNullableParts(IOperation operation, ITypeSymbol underlying, IrBlockId block)
     {
@@ -944,46 +932,49 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private IrTerm? NullablePattern(IPatternOperation pattern, ITypeSymbol nullable, ITypeSymbol underlying, NullableParts parts,
-        IrBlockId current, int depth)
+        ref IrBlockId current, int depth)
     {
         Spend?.Invoke();
         if (depth >= 256 || !SymbolEqualityComparer.Default.Equals(pattern.InputType, nullable) &&
             !SymbolEqualityComparer.Default.Equals(pattern.InputType, underlying))
         { return null; }
-        if (pattern is INegatedPatternOperation negated)
+        switch (pattern)
         {
-            return NullablePattern(negated.Pattern, nullable, underlying, parts, current, depth + 1) is { } inner
-                ? Not(inner) : null;
-        }
-        if (pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } combined)
-        {
-            if (NullablePattern(combined.LeftPattern, nullable, underlying, parts, current, depth + 1) is not { } left ||
-                NullablePattern(combined.RightPattern, nullable, underlying, parts, current, depth + 1) is not { } right)
-            { return null; }
-            return combined.OperatorKind == BinaryOperatorKind.And ? And(left, right) : Or(left, right);
-        }
-        if (pattern is IDiscardPatternOperation)
-        { return _factory.Boolean(true); }
-        if (pattern is IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } })
-        { return Not(parts.HasValue); }
-        if (pattern is ITypePatternOperation or IDeclarationPatternOperation or
-            IRecursivePatternOperation { DeconstructSymbol: null, DeconstructionSubpatterns.IsEmpty: true, PropertySubpatterns.IsEmpty: true })
-        {
-            if (!SymbolEqualityComparer.Default.Equals(pattern.NarrowedType, underlying))
-            { return null; }
-            var local = pattern switch
-            {
-                IDeclarationPatternOperation declaration => declaration.DeclaredSymbol as ILocalSymbol,
-                IRecursivePatternOperation recursive => recursive.DeclaredSymbol as ILocalSymbol,
-                _ => null
-            };
-            if (local != null)
-            {
-                if (!SymbolEqualityComparer.Default.Equals(local.Type, underlying) || !CanMatchPatternType(underlying, underlying, local))
+            case INegatedPatternOperation negated:
+                return NullablePattern(negated.Pattern, nullable, underlying, parts, ref current, depth + 1) is { } inner ? Not(inner) : null;
+            case IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } combined:
+                if (NullablePattern(combined.LeftPattern, nullable, underlying, parts, ref current, depth + 1) is not { } left)
                 { return null; }
-                BindPatternLocal(pattern, local, parts.Value, current);
-            }
-            return parts.HasValue;
+                var isAnd = combined.OperatorKind == BinaryOperatorKind.And;
+                var (site, result) = (_context.Site(pattern), _context.Temporary(_factory.BooleanType));
+                var (next, skipped, join) = (_builder!.CreateBlock("pattern:right"), _builder.CreateBlock("pattern:skip"), _builder.CreateBlock("pattern:join"));
+                _builder.Branch(current, site, left, isAnd ? next : skipped, isAnd ? skipped : next);
+                _builder.Assign(skipped, site, result, _factory.Boolean(!isAnd));
+                _builder.Goto(skipped, site, join);
+                var right = NullablePattern(combined.RightPattern, nullable, underlying, parts, ref next, depth + 1);
+                if (right != null) { _builder.Assign(next, site, result, right); }
+                _builder.Goto(next, site, join);
+                current = join;
+                return right != null ? _factory.Variable(result) : null;
+            case IDiscardPatternOperation:
+                return _factory.Boolean(true);
+            case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }:
+                return Not(parts.HasValue);
+            case IRecursivePatternOperation property when IsRecursivePatternCandidate(underlying, property):
+                var outcome = CompleteRecursivePattern(pattern, false, property, null, underlying, parts.Value, current, depth, parts.HasValue);
+                current = outcome.Continuation;
+                return outcome.Classification.IsExact ? outcome.Value : null;
+            case ITypePatternOperation or IDeclarationPatternOperation or
+                IRecursivePatternOperation { DeconstructSymbol: null, DeconstructionSubpatterns.IsEmpty: true, PropertySubpatterns.IsEmpty: true }:
+                if (!SymbolEqualityComparer.Default.Equals(pattern.NarrowedType, underlying))
+                { return null; }
+                if (((pattern as IDeclarationPatternOperation)?.DeclaredSymbol ?? (pattern as IRecursivePatternOperation)?.DeclaredSymbol) is ILocalSymbol local)
+                {
+                    if (!SymbolEqualityComparer.Default.Equals(local.Type, underlying) || !CanMatchPatternType(underlying, underlying, local))
+                    { return null; }
+                    BindPatternLocal(pattern, local, parts.Value, current);
+                }
+                return parts.HasValue;
         }
         var (operand, kind) = pattern switch
         {
