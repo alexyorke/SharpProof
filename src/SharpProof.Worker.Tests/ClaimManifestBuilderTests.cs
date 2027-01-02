@@ -2560,36 +2560,6 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public async Task DeeplyNestedUnselectedCallablesDoNotOverflowManifestDiscovery()
     {
-        const string childVariable = "SHARPPROOF_NESTED_CALLABLE_STACK_CHILD";
-        const string markerVariable = "SHARPPROOF_NESTED_CALLABLE_STACK_MARKER";
-        if (!string.Equals(Environment.GetEnvironmentVariable(childVariable), "1", StringComparison.Ordinal))
-        {
-            var startInfo = ProcessRunner.CreateStartInfo(
-                Environment.CurrentDirectory,
-                "dotnet",
-                ImmutableArray.Create(
-                    "vstest",
-                    typeof(ClaimManifestBuilderTests).Assembly.Location,
-                    "/TestCaseFilter:FullyQualifiedName="
-                        + typeof(ClaimManifestBuilderTests).FullName
-                        + "."
-                        + nameof(DeeplyNestedUnselectedCallablesDoNotOverflowManifestDiscovery)
-                )
-            );
-            startInfo.Environment[childVariable] = "1";
-            using var temporary = new TempDirectory("nested-callable-stack-");
-            var marker = Path.Combine(temporary.FullName, "marker");
-            startInfo.Environment[markerVariable] = marker;
-            var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
-            var output = result.CombinedOutput;
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(result.ExitCode, Is.Zero, output);
-                Assert.That(File.Exists(marker), Is.True, output);
-            }
-            return;
-        }
-
         const int depth = 2048;
         var source = new System.Text.StringBuilder("public static class Subject { public static void Outer() {");
         for (var index = 0; index < depth; index++)
@@ -2654,15 +2624,22 @@ public sealed class ClaimManifestBuilderTests
             Assert.That(ids, Is.Empty);
         }
 
-        var mixed = Build([
-            ("Deep.cs", source.ToString()),
-            ("Aliases.cs", "global using Z = SharpProof.Attributes.ZeroAllocationsAttribute;"),
-            ("Selected.cs", "public static class Selected { [Z] public static int Target() => 0; }"),
-        ]);
+        var mixedCompilation = compilation.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText(
+                "global using Z = SharpProof.Attributes.ZeroAllocationsAttribute;",
+                s_manifestParseOptions,
+                "Aliases.cs"
+            ),
+            CSharpSyntaxTree.ParseText(
+                "public static class Selected { [Z] public static int Target() => 0; }",
+                s_manifestParseOptions,
+                "Selected.cs"
+            )
+        );
+        var mixed = new ClaimManifestBuilder(mixedCompilation).Build();
 
         Assert.That(mixed.Targets.Values.Single().Method.Name, Is.EqualTo("Target"));
         Assert.That(mixed.Manifest.Claims.Single().EffectContractKind, Is.EqualTo(WorkerEffectContractKind.ZeroAllocations));
-        await File.WriteAllTextAsync(Environment.GetEnvironmentVariable(markerVariable)!, "complete", TestContext.CurrentContext.CancellationToken);
     }
 
     private static ClaimManifestBuildResult Build(ImmutableArray<(string FileName, string Source)> sources)
@@ -2851,6 +2828,11 @@ public sealed class ClaimManifestBuilderTests
         );
         Assert.That(claim.Outcome.ToString(), Is.EqualTo(expectedOutcome), claim.Reason.ToString());
     }
+
+    private static readonly CSharpParseOptions s_manifestParseOptions = new(
+        LanguageVersion.CSharp12,
+        preprocessorSymbols: [Contract.ConditionalSymbol]
+    );
 
     private static CSharpCompilation GetCompilation(OutputKind outputKind, ImmutableArray<(string FileName, string Source)> sources)
     {
