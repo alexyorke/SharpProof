@@ -41,9 +41,9 @@ public sealed class ContractBindingEdgeTests
     {
         var classifications = new[]
         {
-            ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.Result),
-            ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.Old),
-            ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.ValueAtReturn),
+            ContractIntrinsicViolationClassification.InvalidResultSignature,
+            ContractIntrinsicViolationClassification.InvalidOldSignature,
+            ContractIntrinsicViolationClassification.InvalidValueAtReturnSignature,
         };
 
         Assert.That(classifications.Distinct().Count(), Is.EqualTo(3));

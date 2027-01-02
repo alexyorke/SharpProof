@@ -64,15 +64,8 @@ internal static class NativeForkJoinSourceCostVerifier
                 var stack = NativeResourceStackVerifier.Derive(child.Cost, cancellation);
                 if (stack.Bounds is not { } bounds)
                 { return new(null, stack.UnknownReason ?? "ForkJoinSourceActivationUnproved"); }
-                var arguments = new ResourceExpression[child.Arguments.Length];
-                foreach (var argument in child.Arguments)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    arguments[argument.ParameterOrdinal] = argument.RootParameterOrdinal is { } ordinal
-                        ? ResourceExpression.InputSize(new ResourceInput(ordinal, ResourceInputKind.NonNegativeScalar,
-                            projection.RootParameterNames[ordinal], int.MaxValue))
-                        : ResourceExpression.Literal(BigInteger.Max(0, argument.Constant!.Value));
-                }
+                if (!TryBuildArguments(projection, child, root, cancellation, out var arguments))
+                { return new(null, "ForkJoinArgumentMapInvalid"); }
                 maximum = ResourceExpression.Max(maximum, Substitute(bounds.Depth, arguments, ref remaining, cancellation));
             }
             return new(maximum, null);
@@ -101,15 +94,8 @@ internal static class NativeForkJoinSourceCostVerifier
                 var allocation = NativeResourceAllocationVerifier.Verify(child.Cost, child.Owner.CallableId, child.Owner, layout, cancellation);
                 if (allocation.ConditionalUpperBound is not { } upper)
                 { return new(null, null, null, allocation.UnknownReason ?? "ForkJoinChildStorageUnproved"); }
-                var arguments = new ResourceExpression[child.Arguments.Length];
-                foreach (var argument in child.Arguments)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    arguments[argument.ParameterOrdinal] = argument.RootParameterOrdinal is { } ordinal
-                        ? ResourceExpression.InputSize(new ResourceInput(ordinal, ResourceInputKind.NonNegativeScalar,
-                            projection.RootParameterNames[ordinal], int.MaxValue))
-                        : ResourceExpression.Literal(BigInteger.Max(0, argument.Constant!.Value));
-                }
+                if (!TryBuildArguments(projection, child, root, cancellation, out var arguments))
+                { return new(null, null, null, "ForkJoinArgumentMapInvalid"); }
                 cumulative = ResourceExpression.Add(cumulative, Substitute(upper, arguments, ref remaining, cancellation));
             }
             return new(cumulative, cumulative, ResourceExpression.Zero, null);
@@ -131,7 +117,7 @@ internal static class NativeForkJoinSourceCostVerifier
             if (string.IsNullOrWhiteSpace(root.CallableId) || projection.RootCallableId != root.CallableId || root.HasReceiver ||
                 root.Factory is null || root.Parameters.IsDefault || root.Clauses.IsDefault ||
                 projection.RootParameterNames.IsDefault || projection.RootParameterNames.Length != root.Parameters.Length ||
-                root.Parameters.Length > ResourceExpression.MaximumNodes || projection.Children.IsDefault || projection.Children.Length is < 2 or > 16)
+                root.Parameters.Length > ResourceExpression.MaximumNodes || projection.Children.IsDefault || projection.Children.Length is < 1 or > 16)
             { return Unknown("ForkJoinRootOwnershipInvalid"); }
             CheckInputs(root.Factory, root.Parameters);
             var total = new NativeResourceCost(ResourceExpression.Zero, ResourceExpression.Zero, ResourceExpression.Zero);
@@ -158,23 +144,8 @@ internal static class NativeForkJoinSourceCostVerifier
                 { return Unknown("ForkJoinChildIsolationUnproved"); }
                 if (child.Arguments.IsDefault || child.Arguments.Length != child.Owner.Parameters.Length)
                 { return Unknown("ForkJoinArgumentMapInvalid"); }
-                var arguments = new ResourceExpression[child.Arguments.Length];
-                foreach (var argument in child.Arguments)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (argument is null || argument.ParameterOrdinal < 0 || argument.ParameterOrdinal >= arguments.Length ||
-                        arguments[argument.ParameterOrdinal] != null || argument.RootParameterOrdinal.HasValue == argument.Constant.HasValue)
-                    { return Unknown("ForkJoinArgumentMapInvalid"); }
-                    if (argument.RootParameterOrdinal is { } ordinal)
-                    {
-                        if (ordinal < 0 || ordinal >= root.Parameters.Length)
-                        { return Unknown("ForkJoinArgumentMapInvalid"); }
-                        arguments[argument.ParameterOrdinal] = ResourceExpression.InputSize(new ResourceInput(ordinal,
-                            ResourceInputKind.NonNegativeScalar, projection.RootParameterNames[ordinal], int.MaxValue));
-                    }
-                    else
-                    { arguments[argument.ParameterOrdinal] = ResourceExpression.Literal(BigInteger.Max(0, argument.Constant!.Value)); }
-                }
+                if (!TryBuildArguments(projection, child, root, cancellation, out var arguments))
+                { return Unknown("ForkJoinArgumentMapInvalid"); }
                 var checkedChild = NativeResourceProgramVerifier.Verify(child.Cost, child.Owner.CallableId, child.Owner, cancellation);
                 if (!checkedChild.Verified)
                 { return Unknown("ForkJoinChildCostUnproved:" + checkedChild.UnknownReason); }
@@ -210,6 +181,29 @@ internal static class NativeForkJoinSourceCostVerifier
                 factory.GetVariableInfo(parameter.Old).Type != type || factory.GetTypeInfo(type) is not { Kind: IrTypeKind.Integer, Signed: true, Width: 32 })
             { throw new InvalidDataException("Fork-join inputs must be distinct Int32 bindings."); }
         }
+    }
+
+    private static bool TryBuildArguments(CompilerForkJoinProjection projection, CompilerForkJoinChild child,
+        CompilerTotalEntryPreparation root, CancellationToken cancellation, out ResourceExpression[] arguments)
+    {
+        arguments = new ResourceExpression[child.Arguments.Length];
+        foreach (var argument in child.Arguments)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (argument is null || argument.ParameterOrdinal < 0 || argument.ParameterOrdinal >= arguments.Length ||
+                arguments[argument.ParameterOrdinal] != null || argument.RootParameterOrdinal.HasValue == argument.Constant.HasValue)
+            { return false; }
+            if (argument.RootParameterOrdinal is { } ordinal)
+            {
+                if (ordinal < 0 || ordinal >= root.Parameters.Length)
+                { return false; }
+                arguments[argument.ParameterOrdinal] = ResourceExpression.InputSize(new ResourceInput(ordinal,
+                    ResourceInputKind.NonNegativeScalar, projection.RootParameterNames[ordinal], int.MaxValue));
+            }
+            else
+            { arguments[argument.ParameterOrdinal] = ResourceExpression.Literal(BigInteger.Max(0, argument.Constant!.Value)); }
+        }
+        return true;
     }
 
     private static ResourceExpression Substitute(ResourceExpression expression, ResourceExpression[] arguments,

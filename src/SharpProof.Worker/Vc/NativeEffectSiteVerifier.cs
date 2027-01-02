@@ -20,8 +20,6 @@ internal static class NativeEffectSiteVerifier
     {
         ArgumentNullGuard.NotNull(candidate, nameof(candidate));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
-        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
-        { return Unknown(WorkerClaimReason.UnsupportedExpression); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return Unknown(failure); }
         await using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
@@ -48,8 +46,6 @@ internal static class NativeEffectSiteVerifier
         ArgumentNullGuard.NotNull(candidate, nameof(candidate));
         ArgumentNullGuard.NotNull(constraint, nameof(constraint));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
-        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
-        { return Unknown(WorkerClaimReason.UnsupportedExpression); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return Unknown(failure); }
         RepositoryParameterGuard.RequireInitialized(allowedKinds.IsDefault, nameof(allowedKinds), "Array must be initialized.");
@@ -184,8 +180,6 @@ internal static class NativeEffectSiteVerifier
         if (exceptions != null)
         { return await VerifyEffectContractProjectionAsync(candidate, claim.Constraint, exceptions.AllowedKinds,
             budgets, cancellationToken, resourceBudget).ConfigureAwait(false); }
-        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
-        { return Unknown(WorkerClaimReason.UnsupportedExpression); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return Unknown(failure); }
         await using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);

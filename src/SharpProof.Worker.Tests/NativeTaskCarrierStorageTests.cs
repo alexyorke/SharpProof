@@ -1834,13 +1834,13 @@ public sealed class NativeTaskCarrierStorageTests
         );
     }
 
-    [TestCase(1)]
-    [TestCase(17)]
-    public void EmittedBodyValidatorChecksJoinBudgets(int children)
+    [TestCase(1, "TaskRootExceptionBoundaryHandlerUnsupported")]
+    [TestCase(17, "TaskRootExceptionBoundaryCallsIncomplete")]
+    public void EmittedBodyValidatorChecksJoinBudgets(int children, string expected)
     {
         Assert.That(
             ValidateProbeBody("public static void Probe() {}", false, children),
-            Is.EqualTo("TaskRootExceptionBoundaryCallsIncomplete")
+            Is.EqualTo(expected)
         );
     }
 
@@ -2946,7 +2946,6 @@ public sealed class NativeTaskCarrierStorageTests
         Assert.Throws<OperationCanceledException>(check);
     }
 
-    [TestCase(1)]
     [TestCase(17)]
     public void FaultCarrierPrefixesRejectCountsOutsideTheOwnedJoinDomain(int count)
     {

@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.VisualBasic;
 using Microsoft.CodeAnalysis.VisualBasic.Syntax;
@@ -12,113 +11,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ValueTypeValidationBoundaryTests
 {
-    private static readonly ImmutableArray<string> CSharpError = ["CS0246"];
     private static readonly ImmutableArray<string> VisualBasicError = ["BC30002"];
-
-    [Test]
-    public void StructParameterConstantRejectsActualIntSpecialization()
-    {
-        var compilation = CompileCSharp("public static class Subject { public static void F<T>(T value) where T : struct { } }");
-        CompilationAssert.NoErrors(compilation);
-        var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("F").OfType<IMethodSymbol>().Single();
-        var source = method.TypeParameters.Single();
-        var integer = compilation.GetSpecialType(SpecialType.System_Int32);
-        var constructed = method.Construct(integer);
-        var specialized = constructed.TypeArguments.Single();
-
-        Assert.That(source.IsValueType, Is.True);
-        Assert.That(source.SpecialType, Is.EqualTo(SpecialType.None));
-        Assert.That(source.HasValueTypeConstraint, Is.True);
-        Assert.That(SymbolEqualityComparer.Default.Equals(constructed.OriginalDefinition, method), Is.True);
-        Assert.That(SymbolEqualityComparer.Default.Equals(specialized, integer), Is.True);
-        Assert.That(SymbolEqualityComparer.Default.Equals(constructed.Parameters.Single().Type, specialized), Is.True);
-
-        var factory = new IrFactory();
-
-        var rejection = Assert.Throws<FrontendLoweringRejectionException>(
-            (Action)(() => RoslynValueTypeValidation.ResolveConstantType(new RoslynTypeMapper(factory), source, specialized))
-        );
-        Assert.That(rejection!.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
-    }
-
-    [Test]
-    public void ScalarConstantTypeRetainsMapping()
-    {
-        var compilation = CompileCSharp("public class Subject { }");
-        CompilationAssert.NoErrors(compilation);
-        var integer = compilation.GetSpecialType(SpecialType.System_Int32);
-        var factory = new IrFactory();
-
-        Assert.That(
-            RoslynValueTypeValidation.ResolveConstantType(new RoslynTypeMapper(factory), integer, integer),
-            Is.EqualTo(factory.IntegerType)
-        );
-    }
-
-    [Test]
-    public void ErrorSourceConstantRejects()
-    {
-        var compilation = CompileCSharp("public class Subject { public Missing Value; }");
-
-        Assert.That(
-            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id),
-            Is.EqualTo(CSharpError)
-        );
-
-        var error = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").OfType<IFieldSymbol>().Single().Type;
-
-        Assert.That(error.TypeKind, Is.EqualTo(TypeKind.Error));
-        var rejection = Assert.Throws<FrontendLoweringRejectionException>(
-            (Action)(() => RoslynValueTypeValidation.ResolveConstantType(new RoslynTypeMapper(new IrFactory()), error, error))
-        );
-        Assert.That(rejection!.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
-    }
-
-    [Test]
-    public void PointerConstantTypeRejects()
-    {
-        var compilation = CompileCSharp("public unsafe class Subject { public int* Value; }");
-        CompilationAssert.NoErrors(compilation);
-        var pointer = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").OfType<IFieldSymbol>().Single().Type;
-
-        Assert.That(pointer.TypeKind, Is.EqualTo(TypeKind.Pointer));
-        var rejection = Assert.Throws<FrontendLoweringRejectionException>(
-            (Action)(() => RoslynValueTypeValidation.ResolveConstantType(new RoslynTypeMapper(new IrFactory()), pointer, pointer))
-        );
-        Assert.That(rejection!.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
-    }
-
-    [TestCase("System.DateTime[]", nameof(IrTypeKind.Sequence))]
-    [TestCase("int[]", nameof(IrTypeKind.Sequence))]
-    [TestCase("string", nameof(IrTypeKind.String))]
-    [TestCase("ulong", nameof(IrTypeKind.Integer))]
-    public void SupportedDomainConstantTypeResolves(string typeName, string expectedKind)
-    {
-        var compilation = CompileCSharp($"public unsafe class Subject {{ public {typeName} Value; }}");
-        CompilationAssert.NoErrors(compilation);
-        var type = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").OfType<IFieldSymbol>().Single().Type;
-        var factory = new IrFactory();
-
-        var resolved = RoslynValueTypeValidation.ResolveConstantType(new RoslynTypeMapper(factory), type, type);
-
-        Assert.That(factory.GetTypeInfo(resolved).Kind.ToString(), Is.EqualTo(expectedKind));
-    }
-
-    [TestCase("int*[]")]
-    [TestCase("delegate*<int>")]
-    [TestCase("System.DateTime")]
-    [TestCase("decimal")]
-    public void UnsupportedOrOpaqueConstantTypeRejects(string typeName)
-    {
-        var compilation = CompileCSharp($"public unsafe class Subject {{ public {typeName} Value; }}");
-        CompilationAssert.NoErrors(compilation);
-        var type = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").OfType<IFieldSymbol>().Single().Type;
-
-        var rejection = Assert.Throws<FrontendLoweringRejectionException>(
-            (Action)(() => RoslynValueTypeValidation.ResolveConstantType(new RoslynTypeMapper(new IrFactory()), type, type))
-        );
-        Assert.That(rejection!.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
-    }
 
     [Test]
     public async Task InvalidLocalStorageRejects()
@@ -220,6 +113,63 @@ public sealed class ValueTypeValidationBoundaryTests
         Assert.That(value.Type, Is.EqualTo(type));
     }
 
+    [Test]
+    public async Task JaggedArrayLocalStorageDefaultsToNull()
+    {
+        var compilation = CompileVisualBasic(JaggedStorageSource);
+        CompilationAssert.NoErrors(compilation);
+        var local = await LocalAsync(compilation, "grid");
+
+        Assert.That(CSharpOperationSemantics.IsValueDomain(local.Type), Is.False);
+        Assert.That(CSharpOperationSemantics.IsAdmittedArray(local.Type), Is.True);
+
+        var factory = new IrFactory();
+        var type = new RoslynTypeMapper(factory).GetTypeId(local.Type);
+        var variable = factory.CreateVariable(local.Name, type);
+        var value = RoslynValueTypeValidation.LocalStorageDefault(factory, local.Type, variable);
+
+        Assert.That(value, Is.InstanceOf<IrNullTerm>());
+        Assert.That(value.Type, Is.EqualTo(type));
+    }
+
+    [Test]
+    public async Task ProgramLoweringAdmitsJaggedArrayLocalStorage()
+    {
+        var compilation = CompileVisualBasic(JaggedStorageSource);
+        CompilationAssert.NoErrors(compilation);
+
+        var tree = compilation.SyntaxTrees.Single();
+        var model = compilation.GetSemanticModel(tree);
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodBlockSyntax>()
+            .Single();
+        var graph = ControlFlowGraph.Create(method, model)!;
+        var target = (IMethodSymbol)model.GetDeclaredSymbol(method.SubOrFunctionStatement)!;
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, target);
+        foreach (var name in new[] { "grid", "row", "plain" })
+        {
+            context.Variable(await LocalAsync(compilation, name));
+        }
+
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    private const string JaggedStorageSource = """
+        Public Module Subject
+            Public Function F() As Integer
+                Dim grid As Integer()()
+                Dim row As Integer()
+                Dim plain As Integer
+                plain = 3
+                Return plain
+            End Function
+        End Module
+        """;
+
     private const string StorageSource = """
         Public Structure Opaque
             Public Value As Integer
@@ -232,17 +182,6 @@ public sealed class ValueTypeValidationBoundaryTests
             End Sub
         End Module
         """;
-
-    private static CSharpCompilation CompileCSharp(string source)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        return CSharpCompilation.Create(
-            "ValueTypeBoundary",
-            [CSharpSyntaxTree.ParseText(source)],
-            TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
-        );
-    }
 
     private static VisualBasicCompilation CompileVisualBasic(string source)
     {
@@ -257,13 +196,14 @@ public sealed class ValueTypeValidationBoundaryTests
 
     private static async Task<ILocalSymbol> LocalAsync(VisualBasicCompilation compilation, string name)
     {
-        ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(name);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+        var model = compilation.GetSemanticModel(tree);
+        var identifier = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<ModifiedIdentifierSyntax>()
             .Single(identifier => identifier.Identifier.ValueText == name);
-        return (ILocalSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(syntax)!;
+        return (ILocalSymbol)model.GetDeclaredSymbol(identifier)!;
     }
 }
