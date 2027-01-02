@@ -124,13 +124,14 @@ public sealed class ProcessCoverageTests
                 _ = await ToolProcess.RunAsync(
                     "/bin/sh",
                     Path.GetTempPath(),
+                    TimeSpan.FromSeconds(1),
                     TestContext.CurrentContext.CancellationToken,
                     "-c",
                     "printf 'synthetic-private-timeout-detail' >&2; exec sleep 60"
                 ),
             Throws
                 .TypeOf<IOException>()
-                .With.Message.Contains("did not finish within 30 seconds")
+                .With.Message.Contains("did not finish within 1 seconds")
                 .And.Message.Not.Contains("synthetic-private")
         );
     }
