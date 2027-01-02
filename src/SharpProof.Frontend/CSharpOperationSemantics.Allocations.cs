@@ -492,27 +492,20 @@ internal static partial class CSharpOperationSemantics
         var chainsToThis = includeInitializers && ChainsToThis(constructor, cancellationToken);
         var recordCopy = allowMetadataBase && IsUserDefinedRecordCopyConstructor(constructor);
         // A secondary constructor delegates all initializers and base
-        // construction to the primary constructor on the same receiver.
-        if (chainsToThis &&
-            (type is { TypeKind: TypeKind.Class, IsRecord: false } || allowMetadataBase && type.TypeKind == TypeKind.Struct) &&
+        // construction to the primary constructor on the same receiver;
+        // a positional record's user-defined copy constructor skips them.
+        if ((chainsToThis || includeInitializers && recordCopy) &&
+            (type.TypeKind == TypeKind.Class && (!type.IsRecord || allowMetadataBase && HasBaseChain(type, cancellationToken, allowMetadataBase)) ||
+                allowMetadataBase && type.TypeKind == TypeKind.Struct) &&
+            (type is not { TypeKind: TypeKind.Class, IsRecord: true } || HasOnlyConstructorDeclarations(constructor, cancellationToken)) &&
             TypeDeclarations(type, cancellationToken).Any(IsPrimaryConstructorDeclaration))
-        { return true; }
-        // A positional record's declared constructor either delegates to this(...)
-        // or is a user-defined copy constructor that skips member initializers.
-        if (includeInitializers && allowMetadataBase && type is { TypeKind: TypeKind.Class, IsRecord: true } &&
-            (chainsToThis || recordCopy) &&
-            HasOnlyConstructorDeclarations(constructor, cancellationToken) &&
-            TypeDeclarations(type, cancellationToken).Any(static declaration =>
-                declaration is Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax &&
-                IsPrimaryConstructorDeclaration(declaration)) &&
-            HasBaseChain(type, cancellationToken, allowMetadataBase))
         { return true; }
         var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
         if (sourceBase && !includeInitializers && !allowSourceBase ||
             (sourceBase || type is { IsRecord: true, TypeKind: TypeKind.Class }) && !HasBaseChain(type, cancellationToken, allowMetadataBase) ||
             type.IsRecord && constructor.IsImplicitlyDeclared && !constructor.Parameters.IsEmpty)
         { return false; }
-        var positional = includeInitializers && type is { IsRecord: true, IsGenericType: false } &&
+        var positional = includeInitializers && type.IsRecord &&
             (type.TypeKind == TypeKind.Class || type.IsReadOnly) && !sourceBase && type.DeclaringSyntaxReferences.Length == 1;
         foreach (var reference in constructor.DeclaringSyntaxReferences)
         {
