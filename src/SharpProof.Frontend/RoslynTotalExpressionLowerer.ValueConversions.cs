@@ -162,8 +162,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var paramType = convert.Parameters[0].Type;
         var returnType = convert.ReturnType;
-        if (!CanStandardConvert(csharp, operandType, paramType) || !CanStandardConvert(csharp, returnType, resultType) ||
-            !IsExactStandardConversion(csharp, operandType, paramType) && HasNoPreconditions?.Invoke(convert, _context) != true)
+        if (!CanStandardConvert(csharp, operandType, paramType) || !CanStandardConvert(csharp, returnType, resultType))
         { return null; }
         var operands = new OperatorOperands([conversion.Operand], Adapt: SymbolEqualityComparer.Default.Equals(operandType, paramType)
             ? null : (value, current) => ApplyStandardConversion(conversion, csharp, value, operandType, paramType, isChecked, current));
@@ -190,19 +189,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return CompilerIdentityBridge.GetNullableUnderlyingType(to) is { } targetUnderlying &&
             CompilerIdentityBridge.GetNullableUnderlyingType(from) == null &&
             CanStandardConvert(compilation, from, targetUnderlying);
-    }
-
-    private static bool IsExactStandardConversion(CSharpCompilation compilation, ITypeSymbol from, ITypeSymbol to)
-    {
-        if (SymbolEqualityComparer.Default.Equals(from, to))
-        { return true; }
-        var standard = compilation.ClassifyConversion(from, to);
-        if (!standard.Exists || standard.IsUserDefined)
-        { return false; }
-        if (standard.IsIdentity || standard.IsImplicit && standard.IsReference)
-        { return true; }
-        return CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(from), out _) &&
-            CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(to), out _);
     }
 
     private TotalBodyValue ApplyStandardConversion(IOperation operation, CSharpCompilation compilation, IrTerm value,
