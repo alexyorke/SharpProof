@@ -190,6 +190,26 @@ public sealed class AliasedStorageSoundnessTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
+    [TestCase("[EnforcePure] public static void M(dynamic[] a, dynamic v) { a[^1] = v; }")]
+    [TestCase("[EnforcePure] public static void M(int[][][] a, int[][] row) { a[^1] = row; }")]
+    [TestCase("public static bool M(object[][] a, object[] row) { Contract.Requires(a != null && a.Length > 0 && row != null); Contract.Ensures(Contract.Result<bool>()); try { a[^1] = row; return true; } catch { return false; } }")]
+    public async Task FromEndDynamicAndJaggedArrayMutationsAreNotUnsoundlyProven(string member)
+    {
+        var claim = await SingleAsync("public static class C { " + member + " }");
+
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [TestCase("static int Last(int[] a) => a[^1]; public static int M() { Contract.Ensures(Contract.Result<int>() == 7); return Last(new[] { 7 }); }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); int seen = 0; int[] a = null; try { var x = a[^(++seen)]; return -1; } catch (NullReferenceException) { return seen; } }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); int seen = 0; dynamic[] a = null; try { var x = a[^(++seen)]; return -1; } catch (NullReferenceException) { return seen; } }")]
+    public async Task UnifiedFromEndArrayHelpersAndNullChecksVerifyProven(string member)
+    {
+        var claim = await SingleAsync("public static class C { " + member + " }");
+
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> SingleAsync(string source)
     {
         var compilation = TestCompilation.CreateExact(
