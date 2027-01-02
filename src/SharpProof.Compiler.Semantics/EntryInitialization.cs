@@ -11,8 +11,7 @@ internal static class EntryInitialization
 {
     private sealed class ModuleInitializerSet(ImmutableArray<IMethodSymbol> methods)
     {
-        internal ImmutableArray<IMethodSymbol> Methods { get; } = methods.IsDefault
-            ? throw new ArgumentException("Array must be initialized.", nameof(methods)) : methods;
+        internal ImmutableArray<IMethodSymbol> Methods { get; } = methods;
     }
 
     private static readonly ConditionalWeakTable<Compilation, ModuleInitializerSet> ModuleInitializerSets = new();
@@ -20,8 +19,6 @@ internal static class EntryInitialization
     internal static EntryInitializationGap FindEffectGap(CSharpCompilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken, bool admitFreshValues = false)
     {
-        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
         var effect = ClassifyTypeInitialization(compilation, type, cancellationToken);
         return effect == InitializationEffect.Effectful || effect == InitializationEffect.FreshValues && !admitFreshValues
             ? EntryInitializationGap.TypeInitializer
@@ -32,18 +29,17 @@ internal static class EntryInitialization
     internal static InitializationEffect ClassifyEntry(CSharpCompilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken)
     {
-        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
         var effect = ClassifyTypeInitialization(compilation, type, cancellationToken);
-        return effect != InitializationEffect.Effectful && !ModuleInitializers(compilation, cancellationToken).IsEmpty
+        return effect != InitializationEffect.Effectful &&
+            ModuleInitializers(compilation, cancellationToken).Any(method =>
+                method.DeclaringSyntaxReferences.Length != 1 ||
+                method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not MethodDeclarationSyntax { Body: { Statements.Count: 0 }, ExpressionBody: null })
             ? InitializationEffect.Effectful : effect;
     }
 
     internal static bool HasNoEffectTypeInitialization(CSharpCompilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken)
     {
-        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return ClassifyTypeInitialization(compilation, type, cancellationToken) == InitializationEffect.None;
     }
 
@@ -59,8 +55,6 @@ internal static class EntryInitialization
         CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
-        if (ModuleInitializerSets.TryGetValue(compilation, out var known))
-        { return known.Methods; }
         var methods = ImmutableArray.CreateBuilder<IMethodSymbol>();
         var pending = new Stack<INamespaceOrTypeSymbol>();
         pending.Push(compilation.Assembly.GlobalNamespace);
