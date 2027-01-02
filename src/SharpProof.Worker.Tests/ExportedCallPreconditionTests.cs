@@ -1113,6 +1113,104 @@ public sealed class ExportedCallPreconditionTests
         }
     }
 
+    [Test]
+    public async Task ExportedUnaryOperatorAndConversionPreconditionsAreExportedLoadedAndAccountedFor()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-unspelled-");
+        const string source = """
+            using SharpProof.Attributes;
+            public sealed class SignedBox
+            {
+                private readonly int _value;
+                public SignedBox(int value) { _value = value; }
+                public static SignedBox operator -(SignedBox box)
+                {
+                    Contract.Requires(box != null);
+                    return new SignedBox(-box._value);
+                }
+                public static implicit operator int(SignedBox box)
+                {
+                    Contract.Requires(box != null);
+                    return box._value;
+                }
+            }
+            public sealed class UnboundUnary
+            {
+                private static int s_limit = 10;
+                public static UnboundUnary operator +(UnboundUnary box)
+                {
+                    Contract.Requires(box != null && s_limit > 0);
+                    return box;
+                }
+            }
+            """;
+        var library = await BuildAsync(directory, source);
+        var stamped = JsonSerializer.Deserialize<CompilerStampedContractsExport>(library.Export, WorkerProtocolJson.SharedOptions)!;
+        var callables = stamped.Export.Callables.ToDictionary(static callable => callable.DocumentationId, StringComparer.Ordinal);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(
+                callables.Keys,
+                Is.EquivalentTo(new[]
+                {
+                    "M:SignedBox.op_UnaryNegation(SignedBox)",
+                    "M:SignedBox.op_Implicit(SignedBox)~System.Int32",
+                    "M:UnboundUnary.op_UnaryPlus(UnboundUnary)",
+                })
+            );
+            Assert.That(callables["M:SignedBox.op_UnaryNegation(SignedBox)"].Complete, Is.True);
+            Assert.That(callables["M:SignedBox.op_Implicit(SignedBox)~System.Int32"].Complete, Is.True);
+            Assert.That(callables["M:UnboundUnary.op_UnaryPlus(UnboundUnary)"].Complete, Is.False);
+        }
+
+        var consumerSource = Consumer(
+            """
+            public static SignedBox UnsafeNegate() => -(SignedBox)null;
+            public static int UnsafeConvert() => (SignedBox)null;
+            public static UnboundUnary UnsafePlus() => +(UnboundUnary)null;
+            """
+        );
+        var compilation = Compile("Consumer", "Consumer.cs", consumerSource, library.Reference);
+        ImmutableArray<AdditionalText> files =
+        [
+            new MemoryAdditionalText("/library0/obj/SharpProof/contracts-export.json", library.Export),
+        ];
+        var exports = CompilerContractExports.Load(compilation, files, "/project", TestContext.CurrentContext.CancellationToken);
+        var signedBox = compilation.GetTypeByMetadataName("SignedBox")!;
+        var unboundUnary = compilation.GetTypeByMetadataName("UnboundUnary")!;
+        var opNeg = signedBox.GetMembers("op_UnaryNegation").OfType<IMethodSymbol>().Single();
+        var opConv = signedBox.GetMembers("op_Implicit").OfType<IMethodSymbol>().Single();
+        var opPlus = unboundUnary.GetMembers("op_UnaryPlus").OfType<IMethodSymbol>().Single();
+        var negFrame = new SharpProof.Frontend.TotalLoweringContext(new SharpProof.Ir.IrFactory(), opNeg, static tree => tree.FilePath);
+        var convFrame = new SharpProof.Frontend.TotalLoweringContext(new SharpProof.Ir.IrFactory(), opConv, static tree => tree.FilePath);
+        var plusFrame = new SharpProof.Frontend.TotalLoweringContext(new SharpProof.Ir.IrFactory(), opPlus, static tree => tree.FilePath);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exports.Covers(opNeg), Is.True);
+            Assert.That(exports.Covers(opConv), Is.True);
+            Assert.That(exports.Covers(opPlus), Is.True);
+            Assert.That(exports.TryPrepare(negFrame, TestContext.CurrentContext.CancellationToken, out var negClauses), Is.True);
+            Assert.That(negClauses, Has.Length.EqualTo(1));
+            Assert.That(exports.TryPrepare(convFrame, TestContext.CurrentContext.CancellationToken, out var convClauses), Is.True);
+            Assert.That(convClauses, Has.Length.EqualTo(1));
+            Assert.That(exports.TryPrepare(plusFrame, TestContext.CurrentContext.CancellationToken, out var plusClauses), Is.False);
+            Assert.That(plusClauses, Is.Empty);
+        }
+
+        var artifact = Artifact(consumerSource, library);
+        var response = await VerifyAsync(artifact);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(
+                response.ClaimResults.Any(static result => result.Outcome == WorkerClaimOutcome.Proven),
+                Is.False,
+                "Violating unary operator and conversion calls must never become Proven."
+            );
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.GreaterThanOrEqualTo(3));
+        }
+    }
+
     private sealed class MemoryAdditionalText(string path, string content) : AdditionalText, ICompilerAdditionalTextSnapshot
     {
         private readonly SourceText _text = SourceText.From(
