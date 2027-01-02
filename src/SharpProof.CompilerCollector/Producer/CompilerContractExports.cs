@@ -29,16 +29,10 @@ internal static class CompilerContractsExportProducer
             Version = CompilerContractsExportVersions.Current,
             AssemblyName = identity.Name,
             AssemblyIdentity = identity.ToString(),
-            PublicKeyToken = PublicKeyToken(identity),
+            PublicKeyToken = HashEncoding.ToLowerHex(identity.PublicKeyToken),
             TargetFramework = targetFramework,
             Callables = [.. callables.OrderBy(static callable => callable.DocumentationId, StringComparer.Ordinal)]
         };
-    }
-
-    internal static string PublicKeyToken(AssemblyIdentity identity)
-    {
-        identity = RepositoryParameterGuard.NotNull(identity, nameof(identity));
-        return HashEncoding.ToLowerHex(identity.PublicKeyToken);
     }
 
     private static IEnumerable<IMethodSymbol> Callables(INamespaceSymbol root, CancellationToken cancellationToken)
@@ -63,7 +57,7 @@ internal static class CompilerContractsExportProducer
 
         static bool Visible(ISymbol symbol)
         {
-            return symbol.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
+            return symbol.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.Protected or Accessibility.ProtectedOrInternal;
         }
     }
 
@@ -176,7 +170,7 @@ internal sealed class CompilerContractExports
             if (CompilerContractsExportJson.TryDeserializeStamped(text) is not { } stamped ||
                 !assemblies.TryGetValue(stamped.Export.AssemblyIdentity, out var assembly) ||
                 assembly.Identity.Name != stamped.Export.AssemblyName ||
-                CompilerContractsExportProducer.PublicKeyToken(assembly.Identity) != stamped.Export.PublicKeyToken ||
+                HashEncoding.ToLowerHex(assembly.Identity.PublicKeyToken) != stamped.Export.PublicKeyToken ||
                 assembly.Modules.FirstOrDefault() is not { } module)
             { continue; }
             var matchingReferences = references.Where(reference => reference.Identity == stamped.Export.AssemblyIdentity)
@@ -204,9 +198,11 @@ internal sealed class CompilerContractExports
             }, image, stamped.Export.Callables.ToImmutableDictionary(static callable => callable.DocumentationId,
                 StringComparer.Ordinal)));
         }
-        foreach (var group in candidates.GroupBy(static item => item.Snapshot.AssemblyIdentity, StringComparer.Ordinal).Where(static group => group.Count() > 1))
+        var unique = candidates.GroupBy(static item => (item.Snapshot.AssemblyIdentity, item.Snapshot.Sha256))
+            .Select(static group => group.OrderBy(static item => item.Snapshot.Path, StringComparer.Ordinal).First()).ToImmutableArray();
+        foreach (var group in unique.GroupBy(static item => item.Snapshot.AssemblyIdentity, StringComparer.Ordinal).Where(static group => group.Count() > 1))
         { Reject(group.Key, group.SelectMany(static item => item.Callables.Keys)); }
-        ImmutableArray<Accepted> accepted = [.. candidates.GroupBy(static item => item.Snapshot.AssemblyIdentity, StringComparer.Ordinal)
+        ImmutableArray<Accepted> accepted = [.. unique.GroupBy(static item => item.Snapshot.AssemblyIdentity, StringComparer.Ordinal)
             .Where(group => group.Count() == 1 && !rejected.ContainsKey(group.Key)).Select(static group => group.Single())
             .OrderBy(static item => item.Snapshot.AssemblyIdentity, StringComparer.Ordinal)];
         return accepted.IsEmpty && rejected.Count == 0 ? Empty
