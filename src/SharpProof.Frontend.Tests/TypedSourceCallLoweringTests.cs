@@ -2590,6 +2590,34 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("bool Target(Outer o) => o.A == o.B;", true)]
+    [TestCase("bool Target(Outer[] items) => items[0].A == items[0].B;", true)]
+    [TestCase("bool Target(Box box) => box.Alias == box.Alias;", false)]
+    [TestCase("bool Target(Box box) => box.ReadOnlyAlias == box.ReadOnlyAlias;", false)]
+    public void AnOperatorTakingAReadonlyStructFieldUsesUnifiedStorageAdmission(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(
+            member,
+            "public struct Inner { public int X; public static bool operator ==(in Inner left, in Inner right) => left.X == right.X; "
+                + "public static bool operator !=(in Inner left, in Inner right) => left.X != right.X; "
+                + "public override bool Equals(object? obj) => false; public override int GetHashCode() => X; } "
+                + "public struct Outer { public Inner A; public Inner B; } "
+                + "public sealed class Box { private Inner value; public ref Inner Alias => ref value; public ref readonly Inner ReadOnlyAlias => ref value; }"
+        );
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false).IsExact, Is.False);
+
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
     [Test]
     public void ArrayWideningCanFallBackInsideAnAwaitedCalleeWithWritableArguments()
     {
