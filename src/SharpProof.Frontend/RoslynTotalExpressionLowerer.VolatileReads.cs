@@ -2,17 +2,11 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private bool CanAccessVolatileStorage(IFieldSymbol field)
-    {
-        return AllowOpaqueCalls && field.IsVolatile && CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
-            CSharpOperationSemantics.IsValueDomain(field.Type) &&
-            (field.IsStatic || field.ContainingType.IsReferenceType);
-    }
-
     internal bool CanLowerVolatileFieldWrite(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
-        if (!CanAccessVolatileStorage(field) || field.IsReadOnly || field.IsConst)
+        if (!AllowOpaqueCalls || !field.IsVolatile || !CSharpOperationSemantics.HasIndependentFieldStorage(field) ||
+            !CSharpOperationSemantics.IsValueDomain(field.Type) || field.IsReadOnly || field.IsConst)
         { return false; }
         var owner = field.ContainingType;
         return !field.IsStatic || owner.StaticConstructors.Length == 0 ||
@@ -25,7 +19,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         IrBlockId block, int depth, ISimpleAssignmentOperation? assignment = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!CanAccessVolatileStorage(field) || (assignment == null ? !IsValueUse(access) :
+        if (!AllowOpaqueCalls || !field.IsVolatile || !CSharpOperationSemantics.HasIndependentFieldStorage(field) ||
+            !CSharpOperationSemantics.IsValueDomain(field.Type) ||
+            (assignment == null ? !IsValueUse(access) :
             field.IsReadOnly || field.IsConst || Reject(assignment, depth) != FrontendAbstention.None))
         { return null; }
 
@@ -68,10 +64,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { block = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation; }
         if (assignment != null)
         {
-            write = ApplyRule(assignment, CSharpOperationSemantics.FieldWrite(_factory, write.Value, receiver), block);
-            block = write.Continuation;
+            // A value-type receiver cannot be null; its own evaluation already
+            // faulted on any enclosing reference dereference.
+            if (receiver == null || field.ContainingType.IsReferenceType)
+            {
+                write = ApplyRule(assignment, CSharpOperationSemantics.FieldWrite(_factory, write.Value, receiver), block);
+                block = write.Continuation;
+            }
         }
-        else if (receiver != null)
+        else if (receiver != null && field.ContainingType.IsReferenceType)
         { block = CheckReceiver(access, receiver, block); }
 
         var display = CompilerIdentityBridge.CreateSymbolDisplay(field);
