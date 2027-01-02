@@ -385,6 +385,125 @@ public sealed class ReferenceReturnAndByRefTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("dynamic Target(dynamic[] a) => a[^1];", false)]
+    [TestCase("void Target(dynamic[] a, dynamic v) { a[^1] = v; }", false)]
+    [TestCase("dynamic Target(dynamic[] a, System.Index i) => a[i];", false)]
+    [TestCase("int[][] Target(int[][][] a) => a[^1];", false)]
+    [TestCase("void Target(int[][][] a, int[][] row) { a[^1] = row; }", false)]
+    [TestCase("object[] Target(object[][] a) => a[^1];", false)]
+    [TestCase("void Target(object[][] a, object[] row) { a[^1] = row; }", false)]
+    [TestCase("dynamic Target(dynamic[] a, long i) => a[i];", false)]
+    [TestCase("int[][] Target(int[][][] a, long i) => a[i];", false)]
+    [TestCase("int Target(int[] a) => Last(a); static int Last(int[] a) => a[^1];", false)]
+    [TestCase("int Target(int[] a) => new Holder(a).Value; sealed class Holder { public int Value; public Holder(int value) { Value = value; } public Holder(int[] a) : this(a[^1]) { } }", false)]
+    [TestCase("ref int[][] Target(int[][][] a, long i) => ref a[i];", true)]
+    [TestCase("ref readonly int[][] Target(int[][][] a, long i) => ref a[i];", true)]
+    [TestCase("ref dynamic Target(dynamic[] a, long i) => ref a[i];", true)]
+    [TestCase("ref readonly dynamic Target(dynamic[] a, long i) => ref a[i];", true)]
+    [TestCase("ref int[][] Target(int[][][] a) => ref Last(a); static ref int[][] Last(int[][][] a) => ref a[^1];", true)]
+    public void UnifiedArrayIndexAccessLowersDynamicJaggedWideAndHelperCases(string members, bool projectReferenceReturn)
+    {
+        using var subject = TypedProgramSubject.Create(members);
+        subject.Context.AdmitsReferenceParameters = true;
+        if (projectReferenceReturn)
+        { subject.Context.ProjectReferenceReturn(); }
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int")]
+    [TestCase("dynamic")]
+    [TestCase("int[][]")]
+    public void FromEndArrayAddressChecksNullBeforeEvaluatingOffset(string element)
+    {
+        using var subject = TypedProgramSubject.Create($"ref {element} Target({element}[] a, ref int seen) => ref a[^(++seen)];");
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.ProjectReferenceReturn();
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var arrayParam = subject.Context.Parameters[0].Entry;
+        var seenParam = subject.Context.Parameters[1].Entry;
+        var arrayType = factory.GetVariableInfo(arrayParam).Type;
+        var elemType = factory.GetTypeInfo(arrayType).ElementType!.Value;
+        var oneElem = elemType == factory.IntegerType ? factory.CreateIntegerValue(42) : factory.CreateNullValue(elemType);
+        var interpreter = new IrProgramInterpreter(factory);
+        var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(false));
+
+        var onNull = interpreter.Execute(lowering.Program,
+            ImmutableDictionary<IrVarId, IrValue>.Empty
+                .Add(arrayParam, factory.CreateNullValue(arrayType))
+                .Add(seenParam, subject.Value(seenParam, 0)), 1000, options);
+        var onOne = interpreter.Execute(lowering.Program,
+            ImmutableDictionary<IrVarId, IrValue>.Empty
+                .Add(arrayParam, factory.CreateSequenceValue(arrayType, [oneElem]))
+                .Add(seenParam, subject.Value(seenParam, 0)), 1000, options);
+        var onEmpty = interpreter.Execute(lowering.Program,
+            ImmutableDictionary<IrVarId, IrValue>.Empty
+                .Add(arrayParam, factory.CreateSequenceValue(arrayType, []))
+                .Add(seenParam, subject.Value(seenParam, 0)), 1000, options);
+
+        var seenCurrent = subject.Context.Parameters[1].Current;
+        Assert.That(onNull.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+        Assert.That(onNull.Exception?.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.That(onNull.GetCurrentValue(seenCurrent)!.Integer, Is.EqualTo(0));
+        Assert.That(onOne.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(onOne.GetCurrentValue(seenCurrent)!.Integer, Is.EqualTo(1));
+        Assert.That(onEmpty.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+        Assert.That(onEmpty.Exception?.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        Assert.That(onEmpty.GetCurrentValue(seenCurrent)!.Integer, Is.EqualTo(1));
+    }
+
+    [TestCase("dynamic", true, "^1", "")]
+    [TestCase("object[][]", true, "^1", "")]
+    [TestCase("int[][]", false, "^1", "")]
+    [TestCase("dynamic", true, "idx", ", System.Index idx")]
+    [TestCase("object[][]", true, "idx", ", System.Index idx")]
+    [TestCase("int[][]", false, "idx", ", System.Index idx")]
+    [TestCase("dynamic", true, "i", ", long i")]
+    [TestCase("object[][]", true, "i", ", long i")]
+    [TestCase("int[][]", false, "i", ", long i")]
+    public void UnifiedArrayIndexAddressRetainsBoundsOverflowAndCovarianceChecks(
+        string element, bool covariant, string indexExpr, string extraParam)
+    {
+        foreach (var readOnly in new[] { false, true })
+        {
+            var modifier = readOnly ? "ref readonly" : "ref";
+            using var subject = TypedProgramSubject.Create(
+                $"{modifier} {element} Target({element}[] a{extraParam}) => ref a[{indexExpr}];");
+            subject.Context.AdmitsReferenceParameters = true;
+            subject.Context.ProjectReferenceReturn();
+            var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+            Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+            var faults = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrThrowInstruction>().Select(static instruction => instruction.ExceptionKind).ToArray();
+            Assert.That(faults, Does.Contain(IrExceptionKind.NullReference));
+            Assert.That(faults, Does.Contain(IrExceptionKind.IndexOutOfRange));
+            Assert.That(faults.Contains(IrExceptionKind.Unknown), Is.EqualTo(covariant && !readOnly));
+            Assert.That(faults.Contains(IrExceptionKind.Overflow), Is.EqualTo(extraParam.Contains("long", StringComparison.Ordinal)));
+        }
+    }
+
+    [TestCase("dynamic", true)]
+    [TestCase("object[][]", true)]
+    [TestCase("int[][]", false)]
+    public void FromEndArrayStoreRetainsCovarianceCheck(string element, bool covariant)
+    {
+        using var subject = TypedProgramSubject.Create($"void Target({element}[] a, {element} value) {{ a[^1] = value; }}");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var faults = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrThrowInstruction>().Select(static instruction => instruction.ExceptionKind).ToArray();
+        Assert.That(faults, Does.Contain(IrExceptionKind.NullReference));
+        Assert.That(faults, Does.Contain(IrExceptionKind.IndexOutOfRange));
+        Assert.That(faults.Contains(IrExceptionKind.Unknown), Is.EqualTo(covariant));
+    }
+
     [TestCase("int Target(in Cell value) => Other(in value); static int Other(ref readonly Cell c) => c.Number;")]
     [TestCase("int Target(ref readonly Cell value) => Other(in value); static int Other(ref readonly Cell c) => c.Number;")]
     [TestCase("int Target(in int? value) => Other(in value); static int Other(ref readonly int? c) => c ?? 0;")]
