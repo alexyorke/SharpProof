@@ -5,7 +5,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? PropertyMutation(IOperation operation, IOperation place, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var compound = operation as ICompoundAssignmentOperation;
         var captured = place as IFlowCaptureReferenceOperation;
         var access = captured == null ? place : _context.CapturedProperty(captured);
         if (access is not IPropertyReferenceOperation
@@ -14,9 +13,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             } target)
         { return null; }
         var backing = CSharpOperationSemantics.SetterField(property);
-        var useBacking = backing != null && compound != null && !property.IsStatic &&
+        var useBacking = backing != null && operation is ICompoundAssignmentOperation && !property.IsStatic &&
             CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly);
-        if (backing != null && !useBacking)
+        if (backing != null && !useBacking && CSharpOperationSemantics.HasThreadStaticAttribute(BoundField(backing)))
         { return null; }
         if (!HasPlainArguments(target.Arguments))
         { return null; }
@@ -163,8 +162,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         failure = null;
         if (target.Property.IsStatic)
         { return receiver == null; }
-        var owner = self ? _context.Target.ContainingType : receiver?.Type;
-        if (owner is not { IsReferenceType: true } || receiver is IInstanceReferenceOperation && !self)
+        if (receiver is IInstanceReferenceOperation && !self)
         { return false; }
         if (held && pin)
         {
@@ -179,7 +177,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (use == CoreKind.Store && (!AllowOpaqueCalls || target.Arguments.IsEmpty) ||
+        if (target.Instance is { Type.IsReferenceType: false } ||
             target.Property is not { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, SetMethod: not null } ||
             !HasPlainArguments(target.Arguments))
         { return null; }

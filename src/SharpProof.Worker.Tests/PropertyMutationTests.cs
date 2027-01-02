@@ -19,7 +19,9 @@ public sealed class PropertyMutationTests
         + "  public int Ups { get { return ups; } }\n"
         + "  public virtual int Open { get; set; }\n"
         + "}\n"
-        + "public struct Sv { int v; public int Level { get { return v; } set { v = value; } } }\n";
+        + "public struct Sv { int v; public int Level { get { return v; } set { v = value; } } }\n"
+        + "public struct SvCount { int v; int sets; public int Level { get { return v; } set { v = value; sets++; } } public int Sets { get { return sets; } } }\n"
+        + "public sealed class Holder { public Sv Inner; }\n";
 
     [TestCase(
         "public bool M(Meter m) { Contract.Requires(m != null && m.Level == 3); Contract.Ensures(Contract.Result<bool>()); m.Level += 4; return m.Level == 7; }"
@@ -69,6 +71,12 @@ public sealed class PropertyMutationTests
     [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); m.DoubleLevel++; }")]
     [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); m.NativeLevel++; }")]
     [TestCase("public bool M(Meter m) { Contract.Requires(m != null && m.Ups == 0); Contract.Ensures(Contract.Result<bool>()); m[0] += (System.Action?)null; return m.Ups == 1; }")]
+    [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.Level += 1; return s.Level == 1; }")]
+    [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.Level = 1; s.Level += 2; return s.Level == 3; }")]
+    [TestCase("public bool M(Sv s) { Contract.Requires(s.Level == 5); Contract.Ensures(Contract.Result<bool>()); s.Level += 1; return s.Level == 6; }")]
+    [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); var s = new SvCount(); s.Level = 1; s.Level += 2; return s.Level == 3 && s.Sets == 2; }")]
+    [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.Level = 1; var r = s.Level++; return r == 1 && s.Level == 2; }")]
+    [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.Level = 1; ++s.Level; return s.Level == 2; }")]
     public async Task AMutatedPropertyStoresWhatTheOperatorComputed(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -155,7 +163,7 @@ public sealed class PropertyMutationTests
     [TestCase("[DoesNotThrow] public void M(Meter m) { Contract.Requires(m != null); checked { m.NativeLevel++; } }")]
     [TestCase("[DoesNotThrow] public void M(Meter m, System.Action cb) { Contract.Requires(m != null && cb != null); m[0] += cb; }")]
     [TestCase("public bool M(Meter m) { Contract.Requires(m != null && m.Ups == 0); Contract.Ensures(Contract.Result<bool>()); m[0] += (System.Action?)null; return m.Ups == 2; }")]
-    [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.Level += 1; return s.Level == 1; }")]
+    [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); var h = new Holder(); h.Inner.Level = 1; h.Inner.Level += 2; return h.Inner.Level == 3; }")]
     public async Task AMutatedPropertyIsNotMoreThanItIs(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -175,6 +183,21 @@ public sealed class PropertyMutationTests
         var result = await ResultAsync(member, "public struct C { ");
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase(
+        "public bool M() { Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.Level = 1; s.Level += 2; return s.Level == 4; }"
+    )]
+    [TestCase(
+        "public int M(Sv s) { Contract.Requires(s.Level == 5); Contract.Ensures(Contract.Result<int>() == 7); s.Level += 1; return s.Level; }"
+    )]
+    public async Task AStructPropertyMutationRefutesTheWrongClaim(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, string container = "public sealed class C { ")
